@@ -755,7 +755,8 @@ async function memoryEntriesCard(page, tell){
         const what = items.length <= 10 ? items.map(it => it.name + (it.detail ? ': ' + it.detail : ''))
           : String(kk.summary || '').split(', ').filter(Boolean);
         memoryForgetPop(T('Forget what {name} keeps?', {name: kk.name}), T('{name} will start from nothing next time. These go, with any packages it installed:', {name: kk.name}), what,
-          [T('Haskap’s own memory on this page stays.'), T('This can’t be undone.')], T('Forget it'), async () => {
+          [...(kk.moved ? [T('It is kept in {folder}, where you moved it: everything in that folder is deleted.', {folder: kk.moved})] : []),
+            T('Haskap’s own memory on this page stays.'), T('This can’t be undone.')], T('Forget it'), async () => {
             const out = await post('/api/entries/' + encodeURIComponent(kk.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
             if (!out || out.error) return {ok: false, error: (out && out.error) || T('It could not be forgotten.')};
             tell(T('Forgot what {name} kept.', {name: kk.name}));

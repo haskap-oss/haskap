@@ -3482,7 +3482,7 @@
  "Your own build of jcode": "Twój własny build jcode",
  "Stored secret {name}": "Zapisany sekret {name}",
  "stored in its page": "zapisany na jego stronie",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "To trafiło do folderu, z którym wcześniejsza wersja uruchamiała stronę DuckDB, już po skopiowaniu stamtąd twoich rzeczy: znów użyto wcześniejszej wersji albo utworzyło to uruchomienie. Nie jest używane i nic z tego nie skopiowano. Znajduje się w {folder}. Zapomnij to, jeśli niczego ci nie brakuje.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "To było w folderze, z którym wcześniejsza wersja uruchamiała stronę DuckDB: znów użyto wcześniejszej wersji, utworzyło to uruchomienie albo za pierwszym razem nie udało się skopiować wszystkiego. Nie jest używane. Znajduje się w {folder}: zanim to zapomnisz, poszukaj tam brakujących notatników.",
  "What an earlier version left ({number})": "Co zostawiła wcześniejsza wersja ({number})",
  "stored by its server for {project}": "zapisany przez jego serwer dla {project}",
  "stored by its server in runs without a project": "zapisany przez jego serwer w uruchomieniach bez projektu",
@@ -3617,5 +3617,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Najpierw zaloguj się do {servers} w przeglądarce: naciśnij Połącz tutaj lub w Konfiguracji {name}, a potem uruchom to ponownie",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} w Twoim projekcie wymaga agenta kodującego {called}, dla którego Haskap nie ma adaptera.",
  "Install {name} first: {agent} in your project works with it.": "Najpierw zainstaluj {name}: {agent} w Twoim projekcie z niego korzysta.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agenci Twojego projektu z własnym agentem kodującym: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agenci Twojego projektu z własnym agentem kodującym: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "To, co przechowuje {name}, jest w {folder}, którego teraz nie ma: najpierw podłącz ten dysk."
 }

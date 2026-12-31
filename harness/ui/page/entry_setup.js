@@ -598,7 +598,8 @@ function entryKeptBlock(k, opts){
   };
   forget.onclick = async () => {
     if (forget.dataset.armed !== '1') { forget.dataset.armed = '1'; forget.textContent = T('Forget all of it?');
-      msg.textContent = T('Everything {name} keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.', {name: k.name}); return; }
+      msg.textContent = T('Everything {name} keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.', {name: k.name})
+        + (k.moved ? ' ' + T('It is kept in {folder}, where you moved it: everything in that folder is deleted.', {folder: k.moved}) : ''); return; }
     forget.disabled = true;
     const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
     if (out && out.error) { msg.textContent = out.error; forget.disabled = false; return; }

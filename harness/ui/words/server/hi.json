@@ -3095,7 +3095,7 @@
  "Your own build of jcode": "jcode का आपका अपना बिल्ड",
  "Stored secret {name}": "सहेजा गया सीक्रेट {name}",
  "stored in its page": "इसके पेज में सहेजा गया",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "यह उस फ़ोल्डर में, जिससे पिछला संस्करण DuckDB का पेज शुरू करता था, आपकी चीज़ें वहाँ से कॉपी होने के बाद आया: या तो पिछला संस्करण फिर से इस्तेमाल हुआ, या किसी रन ने इसे बनाया। इसका इस्तेमाल नहीं होता और इससे कुछ भी कॉपी नहीं किया गया। यह {folder} में है। अगर आपको किसी चीज़ की कमी न लगे, तो इसे भुला दें।",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "यह उस फ़ोल्डर में था, जिससे पिछला संस्करण DuckDB का पेज शुरू करता था: या तो पिछला संस्करण फिर से इस्तेमाल हुआ, या किसी रन ने इसे बनाया, या शुरू में यह पूरा कॉपी नहीं हो सका। इसका इस्तेमाल नहीं होता। यह {folder} में है: इसे भुलाने से पहले वहाँ वे नोटबुक देख लें जो आपको नहीं मिल रहीं।",
  "What an earlier version left ({number})": "पिछले संस्करण ने जो छोड़ा ({number})",
  "stored by its server for {project}": "{project} के लिए इसके सर्वर ने सहेजा",
  "stored by its server in runs without a project": "बिना प्रोजेक्ट वाले रन में इसके सर्वर ने सहेजा",
@@ -3230,5 +3230,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "पहले अपने ब्राउज़र में {servers} में साइन इन करें: यहाँ या {name} के सेटअप में \"कनेक्ट करें\" दबाएँ, फिर इसे दोबारा शुरू करें",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "आपके प्रोजेक्ट का {agent} कोडिंग एजेंट {called} माँगता है, जिसके लिए Haskap के पास कोई अडैप्टर नहीं है।",
  "Install {name} first: {agent} in your project works with it.": "पहले {name} इंस्टॉल करें: आपके प्रोजेक्ट का {agent} उसी से काम करता है।",
- "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।"
+ "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} जो रखता है वह {folder} में है, जो अभी मौजूद नहीं है: पहले उसकी डिस्क जोड़ें।"
 }

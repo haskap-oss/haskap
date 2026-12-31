@@ -384,6 +384,19 @@ def test_a_waiting_secret_is_used_or_forgotten(journey, tmp_path, monkeypatch):
             await until(() => window.usedIt, 15000); box.remove(); return words""")
         assert sorted(map(len, got)) == [2, 2, 3] and any("Use it in later runs" in x for x in got), got
         assert "third.duckdb_secret" in page_home._stored(kept.page, page_home.SECRETS)
+        # The question names the folder that is emptied, when the person moved its home.
+        kept.home.rename(tmp_path / "stick")
+        kept.home.symlink_to(tmp_path / "stick")
+        said = f"It is kept in {tmp_path / 'stick'}, where you moved it: everything in that folder is deleted."
+        got = page.js(f"""const k = (await api('/api/entry-memory?entry=duckdb')).entries[0];
+            const box = entryKeptBlock(k, {{}}); document.body.append(box); box.querySelector('[data-part=memory-entry-forget]').click();
+            const inSetup = box.querySelector('[data-part=memory-entry-msg]').innerText; box.remove();
+            location.hash = '#settings'; await until(() => !{row}, 15000); location.hash = '#settings/memory'; await until(() => {row}, 20000);
+            {row}.querySelector('[data-part=memory-entry-forget]').click();
+            const go = await until(() => document.querySelector('[data-part=memory-forget-pop] [data-part=memory-forget-go]'));
+            return [inSetup, go.closest('[data-part=memory-forget-pop]').innerText]""")
+        assert all(said in x for x in got), got
+        _shot(page, "memory-forget-moved.png")
         assert not page.errors, page.errors
     finally:
         page.close()

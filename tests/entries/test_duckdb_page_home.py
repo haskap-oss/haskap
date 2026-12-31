@@ -150,7 +150,7 @@ def test_what_an_earlier_version_left_is_moved_once(kept):
     assert list(items) == ["secret:waiting:mine.duckdb_secret", "before:1", "before:2"]
     assert "copied from it" in runner.home_item_text(kept.home, "before:1")
     text = runner.home_item_text(kept.home, "before:2")
-    assert "nothing was copied" in text and str(kept.apart / "before" / "2") in text and "`.duckdbrc`" in text
+    assert "look there for notebooks" in text and str(kept.apart / "before" / "2") in text and "`.duckdbrc`" in text
     for i in ("before:1", "before:2"):
         runner.home_forget(kept.home, i)
     assert list(_items(kept)) == ["secret:waiting:mine.duckdb_secret"]
@@ -447,7 +447,7 @@ def test_links_a_server_leaves_are_not_followed(kept, tmp_path):
 
 # Setup and Settings > Memory: it is shown and deleted with the rest, also when an earlier version deleted
 # the entry's home alone; the button's yes goes through the route.
-def test_settings_cover_what_is_apart(kept):
+def test_settings_cover_what_is_apart(kept, monkeypatch):
     import json
     import types
 
@@ -455,6 +455,7 @@ def test_settings_cover_what_is_apart(kept):
     from harness.ui import entry_setup_routes as routes
 
     e = registry.get("duckdb")
+    monkeypatch.setattr(setup, "_installed", lambda entry: entry.id == e.id)
     _left(kept, {".duckdb/stored_secrets/h.duckdb_secret": _secret("h")})
     page_home.settle(kept, True)
     kept.home.rmdir()
@@ -510,22 +511,29 @@ def test_deleting_it_leaves_no_way_to_plant(kept, monkeypatch):
     assert setup.delete_home(e) and not kept.home.exists() and not kept.apart.exists() and (theirs / "x").is_dir()
 
 
+# Moves the entry's home as a person does, to a folder that is on another disk for os.rename, with a link in its place.
+# Returns: That folder.
+def _moved(kept, tmp_path, monkeypatch) -> Path:
+    disk, rename = tmp_path / "disk", os.rename
+    os.rename(kept.home, disk)
+    kept.home.symlink_to(disk)
+
+    def other_disk(a, b, **more):
+        if not more and Path(os.path.abspath(a)).parent.resolve().is_relative_to(disk):
+            raise OSError(18, "Invalid cross-device link")
+        rename(a, b, **more)
+
+    monkeypatch.setattr(os, "rename", other_disk)
+    return disk
+
+
 # A home the person moved to another disk, with a link in its place: what is beside its place stays there, a run is
 # given what it may be, what an earlier version left comes over from that disk, and Delete leaves them their link.
 @LINKS
 def test_a_home_the_person_moved_works_as_before(kept, tmp_path, monkeypatch):
     from harness.entries import setup
 
-    disk, entry, rename = tmp_path / "disk", registry.get("duckdb"), os.rename
-    os.rename(kept.home, disk)
-    kept.home.symlink_to(disk)
-
-    def other_disk(a, b, **more):
-        if not more and Path(a).resolve().is_relative_to(disk):
-            raise OSError(18, "Invalid cross-device link")
-        rename(a, b, **more)
-
-    monkeypatch.setattr(os, "rename", other_disk)
+    entry, disk = registry.get("duckdb"), _moved(kept, tmp_path, monkeypatch)
     old = _left(kept, {".duckdb/extension_data/ui/ui.db": "notebooks", ".aws/config": "x"})
     (old / "out").symlink_to(tmp_path)
     assert "put aside" in page_home.settle(page_home.kept("duckdb"), True)[0][0] and list(disk.iterdir()) == []
@@ -536,6 +544,147 @@ def test_a_home_the_person_moved_works_as_before(kept, tmp_path, monkeypatch):
     assert setup.kept(entry)["groups"] and setup.delete_home(entry)
     assert kept.home.is_symlink() and list(disk.iterdir()) == [] and not kept.apart.exists()
     assert (tmp_path / "share").is_dir()
+
+
+# Returns: Every file below ``folder`` by its place there, with what it holds ("" for one that cannot be read).
+def _held(folder: Path) -> dict[str, str]:
+    return {os.path.relpath(os.path.join(d, f), folder): Path(d, f).read_text() if os.access(os.path.join(d, f), os.R_OK) else ""
+            for d, _, fs in os.walk(folder) for f in fs}
+
+
+# What cannot be copied from that disk, whatever it is, keeps all of it there, and the run is not given it; what is wanted
+# comes along as far as it can be read. Once it can be, it is put aside as ever.
+@LINKS
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="folders have no such mode there")
+@pytest.mark.parametrize("what", ["a folder nobody may list", "a folder the disk fails to list", "a file nobody may read",
+                                  "a file the disk fails to read", "the notebooks' folder", "the notebooks"])
+def test_nothing_is_deleted_that_was_not_copied(kept, tmp_path, monkeypatch, what):
+    disk, folder = _moved(kept, tmp_path, monkeypatch), ".duckdb/extension_data/ui"
+    old = _left(kept, {f"{folder}/ui.db": "notebooks", "n/work.db": "work", "z": "last"})
+    was, shut = _held(disk), {"a folder nobody may list": old / "n", "a file nobody may read": old / "n/work.db",
+                              "the notebooks' folder": old / folder, "the notebooks": old / folder / "ui.db"}.get(what)
+    anchored = page_home.anchored
+    with monkeypatch.context() as m:
+        if shut is not None:
+            mode = shut.stat().st_mode
+            shut.chmod(0)
+        elif what == "a folder the disk fails to list":
+            names, n = anchored.names_at, (old / "n").stat().st_ino
+
+            def fails(fd):
+                if os.fstat(fd).st_ino == n:
+                    raise OSError(5, "Input/output error")
+                return names(fd)
+            m.setattr(anchored, "names_at", fails)
+        else:
+            put = anchored.put_file
+
+            def cannot(source, rel, *to):
+                if rel.endswith("work.db"):
+                    raise OSError(5, "Input/output error")
+                put(source, rel, *to)
+            m.setattr(anchored, "put_file", cannot)
+        for needed in (True, False):
+            said, unseen = page_home.settle(page_home.kept("duckdb"), needed)
+            assert len(said) == 1 and str(disk / "ui-home") in said[0] and "no run sees it" in said[0], said
+            assert unseen == (kept.home / "ui-home",)
+        if shut is not None:
+            shut.chmod(mode)
+    assert _held(disk) == was and not (kept.apart / "copying").exists() and "before:1" not in _items(kept)
+    assert (kept.page / folder / "ui.db").exists() == ("the notebooks" not in what)
+    assert "put aside" in page_home.settle(kept, True)[0][0] and list(disk.iterdir()) == []
+    assert {f"ui-home/{k}": v for k, v in _held(kept.apart / "before/1/ui-home").items()} == was
+
+
+# With the home in its place such a folder or file stops no start: it is put aside.
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="folders have no such mode there")
+@pytest.mark.parametrize("shut", [".", ".duckdb/extension_data/ui", ".duckdb/extension_data/ui/ui.db"])
+def test_what_nobody_may_read_is_put_aside(kept, shut):
+    old = _left(kept, {".duckdb/extension_data/ui/ui.db": "notebooks"})
+    (old / shut).chmod(0)
+    assert "put aside" in page_home.settle(kept, True)[0][0] and list(kept.home.iterdir()) == []
+    assert (kept.page / ".duckdb/extension_data/ui/ui.db").exists() == (shut == ".")
+    assert ("were copied from it" in runner.home_item_text(kept.home, "before:1")) == (shut == ".")
+    (kept.apart / "before/1/ui-home" / shut).chmod(0o700)
+    assert (kept.apart / "before/1/ui-home/.duckdb/extension_data/ui/ui.db").read_text() == "notebooks"
+
+
+# All that comes over is as it was, however deep and whatever it is: also where no folder is in its place.
+@LINKS
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no such pipes")
+def test_everything_comes_over_from_another_disk(kept, tmp_path, monkeypatch):
+    disk = _moved(kept, tmp_path, monkeypatch)
+    deep = "/".join(["d"] * 60)
+    old = _left(kept, {f"{deep}/work.db": "work", "a": "a"})
+    (old / "empty").mkdir()
+    (old / "out").symlink_to(tmp_path)
+    os.mkfifo(old / "pipe")
+    page_home.settle(kept, True)
+    before = kept.apart / "before"
+    assert (before / "1/ui-home" / deep / "work.db").read_text() == "work" and (before / "1/ui-home/empty").is_dir()
+    assert os.readlink(before / "1/ui-home/out") == str(tmp_path) and (before / "1/ui-home/pipe").is_fifo()
+    (disk / "ui-home").write_text("a file")
+    page_home.settle(kept, True)
+    os.mkfifo(disk / "ui-home")
+    page_home.settle(kept, False)
+    (disk / "ui-home").symlink_to(tmp_path / "share")
+    page_home.settle(kept, True)
+    assert (before / "2/ui-home").read_text() == "a file" and (before / "3/ui-home").is_fifo()
+    assert (before / "4/ui-home").is_symlink() and list(disk.iterdir()) == [] and (tmp_path / "share").is_dir()
+    assert page_home.settle(kept, True) == ([], ())
+
+
+# Settings with a moved home: its question names the folder that is emptied. While that disk is not there, no list of any
+# entry fails, nothing is made, and nothing is deleted.
+@LINKS
+@pytest.mark.parametrize("entry", ["duckdb", "hermes-agent"])
+def test_a_moved_home_in_settings(tmp_path, monkeypatch, entry):
+    from harness.entries import listening, setup
+    from harness.runtime import remote_access
+
+    e, home, disk = registry.get(entry), homes.home(entry), tmp_path / "disk"
+    beside = homes.closed(home)
+    monkeypatch.setattr(setup, "_installed", lambda x: x.id == entry)
+    monkeypatch.setattr(remote_access, "offered", lambda: True)
+    os.rename(home, disk)
+    home.symlink_to(disk)
+    (disk / "x").write_text("x")
+    (beside / "kept").write_text("kept")
+    os.rename(disk, tmp_path / "away")
+    seen = []
+    monkeypatch.setattr(setup._adapter_module(e), "home_listen", lambda h: seen.append(h) or False, raising=False)
+    setup.memories()
+    assert [x["id"] for x in setup.installed_with_setup()] == [entry] and setup.setup_of(e)["has_data"]
+    listening._LOOKS.pop(entry, None)
+    assert not listening.tick()
+    if (look := listening._LOOKS.pop(entry, None)) is not None:
+        look.join(20)
+    with pytest.raises(ValueError, match="is not there now"):
+        setup.delete_home(e)
+    assert not disk.exists() and home.is_symlink() and (beside / "kept").is_file()
+    os.rename(home, tmp_path / "link")
+    home.symlink_to(home)                   # (A link that leads to itself.)
+    assert setup.kept(e)["moved"]
+    home.unlink()
+    os.rename(tmp_path / "link", home)
+    os.rename(tmp_path / "away", disk)
+    assert setup.home_path(e) == home and setup.kept(e)["moved"] == str(disk)
+    assert setup.delete_home(e) and list(disk.iterdir()) == [] and home.is_symlink() and not beside.exists()
+    home.unlink()
+    assert setup.home_path(e) is None and not home.exists() and not setup.delete_home(e)
+
+
+# Delete takes a link that stands beside the home away, never what it leads to.
+@LINKS
+def test_a_link_beside_the_home_goes_alone(kept, tmp_path):
+    from harness.entries import setup
+
+    theirs = tmp_path / "theirs"
+    os.rename(kept.apart, theirs)
+    kept.apart.symlink_to(theirs)
+    (theirs / "mine").write_text("mine")
+    assert setup.delete_home(registry.get("duckdb")) and not kept.home.exists()
+    assert (theirs / "mine").read_text() == "mine" and not os.path.lexists(kept.apart)
 
 
 # ---- In the jail
@@ -596,6 +745,27 @@ def test_no_run_writes_what_a_later_page_or_server_starts_with(tmp_path, kept, b
     _until(tmp_path / "three", "ui")
     assert not ran.exists(), repr(ran.read_text())
     assert not (kept.page / ".duckdbrc").exists() and not (kept.page / ".aws").exists() and not ui.exists()
+
+
+# What could not be copied from another disk is seen by no run, which goes on, and says where it is.
+@LIVE
+def test_what_stays_on_another_disk_is_seen_by_no_run(tmp_path, kept, monkeypatch):
+    disk = _moved(kept, tmp_path, monkeypatch)
+    old = _left(kept, {".duckdb/extension_data/ui/ui.db": "notebooks", "n/x": "x"})
+    (old / "n").chmod(0)
+    (tmp_path / "one" / "data").mkdir(parents=True)
+    looks = f"ls -A {kept.home}/ui-home {disk}/ui-home; touch {disk}/ui-home/planted {kept.home}/came\n"
+    (tmp_path / "one" / "data" / "look.sh").write_text(looks + "exit 0\n", encoding="utf-8")
+    try:
+        events = []
+        outcome, _ = _run(tmp_path / "one", "database: sales\n.shell sh look.sh\nSELECT 1 AS n;", on_event=events.append)
+        assert outcome.status == "completed" and "no run sees it" in str(events), (outcome, events)
+        assert "extension_data" not in str(events) and (disk / "came").is_file()
+        assert "no run sees it" in _until(tmp_path / "one", "serve", ".shell sh look.sh\n")
+        assert "no run sees it" in _until(tmp_path / "two", "ui")
+    finally:
+        (old / "n").chmod(0o700)
+    assert _held(old) == {".duckdb/extension_data/ui/ui.db": "notebooks", "n/x": "x"}
 
 
 # What the person set through its page stays: the page writes its start file, and the next page and the

@@ -3092,7 +3092,7 @@
  "Your own build of jcode": "Kendi jcode derlemeniz",
  "Stored secret {name}": "Saklanan gizli bilgi {name}",
  "stored in its page": "sayfasında saklandı",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Bu, önceki bir sürümün DuckDB sayfasını başlattığı klasöre, şeyleriniz oradan kopyalandıktan sonra geldi: önceki bir sürüm yeniden kullanıldı ya da bir çalıştırma oluşturdu. Kullanılmıyor ve buradan hiçbir şey kopyalanmadı. Yeri: {folder}. Eksik bir şey yoksa unutturun.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Bu, önceki bir sürümün DuckDB sayfasını başlattığı klasördeydi: önceki bir sürüm yeniden kullanıldı, bir çalıştırma oluşturdu ya da başta tamamı kopyalanamadı. Kullanılmıyor. Yeri: {folder}. Unutturmadan önce eksik not defterlerinizi orada arayın.",
  "What an earlier version left ({number})": "Önceki bir sürümün bıraktıkları ({number})",
  "stored by its server for {project}": "sunucusu tarafından {project} için saklandı",
  "stored by its server in runs without a project": "sunucusu tarafından projesiz çalıştırmalarda saklandı",
@@ -3227,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Önce tarayıcınızda {servers} için oturum açın: burada veya {name} Kurulumunda Bağla'ya basın, ardından bunu yeniden başlatın",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "Projenizdeki {agent}, Haskap'ın bağdaştırıcısı olmayan {called} kodlama ajanını istiyor.",
  "Install {name} first: {agent} in your project works with it.": "Önce {name} yükleyin: projenizdeki {agent} onunla çalışır.",
- "Agents of your project with a coding agent of their own: {agents}.": "Projenizin kendi kodlama ajanı olan ajanları: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Projenizin kendi kodlama ajanı olan ajanları: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} öğesinin sakladıkları {folder} içinde, ama orası şu anda yok: önce diskini bağlayın."
 }

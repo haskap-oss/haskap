@@ -3098,7 +3098,7 @@
  "Your own build of jcode": "ה-build שלך של jcode",
  "Stored secret {name}": "סוד שמור {name}",
  "stored in its page": "נשמר בדף שלו",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "זה הגיע לתיקייה שגרסה קודמת התחילה איתה את הדף של DuckDB, אחרי שהדברים שלכם הועתקו משם: נעשה שוב שימוש בגרסה קודמת, או שהרצה יצרה אותו. הוא לא בשימוש, ודבר לא הועתק ממנו. הוא נמצא ב-{folder}. אפשר לשכוח אותו אם לא חסר לכם דבר.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "זה היה בתיקייה שגרסה קודמת התחילה איתה את הדף של DuckDB: נעשה שוב שימוש בגרסה קודמת, הרצה יצרה אותו, או שלא היה אפשר להעתיק את כולו בהתחלה. הוא לא בשימוש. הוא נמצא ב-{folder}: חפשו שם מחברות שחסרות לכם לפני ששוכחים אותו.",
  "What an earlier version left ({number})": "מה שגרסה קודמת השאירה ({number})",
  "stored by its server for {project}": "נשמר על ידי השרת שלו עבור {project}",
  "stored by its server in runs without a project": "נשמר על ידי השרת שלו בהרצות ללא פרויקט",
@@ -3233,5 +3233,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "קודם צריך להתחבר אל {servers} בדפדפן: ללחוץ על \"חיבור\" כאן או בהגדרה של {name}, ואז להתחיל שוב",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} בפרויקט שלך מבקש את סוכן הקוד {called}, שאין ל-Haskap מתאם עבורו.",
  "Install {name} first: {agent} in your project works with it.": "יש להתקין קודם את {name}: ‏{agent} בפרויקט שלך עובד איתו.",
- "Agents of your project with a coding agent of their own: {agents}.": "סוכנים בפרויקט שלך עם סוכן קוד משלהם: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "סוכנים בפרויקט שלך עם סוכן קוד משלהם: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "מה ש-{name} שומר נמצא ב-{folder}, שאינה זמינה עכשיו: חברו קודם את הדיסק שלה."
 }

@@ -3092,7 +3092,7 @@
  "Your own build of jcode": "你自己构建的 jcode",
  "Stored secret {name}": "已存储的密钥 {name}",
  "stored in its page": "在其页面中存储",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "在你的内容从早期版本启动 DuckDB 页面所用的文件夹中复制出来之后，这些内容才进入该文件夹：可能是再次使用了早期版本，或是某次运行创建的。它未被使用，也没有从中复制任何内容。它位于 {folder}。如果没有缺少任何内容，请将其忘记。",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "这些内容原本在早期版本启动 DuckDB 页面所用的文件夹中：可能是再次使用了早期版本，是某次运行创建的，或是最初未能全部复制。它未被使用。它位于 {folder}：忘记之前，请先在那里查找你缺少的笔记本。",
  "What an earlier version left ({number})": "早期版本留下的内容 ({number})",
  "stored by its server for {project}": "由其服务器为 {project} 存储",
  "stored by its server in runs without a project": "由其服务器在无项目的运行中存储",
@@ -3227,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "请先在浏览器中登录 {servers}：在这里或 {name} 的配置中点按“连接”，然后重新开始",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "你项目中的 {agent} 要求使用编程代理 {called}，而 Haskap 没有对应的适配器。",
  "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
- "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。"
+ "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} 保存的内容位于 {folder}，但它现在不存在：请先连接它所在的磁盘。"
 }

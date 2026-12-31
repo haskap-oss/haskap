@@ -18,7 +18,8 @@
 #     plain files (_take): notebooks, the certificate, the plain settings of the start file
 #     (plain_settings). Whatever stands there again later (a run made it, or an earlier version was
 #     used again) is moved too, and nothing copied. Nothing in it is ever obeyed; the person sees and
-#     forgets it in Settings.
+#     forgets it in Settings. From another disk, where the person moved the home, it is copied, and
+#     deleted there only once all of it is here; else it stays there, and no run sees it.
 # Used by: adapters/duckdb_adapter/runner.py (and so adapters/motherduck_adapter/runner.py),
 #   tests/entries/test_duckdb_page_home.py.
 
@@ -158,6 +159,71 @@ def _write(k: Kept, rel: str, doc: dict) -> None:
     anchored.put_bytes(k.apart, rel, (json.dumps(doc, indent=1) + "\n").encode(), mode=0o600)
 
 
+# Something of a folder that could not be copied: ``rel``, its place, and ``why``.
+class NotWhole(OSError):
+    def __init__(self, rel: str, why: OSError | str) -> None:
+        super().__init__(rel, why)
+        self.rel, self.why = rel, why if isinstance(why, str) else why.strerror or type(why).__name__
+
+
+# Returns: All there is at ``rel`` of ``root`` and below it, however deep, no link followed, a folder before what
+#   is in it: {its place in ``root``: (its kind, then a file's size and time, or a link's text)}.
+# Errors: NotWhole when any of it cannot be listed.
+def _all(root: Path, rel: str) -> dict[str, tuple]:
+    def what(d: int, name: str) -> tuple:
+        st = anchored.lstat_at(d, name)
+        kind = stat.S_IFMT(st.st_mode)
+        if stat.S_ISLNK(kind):
+            return kind, os.readlink(name, dir_fd=d) if os.readlink in os.supports_dir_fd else ""
+        return (kind, st.st_size, st.st_mtime_ns) if stat.S_ISREG(kind) else (kind,)
+
+    found: dict[str, tuple] = {}
+    todo = [rel]
+    while todo:
+        at = todo.pop()
+        try:
+            if not found:
+                with anchored.parent_of(root, at) as (d, name):
+                    found[at] = what(d, name)
+                if not stat.S_ISDIR(found[at][0]):
+                    break
+            with anchored.parent_of(root, f"{at}/x") as (d, _):
+                below = {f"{at}/{n}": what(d, n) for n in sorted(anchored.names_at(d))}
+        except OSError as exc:
+            raise NotWhole(at, exc) from exc
+        found.update(below)
+        todo += [p for p, w in below.items() if stat.S_ISDIR(w[0])]
+    return found
+
+
+# Copies what is at ``rel`` of ``root``, whatever it is, with all in it, to the same place in ``to``, each thing as
+#   itself. Errors: NotWhole unless every single thing in it is there afterwards, and none changed meanwhile.
+def _copy_all(root: Path, rel: str, to: Path) -> None:
+    there = _all(root, rel)
+    for at, (kind, *held) in there.items():
+        try:
+            if stat.S_ISREG(kind):
+                anchored.put_file(root, at, to, at)
+            elif stat.S_ISDIR(kind):
+                anchored.folder(to, at)
+            else:
+                with anchored.own_way(to, at) as (d, name):
+                    if stat.S_ISLNK(kind):
+                        anchored.symlink_at(d, name, held[0])
+                    elif stat.S_ISFIFO(kind):           # (It and a socket hold nothing.)
+                        os.mkfifo(name, 0o600, dir_fd=d)
+                    else:
+                        os.mknod(name, kind | 0o600, dir_fd=d)
+        except OSError as exc:
+            raise NotWhole(at, exc) from exc
+    now, came = _all(root, rel), _all(to, rel)
+    for at in {**there, **now}:
+        if there.get(at) != now.get(at):
+            raise NotWhole(at, "it changed meanwhile")
+        if came.get(at, ())[:2] != there[at][:2]:
+            raise NotWhole(at, "its copy is not whole")
+
+
 # Returns: The files below folder ``rel`` of ``root``, by their names there: plain files alone, no link
 #   followed, ``deep`` folders down; a folder that is not there has none.
 def _files(root: Path, rel: str, deep: int = 20) -> Iterator[str]:
@@ -200,7 +266,8 @@ def _open_still(root: Path) -> bool:
 
     for rel in _files(root, NOTEBOOKS):
         if rel.endswith(".db"):
-            with contextlib.suppress(FileNotFoundError), anchored.opened(root, rel) as fh:
+            # (One that nobody may read, no page has open.)
+            with contextlib.suppress(OSError), anchored.opened(root, rel) as fh:
                 try:
                     fcntl.lockf(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 except OSError:
@@ -211,7 +278,7 @@ def _open_still(root: Path) -> bool:
 # Moves what stands in the entry's home for the page out of every run's reach, and the first time copies
 #   what is wanted from it, before a run of this version starts. ``needed``: the run is the page or
 #   the server, which cannot do without.
-# Returns: (what the run says of it, what of the home the run must not see).
+# Returns: (what the run says of it, the folders in the home the run must not see).
 # Errors: ValueError when a page of an earlier version is open and this run needs what it has.
 def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
     said: list[str] = []
@@ -220,12 +287,29 @@ def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
     with _locked(k):
         state = _state(k)
         if os.path.lexists(old):
-            moved = not _open_still(old) and _move(k, old, state)
+            unseen = (old,) if old.is_dir() and not old.is_symlink() else ()
+            try:
+                moved = not _open_still(old) and _move(k, old, state)
+            except NotWhole as exc:
+                said.append(f"what an earlier version left for DuckDB's page stays in {_said(str(old.resolve()), 300)}, "
+                            f"and no run sees it: {_said(exc.rel, 200)} could not be copied from that disk "
+                            f"({_said(exc.why, 100)})")
+                if "take" not in state:
+                    # (What is wanted of it comes along all the same, as far as it can be read; with no room for
+                    # it here, the page does not begin new notebooks meanwhile.)
+                    try:
+                        _take(k, old)
+                        _write(k, STATE, {**state, "take": ""})
+                    except OSError as full:
+                        if needed and full.errno in (errno.ENOSPC, errno.EDQUOT):
+                            raise
+                anchored.folder(k.apart, f"{PAGE}/{OWN}")
+                return said + (_waiting(k) if needed else []), unseen
             if not moved and needed:
                 raise ValueError("the page an earlier version of Haskap opened is still open: stop it "
                                  "first, so that its notebooks can come along")
             if not moved:
-                return said, (old,)
+                return said, unseen
             said.append("what runs of an earlier version could have left for DuckDB's page is put aside: "
                         "Settings > Memory shows it")
         if "take" not in state:
@@ -233,33 +317,42 @@ def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
             _write(k, STATE, state)
         if state["take"]:
             try:
-                _take(k, k.apart / BEFORE / state["take"] / OLD)
+                whole = _take(k, k.apart / BEFORE / state["take"] / OLD)
             except OSError:
                 if needed:
                     raise
             else:
-                _write(k, STATE, {**state, "take": "", "copied": state["take"]})
+                _write(k, STATE, {**state, "take": "", "copied": state["take"] if whole else ""})
         anchored.folder(k.apart, f"{PAGE}/{OWN}")
-    if needed and (n := len(_stored(k.apart, WAITING))):
-        said.append(f"{n} secret{'s' * (n > 1)} stored before this version of Haskap wait"
-                    f"{'s' * (n == 1)} for your yes: Settings > Memory")
-    return said, ()
+    return said + (_waiting(k) if needed else []), ()
+
+
+# Returns: The line that says how many secrets wait for the person's yes, if any does.
+def _waiting(k: Kept) -> list[str]:
+    n = len(_stored(k.apart, WAITING))
+    line = (f"{n} secret{'s' * (n > 1)} stored before this version of Haskap wait"
+            f"{'s' * (n == 1)} for your yes: Settings > Memory")
+    return [line] if n else []
 
 
 def _state(k: Kept) -> dict:
     return {"last": 0, "copied": "", **_json(k.apart / STATE)}
 
 
-# Moves ``old`` to the next number in BEFORE, in one step (from another disk, where the person moved the home, its
-#   plain files are copied, then it is deleted). Returns: Whether it could be.
+# Moves ``old`` to the next number in BEFORE, in one step (from another disk, where the person moved the home, it
+#   is copied, then deleted there). Returns: Whether it could be.
+# Errors: NotWhole when any of it could not be copied from another disk: all of it is where it was then.
 def _move(k: Kept, old: Path, state: dict) -> bool:
-    n = state["last"] + 1
+    was, n = state["last"], state["last"] + 1
     while os.path.lexists(k.apart / BEFORE / str(n) / OLD):
         n += 1
     state["last"] = n
     if "take" in state:
         _write(k, STATE, state)
     to = anchored.folder(k.apart, f"{BEFORE}/{n}")
+    # (A folder whose mode is shut can be neither moved nor read.)
+    with contextlib.suppress(OSError):
+        anchored.own_mode(k.home.resolve(), OLD)
     try:
         os.rename(old, to / OLD)
     except (PermissionError, FileNotFoundError) as exc:
@@ -269,37 +362,56 @@ def _move(k: Kept, old: Path, state: dict) -> bool:
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
+        home, copying = k.home.resolve(), k.apart / COPYING
         with contextlib.suppress(FileNotFoundError):
-            anchored.delete_tree(k.apart / COPYING)
-        made, home = anchored.folder(k.apart, f"{COPYING}/{OLD}"), k.home.resolve()
-        if not old.is_symlink():
-            anchored.own_mode(home, OLD)
-            with anchored.parent_of(home, f"{OLD}/x"):      # (Nothing is deleted that could not be read.)
-                pass
-        for rel in _files(home, OLD):
-            with contextlib.suppress(FileNotFoundError, PermissionError, anchored.UnsafePath):
-                anchored.put_file(home, rel, made.parent, rel)
-        os.rename(made, to / OLD)
-        made.parent.rmdir()
-        old.unlink() if old.is_symlink() else anchored.delete_tree(old)
+            anchored.delete_tree(copying)
+        anchored.folder(k.apart, COPYING)
+        try:
+            _copy_all(home, OLD, copying)
+        except OSError as why:
+            anchored.delete_tree(copying)
+            to.rmdir()
+            state["last"] = was
+            if "take" in state:
+                _write(k, STATE, state)
+            raise why if isinstance(why, NotWhole) else NotWhole(OLD, why) from why
+        os.rename(copying / OLD, to / OLD)
+        copying.rmdir()
+        if hasattr(os, "sync"):
+            os.sync()                 # (The copy is on its disk before the only other one goes.)
+        if stat.S_ISDIR(old.lstat().st_mode):
+            anchored.delete_tree(home / OLD)
+        else:
+            old.unlink()
     return True
 
 
 # Copies what is wanted from ``old``, where a run of an earlier version may still be writing, to the
 #   page's home, and moves its stored secrets to WAITING. What the page has already stays.
-def _take(k: Kept, old: Path) -> None:
+# Returns: Whether all its notebooks came along.
+def _take(k: Kept, old: Path) -> bool:
     if old.is_symlink() or not old.is_dir():
-        return
-    page = anchored.folder(k.apart, PAGE)
-    if not any(_files(page, NOTEBOOKS)):
+        return True
+    page, whole = anchored.folder(k.apart, PAGE), True
+    try:
+        anchored.names_in(old, NOTEBOOKS)
+    except OSError:
+        whole = False
+    if anchored.names_in(page, NOTEBOOKS):
+        whole = not any(_files(old, NOTEBOOKS))
+    else:
         # (All of them or none: a copy cut short, as by a full disk, is made anew the next time.)
         if (k.apart / COPYING).is_dir():
             file_lock.rmtree(k.apart / COPYING)
         made = anchored.folder(k.apart, COPYING)
         for rel in _files(old, NOTEBOOKS):
-            with contextlib.suppress(FileNotFoundError, PermissionError, anchored.UnsafePath):
+            try:
                 anchored.put_file(old, rel, made, rel)
                 (made / rel).chmod(0o600)
+            except (PermissionError, anchored.UnsafePath):
+                whole = False
+            except FileNotFoundError:
+                pass
         if (made / NOTEBOOKS).is_dir():
             file_lock.rmtree(anchored.folder(page, NOTEBOOKS))
             os.rename(made / NOTEBOOKS, page / NOTEBOOKS)
@@ -316,6 +428,7 @@ def _take(k: Kept, old: Path) -> None:
     for name, data in _stored(old, SECRETS).items():
         anchored.put_bytes(k.apart, f"{WAITING}/{name}", data, mode=0o600)
         anchored.unlink(old, f"{SECRETS}/{name}")
+    return whole
 
 
 # ---- Its server

@@ -3098,7 +3098,7 @@
  "Your own build of jcode": "Votre propre version compilée de jcode",
  "Stored secret {name}": "Secret enregistré {name}",
  "stored in its page": "enregistré dans sa page",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Ceci est arrivé dans le dossier avec lequel une version précédente démarrait la page de DuckDB, après la copie de vos affaires : une version précédente a été réutilisée, ou une exécution l’a créé. Ce n’est pas utilisé et rien n’en a été copié. C’est dans {folder}. Oubliez-le si rien ne vous manque.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Ceci se trouvait dans le dossier avec lequel une version précédente démarrait la page de DuckDB : une version précédente a été réutilisée, une exécution l’a créé, ou tout n’a pas pu être copié au départ. Ce n’est pas utilisé. C’est dans {folder} : cherchez-y les notebooks qui vous manquent avant de l’oublier.",
  "What an earlier version left ({number})": "Ce qu’une version précédente a laissé ({number})",
  "stored by its server for {project}": "enregistré par son serveur pour {project}",
  "stored by its server in runs without a project": "enregistré par son serveur dans des exécutions sans projet",
@@ -3233,5 +3233,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Connectez-vous d’abord à {servers} dans votre navigateur : appuyez sur Connecter ici ou dans la Configuration de {name}, puis relancez ceci",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} dans votre projet demande l'agent de code {called}, pour lequel Haskap n'a pas d'adaptateur.",
  "Install {name} first: {agent} in your project works with it.": "Installez d'abord {name} : {agent} dans votre projet travaille avec.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Ce que {name} conserve est dans {folder}, qui n’est pas là en ce moment : branchez d’abord son disque."
 }

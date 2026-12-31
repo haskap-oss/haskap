@@ -5794,5 +5794,6 @@
  "{name} copy": "עותק של {name}",
  "How steps run": "איך השלבים רצים",
  "How a step is going": "איך שלב מתקדם",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע.",
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "זה נשמר ב-{folder}, לשם העברתם אותו: כל מה שבתיקייה הזו יימחק."
 }

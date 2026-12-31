@@ -3422,7 +3422,7 @@
  "Your own build of jcode": "Ваша собственная сборка jcode",
  "Stored secret {name}": "Сохранённый секрет {name}",
  "stored in its page": "сохранён на его странице",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Это попало в папку, с которой прежняя версия запускала страницу DuckDB, уже после того, как ваши данные были оттуда скопированы: прежнюю версию использовали снова или это создал запуск. Оно не используется, и ничего из него не скопировано. Оно находится в {folder}. Забудьте его, если ничего не пропало.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Это находилось в папке, с которой прежняя версия запускала страницу DuckDB: прежнюю версию использовали снова, это создал запуск или сначала удалось скопировать не всё. Оно не используется. Оно находится в {folder}: прежде чем забыть его, поищите там недостающие блокноты.",
  "What an earlier version left ({number})": "Что оставила прежняя версия ({number})",
  "stored by its server for {project}": "сохранён его сервером для {project}",
  "stored by its server in runs without a project": "сохранён его сервером в запусках без проекта",
@@ -3557,5 +3557,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Сначала войдите в {servers} в браузере: нажмите «Подключить» здесь или в настройке {name}, затем запустите это снова",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} в вашем проекте требует агента для кода {called}, для которого у Haskap нет адаптера.",
  "Install {name} first: {agent} in your project works with it.": "Сначала установите {name}: с ним работает {agent} в вашем проекте.",
- "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "То, что хранит {name}, находится в {folder}, а этой папки сейчас нет: сначала подключите её диск."
 }

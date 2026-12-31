@@ -45,6 +45,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
@@ -83,7 +84,8 @@ def _installed(entry) -> bool:
         return False
 
 
-# Returns: The home's path when the entry keeps one and it exists, else None (nothing is made).
+# Returns: The home's path when the entry keeps one and it exists, or something of it does beside it (an earlier
+#   version deleted its home alone, or the disk the person moved it to is not there now), else None. Nothing is made.
 def home_path(entry) -> Path | None:
     if not entry.manifest.sandbox.home:
         return None
@@ -91,10 +93,7 @@ def home_path(entry) -> Path | None:
     from harness.entries import homes
 
     p = paths.data_dir() / homes.FOLDER / entry.id
-    if not p.is_dir() and _beside(entry) is not None:
-        # (An earlier version deleted its home alone.)
-        return homes.home(entry.id)
-    return p if p.is_dir() else None
+    return p if p.is_dir() or _beside(entry) is not None else None
 
 
 # Returns: What Haskap put beside that home for entry ``entry`` (harness.entries.homes.programs), None for nothing.
@@ -228,7 +227,7 @@ def setup_of(entry) -> dict | None:
     # (Its accounts' words in the person's language: accounts.shown; what they are stays.)
     return {"accounts": accounts.shown(accounts.uses(m)),
             "services": services, "home": bool(m.sandbox.home),
-            "has_data": bool((home is not None and any(home.iterdir())) or _beside(entry)),
+            "has_data": bool((home is not None and home.is_dir() and any(home.iterdir())) or _beside(entry)),
             **got,
             **({"licence": licence} if licence else {}),
             **({"cache": entry_cache.view(entry)} if m.cache is not None else {}),
@@ -400,15 +399,18 @@ def _plain_items(entry, home: Path) -> list[dict]:
 #   "items": [{"id" (what Open and Forget name; "" for one that cannot be opened), "name"
 #   (readable), "detail", "size", "changed", "needs_idle" (Forget only while none of its runs
 #   is running), "use" (the words of the button that says yes to one that waits for it, else
-#   absent)}]}]} in KINDS order, a kind with nothing left out. An adapter's runner may give
-#   the items itself (home_items(home)), with home_item_text(home, id) and home_forget(home,
-#   id); without them, its listing's files.
+#   absent)}]}], "moved" (the folder the person moved its home to, else absent)}, the groups in
+#   KINDS order, a kind with nothing left out. An adapter's runner may give the items itself
+#   (home_items(home)), with home_item_text(home, id) and home_forget(home, id); without them,
+#   its listing's files.
 def kept(entry) -> dict:
     home = home_path(entry)
     out = {"id": entry.id, "name": entry.manifest.name, "size": 0, "changed": 0.0,
            "summary": "", "groups": []}
     if home is None:
         return out
+    if home.is_symlink():
+        out["moved"] = os.path.realpath(home)      # (Also of a link that leads to itself.)
     items = None
     try:
         fn = getattr(_adapter_module(entry), "home_items", None)
@@ -418,7 +420,7 @@ def kept(entry) -> dict:
     if items is None:
         items = _plain_items(entry, home)
     # (With what Haskap put beside it: harness.entries.homes.programs.)
-    sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None]
+    sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None and p.is_dir()] or [(0, 0.0)]
     out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
@@ -592,12 +594,23 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    # (The home first: what is beside it says which of the home's things may be trusted.)
-    beside = _beside(entry)
-    for kept_in in (home, beside):
-        if kept_in is not None:
-            # (A home the person moved, with a link in its place, is emptied: the link is theirs.)
-            anchored.delete_tree(kept_in.resolve(), keep=kept_in.is_symlink())
+    from harness.entries import homes
+
+    beside = homes.programs(home)
+    if home.is_symlink() and not home.is_dir():
+        raise SetupRefused("What {name} keeps is in {folder}, which is not there now: connect its disk first.",
+                           name=entry.manifest.name, folder=os.path.realpath(home))
+    # (Wherever it is cut off: first what waits to be put in the home, or it would bring back what was deleted; then
+    # the home; then what is beside it, which says which of the home's things may be trusted.)
+    if not beside.is_symlink():
+        anchored.remove(beside, homes.READY)
+    if home.is_dir():
+        # (One the person moved, with a link in its place, is emptied: the link is theirs.)
+        anchored.delete_tree(home.resolve(), keep=home.is_symlink())
+    if beside.is_symlink():
+        beside.unlink()       # (Haskap makes no link there: what it leads to is the person's.)
+    elif beside.is_dir():
+        anchored.delete_tree(beside)
     return True
 
 

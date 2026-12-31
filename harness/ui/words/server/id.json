@@ -3092,7 +3092,7 @@
  "Your own build of jcode": "Build jcode Anda sendiri",
  "Stored secret {name}": "Rahasia tersimpan {name}",
  "stored in its page": "disimpan di halamannya",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Ini masuk ke folder yang dipakai versi sebelumnya untuk memulai halaman DuckDB, setelah barang-barang Anda disalin dari sana: versi sebelumnya dipakai lagi, atau sebuah eksekusi membuatnya. Ini tidak dipakai, dan tidak ada yang disalin darinya. Letaknya di {folder}. Lupakan jika tidak ada yang kurang.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Ini berada di folder yang dipakai versi sebelumnya untuk memulai halaman DuckDB: versi sebelumnya dipakai lagi, sebuah eksekusi membuatnya, atau pada awalnya tidak semuanya bisa disalin. Ini tidak dipakai. Letaknya di {folder}: cari notebook yang hilang di sana sebelum melupakannya.",
  "What an earlier version left ({number})": "Yang ditinggalkan versi sebelumnya ({number})",
  "stored by its server for {project}": "disimpan oleh servernya untuk {project}",
  "stored by its server in runs without a project": "disimpan oleh servernya di eksekusi tanpa proyek",
@@ -3227,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Masuk dulu ke {servers} di browser Anda: tekan Hubungkan di sini atau di Penyiapan {name}, lalu mulai lagi",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} di proyek Anda meminta agen koding {called}, yang adaptornya tidak dimiliki Haskap.",
  "Install {name} first: {agent} in your project works with it.": "Instal {name} dulu: {agent} di proyek Anda bekerja dengannya.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agen proyek Anda yang punya agen koding sendiri: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agen proyek Anda yang punya agen koding sendiri: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Yang disimpan {name} ada di {folder}, yang sekarang tidak tersedia: hubungkan dulu disknya."
 }

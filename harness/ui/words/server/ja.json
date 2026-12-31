@@ -3092,7 +3092,7 @@
  "Your own build of jcode": "あなた独自の jcode ビルド",
  "Stored secret {name}": "保存されたシークレット {name}",
  "stored in its page": "ページで保存",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "これは、以前のバージョンが DuckDB のページの起動に使っていたフォルダーに、あなたのものをコピーした後で入ったものです。以前のバージョンが再び使われたか、実行が作成しました。使われておらず、ここからは何もコピーされていません。場所は {folder} です。足りないものがなければ、忘れさせてください。",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "これは、以前のバージョンが DuckDB のページの起動に使っていたフォルダーにあったものです。以前のバージョンが再び使われたか、実行が作成したか、最初にすべてをコピーできませんでした。使われていません。場所は {folder} です。忘れさせる前に、足りないノートブックがないかそこを確認してください。",
  "What an earlier version left ({number})": "以前のバージョンが残したもの ({number})",
  "stored by its server for {project}": "サーバーが {project} 用に保存",
  "stored by its server in runs without a project": "プロジェクトなしの実行でサーバーが保存",
@@ -3227,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "先にブラウザで {servers} にサインインしてください。ここか {name} のセットアップで「接続」を押してから、もう一度開始してください",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "プロジェクトの {agent} はコーディングエージェント {called} を求めていますが、Haskap にはそのアダプターがありません。",
  "Install {name} first: {agent} in your project works with it.": "先に {name} をインストールしてください。プロジェクトの {agent} がそれを使います。",
- "Agents of your project with a coding agent of their own: {agents}.": "独自のコーディングエージェントを持つプロジェクトのエージェント: {agents}。"
+ "Agents of your project with a coding agent of their own: {agents}.": "独自のコーディングエージェントを持つプロジェクトのエージェント: {agents}。",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} が保持しているものは {folder} にありますが、今は見つかりません。先にそのディスクを接続してください。"
 }

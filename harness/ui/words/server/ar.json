@@ -3104,7 +3104,7 @@
  "Your own build of jcode": "نسختك الخاصة المبنية من jcode",
  "Stored secret {name}": "سر مخزَّن {name}",
  "stored in its page": "مخزَّن في صفحته",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "وصل هذا إلى المجلد الذي كان إصدار سابق يبدأ به صفحة DuckDB بعد نسخ أشيائك منه: استُخدم إصدار سابق من جديد، أو أنشأته عملية تشغيل. لا يُستخدم، ولم يُنسخ منه شيء. مكانه {folder}. انسَه إذا كان لا ينقصك شيء.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "كان هذا في المجلد الذي كان إصدار سابق يبدأ به صفحة DuckDB: استُخدم إصدار سابق من جديد، أو أنشأته عملية تشغيل، أو تعذّر نسخه كله في البداية. لا يُستخدم. مكانه {folder}: ابحث هناك عن الدفاتر التي تنقصك قبل أن تنساه.",
  "What an earlier version left ({number})": "ما تركه إصدار سابق ({number})",
  "stored by its server for {project}": "خزَّنه خادمه لأجل {project}",
  "stored by its server in runs without a project": "خزَّنه خادمه في عمليات تشغيل بلا مشروع",
@@ -3239,5 +3239,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "سجّل الدخول أولًا إلى {servers} في متصفحك: اضغط على «اتصال» هنا أو في إعداد {name}، ثم ابدأ هذا من جديد",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} في مشروعك يطلب وكيل البرمجة {called}، وليس لدى Haskap محوّل له.",
  "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
- "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "ما يحتفظ به {name} موجود في {folder}، وهو غير متاح الآن: صِل قرصه أولًا."
 }

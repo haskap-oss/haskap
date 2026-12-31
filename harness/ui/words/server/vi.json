@@ -3092,7 +3092,7 @@
  "Your own build of jcode": "Bản build jcode của riêng bạn",
  "Stored secret {name}": "Bí mật đã lưu {name}",
  "stored in its page": "được lưu trong trang của nó",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Thứ này vào thư mục mà phiên bản trước dùng để khởi động trang của DuckDB sau khi đồ của bạn đã được sao chép từ đó: phiên bản trước đã được dùng lại, hoặc một lượt chạy đã tạo ra nó. Nó không được dùng và không có gì được sao chép từ nó. Nó nằm ở {folder}. Hãy quên nó nếu bạn không thấy thiếu gì.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Thứ này nằm trong thư mục mà phiên bản trước dùng để khởi động trang của DuckDB: phiên bản trước đã được dùng lại, một lượt chạy đã tạo ra nó, hoặc lúc đầu không sao chép được hết. Nó không được dùng. Nó nằm ở {folder}: hãy tìm ở đó các sổ ghi chép bạn thấy thiếu trước khi quên nó.",
  "What an earlier version left ({number})": "Những gì phiên bản trước để lại ({number})",
  "stored by its server for {project}": "được máy chủ của nó lưu cho {project}",
  "stored by its server in runs without a project": "được máy chủ của nó lưu trong các lượt chạy không có dự án",
@@ -3227,5 +3227,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Trước tiên hãy đăng nhập vào {servers} trong trình duyệt: bấm Kết nối ở đây hoặc trong Thiết lập của {name}, rồi bắt đầu lại",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} trong dự án của bạn yêu cầu tác nhân lập trình {called}, mà Haskap không có bộ điều hợp cho nó.",
  "Install {name} first: {agent} in your project works with it.": "Hãy cài {name} trước: {agent} trong dự án của bạn làm việc với nó.",
- "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Những gì {name} lưu giữ nằm ở {folder}, hiện không có ở đó: hãy kết nối ổ đĩa của nó trước."
 }

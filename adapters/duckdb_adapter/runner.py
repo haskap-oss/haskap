@@ -387,7 +387,7 @@ class _Runner:
             folder = folder.parent
         opened, _kept, how = database(ctx.entry, text, folder)
         kept = page_home.kept(ctx.entry.id)
-        news, _ = page_home.settle(kept, True)
+        news, unseen = page_home.settle(kept, True)
         env = self.environment(ctx)
         if len(env.get("QUACK_SERVE_TOKEN", "")) < 4:
             raise ValueError("connect “Your DuckDB, for your other computers (quack)” in "
@@ -432,7 +432,7 @@ class _Runner:
                  str(folder), *run])
         ro = [folder] if not folder.is_relative_to(ctx.workspace) else []
         plan = scanner.plan(ctx, argv, {**env, **odbc_env}, ro=ro, chdir=work)
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home)),
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home), hidden=unseen),
                          [*news, "DuckDB opens your database"])
 
     # The secrets its server's SQL stored are kept for the project's next ones.
@@ -468,12 +468,12 @@ class _Runner:
         # Its own folder for its notebooks (~/.duckdb/extension_data/ui, which it makes only
         # below an existing ~/.duckdb), kept across runs and given to its page alone (page_home.py).
         kept = page_home.kept(ctx.entry.id)
-        news, _ = page_home.settle(kept, True)
+        news, unseen = page_home.settle(kept, True)
         environment = self.environment(ctx, HOME=str(kept.page))
         plan = scanner.plan(ctx, argv, environment, ro=ro, chdir=work)
         import dataclasses
 
-        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home, kept.page)),
+        return said.plan(dataclasses.replace(plan, rw=(*plan.rw, kept.home, kept.page), hidden=unseen),
                          [*news, "DuckDB's page opens"])
 
     def prepare(self, ctx):
@@ -664,9 +664,9 @@ def home_item_text(home: Path, item: str) -> str:
                    "more. Your notebooks, certificate and plain settings were copied from it, and its stored "
                    "secrets wait in this list. Forget it once you miss nothing.") \
             if page_home.copied(_kept(home), x) else \
-            tr("This came to the folder an earlier version started DuckDB's page with, after your things were "
-               "copied from there: an earlier version was used again, or a run made it. It is not used, and "
-               "nothing was copied from it. It is in {folder}. Forget it if you miss nothing.", folder=root / rel)
+            tr("This stood in the folder an earlier version started DuckDB's page with: an earlier version was "
+               "used again, a run made it, or not all of it could be copied at first. It is not used. It is in "
+               "{folder}: look there for notebooks you miss before you forget it.", folder=root / rel)
         return "\n\n".join(["# " + _named(x), about,
             "\n".join(f"- `{f.replace('`', '?')}`" for f in files[:200])
             + (f"\n- \u2026 {len(files) - 200}" if len(files) > 200 else "")])

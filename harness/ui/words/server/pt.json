@@ -3098,7 +3098,7 @@
  "Your own build of jcode": "Sua própria compilação do jcode",
  "Stored secret {name}": "Segredo armazenado {name}",
  "stored in its page": "armazenado na página dele",
- "This came to the folder an earlier version started DuckDB's page with, after your things were copied from there: an earlier version was used again, or a run made it. It is not used, and nothing was copied from it. It is in {folder}. Forget it if you miss nothing.": "Isto chegou à pasta com que uma versão anterior iniciava a página do DuckDB depois que suas coisas foram copiadas de lá: uma versão anterior foi usada de novo ou uma execução criou isto. Não é usado, e nada foi copiado daqui. Está em {folder}. Esqueça-o se não sentir falta de nada.",
+ "This stood in the folder an earlier version started DuckDB's page with: an earlier version was used again, a run made it, or not all of it could be copied at first. It is not used. It is in {folder}: look there for notebooks you miss before you forget it.": "Isto estava na pasta com que uma versão anterior iniciava a página do DuckDB: uma versão anterior foi usada de novo, uma execução criou isto ou nem tudo pôde ser copiado no começo. Não é usado. Está em {folder}: procure lá os notebooks que faltam antes de esquecê-lo.",
  "What an earlier version left ({number})": "O que uma versão anterior deixou ({number})",
  "stored by its server for {project}": "armazenado pelo servidor dele para {project}",
  "stored by its server in runs without a project": "armazenado pelo servidor dele em execuções sem projeto",
@@ -3233,5 +3233,6 @@
  "Sign in to {servers} first, in your browser: press Connect here or in the Setup of {name}, then start this again": "Primeiro entre em {servers} no seu navegador: pressione Conectar aqui ou na Configuração de {name} e inicie isto de novo",
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} no seu projeto pede o agente de programação {called}, para o qual o Haskap não tem adaptador.",
  "Install {name} first: {agent} in your project works with it.": "Instale primeiro {name}: {agent} no seu projeto trabalha com ele.",
- "Agents of your project with a coding agent of their own: {agents}.": "Agentes do seu projeto com um agente de programação próprio: {agents}."
+ "Agents of your project with a coding agent of their own: {agents}.": "Agentes do seu projeto com um agente de programação próprio: {agents}.",
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "O que {name} guarda está em {folder}, que não está disponível agora: conecte primeiro o disco."
 }

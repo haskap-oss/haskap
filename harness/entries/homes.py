@@ -31,6 +31,9 @@ PROGRAMS = ".programs"
 # In the folder beside a home (programs): what of it a run may be given; and the entries whose runs may be
 # given any of it, as their runner says (Hermes Agent's: adapters/hermes_agent_adapter/added.py).
 OPEN = "open"
+# There too: what is finished and waits to be put in the home, by the next run when Haskap was stopped before it
+# could (Hermes Agent's history: adapters/hermes_agent_adapter/sessions.py).
+READY = "history.ready"
 WHOLE = frozenset({"hermes-agent"})
 
 
