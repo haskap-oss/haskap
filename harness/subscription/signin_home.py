@@ -16,8 +16,11 @@
 #   (claude_signin.terminal_command), where Claude Code runs in no sandbox. Nothing but that
 #   sign-in writes there: no run and no Claude Code of Haskap's. What it stored is taken over
 #   (taken) before Claude Code next starts.
-# * ASIDE: what a run may have left when all of this was one folder (arranged). Kept for the
-#   person and read by nothing.
+# * EARLIER: the one folder of all this in earlier versions. One of those that still runs gives it to
+#   its runs to write in, and a sign-in command copied then names it, so it is kept without anything
+#   that could start something (swept); a sign-in made there is taken over, and nothing else of it.
+# * ASIDE: what a run may have left when all of this was one folder (arranged), and what came to
+#   EARLIER since. Kept for the person and read by nothing.
 
 from __future__ import annotations
 
@@ -32,7 +35,8 @@ from pathlib import Path
 
 from harness.runtime import anchored, file_lock
 
-TERMINAL, OWN, STORED, ASIDE = "config", "haskap-config", "signin", "put-aside"
+TERMINAL, OWN, STORED, ASIDE = "terminal", "haskap-config", "signin", "put-aside"
+EARLIER = "config"
 CREDENTIALS, STATE = ".credentials.json", ".claude.json"
 LOCK = "folders.lock"
 # What stays of a configuration folder that runs could write: sessions and what goes with them, which
@@ -55,10 +59,10 @@ MARK_WAIT = 3.0
 MOST = 1 << 20
 
 
-# Parts the folders of ``home``, once: an earlier version kept everything in TERMINAL, which runs on the
+# Parts the folders of ``home``, once: an earlier version kept everything in EARLIER, which runs on the
 #   plan could write. What cannot start anything of it goes to a new OWN, file by file, its sign-in to
 #   STORED, and the rest to ASIDE with the folder itself: a run of the earlier version that still goes
-#   on has that one, and none of the new ones. TERMINAL is made anew.
+#   on has that one, and none of the new ones. EARLIER is made anew.
 # Errors: OSError when a folder cannot be made or moved.
 def arranged(home: Path) -> None:
     if (home / OWN).is_dir() or not home.is_dir():
@@ -66,10 +70,10 @@ def arranged(home: Path) -> None:
     with _locked(home):
         if (home / OWN).is_dir():
             return
-        part, old = home / (OWN + ".part"), home / (TERMINAL + ".part")
+        part, old = home / (OWN + ".part"), home / (EARLIER + ".part")
         # (Stopped half way, an earlier start left one of the two or both.)
-        if (home / TERMINAL).is_dir() and not old.is_dir() and not part.is_dir():
-            os.replace(home / TERMINAL, old)
+        if (home / EARLIER).is_dir() and not old.is_dir() and not part.is_dir():
+            os.replace(home / EARLIER, old)
         file_lock.mkdir_private(part, exist_ok=True)
         if old.is_dir():
             root = old.resolve()
@@ -84,8 +88,8 @@ def arranged(home: Path) -> None:
                         _files(fd, root, name, part)
             finally:
                 os.close(fd)
-            _aside(home, old.name, home / ASIDE, TERMINAL)
-        for d in (home / TERMINAL, home / STORED):
+            _aside(home, old.name, home / ASIDE, EARLIER)
+        for d in (home / EARLIER, home / TERMINAL, home / STORED):
             file_lock.mkdir_private(d, exist_ok=True)
         os.replace(part, home / OWN)
 
@@ -144,16 +148,24 @@ def taken(home: Path, mark: str) -> str:
         return f"Haskap's folder for Claude Code could not be set up ({exc.strerror or exc})"
     terminal, at = home / TERMINAL, home / STORED
     writable(home)
+    whose = _account(_json(terminal, STATE))
     with contextlib.suppress(OSError):
-        if whose := _account(_json(terminal, STATE)):
+        if whose:
             _put(home / OWN, STATE, {**_json(home / OWN, STATE), **whose})
             anchored.unlink(terminal, STATE)
-    new = _kind(terminal, CREDENTIALS) == stat.S_IFREG
+    swept(home)
+    # (That of a command copied earlier first: the one of the folder no run ever had stays.)
+    new = [d for d in (home / EARLIER, terminal) if _kind(d, CREDENTIALS) == stat.S_IFREG
+           and (d == terminal or isinstance(_json(d, CREDENTIALS).get("claudeAiOauth"), dict))]
     if not new and not _changed(at)[0]:
         return ""
     try:
-        with _marked(home, mark, force=new):
-            _stored(home, terminal)
+        with _marked(home, mark, force=bool(new)):
+            for d in new:
+                _stored(home, d)
+            if new == [home / EARLIER]:
+                # (Only a run may have said whose it is: at least not that of the one before it.)
+                _put(home / OWN, STATE, {k: v for k, v in _json(home / OWN, STATE).items() if k != "oauthAccount"})
             changed, clean, dropped = _changed(at)
             if not changed:
                 return ""
@@ -166,10 +178,26 @@ def taken(home: Path, mark: str) -> str:
             else:
                 away(home / STORED, CREDENTIALS, home / ASIDE)
     except OSError as exc:
-        if _kind(terminal, CREDENTIALS) == stat.S_IFREG:
+        if any(_kind(d, CREDENTIALS) == stat.S_IFREG for d in new):
             return ("your new Claude sign-in from the terminal could not be put in place of the earlier "
                     f"one ({exc.strerror or exc})")
     return ""
+
+
+# Puts what came to EARLIER aside, the newest of each name, but a sign-in (taken) and the sessions of an
+#   earlier version that still runs, which start nothing.
+def swept(home: Path) -> None:
+    folder = home / EARLIER
+    if _kind(home, EARLIER) != stat.S_IFDIR:
+        return
+    with contextlib.suppress(OSError):
+        for name in os.listdir(folder):
+            if KEPT.fullmatch(name) or name == CREDENTIALS and _kind(folder, name) == stat.S_IFREG:
+                continue
+            with contextlib.suppress(OSError):
+                anchored.remove(home / ASIDE / "config-since", name)
+            with contextlib.suppress(OSError):
+                _aside(folder, name, home / ASIDE / "config-since")
 
 
 # Lets Haskap write in STORED again when a run took that right from it.
@@ -185,8 +213,6 @@ def away(folder: Path, name: str, aside: Path) -> None:
     try:
         anchored.remove(folder, name)
     except OSError:
-        if _kind(folder, name) == stat.S_IFDIR:
-            os.chmod(folder / name, 0o700)
         _aside(folder, name, aside)
 
 
@@ -267,7 +293,10 @@ def _stored(home: Path, source: Path) -> None:
 # Moves ``name`` of folder ``root`` to folder ``to``, as ``called`` (its own name), beside what has that
 #   name there.
 def _aside(root: Path, name: str, to: Path, called: str = "") -> None:
-    file_lock.mkdir_private(to, exist_ok=True)
+    file_lock.mkdir_private(to, parents=True, exist_ok=True)
+    if _kind(root, name) == stat.S_IFDIR and os.name != "nt":
+        # (Only a folder one may write in can be moved.)
+        os.chmod(root / name, 0o700)
     called = called or name
     out, n = to / called, 1
     while os.path.lexists(out):

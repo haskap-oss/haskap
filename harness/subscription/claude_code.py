@@ -201,9 +201,9 @@ def terminal_dir() -> Path:
         return config_dir()
     file_lock.mkdir_private(home(), parents=True, exist_ok=True)
     signin_home.arranged(home())
-    path = home() / signin_home.TERMINAL
-    file_lock.mkdir_private(path, exist_ok=True)
-    return path
+    for name in (signin_home.EARLIER, signin_home.TERMINAL):
+        file_lock.mkdir_private(home() / name, exist_ok=True)
+    return home() / signin_home.TERMINAL
 
 
 # The directory a session runs in when it has no placeholder: kept empty, so Claude
@@ -398,7 +398,7 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
     mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
     if renews(profile) and sys.platform.startswith("linux"):
         # (The person's sign-in in their terminal is no session's to write in.)
-        mounts.append(jail.tmpfs(terminal_dir()))
+        mounts += [jail.tmpfs(d) for d in (terminal_dir(), home() / signin_home.EARLIER) if d.is_dir()]
     mounts += [jail.rw(sock) for sock in sockets]
     s = _way_out(profile, net)
     if profile.confined_network and s is None:
