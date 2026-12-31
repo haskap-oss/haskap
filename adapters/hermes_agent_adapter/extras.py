@@ -522,9 +522,16 @@ def _locked(layer: Path):
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+# (A pipe a run left under that name is not waited for, and no link is followed.)
 def _read(path: Path) -> list:
+    import stat
+
     try:
-        got = json.loads(path.read_text(encoding="utf-8"))
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, encoding="utf-8") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return []
+            got = json.loads(fh.read())
     except (OSError, ValueError):
         return []
     return got if isinstance(got, list) else []

@@ -146,6 +146,7 @@ from pathlib import Path
 import yaml
 
 from adapters._shared import grant_env, jail_path, model_env, skills, terminal
+from adapters._shared.injail import plain_file
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored
@@ -1030,7 +1031,7 @@ def schedules(home: Path) -> list[dict]:
 #   record, facts.json in its store), each with its version and sha256.
 def packages(home: Path) -> list[dict]:
     try:
-        data = json.loads((home / PACKAGES / "facts.json").read_text(encoding="utf-8"))
+        data = json.loads(plain_file.read_text(home / PACKAGES / "facts.json", within=home))
     except (OSError, ValueError):
         return []
     rows = data.get("packages") if isinstance(data, dict) and "packages" in data else data
