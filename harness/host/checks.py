@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -128,15 +129,50 @@ def make_candidate(run, visit: int) -> dict:
             "folder": str(folder)}
 
 
-# Returns: [[path, why]] of what changed in the run's working copy and is not in its checked change, whose files are
-#   ``files``. A change that git was told to pass by in the copy costs only itself, but is said.
-# Errors: As own_view.look's.
-def _left_out(run, files: tuple[str, ...]) -> list[list[str]]:
+# Returns: What is kept in deliverables.LEFT_OUT for checked change ``cand`` of files ``files``: {"left": [[path, why]] of
+#   what changed in the run's working copy and is not in it, or stands otherwise there than in it, "copied": own_view.Look's}.
+#   The commit is made of the copy's own index, which is the agents': what git was told there costs the change only what
+#   it is about, but is said.
+# Errors: As own_view.look's; GitError.
+def _left_out(run, cand: dict, files: tuple[str, ...]) -> dict:
     from harness.host import own_view, run_key_files
 
     look = own_view.look(run.host_dir, run.workspace, run.base, repo=run.repo or "",
                          hidden=(run_key_files.ENV,) if run.run_keys else ())
-    return [*([p, own_view.NOT_TAKEN] for p in look.changed if p not in files), *map(list, look.left)]
+    taken, there = set(files), set(look.changed)
+    held = _blobs(Path(cand["frozen"]), cand["base"], cand["commit"])
+    return {"left": [*([p, own_view.NOT_TAKEN] for p in look.changed if p not in taken),
+                     *([p, own_view.OTHERWISE] for p in files
+                       if p not in there or not _holds(run.workspace, p, held.get(p, ""))),
+                     *map(list, look.left)], "copied": look.copied}
+
+
+# Returns: {path: the name of its content after ("" for none)} of what differs between commits ``base`` and ``sha`` of
+#   ``frozen``. Errors: GitError.
+def _blobs(frozen: Path, base: str, sha: str) -> dict[str, str]:
+    from harness.runtime import host_git
+
+    row = iter(host_git.out(frozen, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--end-of-options",
+                            base, sha).split("\0"))
+    return {path: about.split()[3].strip("0") and about.split()[3] for about, path in zip(row, row, strict=False)}
+
+
+# Returns: Whether file ``path`` of working copy ``ws`` holds what git names ``blob`` ("": whether there is none). (One
+#   whose lines end as Windows ends them holds the same; so does a folder: its files are another repository's.)
+def _holds(ws: Path, path: str, blob: str) -> bool:
+    from harness.runtime import anchored
+
+    place = Path(ws) / path
+    try:
+        if place.is_dir() and not place.is_symlink():
+            return True
+        data = os.fsencode(os.readlink(place)) if place.is_symlink() else anchored.read_bytes(ws, path)
+    except (OSError, ValueError):
+        return False
+    if data is None or not blob:
+        return data is None and not blob
+    named = hashlib.sha1 if len(blob) == 40 else hashlib.sha256
+    return blob in (named(b"blob %d\0" % len(d) + d).hexdigest() for d in (data, data.replace(b"\r\n", b"\n")))
 
 
 # Makes candidate ``cand``, checked by an older Haskap that signed its commits itself, again as the
@@ -401,7 +437,7 @@ def run_checks(run, node, visit: int, results: dict,
     diff = git_ops.diff_between(frozen, cand["base"], cand["commit"])
     (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8", newline="")
     with contextlib.suppress(OSError, git_ops.GitError, subprocess.SubprocessError):
-        run_files.write_json(Path(cand["folder"]) / deliverables.LEFT_OUT, _left_out(run, diff.files))
+        run_files.write_json(Path(cand["folder"]) / deliverables.LEFT_OUT, _left_out(run, cand, diff.files))
     command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)

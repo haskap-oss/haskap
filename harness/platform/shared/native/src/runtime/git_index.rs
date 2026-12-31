@@ -268,15 +268,19 @@ mod linux {
 }
 
 // Has git read every file of working copy ``work`` again that index ``place`` does not hold exactly as it is, by the
-//   nanosecond, or that changed in the second the index was written or later.
+//   nanosecond, or that changed at ``since`` (in nanoseconds since 1970) or later.
 // Returns: Whether the index can be used so; false for one this cannot read or write.
-fn distrust(place: &Path, work: &Path) -> bool {
+fn distrust(place: &Path, work: &Path, since: i64) -> bool {
     let Some((about, mut data)) = read(place, 0) else {
         return false;
     };
     let any = rewrite(&mut data, |path, held| {
         let now = symlink_metadata(work.join(path)).ok()?;
-        let as_it_was = beside(&now, held) == *held && now.ctime() < about.mtime();
+        let changed = now
+            .ctime()
+            .checked_mul(1_000_000_000)
+            .and_then(|s| s.checked_add(now.ctime_nsec()));
+        let as_it_was = beside(&now, held) == *held && changed.is_some_and(|at| at < since);
         // (No file has these: git compares its content.)
         (!as_it_was && held[..4] != [0; 4]).then(|| {
             let mut none = [0; 10];
@@ -285,6 +289,20 @@ fn distrust(place: &Path, work: &Path) -> bool {
         })
     });
     any.is_some_and(|any| !any || put(place, &about, &data))
+}
+
+// Returns: The paths index ``place`` holds as another project's folder (a submodule); none where it cannot be read.
+fn inner(place: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some((_, mut data)) = read(place, 0) {
+        rewrite(&mut data, |path, held| {
+            if held[MODE] & 0o170_000 == 0o160_000 {
+                out.push(path.to_path_buf());
+            }
+            None
+        });
+    }
+    out
 }
 
 #[pymodule(name = "git_index")]
@@ -303,8 +321,13 @@ pub mod part {
     }
 
     #[pyfunction]
-    fn distrust(py: Python<'_>, index: PathBuf, work: PathBuf) -> bool {
-        py.detach(|| super::distrust(&index, &work))
+    fn distrust(py: Python<'_>, index: PathBuf, work: PathBuf, since: i64) -> bool {
+        py.detach(|| super::distrust(&index, &work, since))
+    }
+
+    #[pyfunction]
+    fn inner(py: Python<'_>, index: PathBuf) -> Vec<PathBuf> {
+        py.detach(|| super::inner(&index))
     }
 }
 

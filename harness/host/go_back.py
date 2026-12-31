@@ -606,6 +606,10 @@ class _Copy:
             if (ws / run_key_files.ENV).is_file():
                 base[run_key_files.ENV] = run_files._sha256(ws / run_key_files.ENV)
                 run_files.write_json(self.host / run_files.BASELINE, base)
+        if ws:
+            from harness.host import own_view
+
+            own_view.begin(self.host, ws, back.host)
         run_files.write_json(self.host / "ledger.json", back.spent())
         self._checkpoints(settings, plan)
         kept, again = back.steps()

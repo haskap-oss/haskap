@@ -5778,5 +5778,7 @@
  "Left out, as a Git repository of its own inside the copy: {names}": "已排除（副本中独立的 Git 仓库）：{names}",
  "Changed too, but not shown here: {names}": "也已更改，但此处未显示：{names}",
  "Changed in the run’s copy, but not part of this change: {names}": "在运行的副本中已更改，但不属于此更改：{names}",
- "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短或是一个普通单词。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。"
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短或是一个普通单词。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。",
+ "Part of this change, but not as the run’s copy has it now: {names}": "属于此更改，但与运行副本中现在的内容不同：{names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "你的项目中已不再有此次运行开始时的提交。Haskap 与运行自身副本中的提交进行了比较，而该副本可被其智能体更改。"
 }

@@ -6863,5 +6863,7 @@
  "Left out, as a Git repository of its own inside the copy: {names}": "Исключено, так как это отдельный репозиторий Git внутри копии: {names}",
  "Changed too, but not shown here: {names}": "Тоже изменено, но здесь не показано: {names}",
  "Changed in the run’s copy, but not part of this change: {names}": "Изменено в копии запуска, но не входит в это изменение: {names}",
- "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Это значение короткое или обычное слово. Haskap скрывает значение ключа во всём, что даёт агентам и рецензентам, поэтому такой же текст в вашем коде и результатах тоже скрыт от них. Более длинное случайное значение этого избежит."
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Это значение короткое или обычное слово. Haskap скрывает значение ключа во всём, что даёт агентам и рецензентам, поэтому такой же текст в вашем коде и результатах тоже скрыт от них. Более длинное случайное значение этого избежит.",
+ "Part of this change, but not as the run’s copy has it now: {names}": "Часть этого изменения, но не в том виде, в каком сейчас в копии запуска: {names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "В вашем проекте больше нет коммита, с которого начался этот запуск. Haskap сравнил с коммитом из собственной копии запуска, которую могут менять его агенты."
 }
