@@ -5774,5 +5774,9 @@
  "{name} copy": "Bản sao của {name}",
  "How steps run": "Các bước chạy thế nào",
  "How a step is going": "Tình trạng của một bước",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ý nghĩa của từng màu trong đồ thị. Ô của một bước và các đường dẫn đến nó có cùng màu."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ý nghĩa của từng màu trong đồ thị. Ô của một bước và các đường dẫn đến nó có cùng màu.",
+ "Left out, as the project’s .gitignore says: {names}": "Đã bỏ qua, theo .gitignore của dự án: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Đã bỏ qua, vì là một kho Git riêng bên trong bản sao: {names}",
+ "Changed too, but not shown here: {names}": "Cũng đã thay đổi, nhưng không hiển thị ở đây: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Đã thay đổi trong bản sao của lượt chạy, nhưng không thuộc thay đổi này: {names}"
 }

@@ -6859,5 +6859,9 @@
  "{name} copy": "{name} — копия",
  "How steps run": "Как идут шаги",
  "How a step is going": "Что с шагом",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета.",
+ "Left out, as the project’s .gitignore says: {names}": "Исключено, как указано в .gitignore проекта: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Исключено, так как это отдельный репозиторий Git внутри копии: {names}",
+ "Changed too, but not shown here: {names}": "Тоже изменено, но здесь не показано: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Изменено в копии запуска, но не входит в это изменение: {names}"
 }

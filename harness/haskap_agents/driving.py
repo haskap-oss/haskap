@@ -47,6 +47,9 @@ from harness.host import workflow as hw
 
 _log = logging.getLogger(__name__)
 
+# Why a changed file is not in the change (harness.host.own_view), for the model that drives the run.
+_LEFT_OUT = {"ignored": "the project's .gitignore leaves it out", "own_repository": "a Git repository of its own",
+             "unread": "not read", "not_taken": "changed in the copy, but not in the checked change"}
 CHANGES = 5
 REDOES = 3
 LOOK_SECONDS = 420.0
@@ -253,10 +256,18 @@ def digest(folder: Path, ask: dict) -> str:
         c = {"files": deliverables.parse_patch(ask["patch"])} if ask.get("patch") is not None \
             else deliverables.change_of(folder, now=True)
         files = [f for f in c["files"] if not f.get("binary")]
+        # (Said by name: what is not shown must not look as if it were not there.)
+        unseen = [f"  {f['path']}" for f in c["files"] if f.get("binary")] + [
+            f"  {x['path']} ({_LEFT_OUT.get(x['why'], x['why'])})" for x in c.get("left_out") or ()]
+        if unseen:
+            out.append("Changed too, but not shown here:\n" + "\n".join(unseen[:40])
+                       + (f"\n  and {len(unseen) - 40 + (c.get('left_more') or 0)} more" if len(unseen) > 40 else ""))
         if files:
             out.append(("What this route changed so far:\n" if route else
                         "The change to the project so far:\n") + "\n".join(
-                f"  {f['path']} +{f['added']} -{f['removed']}" for f in files[:40]))
+                f"  {f['path']} +{f['added']} -{f['removed']}" for f in files[:40])
+                + (f"\n  and {len(files) - 40} more files" if len(files) > 40 else "")
+                + ("\n  (and more than Haskap reads of a change)" if c.get("truncated") else ""))
             # (A line: [kind, its number before, its number now, its text].)
             lines = [f"{f['path']}\n" + "\n".join(
                 {"add": "+", "del": "-"}.get(x[0], " ") + str(x[3])[:LINE_CHARS]

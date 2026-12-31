@@ -49,6 +49,9 @@ SAFE_CONFIG = (
     "-c", "diff.external=", "-c", "credential.helper=", "-c", "core.sshCommand=ssh",
     "-c", "diff.submodule=short", "-c", "status.submoduleSummary=false",
     "-c", "protocol.file.allow=always",
+    # A file is taken for unchanged only when all the system says of it is as it was: an agent's own settings could
+    # have git pass by one as long as before with its old time put back.
+    "-c", "core.trustctime=true", "-c", "core.checkStat=default", "-c", "core.ignoreStat=false",
 )
 
 # Flags for every diff whose text is read, hashed or shown.
@@ -509,17 +512,18 @@ def _with_reason(got: subprocess.CompletedProcess, repo, may, persons: bool) -> 
     return got
 
 
-# Runs several git commands that only read (nothing is writable) in one repository an agent can write, one after another
-# in a single confined process on Linux: what confines a command costs far more than such a command itself.
-# Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together; readable as
-#   run_confined's.
+# Runs several git commands in one repository an agent can write, one after another in a single confined process on
+# Linux: what confines a command costs far more than such a command itself.
+# Inputs: each of ``commands`` is what run_confined takes as args; ``timeout`` is for all of them together; readable and
+#   writable (nothing, unless named) as run_confined's.
 # Returns: Each command's CompletedProcess as run_confined gives one, in order; stderr is of all of them together. The
 #   first that fails is the last that ran: what follows it has its exit code and no output.
 # Errors: As run_confined.
 def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int = 600,
-                      readable: Sequence[Path | str] = ()) -> list[subprocess.CompletedProcess]:
+                      readable: Sequence[Path | str] = (),
+                      writable: Sequence[Path | str] = ()) -> list[subprocess.CompletedProcess]:
     if sys.platform != "linux":
-        return [run_confined(repo, *c, timeout=timeout, readable=readable) for c in commands]
+        return [run_confined(repo, *c, timeout=timeout, readable=readable, writable=writable) for c in commands]
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
@@ -530,9 +534,9 @@ def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int =
     said = "printf '\\0%s %d\\0' " + shlex.quote(mark[1:])
     script = "".join(f"{shlex.join([git, '-C', str(repo), *SAFE_CONFIG, *c])}; code=$?; "
                      f"{said} $code; [ $code = 0 ] || exit $code\n" for c in commands)
-    argv = confine.command(["/bin/sh", "-c", script], [], parent=os.getpid(), hidden=kept_out,
-                           readable=may, ways_down=True)
-    proc = _with_reason(_run_past_pipes(argv, repo, may, timeout=timeout, text=True, encoding="utf-8",
+    argv = confine.command(["/bin/sh", "-c", script], [str(p) for p in writable], parent=os.getpid(),
+                           hidden=kept_out, readable=may, ways_down=True)
+    proc = _with_reason(_run_past_pipes(argv, repo, [*may, *writable], timeout=timeout, text=True, encoding="utf-8",
                                         errors="replace"), repo, may, False)
     out, rest = [], proc.stdout
     for _ in commands:

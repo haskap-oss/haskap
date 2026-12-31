@@ -5795,5 +5795,9 @@
  "{name} copy": "עותק של {name}",
  "How steps run": "איך השלבים רצים",
  "How a step is going": "איך שלב מתקדם",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע.",
+ "Left out, as the project’s .gitignore says: {names}": "הושמט, כפי שקובע קובץ ה‑.gitignore של הפרויקט: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "הושמט, כי זהו מאגר Git נפרד בתוך העותק: {names}",
+ "Changed too, but not shown here: {names}": "השתנה גם כן, אבל לא מוצג כאן: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "השתנה בעותק של ההרצה, אבל אינו חלק מהשינוי הזה: {names}"
 }

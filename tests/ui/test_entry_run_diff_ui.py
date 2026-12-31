@@ -64,6 +64,7 @@ def _code_run(root: Path) -> Path:
         "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}), encoding="utf-8")
     folder = d / "host" / "candidates" / "abc123def456"
     (folder / "change.patch").write_text(_patch(), encoding="utf-8")
+    (folder / "left_out.json").write_text(json.dumps([["hidden.py", "not_taken"], ["dist/", "ignored"]]), encoding="utf-8")
     (d / "host" / "candidate.json").write_text(json.dumps({"id": "abc123def456",
                                                            "folder": str(folder)}), encoding="utf-8")
     (d / "host" / "changes.json").write_text(json.dumps({"added": ["docs/long.md"],
@@ -97,7 +98,7 @@ POP = """const w = document.querySelector('[data-part=entry-run-deliverable-popu
     firstLines: [...files[0].querySelectorAll('[data-part=entry-run-diff-lines] > div')].map(x => [...x.children].map(c => c.textContent)),
     longRows: files[1].querySelectorAll('[data-part=entry-run-diff-lines] > div').length,
     more: (files[1].querySelector('.er-diff-more') || {}).innerText || '',
-    binary: files[3].innerText,
+    binary: files[3].innerText, body: body.innerText,
     add: bg(row('add')), del: bg(row('del')), ctx: bg(row('ctx')),
     addSign: getComputedStyle(row('add').querySelector('.s')).color,
     centred: Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 4 && Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 4,
@@ -142,6 +143,8 @@ def test_a_code_change_opens_as_its_diff(journey, tmp_path):
                 assert got["head"] == ["Code change", "Close"], got["head"]
                 assert "4 files" in got["summary"] and "+422" in got["summary"] and "−2" in got["summary"]
                 assert "as Haskap checked it" in got["summary"], got["summary"]
+                # (What changed in the copy and is not in it is named, not passed over.)
+                assert "not part of this change: hidden.py" in got["body"] and ".gitignore says: dist/" in got["body"]
                 assert got["paths"] == ["app.py", "docs/long.md", "old.txt", "logo.png"]
                 assert got["files"][0] == "app.py Changed +2 −1" and "New file" in got["files"][1]
                 assert "Deleted" in got["files"][2] and "binary" in got["binary"].lower()

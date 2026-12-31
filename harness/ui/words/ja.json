@@ -5774,5 +5774,9 @@
  "{name} copy": "{name} のコピー",
  "How steps run": "ステップの進み方",
  "How a step is going": "ステップの状態",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "グラフの各色の意味です。ステップの枠と、そこへ向かう線は同じ色になります。"
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "グラフの各色の意味です。ステップの枠と、そこへ向かう線は同じ色になります。",
+ "Left out, as the project’s .gitignore says: {names}": "プロジェクトの .gitignore に従って除外: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "コピー内の独立した Git リポジトリのため除外: {names}",
+ "Changed too, but not shown here: {names}": "これも変更されましたが、ここには表示されません: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "実行のコピーで変更されましたが、この変更には含まれません: {names}"
 }

@@ -754,9 +754,11 @@ def _run(args) -> int:
                   int(getattr(args, "max_web", 0) or 0),
                   search=not getattr(args, "no_search", False)) as p:
         if base:
+            from harness.host import own_view
             from harness.runtime import git_ops
 
             git_ops.settle_index(workspace)
+            own_view.begin(host_dir, workspace)
         status = _host(run_dir, settings, wf, p, audit).start()
     _print(status)
     return 0 if status.get("outcome", "completed") == "completed" else 1

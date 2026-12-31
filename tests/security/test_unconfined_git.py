@@ -46,6 +46,7 @@ ALLOWED = {
     "harness/host/commits.py::_planned": FROZEN,
     "harness/host/commits.py::one": FROZEN,
     "harness/host/commits.py::sign": FROZEN,
+    "harness/host/own_view.py::_make": NEW + "; no program a working copy names runs with it as its repository",
     "harness/host/publish.py::_not_publishable": FROZEN,
     "harness/host/publish.py::_run_key_in": FROZEN,
     "harness/host/publish.py::commit_store": NEW,

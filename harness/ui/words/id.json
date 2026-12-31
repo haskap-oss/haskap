@@ -5774,5 +5774,9 @@
  "{name} copy": "Salinan {name}",
  "How steps run": "Cara langkah berjalan",
  "How a step is going": "Keadaan suatu langkah",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama.",
+ "Left out, as the project’s .gitignore says: {names}": "Dikecualikan, sesuai .gitignore proyek: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Dikecualikan, karena merupakan repositori Git tersendiri di dalam salinan: {names}",
+ "Changed too, but not shown here: {names}": "Juga berubah, tetapi tidak ditampilkan di sini: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Berubah di salinan eksekusi, tetapi bukan bagian dari perubahan ini: {names}"
 }

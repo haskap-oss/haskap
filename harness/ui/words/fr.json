@@ -5789,5 +5789,9 @@
  "{name} copy": "Copie de {name}",
  "How steps run": "Comment les étapes s’exécutent",
  "How a step is going": "Où en est une étape",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ce que signifie chaque couleur dans un graphe. Le cadre d’une étape et les lignes qui y mènent ont la même."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ce que signifie chaque couleur dans un graphe. Le cadre d’une étape et les lignes qui y mènent ont la même.",
+ "Left out, as the project’s .gitignore says: {names}": "Exclu, comme l’indique le .gitignore du projet : {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Exclu, car c’est un dépôt Git à part dans la copie : {names}",
+ "Changed too, but not shown here: {names}": "Modifié aussi, mais non affiché ici : {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Modifié dans la copie de l’exécution, mais ne fait pas partie de cette modification : {names}"
 }

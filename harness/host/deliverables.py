@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
+import stat
 from pathlib import Path
 
 from harness.platform import native
@@ -273,6 +275,8 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
 # The most of a patch that is read, the most files and the most lines of one file it shows.
 MAX_PATCH_BYTES = 4_000_000
 MAX_FILES = 300
+# What a checked change left out, in its candidate's folder (harness.host.checks): [[path, why]].
+LEFT_OUT = "left_out.json"
 MAX_FILE_LINES = 6000
 # The most of a new file not yet in the working copy's history that is shown.
 MAX_NEW_FILE_BYTES = 400_000
@@ -307,47 +311,60 @@ def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
     return data[:limit].decode("utf-8", errors="replace"), len(data) > limit
 
 
-# Returns: The run's working copy ``ws`` against commit ``base`` as a git patch: what git says
-#   changed in its tracked files, then each new file not in its history, as git shows one.
-#   git runs confined there (host_git.run_confined_each, nothing writable): the copy is the
-#   agents'. Errors: ValueError when git cannot read it.
-def _working_patch(ws: Path, base: str) -> str:
-    from harness.runtime import host_git
+# Returns: (the run's working copy ``ws`` against its base as a git patch: what changed in the files the base has, then each
+#   new file, as git shows one; [(path, why)] of what is left out of it), as harness.host.own_view sees them: the copy
+#   is the agents', and so is its .git. ``settings``: the run's (run.json).
+# Errors: GitError when git cannot read it.
+def _working_patch(ws: Path, settings: dict) -> tuple[str, list[tuple[str, str]]]:
+    from harness.host import own_view, run_key_files
 
-    proc, listed = host_git.run_confined_each(
-        ws, ("--no-optional-locks", "diff", *host_git.DIFF_FLAGS, "--end-of-options", base, "--"),
-        ("--no-optional-locks", "ls-files", "--others", "--exclude-standard", "-z"), timeout=120)
-    if proc.returncode != 0:
-        raise ValueError("git could not read the run's working copy")
-    parts = [proc.stdout[:MAX_PATCH_BYTES]]
-    if listed.returncode != 0:
-        raise ValueError("git could not list the run's working copy")
+    look = own_view.look(ws.parent, ws, str(settings["base"]), repo=str(settings.get("repo") or ""),
+                         hidden=(run_key_files.ENV,) if settings.get("run_keys") else ())
+    parts, left = [look.patch[:MAX_PATCH_BYTES]], list(look.left)
     size = len(parts[0])
-    for rel in [x for x in listed.stdout.split("\0") if x][:MAX_FILES]:
-        got = _read_inside(ws, ws / rel, MAX_NEW_FILE_BYTES)
-        if got is None:
-            continue
-        text, cut = got
-        if "\0" in text:
-            body = f"diff --git a/{rel} b/{rel}\nnew file mode 100644\nBinary files /dev/null and b/{rel} differ\n"
-        else:
-            lines = text.splitlines()
-            body = (f"diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n"
-                    f"+++ b/{rel}\n@@ -0,0 +1,{len(lines)} @@\n"
-                    + "".join("+" + x + "\n" for x in lines)
-                    + ("\\ Shown in part: the file is longer\n" if cut else ""))
-        size += len(body)
-        if size > MAX_PATCH_BYTES:
+    for k, rel in enumerate(look.new):
+        body = _new_file(ws, rel)
+        size += len(body or "")
+        if k >= MAX_FILES or size > MAX_PATCH_BYTES:
+            left += [(p, own_view.UNREAD) for p in look.new[k:]]
             break
-        parts.append(body)
-    return "".join(parts)
+        if body is None:
+            left.append((rel, own_view.UNREAD))
+        else:
+            parts.append(body)
+    return "".join(parts), left
+
+
+# Returns: New file ``rel`` of ``ws`` as git shows one (a link as what it names); None for one that cannot be read.
+def _new_file(ws: Path, rel: str) -> str | None:
+    head, tail = f"diff --git a/{rel} b/{rel}\nnew file mode ", f"--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,"
+    try:
+        mode = os.lstat(ws / rel).st_mode
+        if stat.S_ISLNK(mode):
+            to = os.readlink(ws / rel).splitlines() or [""]
+            return (f"{head}120000\n{tail}{len(to)} @@\n" + "".join(f"+{x}\n" for x in to)
+                    + "\\ No newline at end of file\n")
+    except OSError:
+        return None
+    head += "100755\n" if mode & stat.S_IXUSR else "100644\n"
+    got = _read_inside(ws, ws / rel, MAX_NEW_FILE_BYTES)
+    if got is None:
+        return None
+    text, cut = got
+    if "\0" in text:
+        return f"{head}Binary files /dev/null and b/{rel} differ\n"
+    lines = text.splitlines()
+    return (f"{head}{tail}{len(lines)} @@\n" + "".join("+" + x + "\n" for x in lines)
+            + ("\\ Shown in part: the file is longer\n" if cut else ""))
 
 
 # Returns: GET /api/entry-runs/<id>/change of run folder ``run_dir``: its code change as a diff,
 #   read from what the run recorded: {"source" ("candidate": the patch of the change Haskap's
 #   checks took, host/candidates/<id>/change.patch; "working_copy": host/workspace against the
 #   run's base; "" for none), "source_words", "files" (parse_patch), "added", "removed",
-#   "truncated" (the patch was longer than MAX_PATCH_BYTES), "why" (when there is none)}.
+#   "truncated" (the patch was longer than MAX_PATCH_BYTES), "why" (when there is none), "left_out" [{"path", "why"}]:
+#   what changed in the copy and is not in it (harness.host.own_view's reasons), at most MAX_FILES, "left_more" how many
+#   others there are}.
 #   ``now``: the working copy as it is, never the change as the checks last took it (steps may
 #   have run since).
 def change_of(run_dir: Path, *, now: bool = False) -> dict:
@@ -355,26 +372,28 @@ def change_of(run_dir: Path, *, now: bool = False) -> dict:
 
     run_dir = Path(run_dir)
     host = run_dir / run_files.HOST_DIR
-    patch, source, truncated = "", "", False
+    patch, source, truncated, left = "", "", False, []
     cand = None if now else run_files.read_json(host / "candidate.json")
     folder = Path(str(cand.get("folder") or "")) if isinstance(cand, dict) else None
     if folder is not None and str(folder):
         got = _read_inside(run_dir, folder / "change.patch", MAX_PATCH_BYTES)
         if got is not None:
             (patch, truncated), source = got, "candidate"
+            said = run_files.read_json(folder / LEFT_OUT) if _read_inside(run_dir, folder / LEFT_OUT, 1) else None
+            left = [tuple(x) for x in said if len(x) == 2] if isinstance(said, list) else []
     why = ""
     if not source:
         settings = run_files.read_json(host / "run.json") or {}
         ws, base = host / "workspace", str(settings.get("base") or "")
         if ws.is_dir() and not ws.is_symlink() and base:
             try:
-                patch, source = _working_patch(ws, base), "working_copy"
+                (patch, left), source = _working_patch(ws, settings), "working_copy"
                 truncated = len(patch) >= MAX_PATCH_BYTES
             except Exception:  # noqa: BLE001 - confinement refused, git missing, a timeout
                 why = "The run's working copy could not be read."
         else:
             why = "The run kept no copy of the project to show its change from."
-    return _change(patch, source, truncated, why)
+    return _change(patch, source, truncated, why, left)
 
 
 # Returns: The change kept as patch file ``path`` in run folder ``run_dir``, as change_of gives one; None when
@@ -385,9 +404,12 @@ def patch_change(run_dir: Path, path: Path) -> dict | None:
 
 
 # Returns: change_of's answer for ``patch``.
-def _change(patch: str, source: str, truncated: bool, why: str) -> dict:
+def _change(patch: str, source: str, truncated: bool, why: str, left=()) -> dict:
     files = parse_patch(patch) if source else []
+    # (More files than are shown is a change longer than it: a line of a file never begins so.)
+    truncated = truncated or f"\n{patch}".count("\ndiff --git ") > MAX_FILES
     return {"source": source, "source_words": SOURCE_WORDS.get(source, ""), "files": files,
             "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files),
             "truncated": truncated, "why": why if not source else
-            ("" if files else "It changed no file.")}
+            ("" if files else "It changed no file."),
+            "left_out": [{"path": p, "why": w} for p, w in left[:MAX_FILES]], "left_more": len(left[MAX_FILES:])}

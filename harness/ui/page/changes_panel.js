@@ -48,7 +48,7 @@ function chChanges(box, on){
   const own = chAll.has('own:' + on.cid) ? mine : mine.slice(0, Math.max(CH_FILES, mine.findIndex(a => a.id === on.pick) + 1)), folds = a => a.diff.status !== 'removed';
   for (const f of list) wsIsOpen(fkey(f), files.length <= ER_DIFF_OPEN);
   for (const a of own) if (folds(a)) wsIsOpen('a:' + a.id, mine.length <= ER_DIFF_OPEN);
-  const sig = JSON.stringify([run && run.rid, !!dv, rv && rv.state, files.map(f => [f.path, f.added, f.removed, who(f)]), change && [change.why, change.source], mine.map(a => a.id), on.pick, all, own.length, q,
+  const sig = JSON.stringify([run && run.rid, !!dv, rv && rv.state, files.map(f => [f.path, f.added, f.removed, who(f)]), change && [change.why, change.source, change.left_out], mine.map(a => a.id), on.pick, all, own.length, q,
     list.map(f => wsFolds.get(fkey(f))), own.map(a => wsFolds.get('a:' + a.id))]);
   // (The lines can change while their number stays: the change is another object once it is read again.)
   if (box.chSig === sig && box.chOf === change) return;
@@ -65,6 +65,7 @@ function chChanges(box, on){
     if (one) { const p = el('p', 'ws-facts', one); p.dataset.part = 'diff-by'; sec.append(p); }
     sec.append(!dv ? uiAreaLoader() : el('p', 'ws-facts', files.length ? T('In the run’s own copy. Your repository changes only after you approve.')
       : ['running', 'starting', 'waiting', 'paused'].includes(rv.state) ? T('No code changed yet.') : T('The run changed no code.')));
+    for (const p of erLeftOut(change)) sec.append(el('p', 'ws-facts', p));
     if (files.length > CH_FIND) { const i = el('input'); i.type = 'search'; i.placeholder = T('Search {n} files', {n: files.length}); i.setAttribute('aria-label', i.placeholder); i.dataset.part = 'changes-search'; i.dataset.key = 'find'; i.value = box.chQ || '';
       i.oninput = () => { box.chQ = i.value; const at = i.selectionStart; again(); const n = box.querySelector('[data-part=changes-search]'); n.focus({preventScroll: true}); n.setSelectionRange(at, at); }; sec.append(i); }
     const ul = el('div', 'er-diff-list'); sec.append(ul);

@@ -5774,5 +5774,9 @@
  "{name} copy": "{name} 복사본",
  "How steps run": "단계가 실행되는 방식",
  "How a step is going": "단계의 상태",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다.",
+ "Left out, as the project’s .gitignore says: {names}": "프로젝트의 .gitignore에 따라 제외됨: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "사본 안의 별도 Git 저장소이므로 제외됨: {names}",
+ "Changed too, but not shown here: {names}": "이것도 변경되었지만 여기에는 표시되지 않음: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "실행의 사본에서 변경되었지만 이 변경에는 포함되지 않음: {names}"
 }

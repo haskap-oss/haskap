@@ -5795,5 +5795,9 @@
  "{name} copy": "نسخة من {name}",
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
+ "Left out, as the project’s .gitignore says: {names}": "مستبعد، كما يحدد ملف ‎.gitignore الخاص بالمشروع: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "مستبعد، لأنه مستودع Git مستقل داخل النسخة: {names}",
+ "Changed too, but not shown here: {names}": "تغيّر أيضًا، لكنه غير معروض هنا: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "تغيّر في نسخة التشغيل، لكنه ليس جزءًا من هذا التغيير: {names}"
 }

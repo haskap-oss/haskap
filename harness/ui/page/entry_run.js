@@ -441,6 +441,7 @@ async function erOpenDiff(id, d, g){
   if (files.length) meta.append(el('span', null, plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length}))), el('span', 'add', '+' + sum('added')), el('span', 'del', '−' + sum('removed')));
   if (d.shared) meta.append(el('span', null, T('Other steps changed some of these files too; their lines are here as well.')));
   if (out.source_words) meta.append(el('span', null, out.source_words));
+  for (const p of erLeftOut(out)) s.body.append(el('p', 'dim', p));
   if (!files.length) { s.body.append(el('p', 'dim', out.why || T('It changed no file.'))); return; }
   const key = f => 'p:' + id + ':' + f.path, kept = new Map();
   for (const f of files) wsSetOpen(key(f), files.length <= ER_DIFF_OPEN);
@@ -453,6 +454,18 @@ async function erOpenDiff(id, d, g){
   };
   draw();
   if (out.truncated) s.body.append(el('p', 'dim', T('The change is longer than Haskap shows here; the rest is in the run’s patch.')));
+}
+
+// Returns: What changed in the run's copy and is not in the change out shows (harness/host/own_view.py), a line for each
+// reason.
+function erLeftOut(out){
+  const words = {ignored: names => T('Left out, as the project’s .gitignore says: {names}', {names}),
+    own_repository: names => T('Left out, as a Git repository of its own inside the copy: {names}', {names}),
+    unread: names => T('Changed too, but not shown here: {names}', {names}),
+    not_taken: names => T('Changed in the run’s copy, but not part of this change: {names}', {names})};
+  const by = {}; for (const x of (out && out.left_out) || []) (by[x.why] = by[x.why] || []).push(x.path);
+  return Object.keys(words).filter(w => by[w]).map(w => { const more = by[w].length - 12;
+    return words[w](by[w].slice(0, 12).join(', ')) + (more > 0 ? ' ' + plural(more, T('and {n} more', {n: more}), T('and {n} more', {n: more})) : ''); });
 }
 
 // POSTs action of run v (decide, pause, resume, stop) with body; says the answer in say and calls

@@ -29,10 +29,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shlex
 import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -123,6 +125,17 @@ def make_candidate(run, visit: int) -> dict:
     return {"id": cid, "commit": sha, "tree": tree, "branch": branch, "base": run.base,
             "author": identity.author_of(who), "frozen": str(frozen), "files": str(files),
             "folder": str(folder)}
+
+
+# Returns: [[path, why]] of what changed in the run's working copy and is not in its checked change, whose files are
+#   ``files``. A change that git was told to pass by in the copy costs only itself, but is said.
+# Errors: As own_view.look's.
+def _left_out(run, files: tuple[str, ...]) -> list[list[str]]:
+    from harness.host import own_view, run_key_files
+
+    look = own_view.look(run.host_dir, run.workspace, run.base, repo=run.repo or "",
+                         hidden=(run_key_files.ENV,) if run.run_keys else ())
+    return [*([p, own_view.NOT_TAKEN] for p in look.changed if p not in files), *map(list, look.left)]
 
 
 # Makes candidate ``cand``, checked by an older Haskap that signed its commits itself, again as the
@@ -364,7 +377,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import commits, packages, run_files
+    from harness.host import commits, deliverables, packages, run_files
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -385,6 +398,8 @@ def run_checks(run, node, visit: int, results: dict,
     frozen, tree = Path(cand["frozen"]), Path(cand["files"])
     diff = git_ops.diff_between(frozen, cand["base"], cand["commit"])
     (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8")
+    with contextlib.suppress(OSError, git_ops.GitError, subprocess.SubprocessError):
+        run_files.write_json(Path(cand["folder"]) / deliverables.LEFT_OUT, _left_out(run, diff.files))
     command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)
