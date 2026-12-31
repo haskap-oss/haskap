@@ -102,9 +102,11 @@ def needed(folder: Path | None, entry_id: str, texts: list[str]) -> list[dict]:
             m = None
         ids = [*(getattr(m, "accounts", ()) or ()), *named_servers.of(str(entry_id))]
         said = (words + "\n" + "\n".join(refused)).lower()
-        for row in accounts.status(ids) if ids else []:
-            # (Matched by its English name, then shown in the person's language.)
-            if not row["connected"] and (row["name"].lower() in said or
-                                         f"{row['id']} account" in said):
+        # (Matched by its English name, then shown in the person's language. How one stands is asked only of those
+        # named, mostly none: telling which entries can use it reads the whole catalog.)
+        named = [i for i in ids if (a := accounts.ACCOUNTS.get(i)) is not None
+                 and (a.name.lower() in said or f"{a.id} account" in said)]
+        for row in accounts.status(named) if named else []:
+            if not row["connected"]:
                 out.append({"kind": "account", "account": accounts.shown([row])[0]})
     return out

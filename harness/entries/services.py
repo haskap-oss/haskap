@@ -171,7 +171,7 @@ def services(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry(hidden):
+    for e in setup.every_entry(hidden, naming=("service",)):
         points = [p for p in e.manifest.entry_points if getattr(p, "service", False)]
         if points and setup._installed(e):
             out += [(e, p) for p in points]
@@ -185,7 +185,7 @@ def background(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry(hidden):
+    for e in setup.every_entry(hidden, naming=("service", "scheduled")):
         points = [p for p in e.manifest.entry_points
                   if getattr(p, "service", False) or getattr(p, "scheduled", False)]
         if points and setup._installed(e):

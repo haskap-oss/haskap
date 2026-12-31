@@ -345,3 +345,21 @@ def test_a_time_with_no_zone_is_this_computers_own(monkeypatch):
     finally:
         monkeypatch.delenv("TZ")
         clock.tzset()
+
+
+# What Haskap does every few seconds loads only the few entries that have a service or scheduled jobs, and misses none.
+def test_only_the_entries_that_have_a_service_are_loaded_for_it(monkeypatch):
+    def those_with(entries, field):
+        return [i for i, e in entries.items() if any(getattr(p, field, False) for p in e.manifest.entry_points)]
+
+    for field in ("service", "scheduled"):
+        few = registry.naming(field)
+        assert those_with(few, field) == those_with(registry.entries(), field) != []
+        assert len(few) < len(registry.listed()) / 4
+        assert all(e is registry.get(i) for i, e in few.items())
+    assert list(registry.naming("service", "scheduled")) == [
+        i for i in registry.listed() if i in {**registry.naming("service"), **registry.naming("scheduled")}]
+    monkeypatch.setattr(registry, "entries", lambda base=None: pytest.fail("the whole catalog was read"))
+    services.tick(_State())
+    services.background()
+    schedules.due()
