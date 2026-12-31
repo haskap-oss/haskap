@@ -2,7 +2,8 @@
 # Purpose: Checks that the window's server starts and answers what is looked at (the lists of chats and runs, a finished
 #   run, its graph and what going back in it would do, the Catalog) without loading LangGraph, that takes most of a second
 #   and tens of megabytes on a weak computer and that only running a workflow or asking Haskap to recall something uses,
-#   nor pydantic, that is used only to say what is wrong with a document.
+#   nor pydantic, that is used only to say what is wrong with a document, nor Pillow, that only an agent's picture needs;
+#   and that a command loads what it needs itself, not the other commands' modules.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 import subprocess
@@ -26,8 +27,8 @@ srv.RequestHandlerClass.state.host_runs_root = home / "host-runs"
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 session = signin.owner_session(base)
-LARGE = ("langgraph", "langchain_core", "pydantic", "pydantic_core")
-print("at rest", [m for m in LARGE if m in sys.modules])
+LARGE = ("langgraph", "langchain_core", "pydantic", "pydantic_core", "PIL")
+print("at rest", [m for m in (*LARGE, "yaml") if m in sys.modules])
 for path in sys.argv[3:]:
     status, got, _ = signin.call(base, path, session=session)
     print(path, status, [m for m in LARGE if m in sys.modules])
@@ -40,10 +41,29 @@ def test_looking_at_things_loads_neither_langgraph_nor_pydantic(tmp_path):
                            status={"status": "ended", "outcome": "completed"})
     host_records.planner(CID, (RUN,))
     # (That run kept no copies to go back with, which is said once its records are read.)
-    paths = ["/api/conversations", "/api/entry-runs", f"/api/entry-runs/{RUN}", f"/api/entry-runs/{RUN}/graph",
+    paths = ["/", "/favicon.ico", "/api/conversations", "/api/entry-runs", f"/api/entry-runs/{RUN}", f"/api/entry-runs/{RUN}/graph",
              f"/api/entry-runs/{RUN}/back?step=report", "/api/catalog"]
     root = Path(__file__).resolve().parents[2]
     out = subprocess.run([sys.executable, "-c", LOOK, str(root / "config/pipeline.yaml"), str(tmp_path), *paths],
                          capture_output=True, text=True, timeout=120, check=False, cwd=root)
     assert out.stdout.splitlines() == ["at rest []", *(f"{p} {409 if '/back' in p else 200} []" for p in paths)], \
         out.stderr
+
+
+# The window's own command is made without the modules of the others, which each still answer to their names.
+def test_a_command_line_loads_its_own_command_alone():
+    code = """
+import sys
+from harness import cli
+quick = cli.build_parser(["ui", "--port", "1"]).parse_args(["ui", "--port", "1"])
+print(quick.port, quick.func.__name__, [m for m, _ in cli._ELSEWHERE.values() if m in sys.modules])
+def names(parser):
+    return set(parser._subparsers._group_actions[0].choices)
+for name in cli._ELSEWHERE:
+    assert name in names(cli.build_parser([name])), name
+for line in ([], ["no-such-command"], ["--help"], ["ui", "--help"]):
+    assert names(cli.build_parser(line)) == names(cli.build_parser()) >= {*cli._ELSEWHERE, "ui", "entries"}, line
+"""
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False,
+                         cwd=Path(__file__).resolve().parents[2])
+    assert (out.returncode, out.stdout) == (0, "1 cmd_ui []\n"), out.stderr

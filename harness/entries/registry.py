@@ -122,7 +122,7 @@ def _index(base: Path | None) -> dict:
         got = _INDEXED.get(key)
     if got is not None:
         return got
-    data = native.part("manifest").yaml(path.read_text(encoding="utf-8")) or {}
+    data = native.yaml(path.read_text(encoding="utf-8")) or {}
     made = data if isinstance(data, dict) else {}
     with _INDEXED_LOCK:
         if len(_INDEXED) > 64:

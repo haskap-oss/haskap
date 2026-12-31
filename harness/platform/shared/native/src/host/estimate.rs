@@ -2,7 +2,7 @@
 // Purpose: What the runs on this computer used: the model requests and dollars of each step, review and explanation of
 //   a run, from its audit.jsonl and proxy.jsonl. Each run is read once while its records stay as they are, and
 //   only what an estimate needs of it is held.
-// Used by: lib.rs (harness/host/estimate.py), host/step_time.rs (the lines of a record).
+// Used by: lib.rs (harness/host/estimate.py, harness/runtime/images.py), host/step_time.rs (the lines of a record).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -11,15 +11,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
-use indexmap::{IndexMap, IndexSet};
+use indexmap::IndexMap;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyFloat, PyInt};
+use pyo3::types::PyInt;
 
+use super::requests::{self, Cost, Sent, is_sent};
 use super::workflow::attempts;
 use crate::files;
 use crate::py::Text;
-use crate::sum::Sum;
+use crate::record::rows;
 use crate::val::{self, Val, each_of, text_of, word};
 
 // Hands ``each`` the objects of record ``path`` from byte ``start`` on, each with the byte its line begins at; a line that is no JSON object
@@ -123,95 +124,12 @@ pub fn taken_over(before: &IndexMap<Text, Val>, name: &str) -> i64 {
     }
 }
 
-// What some requests cost: those with a price.
-#[derive(Clone, Copy, Default)]
-struct Cost {
-    requests: usize,
-    priced: usize,
-    sum: Sum,
-}
-
-impl Cost {
-    fn add(&mut self, row: &Val) -> PyResult<()> {
-        self.requests += 1;
-        let price = match row.get("calculated_usd") {
-            Some(big @ Val::Big(_)) => {
-                Python::attach(|py| py.get_type::<PyFloat>().call1((big,))?.extract())?
-            }
-            Some(price) => match price.number() {
-                Some(price) => price,
-                None => return Ok(()),
-            },
-            None => return Ok(()),
-        };
-        self.priced += 1;
-        self.sum.add(price);
-        Ok(())
-    }
-
-    // Returns: The dollars, None when no request had a price.
-    fn usd(&self) -> Option<f64> {
-        (self.priced > 0).then(|| rounded(self.sum.total(), 6))
-    }
-}
-
 // Returns: ``round(n, digits)``, as Python rounds: to the nearest there is, the even one of two as near.
 pub fn rounded(n: f64, digits: usize) -> f64 {
     if !n.is_finite() {
         return n;
     }
     format!("{n:.digits$}").parse().unwrap_or(n)
-}
-
-// Returns: Whether proxy row ``row`` is a request Haskap sent: answered, or failed upstream (one the proxy refused
-//   before sending is not).
-fn is_sent(row: &Val) -> bool {
-    match row.get("status") {
-        Some(Val::Int(n)) => *n == 200 || *n >= 500,
-        Some(Val::Big(digits)) => !digits.starts_with('-'),
-        Some(Val::Float(n)) => *n == 200.0,
-        _ => false,
-    }
-}
-
-// The requests Haskap sent, by the call each was made on, and the call of each grant.
-#[derive(Default)]
-struct Sent {
-    calls: IndexMap<Text, Cost>,
-    call_of: HashMap<Text, Text>,
-    all: Cost,
-}
-
-impl Sent {
-    // Reads record ``path`` from byte ``from`` on; one that cannot be read to its end holds none.
-    fn read(path: &Path, from: i64) -> PyResult<Sent> {
-        const ANY: [&str; 0] = [];
-        let mut out = Sent::default();
-        let sound = lines(path, from, &ANY, |_, row| {
-            if is_sent(&row) {
-                let call = word(row.get("call_id"))?;
-                let grant = word(row.get("grant_id"))?;
-                out.call_of.insert(grant, call.clone());
-                out.calls.entry(call).or_default().add(&row)?;
-                out.all.add(&row)?;
-            }
-            Ok(())
-        })?;
-        Ok(if sound { out } else { Sent::default() })
-    }
-
-    // Returns: What the requests on the calls of ``grants`` cost together.
-    fn on(&self, grants: &[Text]) -> Cost {
-        let calls = grants.iter().filter_map(|g| self.call_of.get(g));
-        let calls: IndexSet<&Text> = calls.filter(|c| !c.is("")).collect();
-        let mut out = Cost::default();
-        for cost in calls.iter().filter_map(|c| self.calls.get(*c)) {
-            out.requests += cost.requests;
-            out.priced += cost.priced;
-            out.sum.join(cost.sum);
-        }
-        out
-    }
 }
 
 // A step of a run that ended well, and what it used.
@@ -277,34 +195,72 @@ fn usage(folder: &Path, own: bool, tries: &[Text]) -> PyResult<Arc<Usage>> {
         return Ok(usage.clone());
     }
     std::mem::drop(held);
-    let made = Arc::new(read(folder, &before, tries)?);
+    // (A run looked at by itself may be under way, and is looked at again.)
+    let again = !own && before.is_empty();
+    let made = Arc::new(read(folder, &before, tries, again)?);
     let mut held = READ.lock().unwrap_or_else(PoisonError::into_inner);
     held.insert(name, (now, made.clone()));
     Ok(made)
 }
 
-// Reads what run folder ``folder`` used past the bytes ``before`` tells it took over.
-fn read(folder: &Path, before: &IndexMap<Text, Val>, tries: &[Text]) -> PyResult<Usage> {
+// Returns: The rows of record ``path`` for each of ``events``, read once; None where it is to be read whole.
+fn kept_rows(path: &Path, events: &[&str]) -> PyResult<Option<Vec<Val>>> {
+    let Some(all) = Python::attach(|py| rows::of(py, path, u64::MAX, events)) else {
+        return Ok(None);
+    };
+    let mut out = Vec::new();
+    for line in all {
+        let row = val::loaded_bytes(line.as_bytes())?;
+        out.extend(row.filter(|r| {
+            r.get("event")
+                .is_some_and(|e| events.iter().any(|w| e.is(w)))
+        }));
+    }
+    Ok(Some(out))
+}
+
+// Reads what run folder ``folder`` used past the bytes ``before`` tells it took over; ``again``: its records are kept
+//   read, for the next look at it.
+fn read(
+    folder: &Path,
+    before: &IndexMap<Text, Val>,
+    tries: &[Text],
+    again: bool,
+) -> PyResult<Usage> {
     let (mut began, mut ended): (Vec<Val>, HashSet<(Text, Text)>) = Default::default();
     let from = taken_over(before, "audit.jsonl");
     let marks = ["adapter_started", "adapter_finished"];
-    let sound = lines(&folder.join("audit.jsonl"), from, &marks, |_, row| {
+    let mut each = |row: Val| {
         if row.get("event").is_some_and(|e| e.is(marks[0])) {
             began.push(row);
         } else if row.get("status").is_some_and(|s| s.is("completed")) {
             ended.insert((word(row.get("state"))?, word(row.get("entry_id"))?));
         }
-        Ok(())
-    })?;
+        PyResult::Ok(())
+    };
+    let (audit, proxy) = (folder.join("audit.jsonl"), folder.join("proxy.jsonl"));
+    let kept = if again {
+        kept_rows(&audit, &marks)?
+    } else {
+        None
+    };
+    let sound = match kept {
+        Some(rows) => rows.into_iter().try_for_each(&mut each).map(|()| true)?,
+        None => lines(&audit, from, &marks, |_, row| each(row))?,
+    };
     if !sound {
         (began, ended) = Default::default();
     }
-    let from = taken_over(before, "proxy.jsonl");
+    let sent = if again {
+        Python::attach(|py| requests::of(py, &proxy, |said| said.sent.clone()))?
+    } else {
+        Sent::read(&proxy, taken_over(before, "proxy.jsonl"))?
+    };
     let Sent {
         calls,
         call_of,
         all,
-    } = Sent::read(&folder.join("proxy.jsonl"), from)?;
+    } = sent;
     let mut nodes: HashSet<Text> = HashSet::new();
     if let Some(wf @ Val::Dict(_)) = files::json(&folder.join("host/workflow.json"))? {
         for n in each_of(wf.get("nodes"))?
@@ -509,13 +465,24 @@ pub mod part {
         path: PathBuf,
         grants: Vec<Vec<Text>>,
     ) -> PyResult<Vec<(usize, Option<f64>)>> {
-        py.detach(|| {
-            let sent = Sent::read(&path, 0)?;
-            let on = |g: &Vec<Text>| sent.on(g);
-            Ok({ grants.iter().map(on) }
+        requests::of(py, &path, |said| {
+            let on = |g: &Vec<Text>| said.sent.on(g);
+            { grants.iter().map(on) }
                 .map(|c| (c.requests, c.usd()))
-                .collect())
+                .collect()
         })
+    }
+
+    // The routes whose requests make images.
+    #[pymodule_export]
+    const IMAGES: [&str; 2] = requests::IMAGES;
+
+    // Returns: How many requests of record ``path`` made images, their dollars, and the provider that made the last; None
+    //   for a run that made none.
+    #[pyfunction]
+    fn images(py: Python<'_>, path: PathBuf) -> PyResult<Option<(usize, f64, Text)>> {
+        let made = requests::of(py, &path, |said| said.images.clone())?;
+        Ok((made.count > 0).then(|| (made.count, rounded(made.usd, 6), made.provider)))
     }
 
     #[pyfunction]

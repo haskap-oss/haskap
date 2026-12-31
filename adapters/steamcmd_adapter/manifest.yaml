@@ -67,9 +67,9 @@
 # Sign-in: SteamCMD signs in with the person's Steam account, Steam Guard included, only at its
 # own prompts. The person presses Sign in on this entry's page (or on a plan's card that waits
 # for it); its sign-in (bin/steam-signin) asks their Steam account name, then SteamCMD's own
-# +login asks for their password and Steam Guard code, in a sandbox of its own with Haskap's
-# folder for this entry as its home (pack.account), its prompts shown in a guided box on the page
-# where the person types them (harness.entries.vendor_signin_session: written to it, never
+# +login asks for their password and Steam Guard code, in a sandbox and a home of its own that no
+# run writes in, its SteamCMD too (pack.account programs), its prompts shown in a guided box on the
+# page where the person types them (harness.entries.vendor_signin_session: written to it, never
 # kept). SteamCMD keeps its login token in its own folder (~/Steam/config), which every run of
 # this entry is given read-write. Haskap never reads the token, only whether SteamCMD's list of
 # the accounts it signed in (config/loginusers.vdf) is there. When SteamCMD asks a run for a new
@@ -248,6 +248,9 @@ pack:
     vendor: Steam
     adds: signing in lets it upload builds to your Steam app with your Steam account
     home: [Steam, .steam]
+    # SteamCMD updates itself in them and runs from there, and a run may write there: the sign-in runs
+    # SteamCMD from folders of its own, with only ~/Steam/config (its login token) the same one.
+    programs: {Steam: [config], .steam: []}
     signin: "{install}/bin/steam-signin"
     signout: "{install}/bin/steamcmd +logout +quit"
     # SteamCMD's list of the accounts it has signed in (written by its own +login); never read.

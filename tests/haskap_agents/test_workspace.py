@@ -20,6 +20,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -456,3 +457,101 @@ def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(ho
     assert code == 200 and body["removed"] == {"conversation": True, "workspace": True}
     assert not space.dir.exists() and not ws_mod.audit_path(cid).exists()
     assert conversations.get(home / "tickets", cid).get("trashed_at") in (None, "")
+
+
+# What a command made is recorded in one write, however many files it is, and each is listed by what it is.
+@NEEDS_SHELL
+def test_what_a_command_made_is_recorded_at_once_and_listed_by_its_kind(space, monkeypatch):
+    from harness.runtime import private_json
+
+    space.ensure()
+    space.write("notes.md", "# Notes", about="what was found")
+    wrote, real = [], private_json.write_json
+    monkeypatch.setattr(private_json, "write_json", lambda path, doc: (wrote.append(path.name), real(path, doc)))
+    r = space.run("mkdir out; for i in 1 2 3 4 5 6; do echo a,b > out/$i.csv; done; printf %s '%PDF-1.4' > out/x.bin; "
+                  "ln -s notes.md link")
+    assert len(r["made"]) == 8 and wrote == ["workspace.json"] * 2          # Its number, then what it made.
+    rows = {x["path"]: x for x in space.listing()["rows"]}
+    assert rows["out"]["folder"] and "type" not in rows["out"]
+    assert {k: rows["out/1.csv"][k] for k in ("type", "family", "kind", "origin", "size")} == {
+        "type": "CSV", "family": "data", "kind": "data", "origin": "made by a command", "size": 4}
+    assert rows["out/x.bin"]["type"] == "PDF" and rows["link"]["link"] and "type" not in rows["link"]
+    assert rows["notes.md"]["about"] == "what was found" and rows["notes.md"]["origin"] == "written by Haskap"
+    assert space.listing(limit=2)["more"] == len(rows) - 2
+    lines = space.summary()["lines"]
+    assert "out/, 7 files (6 data files, 1 file)" in lines and "notes.md: what was found" in lines
+
+
+# A tar archive that is not compressed is listed as one, whatever the first file in it is.
+def test_a_plain_tar_is_listed_as_a_tar(space):
+    from harness.platform import native
+
+    label = native.part("file_kinds").file_type
+    for entries in ({"a.txt": b"text"}, {"logo.svg": b"<svg></svg>"}):
+        whole = _tar("w", entries)
+        assert label("things.tar", whole) == ("TAR", "archive")
+        assert label("things.tar.gz", _tar("w:gz", entries)) == ("TAR.GZ", "archive")
+    assert label("things.zip", _zip({"a.txt": b"text"})) == ("ZIP", "archive")
+    space.dir.mkdir(parents=True, exist_ok=True)
+    (space.dir / "things.tar").write_bytes(whole)
+    assert [r["type"] for r in space.listing()["rows"]] == ["TAR"]
+
+
+# What Haskap said about a file stands by when it was said, also where that time is kept as text.
+def test_a_note_whose_time_is_kept_as_text_keeps_its_place(space):
+    space.ensure()
+    for name, said in (("old", 1_600_000_000), ("folder", 1_700_000_010), ("new", 1_700_000_030)):
+        (space.dir / name).mkdir()
+        (space.dir / name / "a.txt").write_text("a")
+        os.utime(space.dir / name, (said, said))
+    kept = {f"folder/{when}.txt": {"about": f"said at {when}", "at": when}
+            for when in ("1700000020", 1_700_000_000, "no time")}
+    space._save_meta({"files": kept, "groups": []})
+    names = [line.split(":")[0].split(",")[0] for line in space.summary()["lines"]]
+    assert names == ["new/", "folder/1700000020.txt", "folder/", "folder/no time.txt",
+                     "folder/1700000000.txt", "old/"]
+
+
+# The end of a confined program is seen as it ends, not at the next look some time later; one that goes on is waited for
+# no longer than asked.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux' pidfd tells the end")
+def test_the_end_of_a_confined_program_is_seen_at_once(monkeypatch):
+    from harness.runtime import confined_driver, run_control
+
+    proc = subprocess.Popen(["/bin/sh", "-c", "read x"], stdin=subprocess.PIPE)
+    pin = run_control.pin_child(proc)[0]
+    try:
+        monkeypatch.setattr(proc, "wait", lambda *a, **k: pytest.fail("it looks for the end again and again"))
+        confined_driver._wait(proc, pin, 0.01)
+        assert proc.poll() is None
+        proc.stdin.close()
+        confined_driver._wait(proc, pin, 60)
+        assert proc.poll() is not None
+    finally:
+        os.close(pin)
+        proc.kill()
+
+
+# What a program prints right before it ends is there whole, and its exit code is the one it gave, each of a thousand times.
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell's script")
+def test_nothing_a_program_prints_as_it_ends_is_lost(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from harness.runtime import confine, confine_check, confined_driver
+
+    # (Without the confinement itself, which has no part in this and would take most of the time.)
+    monkeypatch.setattr(confine, "command", lambda argv, *a, **k: argv)
+    monkeypatch.setattr(confine_check, "require_confined", lambda *a, **k: None)
+    script = tmp_path / "says.sh"
+    script.write_text("seq 1 $1\necho err-$1 >&2\nprintf end-$1\nexit $(($1 % 100))\n", encoding="utf-8")
+    driver = confined_driver.Driver(files=((script, "says.sh"),), python=Path("/bin/sh"), flags=(), shown=(), mark="")
+
+    def once(n: int) -> None:
+        # (Now and then more than a pipe holds.)
+        n = n if n % 10 else n + 15000
+        got = confined_driver.run([str(n)], cwd=tmp_path, writable=[], driver=driver)
+        whole = "".join(f"{i}\n" for i in range(1, n + 1)) + f"end-{n}"
+        assert (got.code, got.stopped, got.stderr, got.stdout == whole) == (n % 100, "", f"err-{n}\n", True), n
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(once, range(1000)))

@@ -15,6 +15,8 @@
 #   request.json   {"step", "crew", "owner", "name", "run_id", "goal", "node", "visit",
 #                   "type", "entry", "entry_point", "agent", "task", "label", "shared",
 #                   "base_files", "made"}  (written here once)
+#   request.new.json  the same before it is offered: once it is safe on the disk it is put in
+#                  request.json's place, so a power cut never has the step offered as another one
 #   base.tar       the working copy the step starts from (harness.crews.copies.pack)
 #   sent.json      who it was offered to, and when (harness.crews.runs)
 #   status.json    the owner's Haskap's latest word on it (harness.crews.runs)
@@ -29,6 +31,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import time
 from pathlib import Path
@@ -38,6 +41,7 @@ from harness.runtime import file_lock
 # How often the run looks for the step's result.
 POLL_SECONDS = 2.0
 REQUEST = "request.json"
+PREPARED = "request.new.json"
 BASE = "base.tar"
 RESULT = "result.json"
 CANCELLED = "cancelled.json"
@@ -98,6 +102,11 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
         return done if done.get("crew_local") else {**done, "taken_up": True}
     task = "\n\n".join(t for t in (node.task.strip(), graph._handoff(run, node, results)) if t)
     req = graph.read_json(folder / REQUEST)
+    if not isinstance(req, dict) and isinstance(graph.read_json(folder / PREPARED), dict):
+        # (Cut off before it was offered, or before that was safe: offered as the step it was, which
+        # its owner's Haskap knows if it had it already.)
+        _offer(folder)
+        req = graph.read_json(folder / REQUEST)
     if isinstance(req, dict) and (folder / CANCELLED).exists() \
             and not (folder / "result" / RESULT).exists():
         # Taken back when the run stopped: offered anew, from the working copy as it is now.
@@ -120,8 +129,15 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
                if node.type == "extracted" else "", "task": task or graph._said_for(m, point),
                "label": node.label or "", "shared": shared, "base_files": files,
                "made": time.time()}
-        # (request.json last: the UI server offers a step once its copy is whole.)
-        graph.write_json(folder / REQUEST, req)
+        # (It is offered as soon as request.json is there: after its copy is whole, and all that was
+        # recorded before it is safe, as it is before a program of this Haskap's starts.)
+        run.safe()
+        with open(folder / BASE, "rb+") as f:
+            os.fsync(f.fileno())
+        graph.write_json(folder / PREPARED, req)
+        for made in (folder, folder.parent, run.host_dir):
+            file_lock.fsync_dir(made)
+        _offer(folder)
         journal.start(oid, "crew", node=node.id, entry=entry_id, owner=crew.owner)
     got = _wait(folder)
     if got.get("crew_local"):
@@ -133,6 +149,12 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
     result = _result(run, node, folder, got, workspace, shared, declared, entry_id, point.id)
     journal.finish(oid, result)
     return result
+
+
+# Offers the step put down in ``folder``: from here on the UI server finds it (waiting).
+def _offer(folder: Path) -> None:
+    file_lock.replace(folder / PREPARED, folder / REQUEST)
+    file_lock.fsync_dir(folder)
 
 
 # Returns: The result.json the UI server wrote for the step in ``folder``, once it is there; or

@@ -136,6 +136,10 @@ def widened(ids: list[str], manifests: dict) -> list[str]:
 
 # ------------------------------------------------------------------ what is going on now
 
+# The events _waiting_places reads of a run's record (the log lines are most of it).
+_PLACES = ("adapter_control", "adapter_started", "adapter_finished", "host_step")
+
+
 # Returns: The steps of a run whose records are ``audit`` that wait for a place on a plan, by
 #   node: {step id: the plan's name} (harness.entries.run._plan_places).
 def _waiting_places(audit: list[dict]) -> dict[str, str]:
@@ -171,7 +175,7 @@ def runs_now(root: Path | None = None) -> dict:
         wf = run_files.read_json(folder / run_files.HOST_DIR / run_files.WORKFLOW)
         machine = {s["id"]: s["machine"] for s in host_runs.flow_of(wf)}
         stages = [s for s in host_runs.stages_of(folder, wf, "running") if s["id"] in machine]
-        queued = _waiting_places(estimate._jsonl(folder / "audit.jsonl"))
+        queued = _waiting_places(estimate._jsonl(folder / "audit.jsonl", events=_PLACES))
         out["running"].append({
             "run": (r["workflow"] or r["goal"] or r["run_id"])[:80],
             "steps": [s["entry"] + (f" on {machine[s['id']]}" if machine[s["id"]] not in (

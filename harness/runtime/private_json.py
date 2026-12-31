@@ -114,8 +114,9 @@ def write_json(path: Path, doc: dict | list) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         file_lock.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(native.part("saved_json").text(doc) + "\n")
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(native.part("saved_json").text(doc))
+            fh.write(b"\n")
             fh.flush()
             os.fsync(fh.fileno())
         file_lock.replace(tmp, path)

@@ -20,7 +20,8 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from harness.paths import env, harness_root
+from harness.paths import env, harness_root, state_dir
+from harness.platform import native
 from harness.runtime import file_lock, once
 from harness.runtime.data_copy import deepcopy
 
@@ -114,8 +115,6 @@ def declared_one(name: str) -> dict:
 # Returns: declared()'s mapping itself, kept until the file changes; never handed out
 #   (declared and declared_one copy what they give), so no caller can change another's.
 def _declared() -> dict:
-    import yaml
-
     path = harness_root() / DECLARED
     try:
         st = path.stat()
@@ -127,7 +126,7 @@ def _declared() -> dict:
         if hit is not None and hit[0] == stamp:
             return hit[1]
         doc = deepcopy(_parsed(path.read_text(encoding="utf-8") if text is None else text))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, ValueError, native.yaml_error()):
         return {}
     if not isinstance(doc, dict):
         return {}
@@ -141,9 +140,13 @@ def _declared() -> dict:
 _DECLARED: dict = {}
 
 
+# (By PyYAML while setup has not built the native library yet.)
 @lru_cache(maxsize=1)
 def _parsed(content: str):
-    import yaml
+    try:
+        return native.yaml(content) or {}
+    except ImportError:
+        import yaml
 
     return yaml.load(content, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)) or {}
 
@@ -521,27 +524,94 @@ def antigravity() -> dict | None:
     return {"version": decl["version"], "home": home, "binary": binary}
 
 
-# The installed file's own digest, by its identity on disk: a 250 MB binary is
-# hashed once per process, and again only when the file is replaced or changed.
+# The installed file's own digest, by its identity on disk: a 250 MB binary is hashed again only when
+# the file is replaced or changed, and once a day. {path: [identity, digest, when it was hashed]}.
 _DIGESTS: dict = {}
+# Those of large files are kept in this file of Haskap's state folder for the next process: each run is
+# one of its own. No sandbox can write there.
+DIGESTS = "hashed-programs.json"
+_KEPT_FROM_BYTES = 8 * 1024 * 1024
+_KEPT_SECONDS = 24 * 3600
 
 
-# Returns a file's sha256 hex digest, cached per path while device, inode, size and mtime
-# stay the same (a rewrite that keeps all four is not noticed).
+# Returns a file's sha256 hex digest, hashed again when its device, inode, size, time of writing or time
+# of change is another one, or it was hashed over a day ago. So a file that was written, replaced or given
+# another time in the usual ways is seen at once. One way is not: a program of this account that already holds
+# the file as writable shared memory (mmap) moves its times with the first byte it changes and not with those
+# that follow, until the system has written them to the disk. Such a change made after the file was hashed can go
+# unseen for up to a day. (No sandbox can write a program Haskap installed; whoever can is this account itself,
+# which could as well change Haskap.)
 # Errors: OSError from stat or open.
-# Side effects: Updates the module-level _DIGESTS cache.
+# Side effects: Updates the module-level _DIGESTS cache and, for a large file, DIGESTS.
 def file_sha256(path: Path) -> str:
     import hashlib
+    import time
 
+    name, now, ident = str(path), time.time(), _identity(path)
+    # (Windows gives the time the file was made in place of its last change: nothing is kept there.)
+    keeps = ident[2] >= _KEPT_FROM_BYTES and os.name == "posix"
+    got = _DIGESTS.get(name)
+    if got is None and keeps:
+        got = _kept_digests().get(name)
+    if got is not None and got[0] == ident and 0 <= now - got[2] < _KEPT_SECONDS:
+        _DIGESTS[name] = got
+        return got[1]
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    row = [ident, h.hexdigest(), now]
+    # (Changed while it was read, or so lately that a change more could have the same time: not known yet.)
+    if _identity(path) == ident:
+        _DIGESTS[name] = row
+        if keeps and 0 <= ident[4] / 1e9 < now - 2:
+            _keep_digest(name, row)
+    return row[1]
+
+
+# Returns what tells one state of a file from another: [device, inode, size, written, changed].
+def _identity(path: Path) -> list[int]:
     st = path.stat()
-    ident = (str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
-    if _DIGESTS.get(str(path), (None,))[0] != ident:
-        h = hashlib.sha256()
-        with open(path, "rb") as fh:
-            for block in iter(lambda: fh.read(1 << 20), b""):
-                h.update(block)
-        _DIGESTS[str(path)] = (ident, h.hexdigest())
-    return _DIGESTS[str(path)][1]
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+# Returns the digests earlier processes kept (DIGESTS), as _DIGESTS has them; {} when there are none, or
+# when the file is not this account's own.
+def _kept_digests() -> dict:
+    import json
+
+    try:
+        fd = os.open(state_dir() / DIGESTS, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fd)
+            if st.st_uid != os.getuid() or st.st_mode & 0o022:
+                return {}
+            doc = json.loads(fh.read(1 << 20))
+        return {str(k): [[int(n) for n in ident], str(digest), float(at)]
+                for k, (ident, digest, at) in doc.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+# Keeps the digest ``row`` of the file ``name`` for later processes, and those of the files still there. One that
+# cannot be kept is hashed again.
+def _keep_digest(name: str, row: list) -> None:
+    import contextlib
+    import json
+    import tempfile
+
+    kept = {k: v for k, v in _kept_digests().items() if k != name and os.path.exists(k)}
+    with contextlib.suppress(OSError):
+        folder = state_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{DIGESTS}.", dir=folder)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump({**kept, name: row}, fh)
+            file_lock.replace(tmp, folder / DIGESTS)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
 
 
 # Checks the installed executable of claude_code, codex, copilot or antigravity against its pinned binary_sha256

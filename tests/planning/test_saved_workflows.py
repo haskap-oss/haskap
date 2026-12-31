@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -133,7 +134,38 @@ def test_a_damaged_part_of_one_workflow_leaves_them_all_in_the_tab(part, bad):
     assert len(workflow_recipes.listing()) == 3
     assert sw.find("Saved")["id"] == saved["id"] and sw.users_of("a-none") == []
     sw.mark_used(saved["id"], "c-1")
-    assert sw.get(saved["id"])["used_in"][-1] == "c-1"
+    unread = part == "used_in" and not isinstance(bad, list | None)
+    assert sw.get(saved["id"])["used_in"][-1:] == ([] if unread else ["c-1"])
+
+
+# What Haskap cannot read of a record, being damaged or of a newer Haskap, is still in its file after the workflow was used,
+# renamed, deleted and restored: only what these change is another.
+@pytest.mark.parametrize("bad", [5, "ab", {"a": 1}, [3, {"entry": "deep-research"}, None]])
+def test_what_cannot_be_read_of_a_workflow_is_never_lost(bad):
+    def kept(folder, r):
+        return json.loads((folder / f"{r['id']}.json").read_text(encoding="utf-8"))
+
+    for r, home in ((sw.save(OWN, name="Saved"), sw._dir()), (sw.add_imported(OWN), sw._imported_dir())):
+        odd = {**r, **dict.fromkeys(("inputs", "steps", "checks", "delivers", "source", "description"), bad),
+               "schema": 9, "saved_at": "next spring", "more": {"new": [bad]},
+               "workflow": {**r["workflow"], "more": bad}}
+        sw._write(home / f"{r['id']}.json", odd)
+        sw.mark_used(r["id"], "c-1")
+        odd["used_in"] = ["c-1"]
+        assert kept(home, r) == odd
+        sw.rename(r["id"], "Another name")
+        odd["workflow"]["name"] = "Another name"
+        if "name" in odd:
+            odd["name"] = "Another name"
+        assert kept(home, r) == odd
+        sw.trash(r["id"])
+        assert kept(sw.trash_dir(), r) == {**odd, "trashed_at": sw.trashed()[0]["trashed_at"]}
+        sw.restore(r["id"])
+        assert kept(home, r) == odd
+        sw._write(home / f"{r['id']}.json", {**odd, "used_in": {"c-0": 7}})
+        sw.mark_used(r["id"], "c-1")
+        assert kept(home, r)["used_in"] == {"c-0": 7}
+        sw.rename(r["id"], f"Put by {r['id']}")
 
 
 # A record that lacks a part (its name, say) is listed with what is there, and found by its document's name.

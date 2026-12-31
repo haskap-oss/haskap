@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 
 import pytest
-import yaml
 
 from harness.runtime import toolchains
 
@@ -21,14 +20,14 @@ def pins(monkeypatch, tmp_path):
 
 def test_identical_contents_parse_once_but_results_are_independent(pins, monkeypatch):
     pins.write_text("node:\n  version: one\n  nested: [original]\n", encoding="utf-8")
-    original = yaml.load
+    original = toolchains.native.yaml
     calls = []
 
-    def parse(content, Loader):
+    def parse(content):
         calls.append(content)
-        return original(content, Loader=Loader)
+        return original(content)
 
-    monkeypatch.setattr(yaml, "load", parse)
+    monkeypatch.setattr(toolchains.native, "yaml", parse)
     first = toolchains.declared()
     first["node"]["nested"].append("changed")
     first["node"]["version"] = "changed"

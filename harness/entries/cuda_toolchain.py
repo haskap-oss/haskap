@@ -69,12 +69,9 @@ def declared() -> dict[str, dict]:
 
 # Returns: As declared, read from the file.
 def _declared() -> dict[str, dict]:
-    import yaml
-
     try:
-        doc = native.part("manifest").yaml((harness_root() / DECLARED).read_text(
-            encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as exc:
+        doc = native.yaml((harness_root() / DECLARED).read_text(encoding="utf-8")) or {}
+    except (OSError, native.yaml_error()) as exc:
         raise ToolchainError(f"{DECLARED} could not be read: {exc}") from exc
     compilers, out = doc.get("compilers") or {}, {}
     for name, t in (doc.get("toolchains") or {}).items():

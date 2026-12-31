@@ -19,6 +19,7 @@ import itertools
 import json
 import os
 import random
+import shutil
 import sys
 import threading
 import time
@@ -565,6 +566,36 @@ def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
     assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
 
 
+# A run looked at again and again while it works places only what is new, and says what a first look at the whole says:
+# also after a step that starts later, a command checked before the last ones seen, and a finished step.
+def test_a_run_followed_while_it_works_says_what_a_first_look_says(tmp_path):
+    grown = tmp_path / "grown"
+    grown.mkdir()
+    r = _Run(grown)
+
+    def look(n: int) -> None:
+        kept = [signals.collect(grown), signals.now(grown), signals.steps(grown)]
+        first = tmp_path / f"first-{n}" / "grown"
+        shutil.copytree(grown, first)
+        assert kept == [signals.collect(first), signals.now(first), signals.steps(first)]
+
+    def late() -> None:
+        r.t, was = r.t - 4, r.t
+        r.command("echo late", "mini-swe-agent")
+        r.t = was
+
+    r.start("solve", "mini-swe-agent", "solve")
+    looks = [r.model, lambda: r.command("ls", "mini-swe-agent"), r.model, late, lambda: None,
+             lambda: r.start("again", "mini-swe-agent", "solve", grant="g2"),
+             lambda: r.model("g2"), lambda: r.command("pwd", "mini-swe-agent", allowed=False),
+             lambda: r.log("again", "mini-swe-agent", "a line"), r.model,
+             lambda: r.end("solve", "mini-swe-agent", "solve"), lambda: r.model("g2"),
+             lambda: r.end("again", "mini-swe-agent", "solve", status="failed")]
+    for n, does in enumerate(looks):
+        does()
+        look(n)
+
+
 # The graph's cards say only the last a step did, whatever it did: requests one after another to one model are one line,
 # also with a refused last one, and a log line is none.
 def test_what_a_step_is_doing_is_the_last_of_its_events(tmp_path):
@@ -695,3 +726,29 @@ def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     with record.open("a", encoding="utf-8") as fh:
         fh.write(line)
     assert [e["id"] for e in signals.stream(tmp_path, after)["events"]] == ["exec:60000"]
+
+
+# Haskap's look at a step is told its last commands (what a command itself started only where there is nothing else)
+# and how it goes: how often it began, since when it works, when it last did anything, and how many commands or model
+# requests it made since it began.
+def test_a_step_at_work_is_told_by_its_last_commands_and_how_it_goes(tmp_path):
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    r.command("early", "mini-swe-agent")
+    r.end("solve", "mini-swe-agent", "solve")
+    r.start("solve", "mini-swe-agent", "solve")
+    r.model()
+    for i in range(4):
+        r.command(f"echo {i}", "mini-swe-agent", allowed=i != 3)
+    live = signals.collect(tmp_path)
+    did = signals.did(tmp_path, ["solve"], 3)
+    assert [e["command"] for e in did] == ["echo 1", "echo 2", "echo 3"] and did[-1]["allowed"] is False
+    assert did == [e for e in live["events"] if e["kind"] == "command"][-3:]
+    assert signals.did(tmp_path, ["other"], 3) == []
+    steps, how = signals.going(tmp_path)
+    began = [e["at"] for e in live["events"] if e["kind"] == "step" and e["state"] == "working"]
+    assert steps == live["steps"] and list(how) == ["solve"]
+    assert how["solve"] == {"began": 2, "since": signals._epoch(began[1]), "last": signals._epoch(live["events"][-1]["at"]),
+                            "asked": 4}
+    r.end("solve", "mini-swe-agent", "solve")
+    assert signals.going(tmp_path)[1] == {}

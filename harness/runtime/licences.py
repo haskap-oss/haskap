@@ -15,8 +15,6 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-import yaml
-
 from harness.platform import native
 
 POLICY_FILE = "config/licences.yaml"
@@ -27,7 +25,7 @@ _RUST = native.part("licences")
 def policy() -> dict:
     from harness.paths import harness_root
 
-    raw = yaml.safe_load((harness_root() / POLICY_FILE).read_text(encoding="utf-8"))
+    raw = native.yaml((harness_root() / POLICY_FILE).read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise TypeError(f"{POLICY_FILE} does not declare a licence policy")
     return raw

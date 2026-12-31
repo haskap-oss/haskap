@@ -18,8 +18,6 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
 from harness.custom_entries import accounts as own_accounts
 from harness.custom_entries import folder
 from harness.custom_entries.refusals import CustomRefused
@@ -145,6 +143,8 @@ def _plain_texts(v, at: str = "the manifest", depth: int = 0) -> None:
 # Errors: CustomRefused saying what is wrong with it: not there, too long, not YAML, a fact Haskap
 #   writes itself, or a value that is not allowed.
 def authored(where: Path) -> Authored:
+    import yaml
+
     raw = folder.read(where, f"{folder.ADAPTER}/{folder.MANIFEST}")
     if len(raw) > MAX_MANIFEST:
         raise CustomRefused("Its manifest cannot be used: {why}.", why="it is too long")

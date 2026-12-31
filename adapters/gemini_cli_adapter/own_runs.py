@@ -123,9 +123,10 @@ def _sessions(folder: Path) -> list[Path]:
             if p.is_file() and not p.is_symlink()]
 
 
-# Returns: The id of the session in ``file``, "" when it names none.
+# Returns: The id of the session in ``file`` (of a folder's chats: _sessions), "" when it names none.
 def _id(file: Path) -> str:
-    m = re.search(r'"sessionId"\s*:\s*"([^"]+)"', file.read_text("utf-8", "replace")[:20000])
+    m = re.search(r'"sessionId"\s*:\s*"([^"]+)"',
+                  own_sessions.text(file.parents[1], f"chats/{file.name}")[:20000])
     return m.group(1) if m else ""
 
 

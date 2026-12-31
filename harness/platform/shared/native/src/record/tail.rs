@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/record/tail.rs
 // Purpose: Reads a record that only grows (a *.jsonl of a run's folder) from where it was read to last
 //   time, so what follows a run reads each line once.
-// Used by: entries/signals.rs, record/rows.rs.
+// Used by: entries/signals.rs, host/needs_you.rs, host/requests.rs, record/rows.rs.
 
 use std::fs::{File, Metadata};
 use std::io::{Read, Seek, SeekFrom};

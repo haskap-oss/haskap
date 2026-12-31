@@ -26,7 +26,7 @@ import re
 from pathlib import Path
 
 from harness.memory.store import Fact, MemoryStore
-from harness.runtime import file_lock
+from harness.record import jsonl
 
 # Build files Haskap recognises, and what they say about how the project builds.
 BUILD_FILES = ("pyproject.toml", "setup.py", "setup.cfg", "package.json", "Cargo.toml",
@@ -72,16 +72,11 @@ def _json(path: Path):
 #   a new file 0600, never through a link. Memory only: a write that fails is left out.
 def record_decision(path: Path, decision: str, note: str) -> None:
     import datetime
-    import os
 
     ts = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
-                     0o600)
-        with os.fdopen(fd, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": ts, "decision": decision, "note": note, "node": ""})
-                     + "\n")
+        jsonl.append_text(path, json.dumps({"ts": ts, "decision": decision, "note": note, "node": ""}),
+                          flush=False)
     except OSError:
         pass
 

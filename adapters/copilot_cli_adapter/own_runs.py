@@ -177,7 +177,7 @@ def _said(folder: Path, key: str) -> str:
     import yaml
 
     try:
-        doc = yaml.safe_load(own_sessions.text(folder, "workspace.yaml"))
+        doc = yaml.safe_load(own_sessions.text(folder.parent, f"{folder.name}/workspace.yaml"))
     except (ValueError, yaml.YAMLError):
         return ""
     return str((doc if isinstance(doc, dict) else {}).get(key) or "")

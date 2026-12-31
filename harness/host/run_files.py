@@ -47,15 +47,21 @@ def _sha256(path: Path) -> str:
 
 # Writes data as JSON at path: temporary file, fsync, rename. The temporary name is one
 # mkstemp makes up and creates itself, so a link planted at a guessed name is never
-# written through onto its target.
-def write_json(path: Path, data: Any) -> None:
+# written through onto its target. With ``disk`` (a run's disk line: harness.record.audit.AuditLog.disk)
+# it is written there, in its turn, once that line was waited for; one that is no ``must`` is then left out
+# where it cannot be written. With ``flush`` false it is not flushed: for what a power cut makes worthless.
+def write_json(path: Path, data: Any, *, disk=None, must: bool = True, flush: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if disk is not None:
+        disk.replace(path, native.part("saved_json").text(data), must=must)
+        return
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(native.part("saved_json").text(data))
             f.flush()
-            os.fsync(f.fileno())
+            if flush:
+                os.fsync(f.fileno())
         file_lock.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

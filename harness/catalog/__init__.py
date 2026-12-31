@@ -29,8 +29,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from harness.catalog.enforcement import BASES, CAPABILITIES, TOOLS, Executor
 from harness.paths import env
 from harness.platform import native
@@ -46,8 +44,6 @@ BUILTIN = Path(__file__).resolve().parent
 PATH_ENV = "HASKAP_CATALOG_PATH"
 _ID = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 _FILES = native.part("files")
-# YAML's safe loader, the fast one where PyYAML has it.
-_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 # A profile that cannot be used; the message names the file.
@@ -168,12 +164,8 @@ def search_path() -> list[Path]:
 #   mapping.
 def _read(path: Path) -> dict:
     try:
-        text = path.read_text(encoding="utf-8")
-        try:
-            data = yaml.load(text, Loader=_LOADER)
-        except yaml.YAMLError:
-            data = yaml.safe_load(text)         # its words say where the mistake is
-    except (OSError, yaml.YAMLError) as exc:
+        data = native.yaml(path.read_text(encoding="utf-8"))
+    except (OSError, native.yaml_error()) as exc:
         raise CatalogError(f"{path}: cannot be read: {exc}") from exc
     if not isinstance(data, dict):
         raise CatalogError(f"{path}: must be a mapping")

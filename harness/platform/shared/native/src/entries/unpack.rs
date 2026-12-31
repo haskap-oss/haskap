@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, File};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -606,13 +607,12 @@ impl How {
     // Unpacks what each Debian package in ``tar`` holds, one after the other in a file beside ``dest``.
     fn packages(&self, mut tar: Tar, dest: &Path) -> PyResult<()> {
         let beside = dest.parent().unwrap_or(dest);
-        let package = Passing(beside.join(format!(".package-{}.deb", std::process::id())));
         let mut done = false;
         while let Some(member) = tar.next()? {
             if member.kind() != Kind::File || !member.name.ends_with(b".deb") {
                 continue;
             }
-            let mut made = open_new(&package.0).map_err(|e| refused_at(&e, &package.0))?;
+            let (package, mut made) = Passing::beside(beside)?;
             write(&mut tar, &member, &mut made, &package.0)?;
             self.package(&package.0, dest, &String::from_utf8_lossy(&member.name))?;
             done = true;
@@ -649,6 +649,16 @@ impl How {
 
 // A file made in passing, gone when this is.
 struct Passing(PathBuf);
+
+impl Passing {
+    // Makes a new one in ``folder``, by a name of its own: another unpacking into there, or one that was killed, has its.
+    fn beside(folder: &Path) -> PyResult<(Passing, File)> {
+        let any = RandomState::new().hash_one(folder);
+        let at = folder.join(format!(".package-{any:016x}.deb"));
+        let made = File::create_new(&at).map_err(|e| refused_at(&e, &at))?;
+        Ok((Passing(at), made))
+    }
+}
 
 impl Drop for Passing {
     fn drop(&mut self) {

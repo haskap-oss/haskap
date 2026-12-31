@@ -488,11 +488,17 @@ def _session(path: Path) -> dict | None:
     return doc if isinstance(doc, dict) else None
 
 
+# Returns: The folders a file of the person's may be in: the working copy and, when it is given, their
+#   Library.
+def roots_of(ctx) -> tuple[Path, ...]:
+    return (Path(ctx.workspace).resolve(),
+            *(Path(p).resolve() for p in (ctx.inputs.get("library"),) if p is not None))
+
+
 # Returns: The files its "video:" lines name.
 # Errors: ValueError for one that is not a file of the working copy or the Library.
 def videos(ctx, lines: list[str]) -> list[str]:
-    roots = [Path(ctx.workspace).resolve(),
-             *(Path(p).resolve() for p in (ctx.inputs.get("library"),) if p is not None)]
+    roots = roots_of(ctx)
     out = []
     for name in lines:
         path = (roots[0] / name).resolve()
@@ -770,6 +776,7 @@ class _Runner:
     def _screen(self, ctx, home: Path, program, sid: str, marked: bool, text: str,
                 clips: list[str], mode, found_in: str) -> list[str]:
         from adapters._shared import terminal
+        from adapters._shared.injail import plain_file
         from harness.ui.words import tr
 
         # (Set up already: no first-run questions, and none about this computer's shortcuts.)
@@ -782,7 +789,8 @@ class _Runner:
             marks = "".join(f"[video {n}] " for n in range(1, len(clips) + 1))
             (home / f"client-input-{sid}").write_text(json.dumps({
                 "cursor": 0, "input": marks + text, "submit_on_restore": True, "pending_images": [
-                    {"media_type": kind, "data": base64.b64encode(Path(v).read_bytes()).decode()}
+                    {"media_type": kind, "data": base64.b64encode(
+                        plain_file.read_bytes(v, within=roots_of(ctx))).decode()}
                     for v in clips
                     for kind in [mimetypes.guess_type(v)[0] or "video/mp4"]]}), encoding="utf-8")
         return list(terminal.command(ctx, [

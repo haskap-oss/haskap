@@ -38,6 +38,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, scanner, terminal
 from adapters._shared import outputs as collect_outputs
+from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 from harness.runtime import anchored
@@ -133,16 +134,21 @@ def config_option(ctx, options: list[str]) -> tuple[list[str], Path | None]:
         copy.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as fh:
-            fh.write(found.read_bytes())
+            fh.write(plain_file.read_bytes(found, within=roots_of(ctx)))
         out += ["--config", str(copy)]
     return out, copy
+
+
+# Returns: The folders a file of the person's may be in: the working copy and, when it is given, their Library.
+def roots_of(ctx) -> tuple[Path, ...]:
+    library = (ctx.inputs or {}).get("library")
+    return (Path(ctx.workspace), *((Path(library),) if library is not None else ()))
 
 
 # Returns: The file ``value`` names in the working copy or, by its name, in the person's Library; None
 #   when there is none.
 def own_file(ctx, value: str) -> Path | None:
-    library = (ctx.inputs or {}).get("library")
-    roots = [Path(ctx.workspace), *((Path(library),) if library is not None else ())]
+    roots = roots_of(ctx)
     for root in roots:
         got = (root / value).resolve() if not Path(value).is_absolute() else Path(value).resolve()
         if value and got.is_file() and any(got.is_relative_to(r.resolve()) for r in roots):
@@ -173,16 +179,16 @@ def file_options(ctx, options: list[str]) -> tuple[list[str], Path | None]:
     return out, servers
 
 
-# Returns: (the hosts the MCP servers of the file ``servers`` are reached at, whether one is started
-#   with Node.js): each remote server's address, and each address a local one is given.
+# Returns: (the hosts the MCP servers of the file ``servers``, in one of the folders ``within``, are reached at,
+#   whether one is started with Node.js): each remote server's address, and each address a local one is given.
 # Errors: ValueError for a file that is no list of servers.
-def server_needs(servers: Path) -> tuple[tuple[str, ...], bool]:
+def server_needs(servers: Path, within) -> tuple[tuple[str, ...], bool]:
     import json
     from urllib.parse import urlsplit
 
     try:
-        listed = json.loads(servers.read_text(encoding="utf-8"))
-    except ValueError as exc:
+        listed = json.loads(plain_file.read_text(servers, within=within))
+    except (OSError, ValueError) as exc:
         raise ValueError(f"its --mcp-config file cannot be read: {exc}") from None
     if not isinstance(listed, list) or not all(isinstance(s, dict) for s in listed):
         raise ValueError("its --mcp-config file is a JSON list of servers")
@@ -337,7 +343,7 @@ class _Runner:
             env.pop("NO_COLOR", None)
             argv = terminal.command(ctx, (str(python), str(SHIM / "haskap_strix_tui.py"),
                                           str(tui_home(ctx)), *args), "Strix")
-        hosts, node = server_needs(servers) if servers is not None else ((), False)
+        hosts, node = server_needs(servers, roots_of(ctx)) if servers is not None else ((), False)
         tools: tuple[Path, ...] = ()
         if servers is not None:
             from harness.runtime import toolchains
@@ -416,13 +422,12 @@ class _Runner:
         if run is not None:
             # Every file of its run, as it wrote them.
             # (Its jail could write there and in its outputs: no link out of either is followed.)
-            work, at = homes.home(ctx.entry.id) / RUNS, f"strix_runs/{run.name}"
-            anchored.put_tree(work, ctx.outputs_dir, f"strix/{run.name}", at)
-            md_files = [n for n in anchored.names_in(work, at) if n.endswith(".md")]
+            anchored.put_tree(run, ctx.outputs_dir, f"strix/{run.name}")
+            md_files = [n for n in anchored.names_in(run.parent, run.name) if n.endswith(".md")]
             for name, to in (("findings.sarif", scanner.FINDINGS),
                              *((n, "report.md") for n in md_files[-1:])):
                 with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
-                    anchored.put_file(work, f"{at}/{name}", ctx.outputs_dir, to)
+                    anchored.put_file(run, name, ctx.outputs_dir, to)
         outputs, problems = collect_outputs.collect(ctx)
         if getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE:
             return _interactive_outcome(ctx, returncode, outputs, problems, run)

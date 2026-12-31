@@ -20,7 +20,8 @@
 #   stands for), "what": run | missed | skipped | blocked, "run_id" (its run; for skipped, the one that
 #   was still going), "late" (it ran after its time, as Haskap was not running then), "why", "confirm"
 #   ([{"entry", "name", "text"}]), "state" and "said" (how its run ended, once it has)}.
-# Nothing here starts a run; a file that cannot be read says there are none.
+# Nothing here starts a run; a file that cannot be read says there are none. A schedule that this Haskap cannot run (a
+# hand-edited one, or a newer Haskap's) is not told of, but stays in the file.
 
 from __future__ import annotations
 
@@ -50,17 +51,27 @@ class ScheduleError(ValueError):
     pass
 
 
-# Returns: What the file has: {"schedules": [...], "deleted": [...]}.
-def _doc() -> dict:
+# Returns: All that the file has.
+def _held() -> dict:
     from harness.runtime import private_json
 
     try:
         doc = json.loads((private_json.config_dir() / NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
         doc = {}
-    doc = doc if isinstance(doc, dict) else {}
-    return {k: [r for r in doc.get(k) or [] if _usable(r)] if isinstance(doc.get(k), list) else []
-            for k in ("schedules", "deleted")}
+    return doc if isinstance(doc, dict) else {}
+
+
+# Returns: The schedules of ``doc`` (_held's), or its deleted ones, that this version can run; ``others``: those it cannot.
+def _rows(doc: dict, which: str, others: bool = False) -> list:
+    rows = doc.get(which)
+    return [r for r in rows if _usable(r) != others] if isinstance(rows, list) else []
+
+
+# Returns: What the file has: {"schedules": [...], "deleted": [...]}.
+def _doc() -> dict:
+    doc = _held()
+    return {k: _rows(doc, k) for k in ("schedules", "deleted")}
 
 
 # Returns: Whether ``r`` is a schedule this version can run (a hand-edited rule may not be one).
@@ -73,11 +84,13 @@ def _usable(r: object) -> bool:
         return False
 
 
-# Writes ``doc`` (as _doc gives it); the caller holds the lock.
+# Writes ``doc`` (as _doc gives it), and again what the file has besides; the caller holds the lock.
 def _write(doc: dict) -> None:
     from harness.runtime import private_json
 
-    private_json.write_json(private_json.config_dir() / NAME, {"version": 1, **doc})
+    held = _held()
+    rows = {k: [*of, *_rows(held, k, others=True)] for k, of in doc.items()}
+    private_json.write_json(private_json.config_dir() / NAME, {"version": 1, **held, **rows})
 
 
 # Changes schedule ``sid`` with ``change(row)`` in the file, under its lock.
@@ -100,7 +113,7 @@ def binding(row: dict, rec: dict) -> str:
     does = {k: v for k, v in (rec.get("workflow") or {}).items() if k != "name"}
     text = json.dumps([{k: row.get(k) for k in SETTINGS}, {k: rec.get(k) for k in WORK}, does],
                       sort_keys=True, ensure_ascii=False)
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
 
 
 # Returns: Whether what the person confirmed for schedule ``row`` still holds: for ``words`` ({<entry>:

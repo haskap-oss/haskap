@@ -20,7 +20,7 @@ from pathlib import Path
 
 from harness.crews import wire
 from harness.platform import native
-from harness.runtime import file_lock
+from harness.runtime import anchored, file_lock
 
 # The most files a working copy or a result may hold.
 MAX_FILES = 50_000
@@ -98,17 +98,19 @@ def patch_problem(patch: bytes) -> str:
 
 # Packs a step's result into the tar ``dest``: result.json (``meta`` and the outputs named),
 #   change.patch (``patch``, bytes, when there is one) and each output's file under outputs/.
-# ``outputs``: [{"name", "kind", "path" (a file on this computer)}].
-def pack_result(dest: Path, meta: dict, patch: bytes, outputs: list[dict]) -> None:
+# ``outputs``: [{"name", "kind", "path" (a file in folder ``root``, by its path there)}]: one that is no plain file there, or
+#   has a link on the way to it, is left out.
+def pack_result(dest: Path, meta: dict, patch: bytes, outputs: list[dict], root: Path) -> None:
     listed = []
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(dest, "w", format=tarfile.PAX_FORMAT) as tar:
         for k, o in enumerate(outputs[:MAX_OUTPUTS]):
-            p = Path(o["path"])
-            if p.is_symlink() or not p.is_file():
+            file = f"outputs/{k}-{_plain(Path(o['path']).name)}"
+            try:
+                with anchored.opened(root, o["path"]) as f:
+                    tar.addfile(tar.gettarinfo(arcname=file, fileobj=f), f)
+            except (anchored.UnsafePath, FileNotFoundError):
                 continue
-            file = f"outputs/{k}-{_plain(p.name)}"
-            tar.add(str(p), arcname=file, recursive=False)
             listed.append({"name": str(o.get("name") or "")[:120],
                            "kind": str(o.get("kind") or "")[:60], "file": file})
         if patch:

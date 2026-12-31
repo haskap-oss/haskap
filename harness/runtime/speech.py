@@ -17,7 +17,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
+from harness.platform import native
 
 ROUTE = "/audio/speech"
 PRICES_FILE = Path(__file__).resolve().parents[2] / "config" / "speech-prices.yaml"
@@ -33,7 +33,7 @@ class SpeechError(ValueError):
 
 @functools.lru_cache(maxsize=1)
 def table() -> dict:
-    return yaml.safe_load(PRICES_FILE.read_text(encoding="utf-8")) or {}
+    return native.yaml(PRICES_FILE.read_text(encoding="utf-8")) or {}
 
 
 # One model's pinned price: per million characters, or per million text and audio tokens.

@@ -68,24 +68,28 @@ def folder(entry_id: str) -> Path:
     return home
 
 
-# Returns: What the file ``path`` holds, "" for none, or for a link.
+# Returns: What the file ``path`` holds, "" for none, or for a link or a pipe.
 def _text(path: Path) -> str:
-    try:
-        return (anchored.read_bytes(*own_sessions.inside(path)) or b"").decode("utf-8")
-    except (OSError, ValueError):
-        return ""
+    return own_sessions.text(path.parent, path.name)
 
 
 # Returns: The JSON object in ``path`` (comments allowed, as Qwen Code allows them), {} for none.
 def _json(path: Path) -> dict:
-    doc = project_config.read_json(path, own_sessions.inside(path)[0])[0]
+    try:
+        doc = json.loads(project_config.strip_comments(_text(path).removeprefix("\ufeff")) or "{}")
+    except ValueError:
+        return {}
     return doc if isinstance(doc, dict) else {}
+
+
+# Returns: The person's own settings, {} for none.
+def settings_of(entry_id: str) -> dict:
+    return _json(folder(entry_id) / DIR / "settings.json")
 
 
 # Writes ``doc`` in ``path`` whole.
 def _write(path: Path, doc) -> None:
-    top, rel = own_sessions.inside(path)
-    own_sessions.put(top, rel, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+    own_sessions.put(path.parent, path.name, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
 
 # Returns: ``settings`` without what Haskap decides (KEYS, its sign-in, its model).
@@ -106,6 +110,7 @@ def home(entry_id: str) -> Path:
     at = folder(entry_id)
     qwen = at / DIR
     for name in (*PASSING, "projects"):
+        # (One that cannot be removed whole stays, as before.)
         with contextlib.suppress(OSError):
             anchored.remove(at, f"{DIR}/{name}")
     path = qwen / "settings.json"
@@ -260,7 +265,7 @@ def given(entry_id: str, qwen_dir: Path, server: Path, risk_socket: str, grant: 
             continue
         try:
             name, theirs = family.extension(source, qwen_dir / "extensions", "qwen-extension.json",
-                                            server, risk_socket, grant, said, qwen)
+                                            server, risk_socket, grant, said, qwen.parent)
         except (OSError, ValueError) as exc:
             said.append(f"your extension {source.name} ({exc})")
             continue

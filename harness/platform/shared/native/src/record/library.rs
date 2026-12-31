@@ -16,8 +16,10 @@ use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyBytes, PyDict, PyList};
+use pyo3::types::{PyDict, PyList};
 
+use crate::data::dict;
+use crate::documents::file_kinds::file_type;
 use crate::py::{Moment, Text};
 use crate::val::{self, Dict, Val, each_of, same, text_of, word};
 use crate::{chars, files};
@@ -70,7 +72,7 @@ fn once<T>(
     Ok(Some(got))
 }
 
-// What an item's file is, by its name and first bytes (harness.documents.attachments.file_type), and its sha256 where
+// What an item's file is, by its name and first bytes (documents/file_kinds.rs), and its sha256 where
 //   no record gave it.
 struct Known {
     name: Text,
@@ -131,11 +133,8 @@ fn known(py: Python<'_>, path: &Path, name: &Text, sha: bool) -> PyResult<Known>
     } else {
         None
     };
-    let looks = py
-        .import("harness.documents.attachments")?
-        .call_method1("file_type", (name, PyBytes::new(py, &head)))?
-        .cast_into::<PyDict>()?
-        .unbind();
+    let (label, family) = file_type(py, name, &head)?;
+    let looks = dict!(py, {"label" => label, "family" => family}).unbind();
     Ok(Known {
         name: name.clone(),
         sha,

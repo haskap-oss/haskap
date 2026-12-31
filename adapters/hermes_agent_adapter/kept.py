@@ -24,6 +24,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from harness.runtime import anchored, file_lock
 
@@ -177,7 +178,7 @@ def _ro(db: Path) -> sqlite3.Connection:
 #   message count.
 def sessions(home: Path) -> list[dict]:
     db = _db(home)
-    if not db.is_file():
+    if not own_sessions.database(db):
         return []
     try:
         with contextlib.closing(_ro(db)) as con:
@@ -272,7 +273,7 @@ def _inside(home: Path, rel: str) -> Path:
 
 def _session_text(home: Path, sid: str) -> str:
     db = _db(home)
-    if not db.is_file():
+    if not own_sessions.database(db):
         raise ValueError("no such session")
     with contextlib.closing(_ro(db)) as con:
         cols = {r[1] for r in con.execute("PRAGMA table_info(sessions)")}

@@ -24,6 +24,7 @@ import socket
 from collections.abc import Iterable
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome, RunContext
 from harness.runtime import anchored
@@ -136,10 +137,8 @@ _MADE: dict[Path, list[tuple[Path, str]]] = {}
 def _what(path: Path) -> str:
     if path.is_symlink():
         return f"-> {os.readlink(path)}"
-    if not path.is_file():
-        # (A pipe the run left in its place would hold whoever reads it.)
-        raise FileNotFoundError(path)
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # (A pipe the run left in its place is not waited for.)
+    return hashlib.sha256(plain_file.read_bytes(path, within=path.parent)).hexdigest()
 
 
 # Puts in the working copy, where nothing is yet, what a project's server needs beside the person's

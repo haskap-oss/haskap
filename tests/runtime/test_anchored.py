@@ -14,7 +14,8 @@
 #   seen as itself, a new file only where nothing is, a folder removed whole with the links
 #   planted in it (a junction, a symbolic link where one may be made) removed themselves and
 #   their targets untouched, and a link to Haskap's own folder or file (a junction and a copy on
-#   Windows). A folder swept, a lock file opened and a folder further in copied follow no link.
+#   Windows). A folder swept, a lock file opened and a folder further in copied follow no link, and an
+#   anchor in a home kept for an entry is reached through none.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -489,3 +490,57 @@ def test_a_tree_further_in_is_copied_from_where_it_is(tree):
     with pytest.raises(anchored.UnsafePath):
         anchored.put_tree(root, root, "stolen", "way/in")
     assert not (root / "stolen" / "f").exists()
+
+
+# An anchor inside a home Haskap keeps for an entry is reached from the home: a link on the way to it is
+# refused, or replaced where Haskap puts something, and never followed.
+def test_an_anchor_in_a_kept_home_is_reached_through_no_link(tree):
+    root, outside = tree
+    home = root / anchored.KEPT_HOMES / "agent"
+    home.mkdir(parents=True)
+    victim = outside / "in" / "deep" / "f"
+    victim.parent.mkdir(parents=True)
+    victim.write_bytes(b"theirs")
+    _link_folder(outside / "in", home / "way")
+    at = home / "way" / "deep"
+    assert anchored.names_in(at.parent, "deep") == []
+    for do in (lambda: anchored.read_bytes(at, "f"), lambda: anchored.unlink(at, "f"), lambda: anchored.remove(at, "f"),
+               lambda: anchored.put_file(at, "f", root, "stolen"), lambda: anchored.read_bytes(home / "x" / ".." / "way", "f")):
+        with pytest.raises(anchored.UnsafePath):
+            do()
+    if sys.platform.startswith("linux"):
+        with pytest.raises(anchored.UnsafePath):
+            os.close(anchored.hold(at, "f"))
+    anchored.put_bytes(at, "f", b"ours")
+    assert not (home / "way").is_symlink() and (at / "f").read_bytes() == b"ours" == anchored.read_bytes(at, "f")
+    assert victim.read_bytes() == b"theirs" and [p.name for p in victim.parent.iterdir()] == ["f"]
+    # (Elsewhere the way to the anchor is the caller's: a folder of the person's may be reached through a link.)
+    _link_folder(outside / "in", root / "way")
+    assert anchored.read_bytes(root / "way" / "deep", "f") == b"theirs"
+
+
+# A home that the person moved to another disk, with a link in its place, is used there; a link further in is
+# followed no more than elsewhere, and neither is one at a folder of that name that is not Haskap's own.
+def test_a_home_the_person_moved_elsewhere_is_used_there(tree, monkeypatch):
+    root, outside = tree
+    monkeypatch.setattr("harness.paths.data_dir", lambda: root)
+    (root / anchored.KEPT_HOMES).mkdir()
+    (outside / "moved").mkdir()
+    home = root / anchored.KEPT_HOMES / "agent"
+    _link_folder(outside / "moved", home)
+    anchored.put_bytes(home / "data", "in/f", b"ours")
+    anchored.put_bytes(home, "g", b"ours")
+    assert (outside / "moved" / "data" / "in" / "f").read_bytes() == b"ours" == anchored.read_bytes(home / "data", "in/f")
+    assert home.is_symlink() and anchored.read_bytes(home, "g") == b"ours"
+    assert anchored.names_in(home, "data") == ["in"]
+    (outside / "theirs").mkdir()
+    (outside / "theirs" / "f").write_bytes(b"theirs")
+    _link_folder(outside / "theirs", home / "way")
+    other = root / "scratch" / anchored.KEPT_HOMES
+    other.mkdir(parents=True)
+    _link_folder(outside / "theirs", other / "agent")
+    for at in (home / "way", other / "agent"):
+        with pytest.raises(anchored.UnsafePath):
+            anchored.read_bytes(at, "f")
+    if sys.platform.startswith("linux"):
+        os.close(anchored.hold(home / "data", "in/f"))

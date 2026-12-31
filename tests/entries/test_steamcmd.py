@@ -150,13 +150,16 @@ def test_its_steam_folder_and_sign_in(tmp_path, monkeypatch):
     assert got["argv"] == [f"{inst}/bin/steam-signin"]
     assert accounts.launch(_e(), "signout")["argv"] == [f"{inst}/bin/steamcmd", "+logout",
                                                           "+quit"]
-    # Its home in the sign-in's sandbox is the account folder's, so ~/Steam is the one runs get.
+    # Its home in the sign-in's sandbox is the sign-in's own, with the ~/Steam/config runs get.
     from harness.entries import vendor_signin_session
 
     if shutil.which("bwrap"):
         argv, _env, _scrub = vendor_signin_session.jailed(_e())
-        assert "HOME" in argv and argv[argv.index("HOME") + 1] == f"{where}/home"
-    (where / "home" / "Steam" / "config").mkdir(parents=True)
+        assert "HOME" in argv and argv[argv.index("HOME") + 1] == str(accounts.signin_home(ID))
+        k = argv.index(f"{where}/home/Steam/config")
+        assert argv[k - 1] == "--bind" and argv[k + 1] == f"{accounts.signin_home(ID)}/Steam/config"
+        assert f"{where}/home/Steam" not in argv and str(where) not in argv
+    (where / "home" / "Steam" / "config").mkdir(parents=True, exist_ok=True)
     (where / "home" / "Steam" / "config" / "loginusers.vdf").write_text('"users" {}\n', encoding="utf-8")
     assert accounts.card(_e())["signed_in"] is True
 

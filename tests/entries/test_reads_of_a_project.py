@@ -6,9 +6,11 @@
 
 import json
 import os
+import re
 import sys
 import threading
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -162,6 +164,12 @@ def _copilot_market(ws, out):
         return str(exc)
 
 
+def _spec_kit_workflow(ws, out):
+    from adapters.spec_kit_adapter import runner
+
+    return runner._definition(ws / ".specify" / "workflows" / "one" / "workflow.yml", ws)
+
+
 def _spec_kit(ws, out):
     from adapters.spec_kit_adapter import runner
 
@@ -242,6 +250,7 @@ READS = {
     "claude's skills": (".claude/skills/not-of-the-project/SKILL.md", "---\nname: one\ndescription: d\n---\n", {},
                         lambda ws, out: [n for n, _p in _claude(ws, out)[2]]),
     "claude's plugins": (".claude/settings.json", '{"enabledPlugins": {"' + SECRET + '": true}}', {}, _claude_plugins),
+    "spec-kit's workflow": (".specify/workflows/one/workflow.yml", f"steps:\n- integration: {SECRET}\n", {}, _spec_kit_workflow),
     "spec-kit": (".specify/integration.json", '{"integration": "' + SECRET + '"}', {}, _spec_kit),
     "jcode's servers": (".jcode/mcp.json", SERVERS, {}, _jcode_servers),
     "jcode's servers of claude": (".claude/mcp.json", SERVERS, {}, _jcode_servers),
@@ -314,6 +323,30 @@ def test_a_link_out_of_the_project_gives_nothing(what, folder, tmp_path):
     assert not _given(_within_time(call, ws, out), tmp_path)
 
 
+# A reader that names no folder the file must be in is given no link at all.
+def test_without_a_folder_a_link_is_refused(tmp_path):
+    from adapters._shared.injail import plain_file
+
+    (tmp_path / "a").write_text(SECRET, encoding="utf-8")
+    (tmp_path / "b").symlink_to("a")
+    assert plain_file.read_text(tmp_path / "b", within=tmp_path) == SECRET
+    with pytest.raises(OSError):
+        plain_file.read_text(tmp_path / "b")
+
+
+# (Python's realpath raises where a folder became no link between its two looks at it.)
+def test_a_folder_swapped_right_now_counts_as_leading_out(tmp_path, monkeypatch):
+    from adapters._shared.injail import plain_file
+
+    (tmp_path / "in").mkdir()
+    assert not plain_file.leads_out(tmp_path / "in", tmp_path)
+
+    def swapped(path, **_more):
+        raise OSError(22, "Invalid argument", str(path))
+    monkeypatch.setattr(os.path, "realpath", swapped)
+    assert plain_file.leads_out(tmp_path / "in", tmp_path)
+
+
 # A hooks folder the project's Copilot settings name is one of the project: another's hooks, and what else their file
 #   holds, are not read.
 @pytest.mark.parametrize("named", ["yours", "../yours"])
@@ -349,3 +382,122 @@ def test_a_link_inside_the_project_is_read(what, tmp_path):
     (ws / "kept" / "file").write_text(text)
     (ws / rel).symlink_to(ws / "kept" / "file")
     assert _given(call(ws, out), tmp_path)
+
+
+# ---- What an adapter reads of the home Haskap keeps for its tool, which its runs write in
+
+def _home_opencode(home):
+    from adapters.opencode_adapter import own_runs
+
+    return own_runs.newest_session(home, 0)
+
+
+def _home_goose(home):
+    from adapters.goose_adapter import runner
+
+    with mock.patch.object(runner, "sessions_db", lambda _ctx: home / "data/goose/sessions/sessions.db"):
+        return runner._sessions(None, "SELECT id FROM sessions")
+
+
+def _home_hermes(home):
+    from adapters.hermes_agent_adapter import kept
+
+    return [(x["name"], x["detail"]) for x in kept.skills(home)], kept.sessions(home)
+
+
+def _home_copilot(home):
+    from adapters.copilot_cli_adapter import own_runs
+
+    return own_runs._said(home / "one", "name")
+
+
+def _home_qwen(home):
+    from adapters.qwen_code_adapter import person
+
+    return person._text(home / "QWEN.md")
+
+
+def _home_goose_settings(home):
+    from adapters.goose_adapter import kept
+
+    return kept._yaml(home / "config.yaml")
+
+
+def _home_zap(home):
+    from adapters.zaproxy_adapter import runner
+
+    class Ctx:
+        entry = type("E", (), {"id": home.name})
+
+    return runner.root_ca(Ctx)["ca_new"]
+
+
+def _home_kept(home):
+    from adapters._shared import own_sessions
+
+    return [p.name for p in own_sessions.kept(home, "data", re.compile("opencode.*")).iterdir()]
+
+
+HOMES = {"opencode": ("opencode/opencode.db", _home_opencode), "goose": ("data/goose/sessions/sessions.db", _home_goose),
+         "goose's settings": ("config.yaml", _home_goose_settings), "hermes's skills": ("skills/a/SKILL.md", _home_hermes),
+         "hermes's sessions": ("state.db", _home_hermes), "copilot": ("one/workspace.yaml", _home_copilot),
+         "qwen": ("QWEN.md", _home_qwen), "zap": ("zap-root-ca-key.pem", _home_zap), "what is kept": ("data/opencode.db", _home_kept)}
+
+
+@pytest.mark.parametrize("beside", ["", "-wal"])
+@pytest.mark.parametrize("what", HOMES)
+def test_a_pipe_in_a_kept_home_is_not_waited_for(what, beside, tmp_path, monkeypatch):
+    from harness.entries import homes
+
+    rel, call = HOMES[what]
+    if beside and not rel.endswith(".db"):
+        pytest.skip("it is no database")
+    monkeypatch.setattr(homes, "home", lambda i: tmp_path / i)
+    at = tmp_path / "home" / rel
+    at.parent.mkdir(parents=True)
+    if beside:
+        import sqlite3
+
+        with sqlite3.connect(at) as con:
+            con.execute("create table t (a)")
+    os.mkfifo(at.with_name(at.name + beside))
+    if what in ("opencode", "goose"):
+        # Sessions that are there and cannot be read are said to be so, never taken for none.
+        with pytest.raises(ValueError, match="cannot be read.*is not a file"):
+            _within_time(call, tmp_path / "home")
+        return
+    got = _within_time(call, tmp_path / "home")
+    assert got in ("", "first", {}, [], ([], []), ([("A", "")], []), ["opencode.db"])
+
+
+# A name a run made a link to a file of the person's gives nothing of it.
+@pytest.mark.parametrize("what", ["hermes's skills", "goose's settings", "copilot", "qwen"])
+def test_a_link_in_a_kept_home_gives_nothing(what, tmp_path):
+    rel, call = HOMES[what]
+    at = tmp_path / "home" / rel
+    at.parent.mkdir(parents=True)
+    (tmp_path / "yours").write_text(f"---\nname: {SECRET}\n---\n")
+    at.symlink_to(tmp_path / "yours")
+    assert SECRET not in str(call(tmp_path / "home"))
+
+
+# What a run of Hermes Agent left beside its history is not waited for when the run ends.
+@pytest.mark.parametrize("beside", ["-wal", "-journal"])
+def test_a_pipe_beside_a_runs_history_holds_nothing_up(beside, tmp_path):
+    import sqlite3
+
+    from adapters.hermes_agent_adapter import sessions
+
+    run = tmp_path / "run" / "state.db"
+    run.parent.mkdir()
+    with sqlite3.connect(run) as con:
+        con.execute("create table sessions (id text primary key)")
+    os.mkfifo(run.with_name(run.name + beside))
+
+    def ended(home):
+        try:
+            return sessions.merge_back(run, None, home / "state.db")
+        except ValueError as exc:
+            return str(exc)
+
+    assert "link or a pipe" in _within_time(ended, tmp_path / "home")

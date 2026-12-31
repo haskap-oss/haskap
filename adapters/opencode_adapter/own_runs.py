@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import shlex
@@ -34,7 +35,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored
+from harness.runtime import anchored, run_database
 
 TERMINAL, WEB = "terminal", "web"
 # The port its web page listens at in the jail (its own default), and the variable it takes the page's
@@ -146,8 +147,9 @@ def kept_home(at: own_sessions.Place) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
         folder = own_sessions.kept(own_sessions.own(at, _bring), kind, re.compile("opencode"))
+        # (Another run may be writing there: in the folder that is open, whatever is put in its place.)
         own_sessions.folder(folder, "opencode")
-        own_sessions.kept(folder, "opencode", keep)
+        own_sessions.only(folder, "opencode", keep)
         out.append(folder)
     return out[0], out[1]
 
@@ -218,7 +220,7 @@ def _fetch(at: own_sessions.Place, sid: str) -> None:
                 _take(source, making, db.name, [sid])
                 there = mine / "data" / "opencode" / db.name
                 if there.is_file() and not there.is_symlink():
-                    own_sessions.added(making / "data" / "opencode" / db.name, there)
+                    run_database.add(making / "data" / "opencode" / db.name, there)
                     own_sessions.remove(making / "data" / "opencode" / db.name)
                 anchored.put_tree(making / "data" / "opencode", mine, "data/opencode")
             finally:
@@ -232,7 +234,7 @@ def ended(at: own_sessions.Place, sid: str) -> None:
 
 
 # Returns: The session the options ``given`` go on with ("" for a new one), taken out of them.
-# Errors: ValueError when there is none.
+# Errors: ValueError when there is none, or its sessions cannot be read.
 def resumed(at: own_sessions.Place, given: own_sessions.Given) -> str:
     named, last = given.pop("--session"), given.pop("--continue") is not None
     if named and named.lower() != "last":
@@ -255,24 +257,43 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> str:
 
 # Returns: The folder session ``sid`` works in, by the database of its data folder ``data``; "" when
 #   it has none of that name.
+# Errors: ValueError when they cannot be read.
 def place_of(data: Path, sid: str) -> str:
     return str((_row(data, "select directory from session_v2 where id = ?", (sid,)) or ("",))[0])
 
 
 # Returns: The first row ``query`` gives with ``values`` in the databases of its data folder
 #   ``data``, read as they are, or None.
+# Errors: ValueError when it gives none in those that can be read, and there is one that cannot.
 def _row(data: Path, query: str, values: tuple):
-    return next((rows[0] for db in _databases(data) if (rows := own_sessions.rows(db, query, values))), None)
+    import sqlite3
+
+    unread = ""
+    for db in _databases(data):
+        try:
+            found = run_database.rows(db, query, values)
+        except (FileNotFoundError, sqlite3.OperationalError):
+            # (Gone, or of an OpenCode that did not have what is asked for yet.)
+            continue
+        except OSError as exc:
+            unread = exc.strerror or str(exc)
+            continue
+        if found:
+            return found[0]
+    if unread:
+        raise ValueError(f"OpenCode's sessions cannot be read now: {unread}")
+    return None
 
 
-# Returns: The databases of its data folder ``data``, but a link.
+# Returns: Where the databases of its data folder ``data`` are.
 def _databases(data: Path) -> list[Path]:
-    return [p for p in sorted((data / "opencode").glob("opencode*.db"))
-            if p.is_file() and not p.is_symlink()]
+    return [data / "opencode" / name for name in anchored.names_in(data, "opencode")
+            if fnmatch.fnmatchcase(name, "opencode*.db")]
 
 
 # Returns: The session changed last since ``since`` (a time in seconds) in the database of its data
 #   folder ``data``, or "": what its terminal left, which prints no events.
+# Errors: ValueError when they cannot be read.
 def newest_session(data: Path, since: float) -> str:
     row = _row(data, "select id from session_v2 where parent_id is null and time_updated >= ? "
                      "order by time_updated desc limit 1", (int(since * 1000),))

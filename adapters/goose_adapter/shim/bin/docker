@@ -10,7 +10,10 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-INJAIL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "_shared", "injail")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
+INJAIL = os.path.join(ROOT, "adapters", "_shared", "injail")
+# Where Haskap's native helper is, which stands in front of its tools (injail/helper_bin.py).
+HELPER, HELPERS = "haskap-helper", os.path.join(ROOT, "harness", "platform") + os.sep
 
 
 # Returns: (the variables an exec's options set, what it runs), or None for another command.
@@ -24,12 +27,23 @@ def execed(args):
     return env, args[i + 1:]
 
 
+# Returns: Whether ``run`` starts a tool of Haskap's own, in either form injail/helper_bin.py gives it: its script
+#   by the system's Python, or by Haskap's native helper.
+def is_ours(run):
+    if run[:2] == ["/usr/bin/python3", "-I"]:
+        script = run[2:3]
+    else:
+        program = os.path.realpath(run[0]) if run else ""
+        native = program.startswith(HELPERS) and os.path.basename(program) == HELPER
+        script = run[1:2] if native else []
+    return bool(script) and os.path.dirname(os.path.realpath(script[0])) == INJAIL
+
+
 def main(args):
     got = execed(args)
     if got is not None:
         env, run = got
-        script = next((a for a in run[1:] if a.startswith("/")), "")
-        if run[:1] == ["/usr/bin/python3"] and os.path.dirname(os.path.realpath(script)) == INJAIL:
+        if is_ours(run):
             os.execve(run[0], run, {**os.environ, **env})
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         program = os.path.join(folder, "docker")

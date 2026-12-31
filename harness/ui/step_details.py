@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import threading
 import time
 from pathlib import Path
@@ -259,6 +260,8 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
     plan = ledger_steps(cid)
     made = {gr.get("node"): gr.get("deliverables") or [] for gr in groups or []}
     now = time.time()
+    # (A run's steps are mostly on the same few models.)
+    named = functools.cache(model_name)
     cards = {str(c.get("id")): c for c in g.get("nodes") or []}
     views: dict[str, dict] = {}
     for nid, n in by_id.items():
@@ -329,7 +332,7 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
                 n.get("minutes"), m) if m is not None or n.get("minutes") else None,
             "machine": {"id": "" if mid == "local" else mid, "name": machine_name(mid)},
             "asked": asked, "agent": agent, "calls_model": calls,
-            "model": {"ref": ref, "name": model_name(ref)} if ref else {},
+            "model": {"ref": ref, "name": named(ref)} if ref else {},
             "connection": {"id": route, "name": connection_name(route)} if route else {},
             "spread": bool(p.get("spread")),
             "model_why": str(p.get("model_why") or "") if p.get("spread") and ref == planned else "",

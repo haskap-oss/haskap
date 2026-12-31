@@ -10,8 +10,10 @@
 from __future__ import annotations
 
 import io
+import os
 import sys
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -63,6 +65,27 @@ def test_a_tar_of_debian_packages_is_unpacked_from_their_data_alone(tmp_path):
     empty.write_bytes(_tar({"README": b"x"}))
     with pytest.raises(install.InstallError, match="no Debian package"):
         install._place(d, empty, tmp_path / "work2")
+
+
+# Two such archives unpacked at the same time beside each other, also where something was left by an unpacking that was
+# stopped: each holds its own files, and nothing is left between them.
+def test_packages_unpacked_at_the_same_time_do_not_meet(tmp_path):
+    work = tmp_path / "work"
+    (work / f".package-{os.getpid()}.deb").mkdir(parents=True)
+    got, held = [], []
+    for k in range(4):
+        held.append({f"f{n}": bytes([65 + k]) * (90_000 + n) for n in range(40)})
+        got.append(tmp_path / f"set{k}.tar.gz")
+        got[k].write_bytes(_tar({f"{name}.deb": _deb({f"./{name}": data}) for name, data in held[k].items()}))
+
+    def place(k: int) -> dict[str, bytes]:
+        d = manifest.Download(url="https://example.org/set.tar.gz", sha256="0" * 64, unpack="tar.gz", to=f"to{k}", debs=True)
+        install._place(d, got[k], work)
+        return {p.name: p.read_bytes() for p in (work / f"to{k}").iterdir()}
+
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(place, range(4))) == held
+    assert sorted(p.name for p in work.iterdir()) == [f".package-{os.getpid()}.deb", "to0", "to1", "to2", "to3"]
 
 
 def test_node_packages_are_an_adapter_lock_for_an_environment_or_a_release():

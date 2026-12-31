@@ -98,7 +98,7 @@ UNTYPED = ("gc: custom bead types not registered for /w/city: read types.custom:
 def test_a_city_whose_database_is_too_slow_is_made_all_the_same(tmp_path, monkeypatch):
     shim, city = _shim(), tmp_path / "city"
     monkeypatch.setattr(shim, "say", lambda *_a: None)
-    seen = []
+    seen, asides = [], []
 
     # Runs ``make`` where Gas City's command ends each time as the next of ``ends`` says: an exit
     # code and its words, 0 and none after them. Returns: Whether the city was there, each time.
@@ -106,7 +106,8 @@ def test_a_city_whose_database_is_too_slow_is_made_all_the_same(tmp_path, monkey
         seen.clear()
 
         def run(argv, **kw):
-            if argv[1] == "set-aside":
+            if argv[1] in ("set-aside", "forget"):
+                asides.append((argv[1], city.exists(), kw["env"]["BEADS_DIR"]))
                 return None
             assert argv[:2] == ["gc", "init"] or argv[:3] == ["gc", "rig", "add"]
             assert os.access(kw["env"]["BD_BIN"], os.X_OK)
@@ -134,6 +135,8 @@ def test_a_city_whose_database_is_too_slow_is_made_all_the_same(tmp_path, monkey
 
     assert tried(new, []) == [False]
     assert tried(new, [(1, SLOW), (1, SLOW)]) == [False, False, False]
+    # (The records of the city that is deleted are ended with while it is still there.)
+    assert asides == [("forget", True, str(city / ".beads"))] * 2
     assert tried(new, [(1, STOPPED), (0, UNTYPED)]) == [False, True, True]
     assert len(tried(rig, [(1, SLOW), (1, STOPPED), (0, UNTYPED)])) == 4
     for make in (new, rig):
@@ -182,6 +185,73 @@ def test_a_stopped_bd_init_is_finished_and_asked_for_again(tmp_path):
     assert subprocess.run(argv, env=env, capture_output=True, timeout=60, check=False).returncode == 3
     assert (beads / "ran").read_text(encoding="utf-8").count("built") == 2
     assert subprocess.run([argv[0], "list"], env=env, timeout=60, check=False).returncode == 7
+
+
+# A `bd init` that is killed itself is said to be, at once, not waited for; and one asked for after it is a new one.
+def test_a_killed_bd_init_is_not_waited_for(tmp_path):
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\n[ -e \"$BEADS_DIR/ok\" ] && exit 0\necho $$ > \"$BEADS_DIR/bd\"\n"
+                  "ps -o ppid= -p $$ > \"$BEADS_DIR/holder\"\n"
+                  "exec sleep 60\n", encoding="utf-8")
+    bd.chmod(0o755)
+    argv = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path), "init"]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    asker = subprocess.Popen(argv, env=env, stderr=subprocess.PIPE, text=True)
+    end = time.time() + 30
+    while not (beads / "holder").exists() or not (beads / "holder").read_text().strip():
+        assert time.time() < end
+        time.sleep(0.05)
+    os.kill(int((beads / "holder").read_text()), 9)
+    assert "was killed" in asker.communicate(timeout=20)[1] and asker.returncode == 1
+    # (Nor does it go on by itself, beside the next one.)
+    if sys.platform == "linux":
+        end = time.time() + 10
+        while Path("/proc", (beads / "bd").read_text().strip()).exists():
+            assert time.time() < end
+            time.sleep(0.05)
+    (beads / "ok").touch()
+    assert subprocess.run(argv, env=env, timeout=20, check=False).returncode == 0
+
+
+# Those that ask for the same beads at the same time are all given the result of the one `bd init`.
+def test_all_who_ask_at_once_are_given_the_result(tmp_path):
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\necho x >> \"$BEADS_DIR/ran\"\nsleep 1\necho words >&2\nexit 4\n", encoding="utf-8")
+    bd.chmod(0o755)
+    argv = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path), "init"]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    asking = [subprocess.Popen(argv, env=env, stderr=subprocess.PIPE, text=True) for _ in range(6)]
+    assert [(p.communicate(timeout=30)[1], p.returncode) for p in asking] == [("words\n", 4)] * 6
+    assert (beads / "ran").read_text(encoding="utf-8") == "x\n"
+
+
+# What was built or being built for beads that are deleted is no answer for the next ones in their place.
+def test_deleted_beads_leave_no_result_behind(tmp_path):
+    bd, beads = tmp_path / "bd", tmp_path / ".beads"
+    beads.mkdir()
+    bd.write_text("#!/bin/sh\necho x >> \"$BEADS_DIR/../ran\"\nsleep 0.5\nexit 5\n", encoding="utf-8")
+    bd.chmod(0o755)
+    call = ["/usr/bin/python3", "-I", str(SHIM / "haskap_bd_init.py"), str(bd), str(tmp_path)]
+    env = {"PATH": "/usr/bin:/bin", "BEADS_DIR": str(beads)}
+    asker = subprocess.Popen([*call, "init"], env=env, start_new_session=True)
+    while not (tmp_path / "ran").exists():
+        time.sleep(0.05)
+    os.killpg(asker.pid, 9)
+    asker.wait()
+    assert subprocess.run([*call, "forget"], env=env, timeout=20, check=False).returncode == 0
+    assert not list(tmp_path.glob("*.exit")) and not list(tmp_path.glob("*.said"))
+    bd.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    assert subprocess.run([*call, "init"], env=env, timeout=20, check=False).returncode == 0
+
+
+def test_a_project_with_a_file_named_beads_is_told_so(tmp_path):
+    (tmp_path / "rig").mkdir()
+    (tmp_path / "rig" / ".beads").write_text("mine", encoding="utf-8")
+    with pytest.raises(RuntimeError, match=r"a file named \.beads"):
+        _shim().add_rig(tmp_path, tmp_path / "rig", "work", tmp_path)
+    assert (tmp_path / "rig" / ".beads").read_text(encoding="utf-8") == "mine"
 
 
 # Gas City adds a rig only where no beads are: those whose `bd init` it stopped waiting for are built
@@ -399,10 +469,11 @@ def test_a_long_gc_home_is_short_for_acp_sessions_and_kept(tmp_path, monkeypatch
         assert not (long_home / "acp" / "s1.sock").exists()
     finally:
         shutil.rmtree(short, ignore_errors=True)
-    short_home = tmp_path / "h"
-    monkeypatch.setenv("GC_HOME", str(short_home))
-    shim.acp_home("kimi")
-    assert os.environ["GC_HOME"] == str(short_home)
+    # (A folder of its own, short wherever the tests keep theirs.)
+    with tempfile.TemporaryDirectory(prefix="gc-", dir="/tmp") as short_home:
+        monkeypatch.setenv("GC_HOME", short_home)
+        shim.acp_home("kimi")
+        assert os.environ["GC_HOME"] == short_home
 
 
 def test_the_mayor_is_given_the_task_quoted_with_gas_citys_own_commands():

@@ -39,7 +39,8 @@ class BadMessage(ValueError):
 def frame(msg: dict) -> bytes:
     if not isinstance(msg, dict) or not isinstance(msg.get("t"), str):
         raise BadMessage("a message is an object with its kind in t")
-    raw = json.dumps(msg, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+    raw = json.dumps(msg, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode(
+        "utf-8", "backslashreplace")
     if len(raw) > MAX_FRAME:
         raise BadMessage("the message is too large")
     return struct.pack(">I", len(raw)) + raw

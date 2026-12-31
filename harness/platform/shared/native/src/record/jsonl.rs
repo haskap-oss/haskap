@@ -13,6 +13,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use crate::chars;
 use crate::files;
 use crate::py::Text;
+use crate::record::added::{Added, flush as flush_to_disk};
 use crate::val::{self, Bad, Names, Val};
 
 // How much of the text is read before the records in it are made.
@@ -150,8 +151,8 @@ fn decoded(data: &[u8]) -> Cow<'_, [u8]> {
 #[pymodule(name = "jsonl")]
 pub mod part {
     use super::{
-        Bound, Cow, Names, PathBuf, PyAny, PyBytes, PyDict, PyList, PyResult, PyString, Python,
-        Text, decoded, files, lines, strict,
+        Added, Bound, Cow, Names, PathBuf, PyAny, PyBytes, PyDict, PyList, PyResult, PyString,
+        Python, Text, decoded, files, flush_to_disk, lines, strict,
     };
     use pyo3::prelude::*;
     use std::fs::OpenOptions;
@@ -182,6 +183,22 @@ pub mod part {
         let data = files::artifact(py, &path, cap)?;
         let place = files::shown(py, &path)?.into_pyobject(py)?;
         strict(py, &decoded(&data), place.as_any())
+    }
+
+    // Adds ``data``, whole lines, to file ``path`` (made for ``mode`` where there is none), after a line end of its own
+    // where the last line there was cut off: all of it or nothing (added.rs). Where ``flush``, it is safe as this returns.
+    // Errors: Python's own OSError, also where a link is there.
+    #[pyfunction]
+    fn add(py: Python<'_>, path: PathBuf, data: &[u8], mode: u32, flush: bool) -> PyResult<()> {
+        let add = || {
+            let record = Added::open(&path, mode)?;
+            record.add_apart(data)?;
+            if flush {
+                flush_to_disk(&record.file)?;
+            }
+            Ok(())
+        };
+        py.detach(add).map_err(|e| files::raised(py, &e, &path))
     }
 
     // Cuts file ``path`` back to its last completed line. Returns: How many bytes went, 0 where nothing did.

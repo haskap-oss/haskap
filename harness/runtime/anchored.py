@@ -1,6 +1,6 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.{broker,packs,rendered_skills,run,run_links,vendor_signins},
+# Used by: harness.checks.efficacy, harness.entries.{broker,homes,packs,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
 #   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
 #   the adapters that write in a home kept between runs, or keep or
@@ -17,7 +17,10 @@
 # not the name, is used. The final open also uses O_NOFOLLOW and accepts only a regular
 # file; unlink removes the entry itself. Paths are relative names inside the anchor, with
 # no ".." component. Only the anchor's last component is checked for a symlink: its parents
-# are the caller's choice. Not covered: a hard link to a file elsewhere is written through
+# are the caller's choice. But an anchor in a home Haskap keeps for an entry (KEPT_HOMES) is itself
+# reached from that home the same way: a run that goes on can swap any folder in it for a link. The home
+# itself may be one: no run can change the folder the homes are in, so the person made it (to keep a big home
+# on another disk). Not covered: a hard link to a file elsewhere is written through
 # (the link count is not checked), and writes other than the put_ ones are not atomic.
 # On Windows, which has no dir_fd, O_NOFOLLOW or O_DIRECTORY, the same walk goes through
 # harness.platform.windows.windows_anchored: each folder held by a handle Windows opens by one name
@@ -53,6 +56,9 @@ from typing import BinaryIO
 _DIR = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
         | getattr(os, "O_CLOEXEC", 0))
 
+# The folder of Haskap's data that holds each entry's home, one folder each (harness.entries.homes).
+KEPT_HOMES = "entry-homes"
+
 if sys.platform == "win32":
     from harness.platform.windows import windows_anchored as _win
 else:
@@ -85,9 +91,40 @@ def parts_of(rel: str | PurePosixPath) -> list[str]:
 # Opens root as the anchor directory (O_NOFOLLOW | O_DIRECTORY, close-on-exec; on Windows
 #   windows_anchored.open_dir: a reparse point refused, held so it cannot be renamed).
 # Returns: The directory descriptor; the caller closes it.
-# Errors: UnsafePath when root's last component is a symlink (any reparse point on Windows) or
-#   not a directory; other OSError (for example FileNotFoundError) through os.open.
+# Errors: UnsafePath when root's last component (in an entry's home: any below the home) is a symlink
+#   (any reparse point on Windows) or not a directory; other OSError (for example FileNotFoundError)
+#   through os.open.
 def open_anchor(root: Path | str) -> int:
+    home, below = _of_home(root)
+    fds = [_open_dir(home)]
+    try:
+        for name in below:
+            fds.append(descend(fds[-1], name))
+        return fds.pop()
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+# Returns: (the entry's home that ``root`` is in, where it truly is, the names from there to it); (``root``, [])
+#   for one that is in none.
+def _of_home(root: Path | str) -> tuple[Path | str, list[str]]:
+    parts = Path(root).parts
+    at = next((i + 2 for i, name in enumerate(parts) if name == KEPT_HOMES), len(parts) + 1)
+    if at > len(parts):
+        return root, []
+    if ".." in parts[at - 1:]:
+        raise UnsafePath(errno.EINVAL, f"not a plain path in its home: {root}")
+    from harness import paths
+
+    home = Path(*parts[:at])
+    if home.parent == paths.data_dir() / KEPT_HOMES:
+        # (Another folder of that name could be a run's own.)
+        home = Path(os.path.realpath(home))
+    return home, list(parts[at:])
+
+
+def _open_dir(root: Path | str) -> int:
     try:
         if _win is not None:
             return _win.open_dir(root)
@@ -149,9 +186,10 @@ def parent_of(root: Path | str, rel: str, *, create: bool = False) -> Iterator[t
 # Errors: UnsafePath for a link at rel or on the way to it, or an invalid rel; FileNotFoundError when
 #   it is missing; other OSError. Linux only.
 def hold(root: Path | str, rel: str) -> int:
-    fd = os.open(root, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    home, below = _of_home(root)
+    fd = os.open(home, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        for name in parts_of(rel) if rel else ():
+        for name in (*below, *(parts_of(rel) if rel else ())):
             above, fd = fd, os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
             os.close(above)
         if stat.S_ISLNK(os.fstat(fd).st_mode):
@@ -184,33 +222,40 @@ def _regular(fd: int, rel: str) -> None:
 
 # Reads a file inside root without following a symlink. ``most``: at most that many bytes of it (-1: all).
 # Returns: The file's bytes, or None when the file, a parent or the anchor is missing.
-# Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
-#   is not a regular file, or an invalid rel; other OSError through os.open or read.
-# The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
-# refused because it is not a regular file.
+# Errors: As opened's, but for a missing one; other OSError through read.
 def read_bytes(root: Path | str, rel: str, most: int = -1) -> bytes | None:
     try:
-        with parent_of(root, rel) as (d, name):
-            try:
-                if _win is not None:
-                    fd = _win.open_file(name, dir_fd=d)
-                else:
-                    fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
-                                 | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
-            except FileNotFoundError:
-                return None
-            try:
-                _regular(fd, rel)
-                with os.fdopen(fd, "rb", closefd=False) as fh:
-                    return fh.read(most)
-            finally:
-                os.close(fd)
+        with opened(root, rel) as fh:
+            return fh.read(most)
     except FileNotFoundError:
         return None
+
+
+# Returns: A context manager yielding the file at rel inside root, open for reading, no symlink followed.
+# Errors: UnsafePath for a symlink anywhere on the path (including the file), an entry that
+#   is not a regular file, or an invalid rel; FileNotFoundError when the file, a parent or the anchor is missing; other
+#   OSError through os.open.
+# The file is opened with O_NONBLOCK so a planted FIFO does not block the open; it is then
+# refused because it is not a regular file.
+@contextlib.contextmanager
+def opened(root: Path | str, rel: str) -> Iterator[BinaryIO]:
+    try:
+        with parent_of(root, rel) as (d, name):
+            if _win is not None:
+                fd = _win.open_file(name, dir_fd=d)
+            else:
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+                             | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), dir_fd=d)
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise UnsafePath(exc.errno, f"{rel} is a link") from None
         raise
+    try:
+        _regular(fd, rel)
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            yield fh
+    finally:
+        os.close(fd)
 
 
 # Returns: The SHA-256 of the file at rel inside root, in hexadecimal, read piece by piece.
@@ -445,10 +490,12 @@ def symlink_at(fd: int, name: str, text: str) -> None:
 # the folders on the way: a link standing where one of them belongs is removed, as itself, and a
 # folder made in its place (what it led to is not touched).
 # Returns: A context manager yielding (descriptor of the folder, last name).
+#   (In an entry's home the folders from the home to root are on the way too.)
 # Errors: UnsafePath through parts_of or open_anchor, and for a file where a folder belongs.
 @contextlib.contextmanager
 def own_way(root: Path | str, rel: str) -> Iterator[tuple[int, str]]:
-    names = parts_of(rel)
+    root, below = _of_home(root)
+    names = [*below, *parts_of(rel)]
     Path(root).mkdir(parents=True, exist_ok=True)
     fds = [open_anchor(root)]
     try:

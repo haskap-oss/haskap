@@ -55,7 +55,7 @@ from harness.host.replan import WORK
 from harness.host.run_files import RUN_FILE
 from harness.platform import native
 from harness.record import events
-from harness.record.jsonl import read_steps
+from harness.record.jsonl import append_text, read_steps
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
@@ -606,12 +606,11 @@ class _Copy:
         run_files.write_json(self.host / "ledger.json", back.spent())
         self._checkpoints(settings, plan)
         kept, again = back.steps()
-        with open(self.dest / AUDIT, "a", encoding="utf-8") as f:
-            f.write(json.dumps(events.HostWentBack(
-                from_run=back.dir.name, node=back.node, visit=back.visit, note=self.note, model=self.model,
-                take=back.take, kept=[f"{n}-{v}" for n, v in kept], again=again, left_out=left,
-                spent_usd=float(back.spent().get("usd") or 0)).to_record(self.dest.name),
-                ensure_ascii=False) + "\n")
+        row = events.HostWentBack(
+            from_run=back.dir.name, node=back.node, visit=back.visit, note=self.note, model=self.model,
+            take=back.take, kept=[f"{n}-{v}" for n, v in kept], again=again, left_out=left,
+            spent_usd=float(back.spent().get("usd") or 0))
+        append_text(self.dest / AUDIT, json.dumps(row.to_record(self.dest.name), ensure_ascii=False))
         run_files.write_json(self.host / run_files.WORKFLOW, plan.dump())
         run_files.write_json(self.host / run_files.STATUS, {
             "status": "paused", "run_id": self.dest.name, "thread_id": "main", "node": self._next(),
@@ -823,7 +822,7 @@ class _Copy:
                     r = {**r, **{k: self.dest.name for k in ("run_id", "ticket_id")
                                  if r.get(k) == self.back.dir.name}}
                     r.pop("_at", None)
-                    line = (json.dumps(self.moved(r), ensure_ascii=False) + "\n").encode("utf-8")
+                    line = (json.dumps(self.moved(r), ensure_ascii=False) + "\n").encode("utf-8", "backslashreplace")
                     f.write(line)
                     size += len(line)
                     now.append(size)

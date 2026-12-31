@@ -156,6 +156,7 @@ def _asked(run, step: str, held: list[Held]) -> bool:
     for q in ask_person.pending(run.run_dir):
         if not q.get("entry_id") and q.get("step") == step:
             ask_person.finish(run.run_dir, q["id"], "withdrawn", why="asked again")
+    run.safe()
     q = ask_person.ask(run.run_dir, question, [{"label": a, "detail": b} for a, b in CHOICES], False, step=step)
 
     # Records how the question stands.

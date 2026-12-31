@@ -21,10 +21,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from harness import paths
 from harness.paths import harness_root
+from harness.platform import native
 from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
@@ -450,7 +449,7 @@ def load_config(
     mode: str | None = None,
 ) -> PipelineConfig:
     path = Path(path)
-    raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+    raw: Any = native.yaml(path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError(  # noqa: TRY004 - config error, not a type error
             f"{path}: expected a YAML mapping at the top level"
@@ -466,7 +465,7 @@ def load_config(
             raise ValueError(
                 f"no such mode {mode!r}: expected {mode_path}. Available: "
                 + ", ".join(available_modes(path)))
-        overlay: Any = yaml.safe_load(mode_path.read_text(encoding="utf-8")) or {}
+        overlay: Any = native.yaml(mode_path.read_text(encoding="utf-8")) or {}
         if not isinstance(overlay, dict):
             raise ValueError(f"{mode_path}: expected a YAML mapping at the top level")
         illegal = set(overlay) - MODE_KEYS

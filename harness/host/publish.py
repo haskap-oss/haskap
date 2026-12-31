@@ -96,6 +96,7 @@ from harness.github.publishing import (
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
 from harness.host import change_message, run_files
 from harness.platform import native
+from harness.record import jsonl
 from harness.runtime import file_lock, host_git
 
 # (What the run's records say, read in Rust: harness/platform/shared/native/src/host/publish.rs.)
@@ -164,17 +165,10 @@ def follow_up_of(settings: dict) -> dict | None:
     return fu
 
 
-# Appends one record to the run's journal (with its time), fsynced.
+# Appends one record to the run's journal (with its time), all of it or nothing, fsynced.
 def _append(run_dir: Path, rec: dict) -> dict:
     rec = {"ts": datetime.now(UTC).isoformat(timespec="seconds"), **rec}
-    p = _folder(run_dir) / JOURNAL
-    fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC,
-                 0o600)
-    try:
-        os.write(fd, (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8"))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    jsonl.append_text(_folder(run_dir) / JOURNAL, json.dumps(rec, ensure_ascii=False))
     return rec
 
 
@@ -479,7 +473,7 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
 # Returns: sha256 hex of a pull request's title and body as the person saw them.
 def text_sha256(title: str, body: str) -> str:
     return hashlib.sha256(json.dumps({"title": title, "body": body}, sort_keys=True,
-                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+                                     ensure_ascii=False).encode("utf-8", "backslashreplace")).hexdigest()
 
 
 # ------------------------------------------------------------------ the state, for the page
@@ -750,7 +744,7 @@ def _predicted(tree: str, parents: list[str], message: str, identity: dict, epoc
         return predicted_commit(tree, parents[0], message, identity, epoch)
     who = f"{identity['name']} <{identity['email']}> {int(epoch)} +0000"
     body = (f"tree {tree}\n" + "".join(f"parent {p}\n" for p in parents)
-            + f"author {who}\ncommitter {who}\n\n{message}").encode()
+            + f"author {who}\ncommitter {who}\n\n{message}").encode("utf-8", "replace")
     return hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest()
 
 

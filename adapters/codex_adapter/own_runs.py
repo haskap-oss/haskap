@@ -326,7 +326,8 @@ def fetch(at: own_sessions.Place, which: str | None) -> None:
 # Makes Codex's kept home of the project ready: only what is kept (KEPT) stays.
 # Returns: The home ($CODEX_HOME).
 def kept_home(at: own_sessions.Place) -> Path:
-    # (Another run of the project may write there at this moment: each folder is emptied by handle.)
+    # (Another run of the project may be writing there at this moment: each folder is tidied in the one that is
+    # open, whatever is put in its place.)
     mine = own_sessions.own(at, _bring)
     home = own_sessions.kept(mine, "codex", KEPT)
     for name in EMPTY:

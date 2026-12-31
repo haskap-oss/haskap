@@ -83,7 +83,7 @@ from pathlib import Path
 from adapters._shared.injail import unix_client
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
-from harness.runtime import file_lock, no_core
+from harness.runtime import file_lock, no_core, plain_copy
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The rules on trees sent and brought back (native/src/entries/places.rs).
@@ -813,9 +813,8 @@ def _without_keys(src: Path, keys):
     try:
         copy = d / "t"
         if src.is_dir() and not src.is_symlink():
-            shutil.copytree(src, copy, symlinks=True,
-                            ignore=lambda _d, names: [n for n in names
-                                                      if os.fsencode(n) in SKIP])
+            # (A pipe an agent left there is no more sent than without keys: _shippable.)
+            plain_copy.copy_tree(src, copy, leave_out=[os.fsdecode(n) for n in SKIP])
         else:
             shutil.copy2(src, copy, follow_symlinks=False)
         _PLACES.take_keys_out(copy, swaps)

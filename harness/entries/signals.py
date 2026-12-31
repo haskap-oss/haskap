@@ -276,6 +276,23 @@ def now(run_dir: Path) -> dict:
     return {k: got[k] for k in ("steps", "doing", "used")}
 
 
+# Returns: The last ``most`` commands and tool calls of the workflow steps ``nodes`` in run folder ``run_dir``, oldest
+#   first, each as in collect's "events": what a command itself started is left out, unless there is nothing else.
+def did(run_dir: Path, nodes, most: int) -> list[dict]:
+    from harness.ui.words import saying_text
+
+    return _RULES.did(os.fspath(run_dir), [str(n) for n in nodes], most, _helpers(), _graph_of, saying_text)
+
+
+# Returns: (collect's "steps"; {node: how it goes} of each of them at work that did something: {"began" (how often it
+#   began), "since" (when it last began, in seconds), "last" (when it last did anything), "asked" (the more of its
+#   model requests and its commands since it began)}).
+def going(run_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+    from harness.ui.words import saying_text
+
+    return _RULES.going(os.fspath(run_dir), _helpers(), _graph_of, saying_text)
+
+
 # Returns: GET /api/entry-runs/<id>/live of run folder ``run_dir``: {"events" (what is new
 #   since cursor ``after``, oldest first, at most 500: each {"id", "at", "kind",
 #   "node", "entry", "own_step", "text", ...its details}), "next" (the cursor to pass next

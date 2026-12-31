@@ -17,6 +17,7 @@ mod crews;
 mod custom_entries;
 mod data;
 mod disk;
+mod documents;
 mod entries;
 mod files;
 mod github;
@@ -113,6 +114,8 @@ mod haskap_native {
     use crate::crews::copies::part as crew_copies;
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
+    #[pymodule_export]
+    use crate::documents::file_kinds::part as file_kinds;
     #[pymodule_export]
     use crate::entries::accounts::part as accounts;
     #[pymodule_export]
@@ -251,6 +254,8 @@ mod haskap_native {
     use crate::pyre::part as pyre;
     #[pymodule_export]
     use crate::record::conversations::part as conversations;
+    #[pymodule_export]
+    use crate::record::disk_line::part as disk_line;
     #[pymodule_export]
     use crate::record::inputs::part as library_inputs;
     #[pymodule_export]
@@ -536,6 +541,7 @@ mod haskap_native {
 
     #[pymodule]
     mod signals {
+        use std::collections::HashMap;
         use std::path::PathBuf;
 
         use pyo3::prelude::*;
@@ -675,6 +681,30 @@ mod haskap_native {
                 _ => Want::Steps,
             };
             rules::read(py, &folder, &want, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn did<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            nodes: Vec<String>,
+            most: usize,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+            rules::did(py, &folder, &nodes, most, &helpers, graph, said)
+        }
+
+        #[pyfunction]
+        fn going<'py>(
+            py: Python<'py>,
+            folder: PathBuf,
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+        ) -> PyResult<(Bound<'py, PyAny>, HashMap<String, rules::Going>)> {
+            rules::going(py, &folder, &helpers, graph, said)
         }
 
         #[pyfunction]

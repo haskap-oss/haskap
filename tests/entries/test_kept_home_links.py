@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -24,6 +25,7 @@ import pytest
 
 from adapters._shared import own_sessions
 from harness.entries import homes
+from harness.runtime import run_database
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
                                 reason="an ordinary Windows user may make no symbolic link")
@@ -35,14 +37,14 @@ OTHER = "66666666-2222-3333-4444-555555555555"
 # The home of every entry here, the working copy of a run, and the person's own folder.
 @pytest.fixture
 def kept(tmp_path, monkeypatch):
-    home, work, person = tmp_path / "home", tmp_path / "work", tmp_path / "person"
+    home, work, person = tmp_path / homes.FOLDER / "agent", tmp_path / "work", tmp_path / "person"
     for d in (home, work, person):
-        d.mkdir()
+        d.mkdir(parents=True)
     person.chmod(0o755)
     (person / "own.txt").write_text("the person's\n", encoding="utf-8")
     monkeypatch.setattr(homes, "home", lambda _id: home)
     return SimpleNamespace(home=home, work=work, person=person, own=person / "own.txt",
-                           tmp=tmp_path)
+                           tmp=tmp_path, monkeypatch=monkeypatch)
 
 
 def _untouched(kept) -> None:
@@ -394,6 +396,11 @@ def _swapped(at: Path, to: Path, tmp: Path):
         going.kill()
         going.wait()
         going.stdout.close()
+        # (What was there is there again.)
+        if at.is_symlink():
+            at.unlink()
+        if os.path.lexists(tmp / "aside") and not at.exists():
+            (tmp / "aside").rename(at)
 
 
 # A folder of the person's with, in it, what Haskap would take away or change in the kept one.
@@ -410,8 +417,8 @@ def _all_in(folder: Path) -> dict[str, bytes]:
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
-# Each of these: (what Haskap does in the home at a run's start, the folder a run that goes on swaps, the
-#   names in the person's folder that it would have reached).
+# Each of these: (what Haskap does in the home at a run's start or end, the folder a run that goes on swaps,
+#   the names in the person's folder that it would have reached).
 def _codex(kept):
     from adapters.codex_adapter import own_runs
 
@@ -432,7 +439,20 @@ def _qwen(kept):
     from adapters.qwen_code_adapter import person
 
     return (lambda: person.home("qwen-code"), person.home("qwen-code") / person.DIR,
-            ("projects/thesis.txt", *(f"{n}/a.txt" for n in person.PASSING if "." not in n)))
+            ("projects/thesis.txt", *(f"{n}/a.txt" for n in person.PASSING)))
+
+
+# (Its sessions, copied into the project's kept folder.)
+def _qwen_sessions(kept):
+    from adapters.qwen_code_adapter import own_runs
+
+    left, record = kept.tmp / "left" / "projects" / "a-worktree" / "chats", kept.tmp / "record"
+    left.mkdir(parents=True)
+    (left / f"{SID}.jsonl").write_text("{}\n", encoding="utf-8")
+    own_runs.started(record, SID)
+    at = _at("qwen-code", kept)
+    here = own_runs.project(at)
+    return lambda: own_runs.ended(at, record, left.parents[2]), here, ("chats/letter.txt",)
 
 
 def _goose(kept):
@@ -442,23 +462,104 @@ def _goose(kept):
             (goose.SECRETS,))
 
 
+# (The folders its Telegram gateway gives each person.)
+def _goose_gateway(kept):
+    from adapters.goose_adapter import kept as goose
+
+    config = kept.home / goose.CONFIG
+    chats = goose._folder(config, config / "goose" / "gateway")
+    return (lambda: goose.gateway(config, ["12345"], kept.work), chats, ("telegram", "letter.txt"))
+
+
+# (Its Cloud's sign-in file, which holds the run's grant.)
+def _codex_security(kept):
+    from adapters.codex_security_adapter import runner
+
+    ctx = SimpleNamespace(entry=SimpleNamespace(id="codex-security"), proxy_token="a-grant")
+    kept.monkeypatch.setattr(runner, "_hold_cloud", lambda _ctx: None)
+    kept.monkeypatch.setattr("harness.subscription.openai_signin.account_id", lambda: "an-account")
+    ctx.proxy_port, ctx.outputs_dir = 1, kept.tmp
+    return lambda: runner.cloud_signin(ctx), runner._state(ctx), (f"{runner.CRED_HOME}/auth.json",)
+
+
 # What another run does at the very moment Haskap makes the home ready reaches nothing of the person's.
-@pytest.mark.parametrize("start", [_codex, _opencode, _qwen, _goose])
+@pytest.mark.parametrize("start", [_codex, _opencode, _qwen, _qwen_sessions, _goose, _goose_gateway, _codex_security])
 def test_a_folder_swapped_for_a_link_meanwhile(start, kept):
     ready, swapped, names = start(kept)
     theirs = _persons(kept.tmp, *names)
-    was, until, tries = _all_in(theirs), time.monotonic() + 4, 0
+
+    def there() -> tuple:
+        return _all_in(theirs), sorted(p.relative_to(theirs).as_posix() for p in theirs.rglob("*")), \
+            theirs.stat().st_mode
+
+    was, until, tries = there(), time.monotonic() + 4, 0
     with _swapped(swapped, theirs, kept.tmp):
-        while time.monotonic() < until and _all_in(theirs) == was:
+        while time.monotonic() < until and there() == was:
             tries += 1
             # (A folder that is not there for a moment is no harm: the start says so.)
-            with suppress(OSError):
+            with suppress(OSError, ValueError):
                 ready()
-    assert _all_in(theirs) == was and tries > 20
+    assert there() == was and tries > 20
 
 
-# A session database swapped for a link meanwhile is not read or written through it.
-def test_a_database_swapped_for_a_link_meanwhile(kept):
+# The recipe of a goose job is read and written in goose's own folder alone: a run writes the list that names it,
+# and could name one through a link of its own, or a file of the person's. The run is told, and its job stays.
+@pytest.mark.parametrize("named", ["swapped", "outside", "up", "a link", "goose's own"])
+def test_the_recipe_of_a_goose_job_is_in_its_own_folder(named, kept):
+    from adapters.goose_adapter import kept as goose
+
+    data, theirs, scratch = goose.data(kept.home, kept.home / "data"), kept.tmp / "theirs", kept.tmp / "scratch"
+    recipe, unmodelled = "title: A\nsettings:\n  goose_model: other\n", "title: A\n"
+    for d in (data / "scheduled_recipes", theirs / "scheduled_recipes", scratch):
+        d.mkdir(parents=True)
+    own, private = (d / "scheduled_recipes" / "daily.yaml" for d in (data, theirs))
+    private.write_text(recipe, encoding="utf-8")
+    (scratch / "l").symlink_to(data)
+    source = {"swapped": scratch / "l" / "scheduled_recipes" / "daily.yaml", "outside": private, "goose's own": own,
+              "up": data / ".." / ".." / ".." / ".." / "theirs" / "scheduled_recipes" / "daily.yaml",
+              "a link": data / "scheduled_recipes" / "linked.yaml"}[named]
+    if named == "a link":
+        source.symlink_to(private)
+    goose._write(kept.home / goose.NOTES, '{"daily": {}}')
+    list_, until, tries = data / goose.SCHEDULE, time.monotonic() + 3, 0
+    with _swapped(scratch / "l", theirs, kept.tmp):
+        while time.monotonic() < until and private.read_text(encoding="utf-8") == recipe:
+            tries, said = tries + 1, []
+            own.write_text(recipe, encoding="utf-8")
+            list_.write_text(json.dumps([{"id": "daily", "source": str(source)}]), encoding="utf-8")
+            assert goose.take(_at("goose", kept), kept.home, "data/goose", "job: daily", kept.work, said) == "daily"
+            if named == "goose's own":
+                assert own.read_text(encoding="utf-8") == unmodelled and not said
+            else:
+                assert ["job daily" in x for x in said] == [True] and own.read_text(encoding="utf-8") == recipe
+            assert json.loads(list_.read_text(encoding="utf-8"))[0]["source"] == str(source)
+    assert private.read_text(encoding="utf-8") == recipe and tries > 20
+
+
+# A database of sessions swapped for a link meanwhile, or kept in a folder that is, is not read through it.
+@pytest.mark.parametrize("folder", [True, False])
+def test_a_database_swapped_for_a_link_meanwhile(folder, kept):
+    from adapters.opencode_adapter import own_runs
+
+    def made(path: Path, where: str) -> Path:
+        path.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(path)) as c, c:
+            c.execute("CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT)")
+            c.execute("INSERT INTO session_v2 VALUES ('ses_1', ?)", (where,))
+        return path
+
+    data = kept.home / "data"
+    mine, theirs = (made(d / "opencode" / "opencode.db", w) for d, w in ((data, "mine"), (kept.tmp / "theirs", "private")))
+    seen, until = set(), time.monotonic() + 4
+    with _swapped(*((p.parent if folder else p) for p in (mine, theirs)), kept.tmp):
+        while time.monotonic() < until and "private" not in seen:
+            with suppress(ValueError):
+                seen.add(own_runs.place_of(data, "ses_1"))
+    assert "private" not in seen and own_runs.place_of(data, "ses_1") == "mine"
+
+
+# Nor written through it, nor is what another process puts there copied from it.
+def test_a_database_written_and_copied_meanwhile(kept):
     def made(path: Path, word: str) -> Path:
         with closing(sqlite3.connect(path)) as c, c:
             c.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, words TEXT)")
@@ -471,16 +572,89 @@ def test_a_database_swapped_for_a_link_meanwhile(kept):
     was, seen, until, out = theirs.read_bytes(), set(), time.monotonic() + 4, kept.tmp / "out.db"
     with _swapped(mine, theirs, kept.tmp):
         while time.monotonic() < until:
-            seen |= {w for (w,) in own_sessions.rows(mine, "SELECT words FROM sessions")}
             with suppress(OSError):
-                own_sessions.added(extra, mine)
+                seen |= {w for (w,) in own_sessions.rows(mine, "SELECT words FROM sessions")}
+            with suppress(OSError):
+                run_database.add(extra, mine, wait=0.5)
             out.unlink(missing_ok=True)
             with suppress(OSError):
                 own_sessions.only_of(mine, out, {"sessions": "id"}, ["mine", "private"])
                 if out.exists():
                     seen |= {w for (w,) in own_sessions.rows(out, "SELECT words FROM sessions")}
+    seen |= {w for (w,) in own_sessions.rows(mine, "SELECT words FROM sessions")}
     assert "mine" in seen and "private" not in seen
     assert theirs.read_bytes() == was
+
+
+# A session of Claude Code's of another project is not copied through a link put on the way to it once Haskap
+# has looked.
+def test_claude_sessions_further_in(kept):
+    from adapters.claude_code_adapter import own_runs
+
+    theirs, config, at = _persons(kept.tmp, f"{SID}/private.jsonl"), kept.home / "config", _at("claude-code", kept)
+    other, here = config / "projects" / "other", own_runs.project_folder(config, at)
+    (other / SID).mkdir(parents=True)
+    (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
+    copied = own_sessions.copied
+
+    def then_swapped(*given):
+        copied(*given)
+        other.rename(kept.tmp / "aside")
+        other.symlink_to(theirs)
+
+    kept.monkeypatch.setattr(own_sessions, "copied", then_swapped)
+    with suppress(ValueError):
+        own_runs.resumed(_given(("--resume", SID)), config, at, False)
+    assert other.is_symlink() and not list(here.rglob("private.jsonl"))
+
+
+# Nor while another run puts one there again and again.
+def test_claude_sessions_swapped_meanwhile(kept):
+    from adapters.claude_code_adapter import own_runs
+
+    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl", f"{SID}.jsonl"), kept.home / "config"
+    at = _at("claude-code", kept)
+    other, here = config / "projects" / "other", own_runs.project_folder(config, at)
+    (other / SID).mkdir(parents=True)
+    (other / SID / "agent.jsonl").write_text("agent\n", encoding="utf-8")
+    (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
+    until, tries = time.monotonic() + 4, 0
+    with _swapped(other, theirs, kept.tmp):
+        while time.monotonic() < until:
+            tries += 1
+            with suppress(ValueError):
+                own_runs.resumed(_given(("--resume", SID)), config, at, False)
+            assert "the person's\n" not in {p.read_text(encoding="utf-8") for p in here.rglob("*") if p.is_file()}
+            shutil.rmtree(here, ignore_errors=True)
+    assert tries > 20
+
+
+# The person's settings and extensions of Qwen Code, copied for a run, are none of what a link put there leads to.
+def test_what_qwen_code_is_given_meanwhile(kept):
+    from adapters.qwen_code_adapter import person
+
+    qwen = person.home("qwen-code") / person.DIR
+    theirs = kept.tmp / "theirs"
+    for top, word in ((qwen, "mine"), (theirs, "private")):
+        (top / "extensions" / word).mkdir(parents=True)
+        (top / "extensions" / word / "qwen-extension.json").write_text(json.dumps({"name": word}), encoding="utf-8")
+        (top / "settings.json").write_text(json.dumps({"ui": word}), encoding="utf-8")
+    seen: set = set()
+
+    def given(n: int) -> None:
+        run = kept.tmp / f"run-{n}" / ".qwen"
+        run.mkdir(parents=True)
+        with suppress(OSError, ValueError):
+            person.given("qwen-code", run, Path("/a/server"), "/a/risk", "a-grant", (), [], [])
+        seen.update((p.name for p in run.glob("extensions/*")), (person._json(run / "settings.json").get("ui"),))
+
+    given(0)
+    assert seen == {"mine"}
+    until, n = time.monotonic() + 4, 0
+    with _swapped(qwen, theirs, kept.tmp):
+        while time.monotonic() < until and "private" not in seen:
+            given(n := n + 1)
+    assert "private" not in seen and n > 20
 
 
 # A pipe a run left where goose's or Qwen Code's own files of the person are is not waited for.
@@ -497,8 +671,6 @@ def test_a_pipe_in_a_home_never_holds_up_a_run(kept):
     try:
         person.home("qwen-code")
         assert person._text(qwen / "QWEN.md") == "" and person._json(qwen / "settings.json") == {}
-        with pytest.raises(OSError):
-            goose._text(config / "goose" / "config.yaml")
-        assert goose._jobs(kept.home) == []
+        assert goose._yaml(config / "goose" / "config.yaml") == {} and goose._jobs(kept.home) == []
     finally:
         signal.alarm(0)

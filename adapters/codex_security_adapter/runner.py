@@ -756,12 +756,11 @@ def cloud_signin(ctx) -> dict[str, str]:
     home = _state(ctx) / CRED_HOME
     if home.is_symlink() or (home.exists() and not home.is_dir()):
         raise ValueError(f"its credential home ({home}) is not a folder")
-    _private_folder(home)
-    anchored.own_mode(_state(ctx), CRED_HOME)
+    # (Another run of it may write there now: a link it puts on the way at any moment is not followed.)
+    anchored.folder(_state(ctx), CRED_HOME, mode=0o700, always=True)
     doc = {"auth_mode": "chatgpt", "OPENAI_API_KEY": None,
            "tokens": {"access_token": ctx.proxy_token,
                       "account_id": MARKER + hashlib.sha256(account.encode()).hexdigest()[:16]}}
-    # (Another run of it may write there: a link it puts on the way at any moment is not followed.)
     anchored.remove(_state(ctx), f"{CRED_HOME}/auth.json")
     anchored.put_bytes(_state(ctx), f"{CRED_HOME}/auth.json", json.dumps(doc).encode(), mode=0o600)
     return {"CODEX_SECURITY_CLOUD_BASE_URL": f"http://127.0.0.1:{ctx.proxy_port}{CLOUD_ROUTE}",
@@ -824,7 +823,7 @@ def _forget(ctx, *, own: bool) -> None:
     tokens = doc.get("tokens") if isinstance(doc, dict) else None
     if isinstance(tokens, dict) and str(tokens.get("account_id", "")).startswith(MARKER) \
             and (not own or tokens.get("access_token") == ctx.proxy_token):
-        anchored.unlink(state, rel)
+        anchored.remove(state, rel)
 
 
 # The lock a run holds on its Cloud from cloud_signin until it ends (forget_cloud_signin):

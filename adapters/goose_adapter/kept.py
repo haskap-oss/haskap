@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored
+from harness.runtime import anchored, run_database
 
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
@@ -140,7 +140,7 @@ def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
         had = {str(i) for (i,) in own_sessions.rows(to, "SELECT id FROM sessions")}
         own_sessions.renamed(extra, had, {"sessions": ("id", "parent_session_id"),
                                           "*": ("session_id",)})
-        own_sessions.added(extra, to, _COUNTED)
+        run_database.add(extra, to, tuple(_COUNTED))
     finally:
         own_sessions.remove(making)
 
@@ -259,12 +259,12 @@ def _dumped(doc: dict) -> str:
     return yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
 
 
-# Returns: What the file ``path`` holds.  Errors: OSError for a link.
+# Returns: What the file ``path`` holds.  Errors: OSError for a link, a pipe, or none.
 def _text(path: Path) -> str:
-    held = anchored.read_bytes(*own_sessions.inside(path))
-    if held is None:
+    got = anchored.read_bytes(path.parent, path.name)
+    if got is None:
         raise FileNotFoundError(path)
-    return held.decode("utf-8")
+    return got.decode("utf-8")
 
 
 # Writes in goose's configuration under ``config`` what each of its sessions there starts with:
@@ -291,8 +291,7 @@ def extensions(config: Path, builtins, servers: dict) -> None:
 # Writes ``text`` in ``path`` whole.
 def _write(path: Path, text: str) -> None:
     # (A run could write in its folder: a link left there is replaced, never followed.)
-    top, rel = own_sessions.inside(path)
-    anchored.put_bytes(top, rel, text.encode("utf-8"), mode=0o600)
+    anchored.put_bytes(path.parent, path.name, text.encode("utf-8"), mode=0o600)
 
 
 # ---- Its schedules
@@ -403,10 +402,10 @@ def _projects(home: Path) -> list[Path]:
 
 
 # Takes the job a scheduled run's task ``text`` names, in the run's working copy ``workspace``:
-#   its recipe's folder, where it finds the files it names, is given as this copy's. ``home``: the
-#   project's folder, its data in ``rel`` of it (own).
+#   its recipe's folder, where it finds the files it names, is given as this copy's; what the run is to
+#   be told is added to ``said``. ``home``: the project's folder, its data in ``rel`` of it (own).
 # Returns: The job's id.  Errors: ValueError for none, or one it does not have.
-def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Path) -> str:
+def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Path, said: list[str]) -> str:
     data = Path(home) / rel
     m = next((m for line in text.splitlines() if (m := _LINE.match(line))), None)
     if m is None:
@@ -424,24 +423,35 @@ def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Pat
             if was and (base == was or base.startswith(was + "/")):
                 j["recipe_base_dir"] = str(workspace) + base[len(was):]
             j["currently_running"] = False
-            _unmodelled(Path(str(j.get("source") or "")), Path(data))
+            if not _unmodelled(str(j.get("source") or ""), Path(data)):
+                said.append(f"The recipe of its job {jid} is not a file in goose's own folder, so Haskap did not "
+                            "read it: goose runs the job as its list says.")
     _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
     notes[jid] = {**notes[jid], "workspace": str(workspace), "tried": time.time()}
     _write(Path(home) / NOTES, json.dumps(notes, indent=1))
     return jid
 
 
-# Takes the model a scheduled recipe names out of goose's own copy of it, ``source`` in ``data``: a
-# run's model is the one chosen in Haskap, as in every other run.
-def _unmodelled(source: Path, data: Path) -> None:
+# Takes the model a scheduled recipe names out of goose's own copy of it, the file ``source`` names in
+#   ``data``: a run's model is the one chosen in Haskap, as in every other run. (A run writes that name: it is
+#   taken as it is spelled, below ``data``, and read and written from there with no link followed.)
+# Returns: Whether it names such a file.
+def _unmodelled(source: str, data: Path) -> bool:
+    rel = next((Path(source).relative_to(d) for d in dict.fromkeys((data, data.resolve()))
+                if Path(source).is_relative_to(d)), None)
+    if rel is None or ".." in rel.parts or not rel.parts:
+        return False
     try:
-        text = _text(source)
-        if source.is_symlink() or not source.resolve().is_relative_to(Path(data).resolve()):
-            return
+        text = (anchored.read_bytes(data, rel.as_posix()) or b"").decode("utf-8")
     except (OSError, ValueError):
-        return
-    if source.suffix == ".json":
-        doc = _json(source, dict)
+        return False
+    if rel.suffix == ".json":
+        try:
+            doc = json.loads(text)
+        except (ValueError, RecursionError):
+            doc = None
+        if not isinstance(doc, dict):
+            return bool(text)
         had = doc.get("settings") if isinstance(doc.get("settings"), dict) else {}
         left = {k: v for k, v in had.items() if k not in ("goose_provider", "goose_model")}
         new = json.dumps({**doc, "settings": left}, indent=2) if left != had else text
@@ -449,7 +459,8 @@ def _unmodelled(source: Path, data: Path) -> None:
         new = re.sub(r"(?m)^[ \t]+goose_(?:provider|model)[ \t]*:.*\n?", "", text)
         new = re.sub(r"(?m)^settings:[ \t]*\n(?![ \t])", "", new)
     if new != text:
-        _write(source, new)
+        anchored.put_bytes(data, rel.as_posix(), new.encode("utf-8"), mode=0o600)
+    return bool(text)
 
 
 # Returns: The folder goose keeps its data in in a kept data folder ``root``, no link in the way.

@@ -27,12 +27,11 @@ import re
 import shlex
 import shutil
 import stat
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
-from harness.runtime import anchored, file_lock
+from harness.runtime import anchored, file_lock, run_database
 
 
 # What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
@@ -529,10 +528,15 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
     import time
     from contextlib import closing
 
-    until = time.monotonic() + DATABASE_S
-    try:
-        with _database(source, 30) as a, closing(sqlite3.connect(to)) as b:
+    def copied(a) -> None:
+        remove(to)
+        with closing(sqlite3.connect(to)) as b:
             a.backup(b)
+
+    try:
+        run_database.reading(source, copied, 30)
+        until = time.monotonic() + DATABASE_S
+        with closing(sqlite3.connect(to)) as b:
             b.set_progress_handler(lambda: time.monotonic() > until, 100_000)
             b.execute("PRAGMA trusted_schema=OFF")
             b.execute("CREATE TEMP TABLE haskap_kept (id TEXT PRIMARY KEY)")
@@ -551,8 +555,11 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
             b.commit()
             # (Nothing of the others is left in its free pages.)
             b.execute("VACUUM")
-    except (FileNotFoundError, anchored.UnsafePath):
-        return
+    except (FileNotFoundError, run_database.Damaged):
+        remove(to)
+    except run_database.Unreadable:
+        remove(to)
+        raise
     except sqlite3.Error as exc:
         remove(to)
         if type(exc) is sqlite3.DatabaseError:
@@ -560,53 +567,15 @@ def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=()) -> No
         raise OSError(f"{source.name} cannot be read: {exc}") from None
 
 
-# Returns: (the folder no run can replace, the place in it) of ``path``, one a run could write in: the home of the
-#   entry it is in, else two folders up. What is done from there follows no link on the way.
-def inside(path: Path) -> tuple[Path, str]:
-    from harness.entries import homes
-
-    path = Path(path)
-    top = next((p for p in path.parents if p.parent.name == homes.FOLDER), path.parents[1])
-    return top, path.relative_to(top).as_posix()
-
-
-# Yields SQLite database ``db``, one a run could write in, open to be read (``write``: to be written too).
-# Errors: FileNotFoundError when it is not there; anchored.UnsafePath when it is no file, a link leads to it
-#   or something else was put in its place; sqlite3.Error.
-@contextlib.contextmanager
-def _database(db: Path, wait: float, write: bool = False):
-    import sqlite3
-
-    top, rel = inside(db)
-    with anchored.parent_of(top, rel) as (d, name):
-        if not stat.S_ISREG(anchored.lstat_at(d, name).st_mode):
-            raise anchored.UnsafePath(errno.EINVAL, f"{name} is a link or no file")
-        c = sqlite3.connect(f"{db.absolute().as_uri()}?mode={'rw' if write else 'ro'}", uri=True, timeout=wait)
-        try:
-            # (SQLite goes by the name: what it opened is to be the very file that is there without a link.)
-            if sys.platform.startswith("linux"):
-                here, held = os.stat(name, dir_fd=d, follow_symlinks=False), set()
-                for fd in os.listdir("/proc/self/fd"):
-                    with contextlib.suppress(OSError):
-                        got = os.fstat(int(fd))
-                        held.add((got.st_dev, got.st_ino))
-                if (here.st_dev, here.st_ino) not in held:
-                    raise anchored.UnsafePath(errno.ELOOP, f"{name} was replaced")
-            yield c
-        finally:
-            c.close()
-
-
 # Returns: The rows ``query`` gives with ``values`` in SQLite database ``db``, one a run could write in, read
-#   as it is; none for one that cannot be read.
+#   as it is; none where there is no sound database, or it does not have what is asked for.
+# Errors: OSError when it is there and cannot be read now.
 def rows(db: Path, query: str, values: tuple = ()) -> list[tuple]:
     import sqlite3
 
     try:
-        with _database(db, 5) as c:
-            c.execute("PRAGMA trusted_schema=OFF")
-            return c.execute(query, values).fetchall()
-    except (sqlite3.Error, OSError):
+        return run_database.rows(db, query, values)
+    except (FileNotFoundError, run_database.Damaged, sqlite3.Error):
         return []
 
 
@@ -642,31 +611,6 @@ def renamed(db: Path, taken: set[str], columns: dict[str, tuple[str, ...]]) -> N
         raise OSError(f"{db.name} cannot be written: {exc}") from None
 
 
-# Adds to SQLite database ``to`` every row of ``extra`` (one only_of made, of sessions it has not), but
-#   those it has: its own stay as they are. ``anew``: the tables whose "id" is only a count, which goes on
-#   from its own.
-# Errors: OSError when that cannot be done; ``to`` is then as it was.
-def added(extra: Path, to: Path, anew=()) -> None:
-    import sqlite3
-
-    try:
-        with _database(to, 30, write=True) as b:
-            b.execute("PRAGMA trusted_schema=OFF")
-            b.execute("ATTACH DATABASE ? AS extra", (str(extra),))
-            here = set(_tables(b))
-            with b:
-                for table in _tables(b, "extra"):
-                    both = [c for c in _columns(b, table, "extra") if c in _columns(b, table)
-                            and not (table in anew and c == "id")] \
-                        if table in here else []
-                    if both:
-                        names = ", ".join(f'"{c}"' for c in both)
-                        b.execute(f'INSERT OR IGNORE INTO main."{table}" ({names}) '
-                                  f'SELECT {names} FROM extra."{table}"')
-    except sqlite3.Error as exc:
-        raise OSError(f"{to.name} cannot be written: {exc}") from None
-
-
 # Returns: When something in ``folder`` was changed last.
 def _changed(folder: Path) -> float:
     times = [0.0]
@@ -690,11 +634,19 @@ def other_models(model: str, names) -> dict[str, str]:
 
 
 # Makes folder ``name`` of ``home`` (an entry's: harness.entries.homes) ready for a run: only what
-# ``keep`` (a pattern of whole names) allows stays, and no link.
+# ``keep`` (a pattern of whole names) allows stays, and no link or pipe.
 # Returns: The folder.
 def kept(home: Path, name: str, keep: re.Pattern) -> Path:
-    return anchored.swept(home, name, lambda n, st: stat.S_ISLNK(st.st_mode) or not keep.fullmatch(n),
-                          mode=0o700)
+    only(home, name, keep)
+    return home / name
+
+
+# Makes folder ``rel`` of ``home``, one a run could be writing in at this moment, hold only what ``keep``
+#   (a pattern of whole names) allows, and no link or pipe.
+# Returns: The folder.
+def only(home: Path, rel: str, keep: re.Pattern) -> Path:
+    return anchored.swept(home, rel, lambda name, st: not keep.fullmatch(name) or not (
+        stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)), mode=0o700)
 
 
 # Makes folder ``rel`` of ``home`` and those on the way to it, private; a link or a file a run left in the place
@@ -719,6 +671,16 @@ def remove(p: Path) -> None:
         shutil.rmtree(p, ignore_errors=True)
     else:
         p.unlink(missing_ok=True)
+
+
+# Returns: Whether the SQLite database ``db``, in a folder a run could write, can be opened: it is there, and
+#   neither it nor a file SQLite reads beside it is a link or a pipe (which would be waited for).
+def database(db: Path) -> bool:
+    def plain(p: Path) -> bool:
+        return p.is_file() and not p.is_symlink()
+
+    beside = [db.with_name(db.name + x) for x in ("-wal", "-shm", "-journal")]
+    return plain(db) and all(plain(p) for p in beside if os.path.lexists(p))
 
 
 # Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and

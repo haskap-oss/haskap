@@ -417,7 +417,7 @@ def write_shell(ctx, shared: Path) -> tuple[Path, Path]:
 
     editor = next((p for p in ("/usr/bin/nano", "/usr/bin/vim", "/usr/bin/vi")
                    if os.path.exists(p)), "/usr/bin/vi")
-    return (program("shell", "/usr/bin/python3", "-I", SHELL, shared, trusted),
+    return (program("shell", *helper_bin.argv(SHELL, shared, trusted)),
             program("editor", *helper_bin.argv(shared / "tool_shell.py"), editor))
 
 

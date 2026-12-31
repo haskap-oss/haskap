@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
+from harness.platform import native
 
 PRICES_FILE = Path(__file__).resolve().parents[2] / "config" / "media-prices.yaml"
 # The routes, by provider: (path, kind, the provider endpoint's own path the proxy's path is
@@ -45,7 +45,7 @@ class MediaError(ValueError):
 
 @functools.lru_cache(maxsize=1)
 def table() -> dict:
-    return yaml.safe_load(PRICES_FILE.read_text(encoding="utf-8")) or {}
+    return native.yaml(PRICES_FILE.read_text(encoding="utf-8")) or {}
 
 
 # Returns: The kind of native media route ``route`` is on ``provider`` ("image",

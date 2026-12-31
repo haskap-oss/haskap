@@ -15,13 +15,14 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from harness.host import estimate, needs_you
-from harness.runtime import run_help_settings, rust_tests
+from harness.runtime import images, run_help_settings, rust_tests
 
 MODEL = "claude-code/claude-haiku-5-5"
 API = "anthropic/claude-haiku-5-5"
@@ -120,6 +121,41 @@ def test_steps_add_up_and_a_check_step_is_never_reviewed(tmp_path):
                     {"id": "check", "type": "check", "of": ["links"]}]}
     got = estimate.workflow(wf, MODEL, roots=[tmp_path])
     assert got["total"]["requests"]["median"] == 8 and got["checks"] == []
+
+
+# While a run works its record of requests is read on from where the last look left it: each look says what a first look
+# at the whole says, with a line still being written, and from its start once it is written anew.
+def test_what_a_working_run_used_grows_with_its_records(tmp_path):
+    d = _past(tmp_path, "a", "gpt-researcher", "research", API, 2, usd=0.02, reviews=1)
+    picture = {"grant_id": "g1", "call_id": "entry-a", "route": images.ROUTES[0], "status": 200,
+               "provider": "openai", "calculated_usd": 0.1}
+    record, seen = d / "proxy.jsonl", []
+
+    def look() -> tuple:
+        on = estimate.spent_on(d, {"run": ["g1"], "none": ["g7"]})
+        got = estimate.usage_of(d), on, images.run_images(d)
+        first = tmp_path / f"first-{len(seen)}" / "a"
+        shutil.copytree(d, first)
+        assert got == (estimate.usage_of(first), estimate.spent_on(
+            first, {"run": ["g1"], "none": ["g7"]}), images.run_images(first))
+        seen.append(got)
+        return got[0]["requests"], on["run"], got[2]
+
+    assert look() == (3, {"requests": 2, "usd": 0.04}, None)
+    line = json.dumps(picture)
+    for part, made in ((line[:30], 0), (line[30:], 1), ("\n", 1),
+                       (json.dumps({**picture, "route": images.ROUTES[1]}) + "\n", 2),
+                       (json.dumps({**picture, "status": 401}) + "\n", 2)):
+        with open(record, "a", encoding="utf-8") as f:
+            f.write(part)
+        requests, on, pictures = look()
+        assert requests == 3 + made and on["requests"] == 2 + made
+        assert (pictures or {"count": 0})["count"] == made
+    assert pictures["usd"] == 0.2 and "OpenAI" in pictures["paid_by"]
+    _write(record, [picture])
+    assert look()[:2] == (1, {"requests": 1, "usd": 0.1})
+    record.unlink()
+    assert look() == (0, {"requests": 0, "usd": None}, None)
 
 
 def test_actual_usage_counts_haskaps_own(tmp_path):

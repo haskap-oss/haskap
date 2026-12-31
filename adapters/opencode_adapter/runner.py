@@ -757,7 +757,10 @@ class _Runner:
         kept = ""
         if own_runs.applies(ctx):
             terminal = ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB)
-            sid = _session(ctx, seen, terminal)
+            try:
+                sid = _session(ctx, seen, terminal)
+            except ValueError as exc:
+                sid, kept = "", f" {exc}: `opencode: --continue` goes on with the session before this run's."
             if sid:
                 own_runs.ended(own_sessions.place(ctx), sid)
                 kept = f" Its session is kept: an `opencode: --session {sid}` line goes on with it."
@@ -831,6 +834,7 @@ def _title(text: str) -> str:
 
 # Returns: The session this run left: the one its events ``seen`` name, or for its terminal the
 #   one changed last since the run started; "" for none.
+# Errors: ValueError when its sessions cannot be read.
 def _session(ctx, seen: list[dict], terminal: bool) -> str:
     if not terminal:
         return next((str(e["sessionID"]) for e in seen if e.get("sessionID")), "")

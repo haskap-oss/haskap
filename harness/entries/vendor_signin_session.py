@@ -2,7 +2,7 @@
 # Purpose: The Sign in and Sign out buttons of a skill pack's own account with its vendor
 #   (manifest pack.account: Impeccable): the vendor’s own command#   (harness.entries.vendor_signins.launch), run in a sandbox of its own (bubblewrap:
 #   harness.runtime.jail, the host's system places read-only, the pack's installation
-#   read-only, only its account folder writable, an empty home), with the network it needs to
+#   read-only, only its account folder and a home of its own, which no run is given, writable), with the network it needs to
 #   reach its vendor, as Haskap's own "Sign in with Claude" runs Claude Code's sign-in. A
 #   "window" sign-in opens its own window on the person’s screen (the
 #   display’s socket bound in); a "terminal" one (Impeccable) runs on a terminal of#   its own whose words the page shows in a guided box, with one field for its next answer.
@@ -132,16 +132,29 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
                          "It was not started.")
     got = vendor_signins.launch(entry, action)
     where, inst = Path(got["folder"]), Path(got["install"])
-    # (What it runs may be what a run's jail left in its folders, so nothing in here can put a link
-    # in the place of one either; one left before is taken away: vendor_signins.held.)
-    try:
-        ways = vendor_signins.held(entry.manifest.pack.account, where, repair=True)
-        vendor_signins.inside(where, "home", repair=True)
-    except OSError as exc:
-        raise ValueError(f"The folder of your {entry.manifest.pack.account.name} cannot be made "
-                         f"ready: {exc.strerror or exc}.") from exc
-    mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(where), *(jail.rw(p) for p in ways),
+    account, linux = entry.manifest.pack.account, sys.platform.startswith("linux")
+    # Its home is its own (vendor_signins.signin_home), with only the account's folders in it the ones
+    # runs write, each a mount: nothing in here can put a link in the place of one for a run to be
+    # given either, and one left before is taken away (vendor_signins.held). An account whose settings
+    # name its folder has that too.
+    home = vendor_signins.signin_home(entry.manifest.id)
+    mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(home),
                                      *(jail.ro(p) for p in got["reads"])]
+    try:
+        ways = vendor_signins.held(account, where, repair=True)
+        if vendor_signins.names_folder(account) or "{account}" in account.signin + account.signout:
+            mounts += [jail.rw(where), *(jail.rw(p) for p in ways)]
+        for rel in vendor_signins.shared(account):
+            kept = vendor_signins.inside(where, f"home/{rel}", repair=True)
+            if linux:
+                vendor_signins.inside(home, rel, repair=True)
+                mounts.append(("--bind", str(kept), str(home / rel)))
+            else:
+                vendor_signins.link_home(kept, home / rel)
+                mounts.append(jail.rw(kept))
+    except OSError as exc:
+        raise ValueError(f"The folder of your {account.name} cannot be made "
+                         f"ready: {exc.strerror or exc}.") from exc
     settings = dict(got["env"])
     if got["how"] == "window":
         binds, shown, why = display_binds()
@@ -150,7 +163,8 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
                              f"window cannot open: {why}.")
         mounts += binds
         settings.update(shown)
-    settings.setdefault("HOME", str(where / "home"))
+    if settings.get("HOME", str(where / "home")) == str(where / "home"):
+        settings["HOME"] = str(home)
     if sys.platform == "win32":
         from harness.platform.windows import windows_jail
 
@@ -158,10 +172,7 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
         settings.setdefault("USERPROFILE", settings["HOME"])
         for name, parts in windows_jail.APPDATA_VARS.items():
             kept = Path(settings["HOME"]).joinpath(*parts)
-            if kept.is_relative_to(where):
-                vendor_signins.inside(where, kept.relative_to(where).as_posix(), repair=True)
-            else:
-                kept.mkdir(parents=True, exist_ok=True)
+            kept.mkdir(parents=True, exist_ok=True)
             settings.setdefault(name, str(kept))
         mounts.append((windows_jail.INTERNET_MOUNT,))
         if got["how"] == "terminal":
@@ -169,7 +180,7 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
     settings["TERM"] = "xterm-256color" if got["how"] == "terminal" else "dumb"
     settings["LANG"] = "C.UTF-8"
     mounts += [jail.setenv(k, v) for k, v in sorted(settings.items())]
-    argv = jail.argv(jail.JailSpec(chdir=where, mounts=tuple(mounts)), got["argv"],
+    argv = jail.argv(jail.JailSpec(chdir=home, mounts=tuple(mounts)), got["argv"],
                      missing=ValueError("bubblewrap (bwrap) is not installed, so the sign-in "
                                         "cannot be kept in a sandbox; it was not started."))
     env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
@@ -178,10 +189,11 @@ def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
         env = {"PATH": os.path.join(root, "System32") + os.pathsep + root, "LANG": "C.UTF-8",
                **{k: os.environ[k] for k in ("LOCALAPPDATA", "TEMP", "TMP", "COMSPEC", "PATHEXT")
                   if k in os.environ}}
-    home = str(Path.home())
     scrub = sorted([(str(where), "its sign-in folder"), (str(inst), "its installation"),
                     (str(where.resolve()), "its sign-in folder"),
-                    (str(inst.resolve()), "its installation"), (home, "your home folder")],
+                    (str(home), "its sign-in folder"), (str(home.resolve()), "its sign-in folder"),
+                    (str(inst.resolve()), "its installation"),
+                    (str(Path.home()), "your home folder")],
                    key=lambda x: -len(x[0]))
     return argv, env, scrub
 
@@ -303,6 +315,8 @@ def _read(s: _Session) -> None:
             s.proc.stdout.close()
         from harness.entries import vendor_signins
 
+        with contextlib.suppress(OSError):
+            vendor_signins.give_programs(s.entry_id, s.account)
         signed = vendor_signins.signed_in(s.account, vendor_signins.folder(s.entry_id))
         with _LOCK:
             s.returncode, s.ended, s.signed_in_at_end = code, time.time(), signed

@@ -60,11 +60,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.record import jsonl
 from harness.runtime import file_lock
 
 SEARCH_ADAPTER = "haskap-search"
@@ -150,16 +150,9 @@ def record(state, row: dict) -> None:
     if path is None:
         return
     line = json.dumps({"ts": datetime.now(UTC).isoformat(timespec="seconds"),
-                       "run_id": str(getattr(state, "run_id", "") or ""), **row},
-                      ensure_ascii=False) + "\n"
+                       "run_id": str(getattr(state, "run_id", "") or ""), **row}, ensure_ascii=False)
     with _LOCK, contextlib.suppress(OSError):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-                     | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o644)
-        try:
-            os.write(fd, line.encode("utf-8"))
-        finally:
-            os.close(fd)
+        jsonl.append_text(path, line, mode=0o644, flush=False)
 
 
 # Returns: The searches recorded for the run whose folder is run_dir (its searches.jsonl

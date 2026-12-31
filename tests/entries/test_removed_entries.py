@@ -61,6 +61,7 @@ def left(monkeypatch, tmp_path):
         (accounts / i / "home").mkdir(parents=True)
         (accounts / i / "home" / "token").write_text("made-up", encoding="utf-8")
     (accounts / "unity.signins.jsonl").write_text("{}\n", encoding="utf-8")
+    (accounts / "unity.signin").mkdir()   # (the home its sign-in ran in)
     (accounts / "unity.updates.jsonl").write_text("{}\n", encoding="utf-8")
     return installs, accounts
 

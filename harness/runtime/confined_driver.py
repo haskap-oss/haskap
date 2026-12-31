@@ -27,6 +27,7 @@ from __future__ import annotations
 import contextlib
 import os
 import secrets
+import select
 import shutil
 import subprocess
 import sys
@@ -237,10 +238,7 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
                     break
                 # Blocks until it ends or this long (the cancel and output events are
                 # looked at between): 4 wake-ups a second, where 20 cost a core's share.
-                try:
-                    proc.wait(timeout=min(0.25, max(0.01, deadline - time.monotonic())))
-                except subprocess.TimeoutExpired:
-                    pass
+                _wait(proc, pin, min(0.25, max(0.01, deadline - time.monotonic())))
         finally:
             # Whatever it started goes with it: the group, then every process with the token.
             untrusted._stop(proc, token, pin)
@@ -252,6 +250,18 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
         stopped = _why(code, stderr)
     return Result(code=code, stdout=stdout, stderr=stderr, stopped=stopped,
                   seconds=round(time.monotonic() - started, 3))
+
+
+# Waits until proc has ended, at most ``seconds``. On Linux its pidfd ``pin`` tells the end at once; elsewhere, and
+# without one, Popen.wait looks for it again and again, up to 50 ms apart.
+def _wait(proc: subprocess.Popen, pin: int | None, seconds: float) -> None:
+    if sys.platform == "linux" and pin is not None:
+        ended = select.poll()
+        ended.register(pin, select.POLLIN)
+        ended.poll(seconds * 1000)
+        return
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=seconds)
 
 
 # Returns: How a run that ended by itself was stopped: "cpu" (SIGXCPU or SIGKILL past the

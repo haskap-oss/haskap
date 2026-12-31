@@ -101,6 +101,7 @@ def keep(run, node, visit: int, state: dict) -> None:
         ledger = getattr(getattr(run.proxy, "state", None), "ledger", None)
         logs = _logs(run.run_dir)
         files, why = _files(run, kept)
+        run.starts[path] = files
         run_files.write_json(path, {
             "node": node.id, "visit": visit, "at": time.time(), "within": list(run.within),
             "state": kept.put_json({k: v for k, v in state.items() if k not in ("route", "halt")}),
@@ -109,7 +110,7 @@ def keep(run, node, visit: int, state: dict) -> None:
                      for d in HELD if (host / d).is_dir()},
             "loose": _loose(run.run_dir),
             "texts": {n: kept.put((host / n).read_bytes()) for n in TEXTS if (host / n).is_file()},
-            "ledger": ledger.summary() if ledger is not None else {}})
+            "ledger": ledger.summary() if ledger is not None else {}}, disk=run.disk, must=False)
     except (OSError, ValueError, TypeError):
         # (No room, say: this step is not one to go back to, and the run goes on.)
         path.unlink(missing_ok=True)
@@ -142,6 +143,12 @@ def _plan(run, kept: Kept) -> str:
     return kept.put(at.read_bytes()) if at.is_file() else kept.put_json(run.workflow.dump())
 
 
+# Returns: The list of the working copy as step ``node``'s ``visit`` in ``run`` began, or "" for none.
+def files_at(run, node: str, visit: int) -> str:
+    here = run.starts.get(_dir(run.run_dir) / f"{node}-{int(visit)}.json")
+    return here or str((read(run.run_dir, node, visit) or {}).get("files") or "")
+
+
 # Returns: The start of step ``node``'s ``visit`` as run ``run_dir`` kept it, or None.
 def read(run_dir: Path, node: str, visit: int) -> dict | None:
     from harness.host import run_files
@@ -168,4 +175,4 @@ def kept(run_dir: Path) -> dict[str, list[int]]:
     return {k: sorted(v) for k, v in out.items()}
 
 
-__all__ = ("contents", "end_path", "keep", "keep_end", "kept", "read", "read_end")
+__all__ = ("contents", "end_path", "files_at", "keep", "keep_end", "kept", "read", "read_end")
