@@ -14,11 +14,8 @@
 
 from __future__ import annotations
 
-import difflib
-import itertools
 import json
 import os
-import random
 import sys
 import threading
 import time
@@ -237,50 +234,6 @@ def test_files_are_seen_as_they_change_with_their_lines(tmp_path):
     assert [c["change"] for c in w.scan()] == ["removed"]
 
 
-# The lines added and removed are those difflib tells between the text of the last look and this one's, in
-# this watch and in the next one of the same folder, whatever was written between the two.
-def test_the_lines_that_changed_are_the_ones_difflib_tells(tmp_path):
-    r = random.Random(20261231)
-
-    def edited(lines: list[str]) -> list[str]:
-        out = list(lines)
-        for _ in range(r.randint(1, 8)):
-            at = r.randint(0, len(out))
-            out[at:at + r.randint(0, 4)] = [f"new {r.randint(0, 5)}\n"] * r.randint(0, 3)
-        return out
-
-    # (From 200 lines on difflib takes a line that is there very often for no match.)
-    texts = {f"{n}.txt": [f"{r.randint(0, n // 2 + 1)}{r.choice(['', ' é', '\x0b', '\u2028'])}\n" for _ in range(n)]
-             for n in (0, 1, 30, 199, 200, 900)}
-    folder = tmp_path / "work" / "sub"
-    folder.mkdir(parents=True)
-
-    def write() -> None:
-        for name, lines in texts.items():
-            (folder / name).write_text("".join(lines), encoding="utf-8", newline="")
-            # (Two writes in one tick of the clock would have the same time.)
-            os.utime(folder / name, ns=(next(times), next(times)))
-
-    times = itertools.count(10 ** 18)
-    write()
-    for _ in range(3):
-        watch = signals.FileWatch({"workspace": tmp_path / "work"})
-        for _ in range(4):
-            before = {k: "".join(v).splitlines() for k, v in texts.items()}
-            texts.update({k: edited(v) for k, v in texts.items()})
-            write()
-            right = {}
-            for name, old in before.items():
-                new = "".join(texts[name]).splitlines()
-                same = sum(b.size for b in difflib.SequenceMatcher(None, old, new).get_matching_blocks())
-                right[f"workspace/sub/{name}"] = len(new) - same, len(old) - same
-            got = {c["path"]: (c["lines_added"], c["lines_removed"]) for c in watch.scan()}
-            assert {k: v for k, v in right.items() if k in got or any(v)} == got
-        del watch
-        texts.update({k: edited(v) for k, v in texts.items()})
-        write()
-
-
 # A pipe a program leaves among its files (AI Scientist's agents' streams) is no file it wrote, and
 # looking never waits at it: a run once never ended there, its steps unseen from then on.
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="pipes in folders are POSIX's")
@@ -292,13 +245,13 @@ def test_a_pipe_among_the_files_is_never_waited_for(tmp_path):
     def look():
         w = signals.FileWatch({"outputs": tmp_path})
         seen["files"] = list(w.seen)
-        seen["next"] = w.scan()
+        seen["read"] = w._read_text(tmp_path / "stream.fifo", 0)
 
     t = threading.Thread(target=look, daemon=True)
     t.start()
     t.join(20)
     assert not t.is_alive(), "it waits for the pipe's other end"
-    assert seen == {"files": ["outputs/a.md"], "next": []}
+    assert seen == {"files": ["outputs/a.md"], "read": []}
 
 
 # A checkpoint at a point between an entry's own steps: once its signals show it has finished

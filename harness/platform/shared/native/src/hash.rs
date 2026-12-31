@@ -1,8 +1,7 @@
 // harness/platform/shared/native/src/hash.rs
 // Purpose: SHA-256 and what is made with it (HMAC-SHA256, the digest of a file, of many files on several cores), without
 //   Python's help and so without waiting for its lock; and quick marks of things for this process alone.
-// Used by: the parts of entries/ that check, sign or name something by its content, record/redaction.rs, ui/kept.rs,
-//   entries/file_watch.rs.
+// Used by: the parts of entries/ that check, sign or name something by its content, record/redaction.rs, ui/kept.rs.
 
 use std::fs;
 use std::hash::{BuildHasher, Hash, RandomState};
@@ -24,11 +23,6 @@ impl Marks {
     pub fn of(&self, thing: impl Hash) -> u128 {
         let [high, low] = self.0.each_ref().map(|k| u128::from(k.hash_one(&thing)));
         high << 64 | low
-    }
-
-    // Returns: 64 bits, for things of which only a few million are ever beside each other, and a mistake would harm no one.
-    pub fn quick(&self, thing: impl Hash) -> u64 {
-        self.0[0].hash_one(thing)
     }
 }
 
