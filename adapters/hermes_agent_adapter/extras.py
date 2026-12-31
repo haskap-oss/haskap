@@ -1,5 +1,5 @@
 # adapters/hermes_agent_adapter/extras.py
-# Purpose: Hermes Agent's Python extras on demand: a package layer in the home Haskap keeps for it
+# Purpose: Hermes Agent's Python extras on demand: a package layer beside the home Haskap keeps for it
 #   (python-extras/site-packages, on its PYTHONPATH over its read-only environment), written by its
 #   extras entry point alone and read-only in its other runs, and one of the same shape for each
 #   project, which the pip of that project's runs fills for the programs its agent starts
@@ -49,6 +49,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -497,9 +498,14 @@ def _unpack(whl: Path, layer: Path, site: Path, python: str) -> None:
 # Holds the layer's lock while the block runs, waiting for another run of it to let go. Its own:
 # this file runs in the jail, where Haskap's modules cannot be imported.
 @contextlib.contextmanager
-def _locked(layer: Path):
+def _locked(layer: Path, name: str = ".lock"):
     layer.mkdir(parents=True, exist_ok=True)
-    with open(layer / ".lock", "a+b") as fh:
+    # (No link is followed there, and no pipe waited for.)
+    fd = os.open(layer / name, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), 0o644)
+    with os.fdopen(fd, "r+b") as fh:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("the lock of its extras is no plain file")
         if sys.platform == "win32":
             import msvcrt
 
@@ -526,8 +532,6 @@ def _locked(layer: Path):
 
 # (A pipe a run left under that name is not waited for, and no link is followed.)
 def _read(path: Path) -> list:
-    import stat
-
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(fd, encoding="utf-8") as fh:
@@ -545,10 +549,11 @@ def _write(path: Path, rows: list) -> None:
     os.replace(tmp, path)
 
 
-# Records refusal ``why`` of ``request`` (asked from ``where``: "setup" or "run") in the layer, once.
+# Records refusal ``why`` of ``request`` (asked from ``where``: "setup" or "run") in the layer, once. Under a lock of
+#   that list alone: a run that ends does not wait for one that installs (which may download and build for an hour).
 def record_refusal(home: Path, request: str, why: str, where: str) -> None:
     layer = Path(home) / LAYER
-    with _locked(layer):
+    with _locked(layer, ".refused.lock"):
         rows = [r for r in _read(layer / REFUSED) if not isinstance(r, dict)
                 or (r.get("request"), r.get("why"), r.get("where")) != (request, why, where)]
         rows.append({"request": request, "why": why, "where": where,
@@ -766,14 +771,12 @@ def about(names) -> list[dict]:
 #   extras that would add something], "included": [those already there: every package of
 #   each comes with it or was added], "installed": [{"name", "version", "sha256" (or "commit"),
 #   "for", "source"?}], "refused": [{"request", "why", "where", "when"}] (newest first), "own":
-#   [the extras added before, by its own installer for a tool that asked or in an earlier version,
-#   that its next run installs here (added.waiting)], "problem": a plain
+#   ``own`` (the extras added before, by its own installer for a tool that asked or in an earlier
+#   version, that its next run's step installs here: added.waiting), "problem": a plain
 #   sentence when the extras on offer could not be worked out (else ""), "help": what an
 #   extra is for, "about": each available one by what it adds (about()), "for_account": {an
 #   account's id: the available extra it needs}}.
-def listing(home: Path, lock_path: Path | None) -> dict:
-    from adapters.hermes_agent_adapter import added
-
+def listing(home: Path, lock_path: Path | None, own=()) -> dict:
     layer = Path(home) / LAYER
     available: list[str] = []
     included: list[str] = []
@@ -792,7 +795,7 @@ def listing(home: Path, lock_path: Path | None) -> dict:
             "for_account": {a: x for a, x in FOR_ACCOUNT.items() if x in available},
             "installed": _read(layer / INSTALLED),
             "refused": list(reversed(_read(layer / REFUSED))),
-            "own": added.waiting(home)}
+            "own": list(own)}
 
 
 # Returns: A line saying which C compiler a source build here uses and whether the computer's
@@ -866,6 +869,15 @@ def pip_main(argv: list[str]) -> int:
     return 0
 
 
+# Installs each of ``requests`` by itself, one after the other, also after one that failed.
+# Returns: 0, or the status of the last that failed.
+def each_main(requests: list[str]) -> int:
+    failed = 0
+    for r in requests:
+        failed = pip_main(["install", r]) or failed
+    return failed
+
+
 # Runs each command of the list in the file ``plan`` after the one before it, also after one that failed.
 # Returns: 0, or the status of the last that failed.
 def steps_main(plan: str) -> int:
@@ -879,6 +891,8 @@ def steps_main(plan: str) -> int:
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "pip":
         sys.exit(pip_main(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "each":
+        sys.exit(each_main(sys.argv[2:]))
     if len(sys.argv) == 3 and sys.argv[1] == "steps":
         sys.exit(steps_main(sys.argv[2]))
     print("usage: extras.py pip install NAME...", file=sys.stderr)

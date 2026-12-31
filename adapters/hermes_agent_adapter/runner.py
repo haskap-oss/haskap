@@ -33,7 +33,7 @@
 #     browser products (the dashboard's web UI, its Chat tab's TUI, the Webapp's renderer) are
 #     built (by its extras entry point, before the run: first) by its own builders with its package manager's pinned Node and pnpm from its
 #     pnpm-lock.yaml (each package checked against its integrity) once per pinned commit, kept
-#     in the home Haskap keeps for it (frontends/), and named by its prebuilt-bundle variables
+#     beside the home Haskap keeps for it (added.py: frontends/), and named by its prebuilt-bundle variables
 #     (HERMES_WEB_DIST, HERMES_TUI_DIR, HERMES_WEBAPP_DIST); its messaging bots are left out of
 #     those runs' .env, so their gateway never answers a bot its gateway service answers;
 #   * every tool of its default toolsets (its CLI's own: files, terminal and background
@@ -49,7 +49,7 @@
 #     sandbox.home), linked from its Hermes home; its session store (state.db, which it refuses
 #     to open through a link) is copied in before a run and what the run added or changed is
 #     merged back after it, so overlapping runs both keep theirs (sessions.py). The programs its own
-#     processes run (which hold the run's grant and its bots' keys) are kept in that home too, but
+#     processes run (which hold the run's grant and its bots' keys) are kept beside that home, where
 #     only its extras entry point writes them (added.py), started by its page's Setup or by Haskap
 #     before a run that needs one (first): its package manager's in packages/
 #     (HERMES_RUNTIME_DIR: each artifact checked against its own lock's sha256), its Python extras in
@@ -386,7 +386,7 @@ def config(ctx, where: dict | None = None, given: dict | None = None) -> dict:
 def kept_home(ctx) -> Path:
     from harness.entries import homes
 
-    home = added.ready(homes.home(ctx.entry.id))
+    home = added.ready(homes.home(ctx.entry.id), ctx.entry.source_dir)
     for name in WRITTEN:
         anchored.folder(home, name)
     return home
@@ -411,6 +411,8 @@ def dotenv_text(ctx) -> str:
     from harness.entries import accounts
 
     lines = ['GATEWAY_ALLOW_ALL_USERS="false"']
+    if ctx.entry_point.id == EXTRAS_POINT:
+        return lines[0] + "\n"    # (It builds and installs programs: it needs no account.)
     bots = bot_variables(ctx.entry.manifest) if ctx.entry_point.id in SURFACES else set()
     if sys.platform == "win32":
         bots |= {name for i in ctx.entry.manifest.network.inbound
@@ -494,7 +496,7 @@ def away_of(ctx, place: tuple[str, str]) -> tuple[dict[str, str], tuple[str, ...
 
 # Returns: Where the browser products of its pinned commit are kept in the home ``kept``.
 def frontends(entry, kept: Path) -> Path:
-    return kept / FRONTENDS / str(entry.manifest.upstream.commit)[:12]
+    return added.programs(kept) / FRONTENDS / str(entry.manifest.upstream.commit)[:12]
 
 
 # Returns: The products entry point ``point`` opened with ``given`` (choices.choices) needs.
@@ -514,7 +516,7 @@ def _product_options(ctx, products: tuple[str, ...], cache: Path) -> list[str]:
 
 # Returns: The command line that starts surface ``point`` (acp, dashboard or webapp) through
 #   surfaces.py (its terminal's TUI too) with Hermes' own Python, ``inner`` (its `hermes` command)
-#   after it: the browser ``products`` it needs from ``kept``'s frontends/, where Haskap's step built
+#   after it: the browser ``products`` it needs from ``kept``'s FRONTENDS, where Haskap's step built
 #   them (_Runner.first), or built for this run alone where it did not; and its listener's settings.
 def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path,
                     products: tuple[str, ...]) -> list[str]:
@@ -693,7 +695,7 @@ def project_of(ctx) -> str:
 def _with_project(shell: Path, own: Path) -> Path:
     if sys.platform == "win32":
         return shell  # windows_bash.py does it, by HASKAP_PROJECT_EXTRAS.
-    lines = shell.read_text(encoding="utf-8").splitlines()
+    lines = plain_file.read_text(shell, within=shell.parent).splitlines()
     for name, part in (("PATH", "bin"), ("PYTHONPATH", "site-packages")):
         place = shlex.quote(str(own / part))
         lines.insert(-1, f'case ":${name}:" in *:{place}:*) ;; '
@@ -722,12 +724,12 @@ def setup_request(text: str) -> tuple[list[str], list[str], list[str]]:
 def extras_command(ctx, python: Path, task: Path, kept: Path) -> list[str]:
     own = [str(python), "-I", str(HERE / "extras.py")]
     words, products, tools = setup_request(task.read_text(encoding="utf-8"))
-    if not products and not tools:
+    if not products and not tools and len(words) < 2:
         return [*own, "pip", "install", "--haskap-request-file", str(task)]
     hermes = [str(python), str(ctx.entry.source_dir / "hermes")]
     products = tuple(p for p in PRODUCTS["webapp"] if p in products)
     # (One that fails keeps none of the others from being installed.)
-    steps = [*([*own, "pip", "install", w] for w in words),
+    steps = [*([[*own, "each", *words]] if words else []),
              *([*hermes, "pm", "install", t] for t in tools),
              *([[str(python), str(HERE / "surfaces.py"), "build",
                  *_product_options(ctx, products, frontends(ctx.entry, kept)), "--",
@@ -746,7 +748,7 @@ def extras_command(ctx, python: Path, task: Path, kept: Path) -> list[str]:
 def check_extra(entry, home: Path, request: str) -> dict:
     from adapters.hermes_agent_adapter import extras
 
-    pkgs = extras.check(home, lock_path(entry), request)
+    pkgs = extras.check(added.programs(home), lock_path(entry), request)
     tags = extras.supported_tags()
     return {"packages": [p["name"] for p in pkgs],
             "source": [p["name"] for p in pkgs if extras.wheel_for(p, tags).get("source")]}
@@ -833,7 +835,7 @@ class _Runner:
         for rel in OF_THE_RUN:
             anchored.remove(s, rel)
         ours = point == EXTRAS_POINT
-        store = kept / PACKAGES if ours else s / STORE
+        store = added.programs(kept) / PACKAGES if ours else s / STORE
         if not ours:
             added.seed(kept, store, skills.link_to)
         if not (hermes / STATE_DB).exists():
@@ -870,11 +872,11 @@ class _Runner:
         # name it after all else (_with_project, startup/sitecustomize.py), its own processes never.
         from adapters.hermes_agent_adapter import extras
 
-        layer = extras.site_dir(kept)
+        layer = extras.site_dir(added.programs(kept))
         own = None if ours else added.project_home(kept, project_of(ctx)) / extras.LAYER
         zig = layer.parent / ZIG_CACHE if ours else s / ZIG_CACHE
         pip_bin, extras_env = extras_pip(
-            ctx, python, s, kept if ours else own.parent, () if ours else (layer,),
+            ctx, python, s, added.programs(kept) if ours else own.parent, () if ours else (layer,),
             zig if ours else own / ZIG_CACHE)
         if own is not None:
             shell = _with_project(shell, own)
@@ -975,7 +977,7 @@ class _Runner:
             **away,
         }
         interpreter = install.interpreter_root(ctx.install_dir)
-        shared = tuple(kept / n for n in added.SHARED)
+        shared = tuple(added.programs(kept) / n for n in added.SHARED)
         # (Its extras entry point works on nothing of the project's, and none of its agent's memory.)
         return LaunchPlan(argv=tuple(argv), env=env, chdir=s if ours else ctx.workspace,
                           ro=(ctx.install_dir, src, SHARED, HERE, *(() if ours else shared),
@@ -1006,7 +1008,7 @@ class _Runner:
         root = install.installed(entry)
         if point.id == EXTRAS_POINT or root is None:
             return ""
-        kept = added.ready(homes.home(entry.id))
+        kept = added.ready(homes.home(entry.id), entry.source_dir)
         text = Path(inputs["task"]).read_text(encoding="utf-8") if inputs.get("task") else ""
         given = {"options": [], "command": [], "place": ("", "")}
         if point.id in ("solve", TERMINAL):
@@ -1016,10 +1018,11 @@ class _Runner:
         base, lock = base_site(root), lock_path(entry)
         requests, tools = added.due(kept, entry.source_dir, base)
         needs = list(chosen.SERVICES[given["place"][0]][2]) if given["place"][0] in chosen.SERVICES else []
-        if needs and not added.present(extras.load_lock(lock), needs, base, extras.site_dir(kept)):
+        if needs and not added.present(extras.load_lock(lock), needs, base,
+                                       extras.site_dir(added.programs(kept))):
             requests = [*needs, *(r for r in requests if r not in needs)]
         products = [p for p in products_of(point.id, given) if not surfaces.built(frontends(entry, kept), p)]
-        return "\n".join([*requests, *([f"products: {' '.join(products)}"] if products else []),
+        return "\n".join([*([" ".join(requests)] if requests else []), *([f"products: {' '.join(products)}"] if products else []),
                           *([f"tools: {' '.join(tools)}"] if tools else [])])
 
     # Empties its .env (its connected accounts' tokens, written for this run only), notes what its own
@@ -1038,9 +1041,9 @@ class _Runner:
         s = ctx.scratch
         with contextlib.suppress(OSError):
             kept = kept_home(ctx)
-            added.note(kept, s, s / "hermes-home", s / STORE)
+            added.note(kept, ctx.entry.source_dir, s, "hermes-home", STORE)
             for request, why in _refusals(ctx):
-                extras.record_refusal(kept, request, why, "run")
+                extras.record_refusal(added.programs(kept), request, why, "run")
         for rel in OF_THE_RUN:
             with contextlib.suppress(OSError):
                 anchored.remove(s, rel)
@@ -1124,11 +1127,14 @@ def home_listing(home: Path) -> dict:
     from harness.entries import registry
 
     entry = registry.get("hermes-agent")
+    lock = lock_path(entry) if entry is not None else None
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
                        if not p.startswith("skills/.")],
             "schedules": schedules(home), "packages": packages(home),
-            "extras": extras.listing(home, lock_path(entry) if entry is not None else None)}
+            "extras": extras.listing(added.programs(home), lock,
+                                     added.waiting(home, entry.source_dir) if lock is not None and lock.is_file()
+                                     else ())}
 
 
 # What it keeps, as a person reads it, for Settings > Memory and its Setup
@@ -1184,11 +1190,12 @@ def schedules(home: Path) -> list[dict]:
     return out
 
 
-# Returns: The packages its package manager installed into the home Haskap keeps (its own
-#   record, facts.json in its store), each with its version and sha256.
+# Returns: The packages its package manager installed beside the home Haskap keeps (its own
+#   record, facts.json in its store: added.py), each with its version and sha256.
 def packages(home: Path) -> list[dict]:
     try:
-        data = json.loads(plain_file.read_text(home / PACKAGES / "facts.json", within=home))
+        own = added.programs(home)
+        data = json.loads(plain_file.read_text(own / PACKAGES / "facts.json", within=own))
     except (OSError, ValueError):
         return []
     rows = data.get("packages") if isinstance(data, dict) and "packages" in data else data

@@ -1196,6 +1196,10 @@ class Broker:
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
         readable += _homes(entry)
+        # What Haskap put beside that home for it (harness.entries.homes.programs): its runner says what
+        # of it a run reads, and what it writes.
+        writable += _kept_programs(entry)
+        readable += _kept_programs(entry)
         # Its optional data sets that are here (install.optional_data: fetched when a run
         # asked for them), read-only.
         for name in getattr(getattr(entry.manifest, "install", None), "optional_data",
@@ -3423,7 +3427,7 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
+                writable=[*self.writable, *_homes(got.entry), *_kept_programs(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else "", "marked": marked,
@@ -4643,6 +4647,14 @@ def _homes(entry) -> list[Path]:
     from harness.entries import homes
 
     return [homes.home(entry.id).resolve()]
+
+
+# Returns: [the folder of its programs beside that home (harness.entries.homes.programs)] when there is one, else [].
+def _kept_programs(entry) -> list[Path]:
+    from harness.entries import homes
+
+    beside = [homes.programs(h) for h in _homes(entry)]
+    return [p for p in beside if p.is_dir() and not p.is_symlink()]
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

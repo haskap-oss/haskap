@@ -1750,13 +1750,17 @@ FIRST_POINT = "extras"
 def _made_ready(runner, entry, point, inputs, emit, asked: dict, scratch: Path) -> None:
     import tempfile
 
+    said = {"event": "adapter_control", "control": "environment", "environment": FIRST_POINT}
     try:
         request = runner.first(entry, point, inputs)
     except (ValueError, OSError):
         return  # (Its prepare refuses the run for the same, saying why.)
+    except Exception as exc:  # noqa: BLE001 - an adapter's own fault: the run may well do without
+        emit({**said, "installed": False, "reason": "what it needs before this run could not be told, so the run "
+              f"starts without it: {type(exc).__name__}: {str(exc)[:1500]}"})
+        return
     if not request:
         return
-    said = {"event": "adapter_control", "control": "environment", "environment": FIRST_POINT}
     what = ", ".join(request.splitlines())
     emit({**said, "reason": f"installing first, for this run and later ones: {what}"})
     folder = Path(tempfile.mkdtemp(prefix=".first-", dir=scratch.parent))
@@ -1766,11 +1770,13 @@ def _made_ready(runner, entry, point, inputs, emit, asked: dict, scratch: Path) 
         got = run_entry(entry.id, FIRST_POINT, workspace=folder / "workspace",
                         outputs_dir=folder / "outputs", scratch=folder / "scratch",
                         inputs={"task": folder / "task.md"}, runner=runner,
-                        on_event=lambda e: emit(e) if e.get("event") == "adapter_control" else None,
+                        # (All it was refused and did is in this run's record; that it started and ended is not:
+                        # each is the step's own, once.)
+                        on_event=lambda e: None if e.get("event") in ("adapter_started", "adapter_finished") else emit(e),
                         **asked)
         ok, why = got.status == "completed", got.detail
-    except EntryRefused as exc:
-        ok, why = False, str(exc)
+    except Exception as exc:  # noqa: BLE001 - (as above)
+        ok, why = False, str(exc) or type(exc).__name__
     finally:
         file_lock.rmtree(folder, ignore_errors=True)
     emit({**said, "installed": ok, "reason": f"installed for this run and later ones: {what}" if ok

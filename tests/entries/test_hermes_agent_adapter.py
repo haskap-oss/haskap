@@ -446,7 +446,7 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)
     assert set(plan.rw) == {ctx.workspace, ctx.outputs_dir, ctx.scratch,
                             *(kept / name for name in runner.WRITTEN),
-                            kept / "projects" / runner.project_of(ctx) / "python-extras"}
+                            homes.programs(kept) / "projects" / runner.project_of(ctx) / "python-extras"}
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
@@ -870,7 +870,7 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             (run_dir / "scratch" / "hermes-home" / ".env").is_file() and _read(
                 run_dir / "scratch" / "hermes-home" / ".env") == "",
         "its scheduled jobs, session history and packages are kept in its home": all(
-            (run_dir / "kept" / d).is_dir() for d in ("cron", "sessions", "packages")) and (
+            (run_dir / d).is_dir() for d in ("kept/cron", "kept/sessions", "kept.programs/packages")) and (
             run_dir / "kept" / "state.db").is_file(),
     }
     return [name for name, ok in checks.items() if not ok]
@@ -1435,14 +1435,14 @@ def test_every_extra_of_its_real_lock_resolves_to_its_own_pinned_wheels():
 
 
 def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
-    from adapters.hermes_agent_adapter import extras, runner
+    from adapters.hermes_agent_adapter import added, extras, runner
 
     ctx = _ctx(tmp_path)
     kept = tmp_path / "kept-home"
     monkeypatch.setattr(homes, "home", lambda entry_id: kept)
     _python_of(ctx)
     plan = runner.RUNNER.prepare(ctx)
-    layer = extras.site_dir(kept)
+    layer = extras.site_dir(added.programs(kept))
     windows = sys.platform == "win32"
     end = ".exe" if windows else ""
     assert plan.env["PYTHONPATH"].split(os.pathsep) == [
@@ -1458,7 +1458,7 @@ def test_its_launch_puts_its_extras_layer_and_pip_first(tmp_path, monkeypatch):
     for part in (str(runner.HERE / "extras.py"), str(kept), "uv.lock"):
         assert (part.replace("\\", "\\\\") if windows else part) in pip
     assert os.access(ctx.scratch / runner.EXTRAS_BIN / f"pip3{end}", os.X_OK)
-    assert runner.HERE in plan.ro and kept / "python-extras" in plan.ro
+    assert runner.HERE in plan.ro and added.programs(kept) / "python-extras" in plan.ro
     # Its own installer: no index, and a source build's tools only from its installation's pinned
     # copies; the system compilers.
     assert plan.env["UV_NO_INDEX"] == "1"
@@ -1550,7 +1550,7 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
     inner = _inner(plan)
     assert inner[1:] == ("-I", str(runner.HERE / "extras.py"), "pip", "install",
                          "--haskap-request-file", str(tmp_path / "task.md"))
-    assert plan.env["HASKAP_EXTRAS_HOME"] == str(tmp_path / "kept")
+    assert plan.env["HASKAP_EXTRAS_HOME"] == str(homes.programs(tmp_path / "kept"))
     (ctx.scratch / runner.EVENTS).write_text("Installed pilk 0.2.4 (built from its source, ...)\n", encoding="utf-8")
     done = runner.RUNNER.interpret(ctx, 0, (), ())
     assert done.status == "completed" and "built from its source" in done.detail
@@ -1571,13 +1571,13 @@ def test_its_extras_entry_point_installs_the_extra_setup_asked_for(tmp_path, mon
 def test_setup_lists_the_extras_its_own_installer_added(tmp_path):
     from adapters.hermes_agent_adapter import added, extras
 
-    home, scratch = added.ready(tmp_path / "home"), tmp_path / "scratch"
+    home, scratch = added.ready(tmp_path / "home", _source()), tmp_path / "scratch"
     facts = scratch / "hermes-home" / "installs" / "fd2e" / "facts.json"
     facts.parent.mkdir(parents=True)
     facts.write_text(json.dumps({"packages": {"venv": {"environment": "/x/venv",
                                                        "extras": ["wecom", "silk"]}}}), encoding="utf-8")
-    added.note(home, scratch, scratch / "hermes-home", scratch / "tools")
-    assert extras.listing(home, None)["own"] == ["silk", "wecom"]
+    added.note(home, _source(), scratch, "hermes-home", "tools")
+    assert extras.listing(home, None, added.waiting(home, _source()))["own"] == ["silk", "wecom"]
 
 
 PROBE = "import haskap_probe; open('probe.txt', 'w').write(haskap_probe.SAID)"
@@ -1591,7 +1591,7 @@ def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_
     from adapters.hermes_agent_adapter import added, extras
 
     kept = tmp_path / "kept"
-    site = extras.site_dir(added.ready(kept))
+    site = extras.site_dir(added.programs(added.ready(kept, _source())))
     site.mkdir(parents=True)
     # A package in its layer (as Setup or its pip puts one there) is importable in its run.
     (site / "haskap_probe.py").write_text("SAID = 'from the extras layer'\n", encoding="utf-8")
@@ -1603,7 +1603,7 @@ def test_in_its_jail_its_extras_layer_imports_and_its_pip_refuses_what_its_lock_
     # and Setup lists the refusal.
     assert "not in Hermes Agent's own uv.lock" in results, results
     assert "Haskap refused to install: left-pad-not-locked" in outcome.detail
-    refused = extras.listing(kept, None)["refused"]
+    refused = extras.listing(added.programs(kept), None)["refused"]
     assert refused and refused[0]["request"] == "left-pad-not-locked"
     assert refused[0]["where"] == "run"
 
@@ -1622,7 +1622,7 @@ def _live() -> None:
 @pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
 def test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone():
     _live()
-    from adapters.hermes_agent_adapter import extras
+    from adapters.hermes_agent_adapter import added, extras
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         kept = Path(t) / "kept"
@@ -1636,9 +1636,9 @@ def test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alon
         assert "/build-bin/cc" in outcome.detail
         assert "pilk 0.2.4 (built from its source" in outcome.detail
         assert "python-olm 3.2.16 (built from its source" in outcome.detail
-        rows = {r["name"]: r for r in extras.listing(kept, None)["installed"]}
+        rows = {r["name"]: r for r in extras.listing(added.programs(kept), None)["installed"]}
         assert rows["pilk"]["source"] is True and rows["python-olm"]["source"] is True
-        site = extras.site_dir(kept)
+        site = extras.site_dir(added.programs(kept))
         built = [*(site / "pilk").glob("_pilk*.so"), *site.glob("_libolm*.so")]
         assert len(built) == 2, built
         # Made by the pinned Zig's Clang, nothing of GCC's in them.
@@ -1688,7 +1688,7 @@ def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
         assert used.status == "completed", used
         where = _read(Path(t) / "use" / "ws" / "used.txt")
         # (Haskap's own step installed it before that run, from its lock.)
-        assert where.startswith(str(extras.site_dir(kept))), where
+        assert where.startswith(str(extras.site_dir(added.programs(kept)))), where
         assert added.waiting(kept) == []
 
 
@@ -1735,12 +1735,12 @@ def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path
             assert own[own.index("--cache") + 1] == str(ctx.scratch / "frontends")
             for product, marker in (("web", "index.html"), ("tui/dist", "entry.js"),
                                     ("webapp", "index.html")):
-                made = kept / "frontends" / commit / product
+                made = homes.programs(kept) / "frontends" / commit / product
                 made.mkdir(parents=True, exist_ok=True)
                 (made / marker).write_text("", encoding="utf-8")
             again = list(_inner(runner.RUNNER.prepare(ctx)))
-            assert again[again.index("--cache") + 1] == str(kept / "frontends" / commit)
-            shutil.rmtree(kept / "frontends" / commit)
+            assert again[again.index("--cache") + 1] == str(homes.programs(kept) / "frontends" / commit)
+            shutil.rmtree(homes.programs(kept) / "frontends" / commit)
             assert own[own.index("--apps") + 1] == str(ctx.install_dir / "upstream-apps/apps")
             assert own[own.index("--src") + 1] == str(ctx.entry.source_dir)
             assert own[own.index("--tree") + 1].startswith(str(ctx.scratch))
@@ -1965,8 +1965,8 @@ def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
             assert 9119 in page.ports, said
             assert b"<title>Herm" in page.get(9119, "/")
             assert b'"config_version"' in page.get(9119, "/api/status")
-        assert (kept / "frontends" / commit / "web" / "index.html").is_file()
-        assert (kept / "frontends" / commit / "tui" / "dist" / "entry.js").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "web" / "index.html").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "tui" / "dist" / "entry.js").is_file()
         # A visit from outside is sent on to a fresh one-use launch link; its launch page and
         # the Webapp itself are then its gateway's.
         with preview_run.serving("hermes-agent", "webapp", tmp_path / "web", "", 9120) as page:
@@ -1997,7 +1997,7 @@ def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
                        b"Sec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: document\r\n"
                        b"Connection: close\r\n\r\n")
             assert b"200 OK" in app and b"<html" in app.lower(), app[:400]
-        assert (kept / "frontends" / commit / "webapp" / "index.html").is_file()
+        assert (homes.programs(kept) / "frontends" / commit / "webapp" / "index.html").is_file()
 
 
 def test_the_extras_listing_says_so_when_it_cannot_work_out_the_extras(tmp_path, monkeypatch):

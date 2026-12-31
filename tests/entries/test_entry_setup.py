@@ -46,8 +46,8 @@ def home(tmp_path, monkeypatch):
          "next_run_at": "2999-01-01T08:00:00+00:00", "enabled": True},
         {"id": "j3", "name": "Off", "next_run_at": "2026-01-01T07:00:00+00:00",
          "enabled": False}]}), encoding="utf-8")
-    (h / "packages").mkdir()
-    (h / "packages" / "facts.json").write_text(json.dumps({
+    (homes.programs(h) / "packages").mkdir(parents=True)
+    (homes.programs(h) / "packages" / "facts.json").write_text(json.dumps({
         "ripgrep": {"version": "14.1.1", "sha256": "ab" * 32}}), encoding="utf-8")
     return h
 
@@ -109,7 +109,7 @@ def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
                 "packages/facts.json", "memories/nope.md"):
         with pytest.raises(ValueError):
             setup.home_file(e, bad)
-    assert setup.delete_home(e) and not home.exists() and not setup.delete_home(e)
+    assert setup.delete_home(e) and not home.exists() and not homes.programs(home).exists() and not setup.delete_home(e)
 
 
 class _State:

@@ -245,7 +245,7 @@ def jobs(home: Path) -> list[dict]:
 
 # Returns: The folders of what its agent installed with pip, one for each project (added.project_home).
 def _projects(home: Path) -> list[Path]:
-    top = home / added.PROJECTS
+    top = added.programs(home) / added.PROJECTS
     return sorted(p for p in top.iterdir() if PROJECT.fullmatch(p.name)) if top.is_dir() else []
 
 
@@ -259,7 +259,7 @@ def _project(name: str) -> str:
 # Returns: The rest it keeps: its packages and its Python extras (Forget only while idle).
 def others(home: Path) -> list[dict]:
     out = []
-    for folder, name, what in (("packages", "Packages it installed",
+    for ref, name, what in (("packages", "Packages it installed",
                                 ("What it installed on first use, each checked against its "
                                 "sha256")),
                                ("python-extras", "Python extras",
@@ -270,10 +270,10 @@ def others(home: Path) -> list[dict]:
                                (added.ASIDE, "Programs of an earlier version",
                                 ("Put aside when each run's programs became its own: not used any more, "
                                  "what was installed there is installed again"))):
-        p = home / folder
+        p = added.programs(home) / ref
         size = _size(p)
         if size:
-            out.append({"kind": "other", "id": f"other:{folder}", "name": name, "detail": what,
+            out.append({"kind": "other", "id": f"other:{ref}", "name": name, "detail": what,
                         "size": size, "changed": _changed(p), "needs_idle": True})
     return out
 
@@ -349,9 +349,10 @@ def _other_text(home: Path, folder: str) -> str:
         body = [f"- {r['name']} {r['version']}" + (f" · sha256 `{r['sha256'][:16]}…`"
                                                    if r["sha256"] else "") for r in rows]
     elif folder == "python-extras" or _is_projects(folder):
-        at = home / folder if folder == "python-extras" else home / folder / "python-extras"
+        own = added.programs(home)
+        at = own / folder if folder == "python-extras" else own / folder / "python-extras"
         try:
-            rows = json.loads(plain_file.read_text(at / "installed.json", within=home))
+            rows = json.loads(plain_file.read_text(at / "installed.json", within=own))
         except (OSError, ValueError):
             rows = []
         rows = rows if isinstance(rows, list) else []
@@ -361,7 +362,8 @@ def _other_text(home: Path, folder: str) -> str:
                 for r in rows if isinstance(r, dict)]
     elif folder == added.ASIDE:
         head = "# Programs of an earlier version"
-        body = [f"- {p.name}" for p in sorted((home / folder).iterdir())] if (home / folder).is_dir() else []
+        at = added.programs(home) / folder
+        body = [f"- {p.name}" for p in sorted(at.iterdir())] if at.is_dir() else []
     else:
         raise ValueError("no such thing")
     return "\n".join([head, "", *(body or ["Nothing listed."])])
@@ -484,6 +486,6 @@ def forget(home: Path, item: str) -> None:
     elif kind == "job":
         _forget_job(home, ref)
     elif kind == "other" and (ref in ("packages", "python-extras", added.ASIDE) or _is_projects(ref)):
-        _delete(home, ref)
+        _delete(added.programs(home), ref)
     else:
         raise ValueError("no such thing")
