@@ -9,6 +9,7 @@
 
 mod access;
 mod catalog;
+#[allow(dead_code)]
 mod chars;
 mod checks;
 mod context;
@@ -16,6 +17,7 @@ mod copied;
 mod data;
 mod disk;
 mod entries;
+#[allow(dead_code)]
 mod files;
 mod github;
 mod haskap_agents;
@@ -27,13 +29,17 @@ mod paths;
 mod providers;
 mod py;
 mod pyre;
+mod raw;
 mod record;
 mod runtime;
 mod said;
+#[allow(dead_code)]
 mod sre;
 mod subscription;
 mod sum;
 mod ui;
+mod url;
+#[allow(dead_code)]
 mod val;
 mod voice;
 
@@ -185,11 +191,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
+    use crate::runtime::browser_relay::part as browser_relay;
+    #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::processes::part as processes;
     #[pymodule_export]
     use crate::runtime::profile_defaults::part as profile_defaults;
+    #[pymodule_export]
+    use crate::runtime::provider_keys::part as provider_keys;
     #[pymodule_export]
     use crate::runtime::proxy::part as proxy;
     #[pymodule_export]
