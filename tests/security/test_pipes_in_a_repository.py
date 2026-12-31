@@ -1,0 +1,116 @@
+# tests/security/test_pipes_in_a_repository.py
+# Purpose: Checks that a named pipe an agent leaves where git reads (.gitignore, .git/info/exclude, .git/HEAD ...) does
+#   not hold Haskap up until git's time is over: git is ended soon, and what it says names the pipe.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from harness.runtime import confine, git_ops, host_git
+from tests.support.sources import needs_supported_git
+
+pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
+
+
+@pytest.fixture(autouse=True)
+def _supported_git(monkeypatch):
+    needs_supported_git()
+    monkeypatch.setattr(host_git, "LOOK_AFTER_S", 0.5)
+
+
+# A working copy with one commit and a change.
+@pytest.fixture
+def ws(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "sub").mkdir(parents=True)
+    for name in ("a.txt", "sub/b.txt"):
+        (ws / name).write_text("one\n", encoding="utf-8")
+    for args in (("init", "-q", "-b", "main"), ("add", "-A"),
+                 ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")):
+        subprocess.run(["git", "-C", str(ws), *args], check=True, capture_output=True)
+    (ws / "a.txt").write_text("two\n", encoding="utf-8")
+    return ws
+
+
+# Puts a pipe at ``rel`` of ``ws``, in place of what is there. Returns: Its path.
+def _pipe(ws: Path, rel: str) -> str:
+    at = ws / rel
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.unlink(missing_ok=True)
+    os.mkfifo(at)
+    return str(at)
+
+
+# Returns: Whether a program that names ``ws`` in its command line still runs.
+def _left(ws: Path) -> bool:
+    for p in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if os.fsencode(str(ws)) in p.read_bytes():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+STATUS = ("--no-optional-locks", "status", "--porcelain")
+
+
+@pytest.mark.parametrize("rel", [".gitignore", "sub/.gitattributes", ".git/info/exclude", ".git/info/attributes", ".git/HEAD",
+                                 ".git/config", ".git/packed-refs", ".git/objects/info/alternates"])
+def test_a_pipe_where_git_reads_ends_it_soon_and_is_named(ws, rel):
+    at, began = _pipe(ws, rel), time.monotonic()
+    got = host_git.run_confined(ws, *STATUS)
+    assert got.returncode == 128 and f"{at} is a named pipe" in got.stderr and got.stdout == ""
+    many = host_git.run_confined_each(ws, STATUS, ("rev-parse", "HEAD"))
+    assert [g.returncode for g in many] == [128, 128] and at in many[0].stderr
+    assert at.encode() in host_git.run_confined_bytes(ws, *STATUS).stderr
+    assert time.monotonic() - began < 60
+    for _ in range(50):
+        if not _left(ws):
+            break
+        time.sleep(0.1)
+    assert not _left(ws)                          # (Nothing still waits at the pipe.)
+
+
+def test_a_pipe_a_link_in_the_git_folder_leads_to_is_named_too(ws):
+    at = _pipe(ws, "sub/exclude")
+    (ws / ".git/info/exclude").unlink(missing_ok=True)
+    (ws / ".git/info/exclude").symlink_to(at)
+    assert "info/exclude is a named pipe" in host_git.run_confined(ws, *STATUS).stderr
+    (ws / ".git/info/exclude").unlink()
+    (ws / ".git/info").rename(ws / ".git/was")
+    (ws / ".git/info").symlink_to(ws / "sub")
+    assert f"{at} is a named pipe" in host_git.run_confined(ws, *STATUS).stderr
+
+
+def test_a_worktree_whose_shared_git_folder_holds_a_pipe_names_it(ws, tmp_path):
+    subprocess.run(["git", "-C", str(ws), "worktree", "add", "-q", str(tmp_path / "wt")], check=True, capture_output=True)
+    at = _pipe(ws, ".git/info/exclude")
+    got = host_git.run_confined(tmp_path / "wt", *STATUS, readable=[ws / ".git"])
+    assert f"{at} is a named pipe" in got.stderr
+
+
+def test_a_commit_of_such_a_copy_says_why(ws):
+    at = _pipe(ws, ".gitignore")
+    with pytest.raises(host_git.GitError, match="named pipe"):
+        git_ops._agent_git(ws, *STATUS)
+    os.unlink(at)
+    assert git_ops._agent_git(ws, *STATUS) == " M a.txt\n"
+
+
+# A pipe git does not read (a program's own, among the files) stops nothing, however long git takes.
+def test_another_pipe_is_left_alone(ws, monkeypatch):
+    monkeypatch.setattr(host_git, "LOOK_AFTER_S", 0.01)
+    _pipe(ws, "sub/pipe")
+    (ws / ".gitattributes").write_text("*.txt filter=slow\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(ws), "config", "filter.slow.clean", "sh -c 'sleep 1; cat'"], check=True)
+    got = host_git.run_confined(ws, *STATUS)
+    assert got.returncode == 0 and " M a.txt" in got.stdout and host_git._pipe_at(ws, []) == ""
+    with pytest.raises(subprocess.TimeoutExpired):
+        host_git.run_confined(ws, "diff", timeout=0.3)
