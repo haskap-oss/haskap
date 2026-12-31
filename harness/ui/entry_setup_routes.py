@@ -134,7 +134,12 @@ def get(handler, path: str, query: dict) -> bool:
     from harness.entries import services, setup
 
     if path == "/api/entry-setup":
-        handler._json(200, {"entries": setup.installed_with_setup()})
+        from harness.runtime import once
+
+        # (Every entry asks the same of this computer: it is asked once for this answer.)
+        with once.answer():
+            entries = setup.installed_with_setup()
+        handler._json(200, {"entries": entries})
         return True
     if path == "/api/entry-memory":
         one = (query.get("entry") or [""])[0]

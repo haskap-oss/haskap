@@ -11,6 +11,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from harness.runtime import once
 from harness.runtime.language import kept
 from harness.ui.words import N_, known_saying, saying
 
@@ -139,7 +140,7 @@ def setup_hint(m: str) -> str:
 # Returns: This PC's capabilities for the Machines page: the ones it has, which of ``needs`` it
 #   lacks, and what to do for each one it lacks.
 def here(needs: list[str] = ()) -> dict:
-    caps = local_capabilities()
+    caps = once.of(local_capabilities)
     missing = [n for n in needs if n not in caps]
     return {"capabilities": sorted(caps), "missing": missing,
             "setup": {m: setup_hint(m) for m in missing}}

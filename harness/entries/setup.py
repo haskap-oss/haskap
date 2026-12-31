@@ -282,7 +282,8 @@ def every_entry(hidden: bool = False) -> list:
 def installed_with_setup() -> list[dict]:
     out = []
     for e in every_entry():
-        s = setup_of(e)
+        # (Asked before the rest is read: most entries are not installed.)
+        s = setup_of(e) if _installed(e) else None
         if s is None or not s.get("installed"):
             continue
         parts = [k for k in ("accounts", "services") if s[k]]
