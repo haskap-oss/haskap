@@ -290,6 +290,17 @@ def names_at(fd: int) -> list[str]:
     return os.listdir(fd) if _win is None else _win.listdir(fd)
 
 
+# Returns: The names in the folder at rel inside root, sorted; none where nothing is there, or a link or a
+#   file, or on the way to it.
+# Errors: other OSError when it cannot be listed.
+def names_in(root: Path | str, rel: str) -> list[str]:
+    try:
+        with parent_of(root, f"{rel}/x") as (d, _):
+            return sorted(names_at(d))
+    except (FileNotFoundError, UnsafePath):
+        return []
+
+
 # Returns: A descriptor (the caller closes it) of ``name`` in the folder open as ``fd``, open for
 #   reading; whether it is a regular file is the caller's to check (_regular).
 # Errors: UnsafePath for a link; FileNotFoundError when nothing is there; other OSError.
