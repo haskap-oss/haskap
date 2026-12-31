@@ -298,3 +298,41 @@ def test_a_sub_agent_never_picks_another_model(tmp_path, line):
     helper = [b["model"] for b in stand.seen if "HELPERTASK" in json.dumps(b["messages"])
               and "MAINTASK" not in json.dumps(b["messages"])]
     assert helper and set(helper) == {"claude-sonnet-5-5"}, [b["model"] for b in stand.seen]
+
+
+# In its terminal the person picks another model for the session (/model), and its sub-agents are
+# on the run's all the same: one asked for by a model's name, and a plugin's that names its own.
+@jailed
+@pytest.mark.skipif(toolchains.ttyd() is None, reason="the terminal's page (ttyd) is not fetched here")
+def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
+    agents = tmp_path / "ws" / "mine" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "other.md").write_text("---\nname: other\ndescription: helps\n"
+                                     "model: claude-haiku-5-5\n---\nOTHERPROMPT\n")
+
+    def steps(body):
+        last = json.dumps(body["messages"])
+        if "HELPERTASK" in last and "FIRSTTURN" not in last or "SECONDTURN" not in last:
+            return None
+        ran = last.count('"tool_result"')
+        return ("Agent", {"subagent_type": ("general-purpose", "mine:other")[ran],
+                          "description": "h", "prompt": "HELPERTASK",
+                          **({} if ran else {"model": "fable"})}) if ran < 2 else None
+
+    stand = agent_runs.Stand(steps, done="ANSWERED")
+    with agent_runs.terminal("claude-code", tmp_path, "claude: --plugin-dir mine\nFIRSTTURN\n",
+                             stand) as (s, _page, _c):
+        s.expect("ANSWERED")
+        s.rest(2)
+        s.enter("/model claude-opus-5-5")
+        s.rest(2)
+        s.enter("")             # (Yes: it asks, as the conversation is read again.)
+        s.rest(1.5)
+        s.enter("SECONDTURN")
+        s.rest(8)
+        s.enter("/exit")
+        assert s.ended(), agent_runs.letters(s.drawn)[-800:]
+    said = [(json.dumps(b["messages"]), b["model"]) for b in stand.seen]
+    helpers = [m for t, m in said if "HELPERTASK" in t and "FIRSTTURN" not in t]
+    assert len(helpers) >= 2 and set(helpers) == {"claude-sonnet-5-5"}, said
+    assert {m for t, m in said if "SECONDTURN" in t and "FIRSTTURN" in t} == {"claude-opus-5-5"}

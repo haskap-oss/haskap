@@ -30,6 +30,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import yaml
+
 from adapters._shared import own_sessions
 from adapters._shared.injail import claude_settings, helper_bin
 
@@ -570,6 +572,12 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
             data_, body = claude_project.front_matter(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        if ctx.entry_point.id == TERMINAL and f.relative_to(root).parts[0] == "agents" \
+                and "model" in data_:
+            # (In its terminal no list of models keeps an agent on the run's: runner.prepare.)
+            data_ = {k: v for k, v in data_.items() if k != "model"}
+            head = yaml.safe_dump(data_, sort_keys=False, allow_unicode=True, width=1 << 20)
+            f.write_text(f"---\n{head}---\n{body}", encoding="utf-8")
         out.names_model |= "model" in data_
         if data_.get("hooks"):
             text, left = claude_project._hooked_text(

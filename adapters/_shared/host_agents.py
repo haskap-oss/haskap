@@ -1453,8 +1453,9 @@ def without_grant_in_commands(host: str, flags: tuple[str, ...], env: dict,
 #   an orchestrator's agent runs it: Claude Code's Agent and Task tools refused (out of its
 #   allowed tools, into its refused ones), its built-in sub-agents off, its meter hooks on
 #   its requests (adapters/_shared/injail/meter_hook.py, for a run of the host itself) and the
-#   list of models its sub-agents keep to left out; Codex's multi-agent tools off (agents.enabled false), with its own bundled model
-#   catalogue (the run's, written for a run of the host itself, is left out).
+#   list of models its sub-agents keep to left out; Codex's multi-agent tools off
+#   (agents.enabled false), with its own bundled model catalogue (the run's, written for a run
+#   of the host itself, is left out).
 def without_subagents(host: str, flags: tuple[str, ...], env: dict) -> tuple[tuple[str, ...],
                                                                              dict]:
     out, env = list(flags), dict(env)
