@@ -601,25 +601,25 @@ def put_file(source: Path | str, rel: str, root: Path | str, to: str) -> None:
                 set_times(fout.fileno(), st.st_atime_ns, st.st_mtime_ns)
 
 
-# Copies every file under source, a folder a program could change, into the folder at to inside
-# root, each as put_file does: a link to a file or folder inside source gives what it leads to,
-# as shutil.copytree does.
+# Copies every file under source (``at``: under that folder in it, no link on the way there followed), a
+# folder a program could change, into the folder at to inside root, each as put_file does: a link to a
+# file or folder inside source gives what it leads to, as shutil.copytree does.
 # Returns: The relative paths left out, sorted: a link leading out of source or to nothing, one
 #   going round in a circle, and what is neither a file nor a folder; ["."] when source itself
 #   is a link.
 # Errors: OSError when source is not there or a file cannot be copied.
-def put_tree(source: Path | str, root: Path | str, to: str) -> list[str]:
+def put_tree(source: Path | str, root: Path | str, to: str, at: str = "") -> list[str]:
     left: list[str] = []
-    top = Path(source).resolve()
+    top, under = Path(source, at).resolve(), f"{at}/" if at else ""
 
-    # The folder ``at`` (its true place in source, "" for source), shown as ``shown``; ``inside``
+    # The folder ``place`` (its true place in the copied one, "" for that), shown as ``shown``; ``inside``
     # the true places of the folders it is in.
-    def tree(at: str, shown: str, inside: frozenset[str]) -> None:
+    def tree(place: str, shown: str, inside: frozenset[str]) -> None:
         folder(root, f"{to}/{shown}" if shown else to)
-        with parent_of(source, f"{at}/x" if at else "x") as (d, _):
+        with parent_of(source, f"{under}{place}/x" if place else f"{under}x") as (d, _):
             found = sorted((n, lstat_at(d, n).st_mode) for n in names_at(d))
         for name, mode in found:
-            rel, out = f"{at}/{name}" if at else name, f"{shown}/{name}" if shown else name
+            rel, out = f"{place}/{name}" if place else name, f"{shown}/{name}" if shown else name
             if stat.S_ISLNK(mode):
                 try:
                     real = top.joinpath(rel).resolve(strict=True)
@@ -630,11 +630,11 @@ def put_tree(source: Path | str, root: Path | str, to: str) -> list[str]:
             if stat.S_ISDIR(mode) and rel != "." and rel not in inside:
                 tree(rel, out, inside | {rel})
             elif stat.S_ISREG(mode):
-                put_file(source, rel, root, f"{to}/{out}")
+                put_file(source, under + rel, root, f"{to}/{out}")
             else:
                 left.append(out)
 
-    if Path(source).is_symlink():
+    if Path(source, at).is_symlink():
         return ["."]
     tree("", "", frozenset())
     return sorted(left)

@@ -187,7 +187,7 @@ def resumed(given: own_sessions.Given, config: Path, workspace: Path, terminal: 
         try:
             own_sessions.copied(found, config, config, f"{to}/{found.name}")
             if theirs.is_dir():
-                anchored.put_tree(theirs, config, f"{to}/{found.stem}")
+                anchored.put_tree(config, config, f"{to}/{found.stem}", theirs.relative_to(config).as_posix())
         except OSError:
             raise ValueError(f"Claude Code has no session {found.stem} in Haskap") from None
     return ["--resume", found.stem, *fork]

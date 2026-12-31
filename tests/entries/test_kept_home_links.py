@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -143,10 +144,15 @@ def test_roo_tasks(kept):
 
 # Claude Code's session of another project, copied to this one's: never over what a link there
 # leads to, and never one read through a link, nor a folder of one that leads out.
-def test_claude_sessions(kept):
+# (Its configuration folder is in its home, or on a plan the plan's, which is in none.)
+IN_HOME, OF_PLAN = "entry-homes/agent/config", "runtime/claude-code/config"
+
+
+@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
+def test_claude_sessions(config, kept):
     from adapters.claude_code_adapter import own_runs
 
-    config = kept.home / "config"
+    config = kept.tmp / config
     theirs, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
     (theirs / SID).mkdir(parents=True)
     here.mkdir(parents=True)
@@ -551,10 +557,11 @@ def test_a_database_swapped_for_a_link_meanwhile(folder, kept):
 
 # A session of Claude Code's of another project is not copied through a link put on the way to it once Haskap
 # has looked.
-def test_claude_sessions_further_in(kept):
+@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
+def test_claude_sessions_further_in(config, kept):
     from adapters.claude_code_adapter import own_runs
 
-    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl"), kept.home / "config"
+    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl"), kept.tmp / config
     other, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
     (other / SID).mkdir(parents=True)
     (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
@@ -569,6 +576,27 @@ def test_claude_sessions_further_in(kept):
     with pytest.raises(ValueError, match="no session"):
         own_runs.resumed(_given(("--resume", SID)), config, kept.work, False)
     assert not list(here.rglob("private.jsonl"))
+
+
+# Nor while another run on the same plan puts one there again and again.
+@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
+def test_claude_sessions_swapped_meanwhile(config, kept):
+    from adapters.claude_code_adapter import own_runs
+
+    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl", f"{SID}.jsonl"), kept.tmp / config
+    other, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
+    (other / SID).mkdir(parents=True)
+    (other / SID / "agent.jsonl").write_text("agent\n", encoding="utf-8")
+    (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
+    until, tries = time.monotonic() + 4, 0
+    with _swapped(other, theirs, kept.tmp):
+        while time.monotonic() < until:
+            tries += 1
+            with suppress(ValueError):
+                own_runs.resumed(_given(("--resume", SID)), config, kept.work, False)
+            assert "the person's\n" not in {p.read_text(encoding="utf-8") for p in here.rglob("*") if p.is_file()}
+            shutil.rmtree(here, ignore_errors=True)
+    assert tries > 20
 
 
 # The person's settings and extensions of Qwen Code, copied for a run, are none of what a link put there leads to.
