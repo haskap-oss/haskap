@@ -73,7 +73,7 @@ def _run(entry: str, tmp_path: Path):
     tests = importlib.import_module(f"tests.entries.test_{name}_own_runs")
     if tests.jailed.mark.args[0]:
         pytest.skip(tests.jailed.mark.kwargs["reason"])
-    step, done = step or getattr(tests, "_bash", None), getattr(tests, "_done", None)
+    step, done = step or getattr(tests, "_bash", None), getattr(tests, "_done", None) or getattr(tests, "_end", None)
 
     def go(folder: str, project: str, task: str, command: str, said: str) -> tuple[str, str]:
         # (Roo Code ends with a tool of its own.)

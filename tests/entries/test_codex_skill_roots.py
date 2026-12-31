@@ -408,8 +408,9 @@ def test_codex_reads_none_of_the_working_copys_skills_and_can_make_none(tmp_path
     said = outputs[0]
     refused = [line.split(" ", 1)[1] for line in said.splitlines()
                if line.startswith("REFUSED ")]
-    # (Its home is the one kept for it on Linux, codex_adapter/own_runs.py.)
-    home = "/entry-homes/codex/codex" if sys.platform == "linux" else "/codex-home"
+    # (Its home is the one kept for its project on Linux, codex_adapter/own_runs.py.)
+    home = "/codex" if sys.platform == "linux" else "/codex-home"
+    assert sys.platform != "linux" or any("/entry-homes/codex/by-project/" in r for r in refused), said
     places = ((".agents/skills", ".codex/skills", "/scratch/.agents/skills",
                f"{home}/skills", f"{home}/skills/.system", "/etc/codex/skills", "/.git")
               if sys.platform != "win32" else
