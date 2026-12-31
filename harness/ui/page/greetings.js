@@ -1,12 +1,12 @@
 // harness/ui/page/greetings.js
 // Purpose: The start page's headings: the phrases for each time of day, the hours that divide the day,
 //   and the choice of the next phrase.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html welcomeHeading (the
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html welcomeHeading (the
 //   heading of a new conversation's page).
 //
 // Static: nothing here is sent or fetched. The page asks for a phrase when a new conversation is
 // entered and keeps it while that page is on screen; the bags of phrases not yet shown are kept in
-// the browser (index.html welcomeHeading). Served inside the page as an inline script after
+// the browser (index.html welcomeHeading). Served as one of the parts of its script, after
 // index.html's own, so the page's script reads these names only once it has loaded.
 
 // Where each time of day starts, by the browser's local hour (0 to 23). Each one runs until the

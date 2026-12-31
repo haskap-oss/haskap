@@ -346,7 +346,12 @@ class _Services(dict):
         return own.service(key)
 
 
-SERVICES: dict[str, Service] = _Services(adapter_accounts.read()[1])
+# Returns: SERVICES: {account id: Service}, read when it is first asked for.
+def __getattr__(name: str):
+    if name != "SERVICES":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return globals().setdefault("SERVICES", _Services(adapter_accounts.read()[1]))
+
 
 # The request headers whose value may carry a credential (Authorization, x-api-key, xi-api-key,
 # X-Subscription-Token, Ocp-Apim-Subscription-Key, DeepL-Auth-Key, PRIVATE-TOKEN...): only in
@@ -698,7 +703,7 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
             mine = {f.env: saved[f.env] for f in a.fields if saved.get(f.env)}
             if not mine and not any(files.get(f.env) for f in a.fields):
                 continue
-            svc = SERVICES.get(account_id)
+            svc = sys.modules[__name__].SERVICES.get(account_id)
             if signed_in and (a.oauth is None or (svc and svc.kept_out)
                               or not accounts.connected(account_id)):
                 continue

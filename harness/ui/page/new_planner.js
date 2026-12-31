@@ -130,6 +130,12 @@ button.np-work-line{cursor:pointer}button.np-work-line:hover{background:var(--ac
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--agent-color,var(--st-warning));border:1.5px solid var(--agent-color,var(--st-warning))}
 /* An agent's picture in its mark, in place of its letter; its color stays as the ring. */
 .np-msgs > .np-msg[data-avatar]::before{content:'';background:var(--agent-avatar) center/cover no-repeat,var(--panel);border-width:2px}
+/* A long conversation (npLong): the messages far from what is on the screen are neither laid out nor
+   painted until they come near it, each keeping the height it had (or about has) meanwhile. Their
+   marks stand outside their boxes. Such a message is missing for a screen reader, so only where the
+   desktop app says that none is in use (policy.cjs readerScript); a browser does not tell. */
+[data-no-reader] .np-msgs[data-long] > .np-msg:nth-last-child(n+31){content-visibility:auto;contain-intrinsic-size:auto 640px auto var(--np-high,120px);overflow-clip-margin:48px}
+@media print{[data-no-reader] .np-msgs[data-long] > .np-msg{content-visibility:visible!important}}
 .np-notice{display:flex;align-items:center;gap:12px;margin:6px 0;color:var(--dim);font-size:12.5px;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--line)}
 .np-quiet{margin:0;text-align:center;color:var(--dim);font-size:12.5px;line-height:1.5}
@@ -584,6 +590,46 @@ function npAsk(cid, m, refresh){
   const no = el('button', 'small ghost', talk ? T('That’s enough') : T('Not now')); no.type = 'button'; no.dataset.part = 'np-ask-no'; no.onclick = send(false);
   d.append(go, no);
   return d;
+}
+
+// From this many messages on, those far from the screen wait to be drawn (.np-msgs[data-long]).
+const NP_LONG = 60;
+// Each message of msgs with what tells it apart across redraws: hostPlanKey, and which of those with the same it is.
+function* npKeyed(msgs){
+  const nth = new Map();
+  for (const k of msgs.children) if (k.classList.contains('np-msg')) {
+    const key = [k.dataset.hold || '', k.dataset.at, k.dataset.part, k.dataset.who].join('|'), n = nth.get(key) || 0;
+    nth.set(key, n + 1); yield [key + '|' + n, k];
+  }
+}
+// Notes in highs how high the inside of each message is that a long chat has drawn, before it is drawn again.
+function npHighs(msgs, highs){
+  if (!msgs || !('long' in msgs.dataset)) return;
+  for (const [key, k] of npKeyed(msgs)) {
+    // (Any piece of it: your own message keeps its name hidden.)
+    if (![...k.children].some(x => x.checkVisibility && x.checkVisibility({contentVisibilityAuto: true}))) continue;
+    const s = getComputedStyle(k), px = name => parseFloat(s[name]) || 0;
+    highs.set(key, k.getBoundingClientRect().height - px('paddingTop') - px('paddingBottom') - px('borderTopWidth') - px('borderBottomWidth'));
+  }
+}
+// Makes a chat of many messages draw only those near the screen: the others get the height they
+// had, or about the one their words take, so that the scrollbar is right and nothing read moves.
+function npLong(msgs, highs){
+  if (msgs.children.length <= NP_LONG) return;
+  msgs.dataset.long = '';
+  for (const [key, k] of npKeyed(msgs)) {
+    const high = highs.get(key);
+    k.style.setProperty('--np-high', (high || Math.round(20 + npAbout(k))) + 'px');
+  }
+}
+// About how high message k's words are, in pixels: about 88 letters a line, and room around each piece of it.
+function npAbout(k){
+  let high = 0;
+  for (const part of k.children) for (const p of part.classList.contains('md') ? part.children : [part]) {
+    const words = p.tagName === 'DETAILS' ? (p.firstElementChild || p).textContent : p.textContent;
+    high += p.tagName === 'PRE' ? 24 + 18 * words.split('\n').length : 8 + 21 * Math.ceil(words.length / 88);
+  }
+  return high;
 }
 
 // Returns: message m of view v, drawn.
@@ -1923,6 +1969,8 @@ async function renderAgentConversation(cid){
     refocus();
     if (plans) hostPlanView(page, [], seen, null);
   };
+  // How high each message drawn so far is (npHighs), for the messages of a long chat not drawn yet.
+  const highs = new Map();
   // Draws view v into body.
   const draw = v => {
     // The plan's cards stay the same nodes across redraws (page/plan.js): held aside meanwhile.
@@ -1932,6 +1980,7 @@ async function renderAgentConversation(cid){
     if (seen) requestAnimationFrame(hostPlanNoAnchor(seen.chat));
     // (The focus on a turn's line, and how high each reply being written is.)
     const refocus = npFocusHeld(body), high = draftsHigh();
+    npHighs(body.querySelector('[data-part=np-messages]'), highs);
     body.textContent = '';
     if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
@@ -2058,6 +2107,7 @@ async function renderAgentConversation(cid){
     if (typeof ceChat === 'function') ceChat(cid, v, msgs, refresh);
     // (What works now stays the last thing in the chat, below what was put in since.)
     msgs.append(...working);
+    npLong(msgs, highs);
     for (const d of msgs.querySelectorAll('.np-draft-steady')) npDraftLatest(d);
     refocus();
     if (plans) {

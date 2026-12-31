@@ -298,7 +298,8 @@ def device_cert_header(name: str = "Test device") -> dict:
 # request to the gateway's port goes to the UI with the remote-access address as its Host (and
 # Origin, when the browser sent one) and the gateway's forwarding headers (X-Forwarded-For
 # `client`, X-Forwarded-Proto https, and a device certificate's fingerprint, device_cert_header),
-# and the answer comes back as it is. TLS is the real gateway's business, not this stand-in's.
+# and the answer comes back as it is, but that a policy which names the address the browser asked
+# names this relay's (the real gateway's is the remote-access address itself). TLS is the real gateway's business, not this stand-in's.
 # State: `forwarded` counts the requests relayed.
 class Gateway:
     # Starts the relay on a free loopback port for UI port `target_port` and remote address `origin`.
@@ -335,6 +336,8 @@ class Gateway:
                 outer.forwarded += 1
                 self.send_response(resp.status)
                 for k, v in resp.getheaders():
+                    if k.lower() == "content-security-policy":
+                        v = v.replace(host, f"127.0.0.1:{outer.port}")
                     if k.lower() not in ("content-length", "connection", "transfer-encoding"):
                         self.send_header(k, v)
                 self.send_header("Content-Length", str(len(data)))

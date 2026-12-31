@@ -9,7 +9,7 @@
 //   what gets typed); Test your setup at the bottom (Record, then Stop: the clip sent as the
 //   microphone sends it, so what gets typed with every setting above, with what the model wrote
 //   when a filter changed it); and the state of Haskap's own voice (Kokoro).
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawLookSettings
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html drawLookSettings
 //   (drawVoiceSettings, voiceSpeechLine, voiceSupertonicRow, voiceHebrewRow).
 //
 // Reads GET /api/voice/status (harness.voice.route.status: the pinned models with their states,

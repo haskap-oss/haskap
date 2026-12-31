@@ -23,12 +23,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -332,29 +335,118 @@ def _confined_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
             **(extra_env or {})}
 
 
-# Returns: Words for a git that failed in ``repo`` whose own files send it to a folder it was not given (a .git that
-#   points elsewhere, borrowed objects); "" when they do not. ``may`` is what it was given.
-def _sent_elsewhere(repo: Path | str, may: Sequence[Path | str]) -> str:
+# Returns: The folders outside itself that the files of repository ``root`` send git to: a .git that points elsewhere,
+#   a git folder shared with others, borrowed objects.
+def _sent_to(root: Path) -> list[str]:
+    asked = [os.path.realpath(root / ".git")] if (root / ".git").is_symlink() else []
+    return asked + _named(root, ((".git", ""), (".git/commondir", ".git"),
+                                 (".git/objects/info/alternates", ".git/objects"), ("objects/info/alternates", "objects")))
+
+
+# The files of a git folder that name others it keeps parts of itself in, each with the folder its lines start from.
+_GIT_FOLDERS = (("commondir", ""), ("objects/info/alternates", "objects"))
+
+
+# Returns: The folders that the ``files`` ([(file, the folder its lines start from)]) in ``root`` name.
+def _named(root: Path, files: Sequence[tuple[str, str]]) -> list[str]:
     from harness.runtime import anchored
 
-    root = Path(repo).resolve()
-    given = [os.path.realpath(p) for p in (root, *may)]
     asked = []
-    if (root / ".git").is_symlink():
-        asked.append(os.path.realpath(root / ".git"))
-    for rel, base in ((".git", ""), (".git/commondir", ".git"), (".git/objects/info/alternates", ".git/objects"),
-                      ("objects/info/alternates", "objects")):
+    for rel, base in files:
         try:
             text = os.fsdecode(anchored.read_bytes(root, rel, 65536) or b"")
         except (OSError, ValueError):
             continue
         asked += [os.path.realpath(root / base / line.removeprefix("gitdir:").strip())
                   for line in text.splitlines()[:20] if line.strip() and "\0" not in line]
-    for place in asked:
-        if not any(place == g or place.startswith(g.rstrip(os.sep) + os.sep) for g in given):
+    return asked
+
+
+# Returns: Whether ``place`` is in one of the folders ``given``.
+def _within(place: str, given: Sequence[str]) -> bool:
+    return any(place == g or place.startswith(g.rstrip(os.sep) + os.sep) for g in given)
+
+
+# Returns: Words for a git that failed in ``repo`` whose own files send it to a folder it was not given (a .git that
+#   points elsewhere, borrowed objects); "" when they do not. ``may`` is what it was given.
+def _sent_elsewhere(repo: Path | str, may: Sequence[Path | str]) -> str:
+    root = Path(repo).resolve()
+    given = [os.path.realpath(p) for p in (root, *may)]
+    for place in _sent_to(root):
+        if not _within(place, given):
             return (f"\nThis repository keeps a part of itself in {place}, outside its own folder, and Haskap lets "
                     "git read only the working copy itself.\n")
     return ""
+
+
+# Returns: Where a named pipe stands that git opens in ``repo`` or in a folder ``repo`` sends it to (of ``may``), or "":
+#   anything in a git folder, and .gitignore, .gitattributes and the like in every folder. git waits at one for as long
+#   as nobody writes to it. Nothing is opened here, and no link leads out of those folders.
+def _pipe_at(repo: Path | str, may: Sequence[Path | str]) -> str:
+    root = Path(repo).resolve()
+    given = [os.path.realpath(p) for p in (root, *may)]
+    tops = [(str(root), not os.path.lexists(root / ".git"))]
+    tops += [(place, True) for place in _sent_to(root) if _within(place, given)]
+    seen = set()
+    for top, its in tops:               # (Grows by the folders that links in a git folder lead to.)
+        if (top, its) in seen:
+            continue
+        seen.add((top, its))
+        if its:
+            tops += [(place, True) for place in _named(Path(top), _GIT_FOLDERS) if _within(place, given)]
+        for at, folders, files in os.walk(top):
+            gits = its or ".git" in at[len(top):].split(os.sep)
+            for name in folders if gits else ():
+                if os.path.islink(os.path.join(at, name)):
+                    place = os.path.realpath(os.path.join(at, name))
+                    tops += [(place, True)] if _within(place, given) else []
+            for name in files:
+                if gits or name.startswith(".git") or name == ".mailmap":
+                    # (In a git folder git goes where a link leads; it reads no .gitignore that is one.)
+                    with contextlib.suppress(OSError):
+                        if stat.S_ISFIFO(os.stat(os.path.join(at, name), follow_symlinks=gits).st_mode):
+                            return os.path.join(at, name)
+    return ""
+
+
+# Ends ``git`` with everything it started.
+def _ended(git: subprocess.Popen) -> None:
+    from harness.runtime import switchgate
+
+    switchgate.kill_tree(git)
+
+
+# How long a git may run before Haskap looks whether a pipe holds it up; each look waits twice as long as the last.
+# (Looking first would cost every git in a big project a walk of all its folders, and miss a pipe made meanwhile.)
+LOOK_AFTER_S = 2.0
+
+
+# Runs ``argv``, a confined git in ``repo`` that may read ``may``, in _confined_env as subprocess.run does, but ends one
+# that waits at a named pipe the repository holds (_pipe_at).
+# Returns: Its CompletedProcess; for one ended so, git's own code for a failure, and stderr says where the pipe is.
+# Errors: subprocess.TimeoutExpired after ``timeout`` seconds.
+def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -> subprocess.CompletedProcess:
+    ends, look = time.monotonic() + timeout, LOOK_AFTER_S
+    with subprocess.Popen(argv, env=_confined_env(extra_env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, **how) as git:
+        while True:
+            try:
+                out, err = git.communicate(timeout=min(look, max(ends - time.monotonic(), 0)))
+                return subprocess.CompletedProcess(argv, git.returncode, out, err)
+            except subprocess.TimeoutExpired as exc:
+                at = _pipe_at(repo, may)
+                if at or time.monotonic() >= ends:
+                    # (With what it started: a git under a shell would wait at the pipe after its shell is gone.)
+                    _ended(git)
+                    if not at:
+                        raise subprocess.TimeoutExpired(argv, timeout, exc.output, exc.stderr) from None
+                    why = f"\n{at} is a named pipe, and git would wait at it without an end. Delete it, then try again.\n"
+                    text = bool(how.get("text"))
+                    return subprocess.CompletedProcess(argv, 128, "" if text else b"", why if text else why.encode())
+                look *= 2
+            except BaseException:
+                _ended(git)
+                raise
 
 
 # Runs git in a repository an agent can write, under the same Landlock confinement as an agent.
@@ -369,7 +461,7 @@ def _sent_elsewhere(repo: Path | str, may: Sequence[Path | str]) -> str:
 #   programs see it.
 # Returns: The CompletedProcess, text decoded as UTF-8 with replacement. Exit 126 is
 #   confine.py refusing: it could not confine the process and ran nothing. Where git failed and the
-#   repository points to a folder nobody named, stderr says so.
+#   repository points to a folder nobody named, or git waited at a named pipe, stderr says so.
 # Errors: ConfinementRefused through confine_check.require_confined when this host cannot
 #   confine git (not Linux, Landlock ABI too old, no seccomp network filter or user
 #   notification, or git too old); GitUnsafe or FileNotFoundError through git_binary;
@@ -403,10 +495,9 @@ def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_en
     argv = confine.command([git, "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(), hidden=kept_out,
                            readable=may, ways_down=True)
-    got = subprocess.run(
-        argv, capture_output=True, check=False, timeout=timeout, **how,
-        **({"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}),
-        env=_confined_env(extra_env))
+    got = _run_past_pipes(
+        argv, repo, [*may, *writable], extra_env, timeout=timeout, **how,
+        **({"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}))
     return _with_reason(got, repo, [*may, *writable], persons)
 
 
@@ -441,8 +532,8 @@ def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int =
                      f"{said} $code; [ $code = 0 ] || exit $code\n" for c in commands)
     argv = confine.command(["/bin/sh", "-c", script], [], parent=os.getpid(), hidden=kept_out,
                            readable=may, ways_down=True)
-    proc = _with_reason(subprocess.run(argv, capture_output=True, check=False, timeout=timeout, text=True,
-                                       encoding="utf-8", errors="replace", env=_confined_env()), repo, may, False)
+    proc = _with_reason(_run_past_pipes(argv, repo, may, timeout=timeout, text=True, encoding="utf-8",
+                                        errors="replace"), repo, may, False)
     out, rest = [], proc.stdout
     for _ in commands:
         text, found, rest = rest.partition(mark + " ")

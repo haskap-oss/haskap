@@ -66,6 +66,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
+import harness.runtime.late_parts  # noqa: F401 - before LangGraph, which then loads less
+
+# isort: split
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END as GRAPH_END
 from langgraph.graph import START, StateGraph

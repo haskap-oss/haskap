@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from harness.ui import server
+
 ROOT = Path(__file__).resolve().parents[2]
 UI_DIR = ROOT / "harness" / "ui"
 
@@ -29,12 +31,11 @@ def test_no_page_script_calls_window_open():
     assert not bad, "use window.nativeOpen (window.open is the page's router):\n" + "\n".join(bad)
 
 
-# The browser's own window.open is kept, bound (same arguments, same returned window), in a
-# script of its own before the one that declares the router (a function declaration is hoisted
-# to the start of its script, so kept in the same script it would already be the router).
+# The browser's own window.open is kept, bound (same arguments, same returned window), by the
+# script that runs first of all: a function declaration is hoisted to the start of its script, so
+# kept in the script that declares the router it would already be the router.
 def test_the_native_open_is_kept_before_the_router_is_declared():
-    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
-    keep = html.index("window.nativeOpen = window.open.bind(window);")
-    router = html.index("function open(kind, id, tab, opts)")
-    assert keep < router
-    assert "</script>" in html[keep:router]
+    assert "window.nativeOpen = window.open.bind(window);" in (UI_DIR / "start.js").read_text(encoding="utf-8")
+    assert "function open(kind, id, tab, opts)" in (UI_DIR / "index.html").read_text(encoding="utf-8")
+    page = server.page_bytes()
+    assert page.index(b"/page/start.js?") < page.index(b"/page/main.js?") < page.index(b"/page/parts.js?")

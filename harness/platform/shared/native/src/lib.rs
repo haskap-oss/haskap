@@ -115,6 +115,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::custom_entries::manifest::part as custom_entry_manifest;
+    #[pymodule_export]
     use crate::documents::file_kinds::part as file_kinds;
     #[pymodule_export]
     use crate::entries::accounts::part as accounts;

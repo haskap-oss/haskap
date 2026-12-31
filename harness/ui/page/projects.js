@@ -1,6 +1,6 @@
 // harness/ui/page/projects.js
 // Purpose: The sidebar's Projects, its search and conversation titles.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html loadSidebar (projSet,
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html loadSidebar (projSet,
 //   projDecorate, projDrawList), drawAppearance (projSettingsRows) and the composer (projNewIn,
 //   the project a new conversation starts in); page/trash.js (projMenuItems: Rename, Move to
 //   project, in the sidebar's ⋯ menu).

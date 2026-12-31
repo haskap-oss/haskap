@@ -3,7 +3,7 @@
 # Used by: harness.ui.server.
 #
 # Every /assets/<name> and /favicon.ico reference in the served page (HTML, inline CSS
-# and inline scripts) that names a served file is rewritten to "...?v=<digest>", the
+# and the page's scripts) that names a served file is rewritten to "...?v=<digest>", the
 # first 12 hex digits of the file's SHA-256, so a replaced file gets a new URL (a file the
 # server derives, such as a favicon rendered from the logo's SVG, carries the version it is
 # given: the SVG's digest, harness.ui.brand.digest). A

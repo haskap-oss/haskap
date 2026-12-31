@@ -17,6 +17,7 @@ class FrontendParityTests(unittest.TestCase):
             source = Path(temp) / 'source'
             destination = Path(temp) / 'staged'
             for name, text in [('index.html', '<main>Canonical</main>'),
+                               ('start.js', 'the theme first'),
                                ('page/appearance_studio.js', 'themes;fonts;effects;layout;'),
                                ('assets/font.woff2', 'font bytes')]:
                 file = source / 'harness/ui' / name
@@ -24,7 +25,7 @@ class FrontendParityTests(unittest.TestCase):
                 file.write_text(text, encoding="utf-8")
             shutil.copytree(source, destination)
             result = staging.verify_frontend(destination, source)
-            self.assertEqual(result['files'], 3)
+            self.assertEqual(result['files'], 4)
             self.assertTrue(result['canonicalLinuxBytes'])
             self.assertEqual(len(result['sha256']), 64)
             (destination / 'harness/ui/page/appearance_studio.js').write_text('simplified variant', encoding="utf-8")
