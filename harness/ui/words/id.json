@@ -5773,5 +5773,7 @@
  "{name} copy": "Salinan {name}",
  "How steps run": "Cara langkah berjalan",
  "How a step is going": "Keadaan suatu langkah",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Arti setiap warna dalam grafik. Kotak sebuah langkah dan garis menuju ke sana berwarna sama.",
+ "What it starts itself:": "Yang dijalankannya sendiri:",
+ "What it says now:": "Isinya sekarang:"
 }

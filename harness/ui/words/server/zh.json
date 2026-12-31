@@ -3215,6 +3215,9 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "你项目中的 {agent} 要求使用编程代理 {called}，而 Haskap 没有对应的适配器。",
  "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
  "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。",
- "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "{name} 的一次运行更改了这个任务，因此只有在你开启后它才会启动。它现在写着：“{text}”",
- "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap 不知道这个任务是在哪个项目中设置的，因此只有在你开启后它才会启动，并且不在任何项目上运行。它写着：“{text}”"
+ "This job was changed since you last saw it, so it starts only once you turn it on.": "这个任务在你上次查看之后被更改过，因此只有在你开启后它才会启动。",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap 不知道这个任务是在哪个项目中设置的，因此只有在你开启后它才会启动，并且不在任何项目上运行。",
+ "This is not all of it: {n} more characters are not shown here.": "这不是全部内容：还有 {n} 个字符未在此显示。",
+ "{name} does only what stands under “recipe:” in it.": "{name} 只执行其中“recipe:”下面的内容。",
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap 无法判断它会启动的所有内容，因此请阅读全文。"
 }

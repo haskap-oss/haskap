@@ -59,6 +59,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
 from harness.ui.words import said_error_text, tr
 
@@ -67,7 +68,7 @@ _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|k
                     r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
                     r"services/([a-z0-9][a-z0-9-]{0,40})()|"  # (an empty group: keeps the numbers)
-                    r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})|"
+                    r"jobs/([^/]{1,6000})|"  # (its name as the program gave it, any letters, URL-encoded)
                     r"optional/([a-z0-9][a-z0-9_-]{0,63}))$")
 # What an entry's Setup serves before it is installed: the licence it asks to be accepted first.
 _BEFORE_INSTALL = ("setup", "licence/accept")
@@ -344,11 +345,13 @@ def _post_jobs(handler, m, body: dict) -> bool:
         return True
     try:
         if m.group(6) is not None:
-            schedules.turn_job(e, m.group(6), body["on"])
+            schedules.turn_job(e, unquote(m.group(6)), body["on"], str(body.get("seen") or "")[:200])
         else:
             services.save_choice(e.id, point.id, max_usd=body.get("max_usd"))
     except ValueError as exc:
-        handler._json(400 if m.group(6) is None else 404, {"error": _sentence(exc)})
+        # (With the jobs as they are now: one that changed again is read again.)
+        handler._json(400 if m.group(6) is None else 404, {
+            "error": _sentence(exc), **({} if m.group(6) is None else {"jobs": schedules.jobs_view(handler.state, e)})})
         return True
     handler._json(200, {"jobs": schedules.jobs_view(handler.state, e)})
     return True

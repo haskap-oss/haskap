@@ -5773,5 +5773,7 @@
  "{name} copy": "{name} kopyası",
  "How steps run": "Adımlar nasıl çalışır",
  "How a step is going": "Bir adımın durumu",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Grafikte her rengin anlamı. Bir adımın kutusu ve ona giden çizgiler aynı renktedir."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Grafikte her rengin anlamı. Bir adımın kutusu ve ona giden çizgiler aynı renktedir.",
+ "What it starts itself:": "Kendisinin başlattıkları:",
+ "What it says now:": "Şimdi söylediği:"
 }

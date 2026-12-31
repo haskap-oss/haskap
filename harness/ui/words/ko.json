@@ -5773,5 +5773,7 @@
  "{name} copy": "{name} 복사본",
  "How steps run": "단계가 실행되는 방식",
  "How a step is going": "단계의 상태",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다.",
+ "What it starts itself:": "이 작업이 직접 시작하는 것:",
+ "What it says now:": "현재 내용:"
 }

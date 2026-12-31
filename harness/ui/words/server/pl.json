@@ -3605,6 +3605,9 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} w Twoim projekcie wymaga agenta kodującego {called}, dla którego Haskap nie ma adaptera.",
  "Install {name} first: {agent} in your project works with it.": "Najpierw zainstaluj {name}: {agent} w Twoim projekcie z niego korzysta.",
  "Agents of your project with a coding agent of their own: {agents}.": "Agenci Twojego projektu z własnym agentem kodującym: {agents}.",
- "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "Uruchomienie {name} zmieniło to zadanie, więc wystartuje ono dopiero, gdy je włączysz. Teraz brzmi: „{text}”",
- "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap nie wie, w którym projekcie ustawiono to zadanie, więc wystartuje ono dopiero, gdy je włączysz, i to bez projektu. Brzmi: „{text}”"
+ "This job was changed since you last saw it, so it starts only once you turn it on.": "To zadanie zmieniono, odkąd ostatnio je widziano, więc wystartuje ono dopiero, gdy je włączysz.",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap nie wie, w którym projekcie ustawiono to zadanie, więc wystartuje ono dopiero, gdy je włączysz, i to bez projektu.",
+ "This is not all of it: {n} more characters are not shown here.": "To nie wszystko: nie pokazano tu jeszcze {n} znaków.",
+ "{name} does only what stands under “recipe:” in it.": "{name} robi tylko to, co znajduje się w nim pod „recipe:”.",
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap nie może ustalić wszystkiego, co ono uruchamia, więc przeczytaj je w całości."
 }

@@ -13,8 +13,8 @@
 #   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it;
-#   "project", nobody noted which it was made in) says so with what it is told to do ("says"), and starts
-#   once they turned it on.
+#   "project", nobody noted which it was made in) says so with what it does as it is ("shows"), and starts
+#   once they turned it on, which names just what they were shown ("does", a digest of it).
 #   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
 #   that run worked on (``works_on``), and a change it makes waits for the person's decision as
@@ -27,6 +27,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
 import math
 import re
 import time
@@ -285,10 +287,13 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
                 "Skipped at {at}: no connection can run {name}'s scheduled jobs. Connect one in "
                 "Settings, Models.", at=at, name=name), "", now)
         return (e.id, "", "no connection it works on can run it now")
+    asked = f"schedule-{e.id}-{first}" + (f"-{earliest.get('id')}" if given else "")
+    if len(asked) > 128:
+        # (A start is known by its first 128 letters: two jobs with long names are not one.)
+        asked = f"schedule-{e.id}-"[:63] + "-" + hashlib.sha256(asked.encode("utf-8", "replace")).hexdigest()
     status, got = host_runs.start(state, e.id, {
         "entry_point": point, "model": model, "works_on": "nothing", "purpose": "scheduled",
-        "max_usd": left, **given, "request_id": (f"schedule-{e.id}-{first}" + (
-            f"-{earliest.get('id')}" if given else ""))[:128]})
+        "max_usd": left, **given, "request_id": asked})
     run = str(got.get("run_id") or "")
     if status in (200, 202) and run and not got.get("repeated"):
         doc["runs"].append(run)
@@ -307,8 +312,9 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
 # Returns: Entry ``entry``'s scheduled jobs as its Setup shows them: [{"id", "name" (its own,
 #   or what it does), "when" (its schedule in its words), "next" ("tomorrow 09:00"), "on",
 #   "added" ("Added by Hermes from Telegram during its run of 3 Dec 09:12"), "last" (how its
-#   last run went), "waits" (why it waits for the person, and what it says now; "" for one that does
-#   not)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
+#   last run went), "waits" (why it waits for the person, "" for one that does not), "shows" (what it does
+#   then: {"starts", "says" (its adapter's texts, as they are), "notes" (sentences)}), "seen" (what turning it
+#   on names)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
 #   "limit".
 def jobs_view(state, entry) -> dict:
     from harness.entries import services, setup
@@ -334,7 +340,7 @@ def jobs_view(state, entry) -> dict:
         out.append({"id": jid, "name": str(j.get("name") or j.get("prompt") or jid)[:120],
                     "when": _schedule_words(j), "on": on,
                     "next": plain_time(_when(j.get("next_run_at"))) if on else "",
-                    "added": added + ".", "waits": _waits(j, name),
+                    "added": added + ".", "waits": _waits(j), "shows": _shows(j, name), "seen": str(j.get("does") or ""),
                     "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
                              + (f": {last}" if last else "") + ".") if j.get("last_run_at")
                     else ""})
@@ -349,18 +355,32 @@ def jobs_view(state, entry) -> dict:
     return {"jobs": out, "limit": limit}
 
 
-# Returns: Why job ``j`` of ``name``'s waits for the person, in words, "" for one that does not.
-def _waits(j: dict, name: str) -> str:
+# Returns: Why job ``j`` waits for the person, in words, "" for one that does not.
+def _waits(j: dict) -> str:
     from harness.ui.words import tr
 
-    why, says = j.get("waits"), str(j.get("says") or "")
+    why = j.get("waits")
     if why == "changed":
-        return tr("A run of {name} changed this job, so it starts only once you turn it on. It now says: "
-                  "\u201c{text}\u201d", name=name, text=says)
+        return tr("This job was changed since you last saw it, so it starts only once you turn it on.")
     if why == "project":
         return tr("Haskap does not know which project this job was set in, so it starts only once you turn it on, and "
-                  "then on no project. It says: \u201c{text}\u201d", name=name, text=says)
+                  "then on no project.")
     return ""
+
+
+# Returns: What job ``j`` of ``name``'s that waits is shown to do (its adapter's "shows"), {} for one that does not wait.
+def _shows(j: dict, name: str) -> dict:
+    from harness.ui.words import tr
+
+    got = j.get("shows")
+    if not j.get("waits") or not isinstance(got, dict):
+        return {}
+    notes = [tr("This is not all of it: {n} more characters are not shown here.", n=got["more"])] if got.get("more") else []
+    if got.get("nested"):
+        notes.append(tr("{name} does only what stands under \u201crecipe:\u201d in it.", name=name))
+    if got.get("whole"):
+        notes.append(tr("Haskap cannot tell all that it starts, so read the whole of it."))
+    return {"starts": str(got.get("starts") or ""), "says": str(got.get("says") or ""), "notes": notes}
 
 
 # Returns: Entry ``entry``'s jobs in its home: its adapter's own list (home_jobs), else the jobs file
@@ -414,12 +434,14 @@ def _entry_runs(state, entry_id: str) -> list[dict]:
 
 # Turns job ``job_id`` of entry ``entry``'s scheduled jobs off or on, through its adapter
 # (its runner's home_turn_job: in its own jobs file under its own lock, as its own pause and
-# resume do). Returns: Its name.  Errors: ValueError for a job it does not have.
-def turn_job(entry, job_id: str, on: bool) -> str:
+# resume do). ``seen``: what the person was shown of it (jobs_view's "seen"), for an adapter that says so.
+# Returns: Its name.  Errors: ValueError for a job it does not have, and for one that is no longer as they saw it.
+def turn_job(entry, job_id: str, on: bool, seen: str = "") -> str:
     from harness.entries import setup
 
     home = setup.home_path(entry)
     fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
     if fn is None:
         raise EntryRefused("it keeps no scheduled jobs here")
-    return str(fn(home, str(job_id or ""), bool(on)))
+    said = {"seen": str(seen or "")} if "seen" in inspect.signature(fn).parameters else {}
+    return str(fn(home, str(job_id or ""), bool(on), **said))

@@ -727,10 +727,10 @@ class _Runner:
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
                          f"times: {', '.join(made)}.")
             changed = [j for j, n in new.items()
-                       if (n.get("changed") or {}).get("run") == run_of(ctx.scratch) != ""]
+                       if run_of(ctx.scratch) in ((n.get("changed") or {}).get("runs") or ()) and run_of(ctx.scratch)]
             if changed:
-                said += (" It changed scheduled jobs made earlier, so Haskap starts them only once you read what "
-                         f"they say now and turn them on, on goose's page: {', '.join(changed)}.")
+                said += (" Scheduled jobs made earlier were changed meanwhile, so Haskap starts them only once you read "
+                         f"what they say now and turn them on, on goose's page: {', '.join(changed)}.")
             left, told = (_list(ctx.scratch / name) for name in (WITHHELD, TOLD))
             said += "".join(f" {x}" for x in told)
             if left:
@@ -779,8 +779,8 @@ def home_jobs(home: Path) -> list[dict]:
 
 
 # Turns one of its scheduled jobs off or on (harness.entries.schedules.turn_job).
-def home_turn_job(home: Path, job_id: str, on: bool) -> str:
-    return kept.turn_one(home, f"{DATA}/goose", job_id, on)
+def home_turn_job(home: Path, job_id: str, on: bool, seen: str = "") -> str:
+    return kept.turn_one(home, f"{DATA}/goose", job_id, on, seen)
 
 
 RUNNER = _Runner()

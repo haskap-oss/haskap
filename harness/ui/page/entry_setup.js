@@ -90,6 +90,7 @@ const ENTRY_SETUP_CSS = `
 .es-row .es-grow{flex:1 1 200px;min-width:0}
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
 .es-mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.es-says{white-space:pre-wrap;margin:3px 0 8px}
 .es-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:6px 0}
 .es-licence-text{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;border:1px solid var(--line, rgba(127,127,127,.3));border-radius:8px}
 .es-box{border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));background:var(--raised);padding:12px 14px;display:grid;gap:10px;min-width:0}
@@ -797,6 +798,21 @@ function entryOptionalGroup(e, opts, redraw){
   return g;
 }
 
+// Returns: why scheduled job j waits for the person and what it does, as its files say it; empty for one
+// that does not wait.
+function entryJobWaits(j){
+  const w = el('div'); w.hidden = !j.waits;
+  if (!j.waits) return w;
+  w.dataset.part = 'entry-schedule-waits';
+  const shows = j.shows || {}, text = (label, t, part) => { if (!t) return;
+    const d = el('div', 'es-mono es-says', t); d.dataset.part = part; w.append(el('p', 'es-sub', label), d); };
+  w.append(el('p', 'es-sub', j.waits));
+  for (const n of shows.notes || []) w.append(el('p', 'es-sub', n));
+  text(T('What it starts itself:'), shows.starts, 'entry-schedule-starts');
+  text(T('What it says now:'), shows.says, 'entry-schedule-says');
+  return w;
+}
+
 // Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
 function entryJobsGroup(e, jobs, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
@@ -812,12 +828,15 @@ function entryJobsGroup(e, jobs, redraw){
     t.setAttribute('aria-label', j.on ? T('Turn off {name}', {name: j.name}) : T('Turn on {name}', {name: j.name}));
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
     t.onclick = async () => { t.disabled = true;
-      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on}).catch(x => ({error: String(x)}));
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on, seen: j.seen || ''}).catch(x => ({error: String(x)}));
+      // (One changed again is shown as it is now, to be read before the next click.)
+      const now = !j.on && out && out.error && out.jobs && (out.jobs.jobs || []).find(x => x.id === j.id);
+      if (now) { Object.assign(j, now); const w = entryJobWaits(j); waits.replaceWith(w); waits = w; }
       if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
       announce(j.on ? T('{name} is turned off.', {name: j.name}) : T('{name} is turned on.', {name: j.name})); redraw(); };
     top.append(n, j.waits ? setTag(T('Waits for you'), 'warn') : setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
     r.append(top);
-    if (j.waits) { const w = el('p', 'es-sub', j.waits); w.dataset.part = 'entry-schedule-waits'; r.append(w); }
+    let waits = entryJobWaits(j); r.append(waits);
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);

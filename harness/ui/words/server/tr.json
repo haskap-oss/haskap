@@ -3215,6 +3215,9 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "Projenizdeki {agent}, Haskap'ın bağdaştırıcısı olmayan {called} kodlama ajanını istiyor.",
  "Install {name} first: {agent} in your project works with it.": "Önce {name} yükleyin: projenizdeki {agent} onunla çalışır.",
  "Agents of your project with a coding agent of their own: {agents}.": "Projenizin kendi kodlama ajanı olan ajanları: {agents}.",
- "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "Bir {name} çalıştırması bu işi değiştirdi, bu yüzden ancak siz açtığınızda başlar. Şimdi şöyle diyor: “{text}”",
- "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap bu işin hangi projede ayarlandığını bilmiyor, bu yüzden ancak siz açtığınızda başlar ve o zaman projesiz çalışır. Şöyle diyor: “{text}”"
+ "This job was changed since you last saw it, so it starts only once you turn it on.": "Bu iş, siz onu son gördüğünüzden beri değişti, bu yüzden ancak siz açtığınızda başlar.",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap bu işin hangi projede ayarlandığını bilmiyor, bu yüzden ancak siz açtığınızda başlar ve o zaman projesiz çalışır.",
+ "This is not all of it: {n} more characters are not shown here.": "Hepsi bu değil: {n} karakter daha burada gösterilmiyor.",
+ "{name} does only what stands under “recipe:” in it.": "{name} yalnızca içinde “recipe:” altında yazanı yapar.",
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap bu işin başlattığı her şeyi belirleyemiyor, bu yüzden tamamını okuyun."
 }

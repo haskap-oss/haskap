@@ -6858,5 +6858,7 @@
  "{name} copy": "{name} — копия",
  "How steps run": "Как идут шаги",
  "How a step is going": "Что с шагом",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Что означает каждый цвет в графе. Рамка шага и линии к нему одного цвета.",
+ "What it starts itself:": "Что она запускает сама:",
+ "What it says now:": "Что в ней сказано сейчас:"
 }

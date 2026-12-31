@@ -3215,6 +3215,9 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} trong dự án của bạn yêu cầu tác nhân lập trình {called}, mà Haskap không có bộ điều hợp cho nó.",
  "Install {name} first: {agent} in your project works with it.": "Hãy cài {name} trước: {agent} trong dự án của bạn làm việc với nó.",
  "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}.",
- "A run of {name} changed this job, so it starts only once you turn it on. It now says: “{text}”": "Một lượt chạy của {name} đã thay đổi tác vụ này, nên nó chỉ bắt đầu khi bạn bật nó lên. Bây giờ nó ghi: “{text}”",
- "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project. It says: “{text}”": "Haskap không biết tác vụ này được đặt trong dự án nào, nên nó chỉ bắt đầu khi bạn bật nó lên, và khi đó không có dự án nào. Nó ghi: “{text}”"
+ "This job was changed since you last saw it, so it starts only once you turn it on.": "Tác vụ này đã thay đổi kể từ lần cuối bạn xem, nên nó chỉ bắt đầu khi bạn bật nó lên.",
+ "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap không biết tác vụ này được đặt trong dự án nào, nên nó chỉ bắt đầu khi bạn bật nó lên, và khi đó không có dự án nào.",
+ "This is not all of it: {n} more characters are not shown here.": "Đây chưa phải là tất cả: còn {n} ký tự không hiển thị ở đây.",
+ "{name} does only what stands under “recipe:” in it.": "{name} chỉ làm những gì nằm dưới “recipe:” trong đó.",
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap không thể biết hết những gì nó khởi chạy, nên hãy đọc toàn bộ."
 }
