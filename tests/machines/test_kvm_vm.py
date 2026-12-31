@@ -24,6 +24,7 @@ import os
 import socket
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -226,6 +227,33 @@ def test_the_qemu_version_is_read_from_its_own_words(tmp_path):
     fake.chmod(0o755)
     assert kvm_vm._version_of(str(fake)) == (8, 2, 2)
     assert kvm_vm._version_of(str(tmp_path / "none")) == ()
+
+
+# The Machines page asks from more than one thread, and QEMU is upgraded meanwhile: each look has its answer.
+@LINUX_HOST
+def test_the_qemu_version_is_asked_by_many_at_once(tmp_path, monkeypatch):
+    programs = [tmp_path / f"qemu-{n}" for n in range(40)]
+    for program in programs:
+        program.write_text("", encoding="utf-8")
+    monkeypatch.setattr(kvm_vm.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(stdout="QEMU emulator version 8.2.2"))
+
+    def looks(k: int) -> set:
+        got = set()
+        for n in range(1500):
+            program = programs[(n * 7 + k) % len(programs)]
+            if n % 3 == 0:
+                os.utime(program, ns=(n, n * 10 + k))
+            got.add(kvm_vm._version_of(str(program)))
+        return got
+
+    before = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            assert list(pool.map(looks, range(8))) == [{(8, 2, 2)}] * 8
+    finally:
+        sys.setswitchinterval(before)
 
 
 # ---------------------------------------------------------------- the image
