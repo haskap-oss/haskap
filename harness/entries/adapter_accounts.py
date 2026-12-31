@@ -107,8 +107,16 @@ def _one(row, where: str) -> tuple:
 
 # Returns: ({id: Account}, {id: Service}) of every accounts.yaml under ``root``.
 # Errors: ValueError naming the file and what is wrong, or an id two files give.
-@lru_cache(maxsize=4)
 def read(root: Path = ROOT) -> tuple[dict, dict]:
+    # (Both read them as they load, and each loads the other: once they have, the files were read.)
+    from harness.entries import accounts, intercept  # noqa: F401
+
+    return _read(root)
+
+
+# Returns: read()'s, and its errors.
+@lru_cache(maxsize=4)
+def _read(root: Path) -> tuple[dict, dict]:
     accounts, services, given = {}, {}, {}
     for f in files(root):
         where = str(f.relative_to(root))

@@ -8,8 +8,11 @@
 from __future__ import annotations
 
 import argparse
+import gc
+import importlib
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -115,20 +118,27 @@ def ui_target_args(args: argparse.Namespace) -> list[str]:
 # revokes every session first.
 # Returns: 0 after the server stops (Ctrl+C).
 def cmd_ui(args: argparse.Namespace) -> int:
-    from harness.ui.server import serve
+    # (All that is made until it serves is kept as long as it runs: Python looks through none of it for
+    # what can go, now or later.)
+    gc.disable()
+    try:
+        from harness.ui.server import serve
 
-    config = _config_for(args)
+        config = _config_for(args)
 
-    from harness.access import owner as access_owner
-    from harness.access import sessions as access_sessions
-    if getattr(args, "sign_out_browsers", False):
-        n = access_sessions.default_store().revoke_all()
-        print(f"signed out {n} browser{'s' if n != 1 else ''}")
-    httpd = serve(
-        config=config, config_path=Path(args.config).resolve(),
-        tickets_root=Path(args.tickets_root), port=args.port,
-        target_args=ui_target_args(args),
-    )
+        from harness.access import owner as access_owner
+        from harness.access import sessions as access_sessions
+        if getattr(args, "sign_out_browsers", False):
+            n = access_sessions.default_store().revoke_all()
+            print(f"signed out {n} browser{'s' if n != 1 else ''}")
+        httpd = serve(
+            config=config, config_path=Path(args.config).resolve(),
+            tickets_root=Path(args.tickets_root), port=args.port,
+            target_args=ui_target_args(args),
+        )
+        gc.freeze()
+    finally:
+        gc.enable()
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}"
     print(f"Haskap UI on {url}  (loopback only)")
@@ -241,10 +251,30 @@ def _credential_names_for(args: argparse.Namespace) -> list[str]:
     return sorted(credential_names())
 
 
+# The commands kept with what they are about: {name: (module, the function that adds it)}.
+_ELSEWHERE = {
+    # The owner's sign-in for the browser UI.
+    "access": ("harness.access.commands", "register"),
+    # Install, start and set up Haskap on this computer (./setup.sh).
+    "setup": ("harness.setup_cli", "register"),
+    # Each model's status per provider route.
+    "models": ("harness.providers.check_command", "register"),
+    # Agent profiles: apply the recommended setup, restore a backup.
+    "profiles": ("harness.runtime.profile_defaults", "register"),
+    # Each subscription's plan tier and quota, read through metadata only.
+    "usage": ("harness.providers.usage_command", "register"),
+    # Workflows on the LangGraph host.
+    "host": ("harness.host.cli", "add_parser"),
+    # This PC and the machines steps can run on.
+    "machines": ("harness.machines.cli", "add_parser"),
+}
+
+
 # Returns: The argparse parser with every command and flag (separate from
 #   main() so what the command line accepts can be checked without running
-#   anything).
-def build_parser() -> argparse.ArgumentParser:
+#   anything); for command line ``argv`` that names a command, with that one's alone: the others'
+#   modules, which a window or a run's step has no use for, are not loaded then.
+def build_parser(argv: Sequence[str] | None = None) -> argparse.ArgumentParser:
     from harness import VERSION_LABEL, paths
 
     parser = argparse.ArgumentParser(prog="harness")
@@ -272,30 +302,11 @@ def build_parser() -> argparse.ArgumentParser:
              "every mode.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # The owner's sign-in for the browser UI.
-    from harness.access import commands as access_commands
-
-    access_commands.register(sub)
-
-    # Install, start and set up Haskap on this computer (./setup.sh).
-    from harness import setup_cli
-
-    setup_cli.register(sub)
-
-    # Each model's status per provider route.
-    from harness.providers import check_command
-
-    check_command.register(sub)
-
-    # Agent profiles: apply the recommended setup, restore a backup.
-    from harness.runtime import profile_defaults
-
-    profile_defaults.register(sub)
-
-    # Each subscription's plan tier and quota, read through metadata only.
-    from harness.providers import usage_command
-
-    usage_command.register(sub)
+    words = set(argv or ())
+    alone = words & {*_ELSEWHERE, "ui", "sandbox-check", "entries"} and not words & {"-h", "--help"}
+    for name, (module, add) in _ELSEWHERE.items():
+        if name in words or not alone:
+            getattr(importlib.import_module(module), add)(sub)
 
     from harness import install
 
@@ -334,14 +345,6 @@ def build_parser() -> argparse.ArgumentParser:
                     help="install: the entry to install; remove: the leftover installation "
                          "of an entry the catalog no longer has")
     en.set_defaults(func=cmd_entries)
-    # `harness host`: workflows on the LangGraph host (harness.host.cli).
-    from harness.host import cli as host_cli
-
-    host_cli.add_parser(sub)
-    # `harness machines`: this PC and the machines steps can run on (harness.machines.cli).
-    from harness.machines import cli as machines_cli
-
-    machines_cli.add_parser(sub)
     return parser
 
 
@@ -454,7 +457,8 @@ def load_credentials() -> None:
 # dispatches to args.func.
 # Returns: The exit status.
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    args = build_parser(argv).parse_args(argv)
     if not getattr(args, "setup_command", ""):
         # Never on an empty folder named by HASKAP_HOME while this checkout's
         # holds the data (harness.runtime.root_move). Then the folder made
