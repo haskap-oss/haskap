@@ -16,7 +16,7 @@ use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{IntoPyDict, PyDict, PyList};
+use pyo3::types::{PyDict, PyList};
 use serde_json::{Map, Number, Value};
 
 use super::steps::{Asked, Graph, Place, Seen};
@@ -137,6 +137,8 @@ enum Mark {
 #[derive(Default)]
 struct Source {
     tail: Tail,
+    // Which reading of the record this is: another number for one read anew.
+    made: u64,
     lines: usize,
     events: Vec<Event>,
     marks: Vec<Mark>,
@@ -153,6 +155,30 @@ struct Followed {
     runs: Vec<Run>,
     places: Vec<Option<Place>>,
     graphs: Vec<Option<u64>>,
+    // Of which reading of each source it is, how many of its events and marks are in it, and when the last event was.
+    of: [Taken; 6],
+    last: f64,
+    did: Did,
+}
+
+// Which reading of a source, and how many of its events and marks, those of a line that is read again left out.
+#[derive(Clone, Copy, PartialEq)]
+struct Taken {
+    made: u64,
+    events: usize,
+    marks: usize,
+    loose: bool,
+}
+
+impl Followed {
+    // Returns: Whether what the sources hold ``now`` is what they held then and events more: none taken back, and nothing
+    //   new said of the entry runs.
+    fn goes_on(&self, now: &[Taken; 6]) -> bool {
+        self.of
+            .iter()
+            .zip(now)
+            .all(|(was, now)| was.made == now.made && was.marks == now.marks && !was.loose)
+    }
 }
 
 #[derive(Default)]
@@ -794,6 +820,7 @@ impl Source {
         if anew {
             *self = Source {
                 tail: std::mem::take(&mut self.tail),
+                made: self.made + 1,
                 ..Source::default()
             };
         }
@@ -819,9 +846,21 @@ impl Source {
             Ok(Some(more))
         });
         if done.is_err() {
-            *self = Source::default();
+            *self = Source {
+                made: self.made + 1,
+                ..Source::default()
+            };
         }
         done
+    }
+
+    fn taken(&self) -> Taken {
+        Taken {
+            made: self.made,
+            events: self.events.len(),
+            marks: self.marks.len(),
+            loose: self.loose != (0, 0, 0),
+        }
     }
 }
 
@@ -1055,25 +1094,36 @@ impl Event {
 }
 
 // One line of what a step is doing now: a model asked, however many times in a row, or another event as it is.
-enum Doing<'a> {
+enum Doing {
     Asked {
-        model: &'a str,
+        model: Box<str>,
         times: usize,
         tokens_in: Number,
         tokens_out: Number,
         refused: bool,
     },
-    Told(&'a Event, Option<&'a Run>),
+    // Which event in order.
+    Told(usize),
+}
+
+// What each workflow step did last, as far as the events were gone through.
+#[derive(Default)]
+struct Did {
+    events: usize,
+    lines: IndexMap<Box<str>, VecDeque<Doing>>,
+    used: IndexMap<Box<str>, Box<str>>,
 }
 
 // How many of those lines are given of a step.
 const DOING: usize = 5;
 
-impl Doing<'_> {
-    fn object<'py>(
+impl Doing {
+    // Returns: It as Python gives it; ``told`` gives an event in order and its entry run.
+    fn object<'py, 'a>(
         &self,
         py: Python<'py>,
         said: &Bound<'py, PyAny>,
+        told: impl Fn(usize) -> (&'a Event, Option<&'a Run>),
     ) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         match self {
@@ -1084,18 +1134,83 @@ impl Doing<'_> {
                 tokens_out,
                 refused,
             } => {
-                out.set_item("model", model)?;
+                out.set_item("model", &**model)?;
                 out.set_item("n", times)?;
                 out.set_item("tin", py::object(py, &Value::Number(tokens_in.clone()))?)?;
                 out.set_item("tout", py::object(py, &Value::Number(tokens_out.clone()))?)?;
                 out.set_item("refused", refused)?;
             }
-            Doing::Told(ev, run) => {
-                let whole = ev.object(py, "", *run, "", said)?;
+            Doing::Told(n) => {
+                let (ev, run) = told(*n);
+                let whole = ev.object(py, "", run, "", said)?;
                 out.set_item("text", whole.get_item("text")?)?;
             }
         }
         Ok(out)
+    }
+}
+
+impl Did {
+    // Goes on over what ``f`` holds of ``sources``.
+    fn follow(&mut self, sources: &[Source; 6], f: &Followed) -> PyResult<()> {
+        for (n, ((s, i), run)) in { f.order.iter().zip(&f.run).enumerate() }.skip(self.events) {
+            let ev = &sources[usize::from(*s)].events[*i as usize];
+            let node = ev.node(run.map(|r| &f.runs[r as usize]));
+            let moved = matches!(ev.body, Body::Moved { .. });
+            let shown = ["model", "tool", "command", "file", "note", "check"].contains(&ev.kind);
+            if node.is_empty() || !(shown || moved) {
+                continue;
+            }
+            let tool = match &ev.body {
+                Body::Program { tool, .. } => tool,
+                _ => ev.text("tool"),
+            };
+            if ev.kind == "tool" && !tool.is_empty() {
+                match self.used.get_mut(node) {
+                    Some(was) if **was == *tool => {}
+                    Some(was) => *was = tool.into(),
+                    None => drop(self.used.insert(node.into(), tool.into())),
+                }
+            }
+            if !self.lines.contains_key(node) {
+                self.lines.insert(node.into(), VecDeque::new());
+            }
+            let lines = &mut self.lines[node];
+            if ev.kind != "model" || ev.is("safety") {
+                lines.push_back(Doing::Told(n));
+            } else {
+                let model = ev.text("model");
+                let name = model.split_once('/').map_or(model, |(_, name)| name);
+                let (more_in, more_out) = (ev.number("tokens_in"), ev.number("tokens_out"));
+                let bad = ev.number("status").as_f64().is_some_and(|s| s >= 400.0);
+                match lines.back_mut() {
+                    Some(Doing::Asked {
+                        model,
+                        times,
+                        tokens_in,
+                        tokens_out,
+                        refused,
+                    }) if **model == *name => {
+                        *times += 1;
+                        *tokens_in = py::sum(&[tokens_in.clone(), more_in])?;
+                        *tokens_out = py::sum(&[tokens_out.clone(), more_out])?;
+                        *refused = bad;
+                    }
+                    _ => lines.push_back(Doing::Asked {
+                        model: name.into(),
+                        times: 1,
+                        tokens_in: more_in,
+                        tokens_out: more_out,
+                        refused: bad,
+                    }),
+                }
+            }
+            if lines.len() > DOING {
+                lines.pop_front();
+            }
+        }
+        self.events = f.order.len();
+        Ok(())
     }
 }
 
@@ -1124,39 +1239,39 @@ impl Records {
         if !grew && self.followed.as_ref().is_some_and(|f| f.graphs == ids) {
             return Ok(());
         }
+        let now = std::array::from_fn(|s| self.sources[s].taken());
         // (Until it is whole, there is none: a rule's pattern can fail.)
-        self.followed = None;
-        let mut found: Vec<_> = self
-            .sources
-            .iter()
-            .enumerate()
-            .flat_map(|(s, source)| {
-                let (runs, holds) = (&runs, &holds);
-                source
-                    .events
-                    .iter()
-                    .enumerate()
-                    .map(move |(i, ev)| (ev.epoch, s, i, ev.line, ev.run(runs, holds)))
-            })
-            .collect();
-        // (Of two at one moment, by their ids as text: "exec:10" is before "exec:2".)
-        found.sort_by(|a, b| {
-            a.0.total_cmp(&b.0).then_with(|| {
-                SOURCES[a.1]
-                    .0
-                    .cmp(SOURCES[b.1].0)
-                    .then_with(|| a.3.to_string().cmp(&b.3.to_string()))
-            })
+        let mut f = self
+            .followed
+            .take()
+            .filter(|f| f.graphs == ids && f.goes_on(&now));
+        let mut found = self.found(f.as_ref().map(|f| &f.of), &runs, &holds);
+        // (One that came late is put where it belongs, among those before.)
+        let late = |f: &Followed| {
+            let first = found.first();
+            first.is_some_and(|x| x.0.total_cmp(&f.last).is_le())
+        };
+        if f.as_ref().is_some_and(late) {
+            f = None;
+            found = self.found(None, &runs, &holds);
+        }
+        let mut f = f.unwrap_or_else(|| Followed {
+            order: Vec::new(),
+            run: Vec::new(),
+            own: Vec::new(),
+            places: { graphs.into_iter() }
+                .map(|g| g.map(|g| Place::new(Arc::new(g))))
+                .collect(),
+            runs,
+            graphs: ids,
+            of: now,
+            last: f64::NEG_INFINITY,
+            did: Did::default(),
         });
-        let mut places: Vec<_> = graphs
-            .into_iter()
-            .map(|g| g.map(|g| Place::new(Arc::new(g))))
-            .collect();
-        let mut own = Vec::with_capacity(found.len());
         for (_, s, i, _, run) in &found {
             let ev = &mut self.sources[*s].events[*i];
-            let place = run.and_then(|r| places[r].as_mut());
-            own.push(match (place, ev.kind) {
+            let place = run.and_then(|r| f.places[r].as_mut());
+            let own = match (place, ev.kind) {
                 (None, _) | (_, "check" | "control") => None,
                 (Some(place), "step") => {
                     let state = ev.text("state");
@@ -1168,24 +1283,47 @@ impl Records {
                 (Some(place), "note") => place.current.map(|s| s as u32),
                 (Some(place), _) => {
                     let mut asked = std::mem::take(&mut ev.asked);
-                    let step =
-                        place.take(py, &ev.seen(ev.second(run.map(|r| &runs[r]))), &mut asked)?;
+                    let second = ev.second(run.map(|r| &f.runs[r]));
+                    let step = place.take(py, &ev.seen(second), &mut asked)?;
                     ev.asked = asked;
                     step.map(|s| s as u32)
                 }
-            });
+            };
+            f.order.push((*s as u8, *i as u32));
+            f.run.push(run.map(|r| r as u32));
+            f.own.push(own);
         }
-        let order = found.iter().map(|x| (x.1 as u8, x.2 as u32)).collect();
-        let run = found.iter().map(|x| x.4.map(|r| r as u32)).collect();
-        self.followed = Some(Followed {
-            order,
-            run,
-            own,
-            runs,
-            places,
-            graphs: ids,
-        });
+        f.last = found.last().map_or(f.last, |x| x.0);
+        f.of = now;
+        self.followed = Some(f);
         Ok(())
+    }
+
+    // Returns: The events that are not in ``of`` yet, in order: when, the source and the place in it, the line, and the
+    //   entry run of each.
+    fn found(
+        &self,
+        of: Option<&[Taken; 6]>,
+        runs: &[Run],
+        holds: &HashMap<&str, usize>,
+    ) -> Vec<(f64, usize, usize, usize, Option<usize>)> {
+        let mut found: Vec<_> = { self.sources.iter().enumerate() }
+            .flat_map(|(s, source)| {
+                let events = source.events.iter().enumerate();
+                let new = events.skip(of.map_or(0, |of| of[s].events));
+                new.map(move |(i, ev)| (ev.epoch, s, i, ev.line, ev.run(runs, holds)))
+            })
+            .collect();
+        // (Of two at one moment, by their ids as text: "exec:10" is before "exec:2".)
+        found.sort_by(|a, b| {
+            a.0.total_cmp(&b.0).then_with(|| {
+                SOURCES[a.1]
+                    .0
+                    .cmp(SOURCES[b.1].0)
+                    .then_with(|| a.3.to_string().cmp(&b.3.to_string()))
+            })
+        });
+        found
     }
 
     // Returns: {"events" (those from line ``seen`` of each source on, at most MAX_EVENTS when ``some``),
@@ -1273,68 +1411,30 @@ impl Records {
     // Puts in ``out`` what each workflow step is doing: "doing" ({step: its last lines, DOING at most: {"text"}, or for
     //   requests to one model in a row {"model", "n", "tin", "tout", "refused" (the last one was)}}) and "used" ({step:
     //   the tool it used last}).
-    fn doing<'py>(&self, out: &Bound<'py, PyDict>, said: &Bound<'py, PyAny>) -> PyResult<()> {
+    fn doing<'py>(&mut self, out: &Bound<'py, PyDict>, said: &Bound<'py, PyAny>) -> PyResult<()> {
         let py = out.py();
-        let f = self.followed.as_ref().expect("the records were followed");
-        let mut doing: IndexMap<&str, VecDeque<Doing<'_>>> = IndexMap::new();
-        let mut used: IndexMap<&str, &str> = IndexMap::new();
-        for ((s, i), run) in f.order.iter().zip(&f.run) {
-            let ev = &self.sources[usize::from(*s)].events[*i as usize];
-            let run = run.map(|r| &f.runs[r as usize]);
-            let node = ev.node(run);
-            let moved = matches!(ev.body, Body::Moved { .. });
-            let shown = ["model", "tool", "command", "file", "note", "check"].contains(&ev.kind);
-            if node.is_empty() || !(shown || moved) {
-                continue;
-            }
-            let tool = match &ev.body {
-                Body::Program { tool, .. } => tool,
-                _ => ev.text("tool"),
-            };
-            if ev.kind == "tool" && !tool.is_empty() {
-                used.insert(node, tool);
-            }
-            let lines = doing.entry(node).or_default();
-            if ev.kind != "model" || ev.is("safety") {
-                lines.push_back(Doing::Told(ev, run));
-            } else {
-                let model = ev.text("model");
-                let name = model.split_once('/').map_or(model, |(_, name)| name);
-                let (more_in, more_out) = (ev.number("tokens_in"), ev.number("tokens_out"));
-                let bad = ev.number("status").as_f64().is_some_and(|s| s >= 400.0);
-                match lines.back_mut() {
-                    Some(Doing::Asked {
-                        model,
-                        times,
-                        tokens_in,
-                        tokens_out,
-                        refused,
-                    }) if *model == name => {
-                        *times += 1;
-                        *tokens_in = py::sum(&[tokens_in.clone(), more_in])?;
-                        *tokens_out = py::sum(&[tokens_out.clone(), more_out])?;
-                        *refused = bad;
-                    }
-                    _ => lines.push_back(Doing::Asked {
-                        model: name,
-                        times: 1,
-                        tokens_in: more_in,
-                        tokens_out: more_out,
-                        refused: bad,
-                    }),
-                }
-            }
-            if lines.len() > DOING {
-                lines.pop_front();
-            }
-        }
+        let f = self.followed.as_mut().expect("the records were followed");
+        // (Taken out while it goes on: one that failed is begun anew.)
+        let mut did = std::mem::take(&mut f.did);
+        did.follow(&self.sources, f)?;
+        let told = |n: usize| {
+            let (s, i) = f.order[n];
+            let ev = &self.sources[usize::from(s)].events[i as usize];
+            (ev, f.run[n].map(|r| &f.runs[r as usize]))
+        };
         let all = PyDict::new(py);
-        for (node, lines) in &doing {
-            let lines = lines.iter().map(|x| x.object(py, said));
-            all.set_item(node, lines.collect::<PyResult<Vec<_>>>()?)?;
+        for (node, lines) in &did.lines {
+            let lines = lines.iter().map(|x| x.object(py, said, told));
+            all.set_item(&**node, lines.collect::<PyResult<Vec<_>>>()?)?;
         }
         out.set_item("doing", all)?;
-        out.set_item("used", used.into_py_dict(py)?)
+        let used = PyDict::new(py);
+        for (node, tool) in &did.used {
+            used.set_item(&**node, &**tool)?;
+        }
+        out.set_item("used", used)?;
+        f.did = did;
+        Ok(())
     }
 }
 

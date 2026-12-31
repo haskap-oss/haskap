@@ -268,23 +268,11 @@ def hosted_made(doc: Any) -> int | None:
 #   answered), "usd" (what they cost), "paid_by" (the words naming the connection that paid)},
 #   or None for a run that made none.
 def run_images(run_dir: Path) -> dict | None:
-    try:
-        lines = (Path(run_dir) / "proxy.jsonl").read_text(encoding="utf-8").splitlines()
-    except OSError:
+    from harness.platform import native
+
+    made = native.part("estimate").images(Path(run_dir) / "proxy.jsonl")
+    if made is None:
         return None
-    count, usd, route = 0, 0.0, ""
-    for ln in lines:
-        try:
-            row = json.loads(ln)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("route") not in ROUTES \
-                or int(row.get("status") or 0) != 200:
-            continue
-        count += 1
-        usd += float(row.get("calculated_usd") or 0.0)
-        route = str(row.get("provider") or route)
-    if not count:
-        return None
-    return {"count": count, "usd": round(usd, 6),
+    count, usd, route = made
+    return {"count": count, "usd": usd,
             "paid_by": f"paid by {PAYER_NAMES.get(route, route)}"}

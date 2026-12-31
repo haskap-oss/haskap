@@ -5,7 +5,7 @@
 //   it is kept what happened and where its line is in the record, to be read again when it is asked for. A row is given as
 //   its line, which Python reads (harness/record/jsonl.py), and whatever is out of the ordinary is Python's to read and to refuse:
 //   a record that is not there or not a plain file, or that has a line this cannot vouch for.
-// Used by: lib.rs (harness/record/jsonl.py: read_steps), ui/run_steps.rs, host/needs_you.rs, host/deliverables.rs.
+// Used by: lib.rs (harness/record/jsonl.py: read_steps), ui/run_steps.rs, host/needs_you.rs, host/deliverables.rs, host/estimate.rs.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufReader, Error, Read, Seek, SeekFrom};

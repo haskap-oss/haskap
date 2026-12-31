@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -430,6 +431,36 @@ def test_a_growing_record_gives_what_the_whole_gives(tmp_path):
     left = signals.collect(grown)
     assert {e["kind"] for e in left["events"]}.isdisjoint({"model", "command"})
     assert left["counts"]["proxy"] == left["counts"]["risk"] == 0
+
+
+# A run looked at again and again while it works places only what is new, and says what a first look at the whole says:
+# also after a step that starts later, a command checked before the last ones seen, and a finished step.
+def test_a_run_followed_while_it_works_says_what_a_first_look_says(tmp_path):
+    grown = tmp_path / "grown"
+    grown.mkdir()
+    r = _Run(grown)
+
+    def look(n: int) -> None:
+        kept = [signals.collect(grown), signals.now(grown), signals.steps(grown)]
+        first = tmp_path / f"first-{n}" / "grown"
+        shutil.copytree(grown, first)
+        assert kept == [signals.collect(first), signals.now(first), signals.steps(first)]
+
+    def late() -> None:
+        r.t, was = r.t - 4, r.t
+        r.command("echo late", "mini-swe-agent")
+        r.t = was
+
+    r.start("solve", "mini-swe-agent", "solve")
+    looks = [r.model, lambda: r.command("ls", "mini-swe-agent"), r.model, late, lambda: None,
+             lambda: r.start("again", "mini-swe-agent", "solve", grant="g2"),
+             lambda: r.model("g2"), lambda: r.command("pwd", "mini-swe-agent", allowed=False),
+             lambda: r.log("again", "mini-swe-agent", "a line"), r.model,
+             lambda: r.end("solve", "mini-swe-agent", "solve"), lambda: r.model("g2"),
+             lambda: r.end("again", "mini-swe-agent", "solve", status="failed")]
+    for n, does in enumerate(looks):
+        does()
+        look(n)
 
 
 # The graph's cards say only the last a step did, whatever it did: requests one after another to one model are one line,
