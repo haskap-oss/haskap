@@ -7,7 +7,8 @@
 //   and, in your words, what it is for (Haskap's agents are told that with its name; Edit opens
 //   it filled in, keeping the saved value when Key value is left empty). A run is given the keys ticked at its
 //   Start (page/plan.js runKeysPick); a key for a model provider is marked, since what the run's
-//   code spends on it is outside Haskap's spending cap.
+//   code spends on it is outside Haskap's spending cap. One whose value is short or an ordinary word says that Haskap
+//   hides that word everywhere.
 // Used by: page/machines.js drawMachinesSettings (runKeysCard), page/plan.js (runKeysPick); reads GET
 //   /api/run-keys, saves with POST /api/run-keys and removes with POST /api/run-keys/remove
 //   (harness.ui.run_keys_routes).
@@ -66,6 +67,7 @@ async function runKeysCard(){
       const acts = el('span', 'rk-acts'); acts.append(ed, rm);
       li.append(el('code', null, k.name), el('span', 'dim', runKeyWhere(k) + ' · ' + k.masked), acts);
       if (k.about) { const a = el('p', 'rk-about', k.about); a.dataset.part = 'run-key-for'; li.append(a); }
+      if (k.common) { const w = el('p', 'rk-about warn-note', T('This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.')); w.dataset.part = 'run-key-common'; li.append(w); }
       list.append(li);
     }
   };

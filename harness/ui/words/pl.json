@@ -7123,5 +7123,6 @@
  "{name} copy": "{name} – kopia",
  "How steps run": "Jak przebiegają kroki",
  "How a step is going": "Jak idzie krok",
- "What each color means in a graph. A step’s box and the lines to it have the same one.": "Co oznacza każdy kolor na grafie. Pole kroku i prowadzące do niego linie mają ten sam kolor."
+ "What each color means in a graph. A step’s box and the lines to it have the same one.": "Co oznacza każdy kolor na grafie. Pole kroku i prowadzące do niego linie mają ten sam kolor.",
+ "This value is short or an ordinary word. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Ta wartość jest krótka albo jest zwykłym słowem. Haskap ukrywa wartość klucza we wszystkim, co daje agentom i recenzentom, więc ten sam tekst w Twoim kodzie i wynikach też jest przed nimi ukryty. Dłuższa, losowa wartość tego uniknie."
 }

@@ -25,7 +25,7 @@
 #   harness.record.redaction, harness.haskap_agents.planner, tests/runtime/test_run_keys.py,
 #   tests/host/test_run_keys_in_runs.py, tests/ui/test_run_keys_ui.py.
 # The API:
-#   listing() -> [{"name", "hosts", "about", "ai", "masked", "at"}]: every key, never a value.
+#   listing() -> [{"name", "hosts", "about", "ai", "masked", "common", "at"}]: every key, never a value.
 #   save(name, value, hosts, about="") -> None (an empty value keeps a saved key's own, so its
 #     addresses and what it is for can change without it); remove(name) -> bool.
 #   set_about(name, about) -> None: what a saved key is for, as the person answered Haskap's
@@ -153,12 +153,18 @@ def _masked(value: str) -> str:
     return "…" + value[-4:] if len(value) >= 12 else "…"
 
 
+# Returns: Whether ``value`` may well stand in a person's own code or text for something else: shorter than 12 characters, or
+#   one ordinary word. harness.record.redaction.hiding takes it out of every text for a model, there too.
+def _common(value: str) -> bool:
+    return len(value) < 12 or (len(value) < 16 and value.isalpha() and (value[1:].islower() or value.isupper()))
+
+
 # Returns: Every key, by name: {"name", "hosts", "about" (what it is for, as the person said),
-#   "ai" (one of its addresses is a model provider's), "masked", "at"} (never a value).
+#   "ai" (one of its addresses is a model provider's), "masked", "common" (_common), "at"} (never a value).
 def listing() -> list[dict]:
     return [{"name": n, "hosts": list(k.get("hosts") or []), "about": str(k.get("about") or ""),
              "ai": any(is_ai(h) for h in k.get("hosts") or []),
-             "masked": _masked(k["value"]), "at": k.get("at")}
+             "masked": _masked(k["value"]), "common": _common(k["value"]), "at": k.get("at")}
             for n, k in sorted(_read().items())]
 
 
