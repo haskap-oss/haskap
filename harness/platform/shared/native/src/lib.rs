@@ -13,6 +13,7 @@ mod entries;
 mod files;
 mod haskap_agents;
 mod html;
+mod model;
 mod paths;
 mod providers;
 mod py;
@@ -50,7 +51,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::copied::part as data_copy;
     #[pymodule_export]
+    use crate::entries::areas::part as areas;
+    #[pymodule_export]
+    use crate::entries::manifest_part::part as manifest;
+    #[pymodule_export]
+    use crate::entries::packs::part as packs;
+    #[pymodule_export]
     use crate::entries::rehost::part as rehost;
+    #[pymodule_export]
+    use crate::entries::sizes::part as sizes;
     #[pymodule_export]
     use crate::entries::unpack::part as unpack;
     #[pymodule_export]

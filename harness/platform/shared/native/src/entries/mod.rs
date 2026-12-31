@@ -4,11 +4,22 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod archive;
+pub mod areas;
 pub mod broker;
+pub mod entry_graph;
+pub mod injection;
 pub mod kinds;
+pub mod manifest;
+pub mod manifest_checks;
+pub mod manifest_part;
 pub mod overlaps;
+pub mod packs;
 pub mod rehost;
+pub mod signal_rules;
 pub mod signals;
+pub mod sizes;
 pub mod steps;
 pub mod target;
 pub mod unpack;
+mod flow_order;
+mod rules;

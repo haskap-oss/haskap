@@ -407,3 +407,31 @@ def test_an_install_may_name_its_method_per_platform(monkeypatch):
     with pytest.raises(ValidationError, match="release only"):
         Install.model_validate({k: v for k, v in doc.items() if k != "platform_method"})
     assert Install(method="npm-ci", lockfile="package-lock.json").platform_method == {}
+
+
+# Haskap's own reader gives every document of its own as PyYAML does, and leaves to PyYAML what it does
+# not read itself: a list or mapping named in several places is one object, a mapping takes over another's
+# rows, and "-.5" is a text.
+def test_documents_are_read_as_pyyaml_reads_them():
+    root = registry.root()
+    files = [*(root / "adapters").glob("*/manifest.yaml"), *(root / "adapters").glob("*.yaml"),
+             *(root / "config").glob("*.yaml")]
+    texts = [f.read_text(encoding="utf-8") for f in files]
+    assert len(texts) > 100
+    texts += ["a: -.5\nb: .5\nc: 1_0\nd: 0o7\ne: 012\nf: 2024-01-02\ng: ~\nh: 1e3\n",
+              "a: &x {one: 1, two: 2}\nb:\n  <<: *x\n  two: 3\nc: [*x, *x]\n",
+              "a: [{x: 1}, {x: 2}]\nb:\n  <<: [{one: 1}, {one: 2}]\n",
+              "a: >-\n  one\n  two\n\n   three\nb: |+\n  x\n\nc: 'it''s'\nd: \"\\u00e9\\n\"\n", ""]
+    for text in texts:
+        ours, theirs = manifest._RULES.yaml(text), yaml.load(text, yaml.CSafeLoader)
+        assert repr(ours) == repr(theirs)
+    twice = manifest._RULES.yaml("a: &x [1]\nb: *x\n")
+    assert twice["a"] is twice["b"]
+
+
+# A document that names itself over and over, or goes deeper than anything is written, ends in a refusal,
+# never in this process.
+@pytest.mark.parametrize("text", ["[" * 50_000, "{a: " * 50_000, "- " * 50_000 + "x"])
+def test_a_document_without_end_is_refused(text):
+    with pytest.raises((yaml.YAMLError, RecursionError)):
+        manifest._RULES.yaml(text)

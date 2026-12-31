@@ -46,6 +46,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
 from harness.ui.words import Said
 
@@ -328,21 +329,9 @@ _KIND_WORDS = {"skills": ("skill", "skills"), "memory": ("memory file", "memory 
                "other": ("other thing", "other things")}
 
 
+# Returns: (how long the files below ``path`` are together, when the newest was changed, 0 for none).
 def _tree_size(path: Path) -> tuple[int, float]:
-    import os
-
-    total, newest = 0, 0.0
-    for root, _dirs, files in os.walk(path, followlinks=False):
-        for f in files:
-            p = Path(root) / f
-            try:
-                if not p.is_symlink():
-                    st = p.stat()
-                    total += st.st_size
-                    newest = max(newest, st.st_mtime)
-            except OSError:
-                continue
-    return total, newest
+    return native.part("sizes").files(path)
 
 
 # Returns: The readable name of a skill file's text ``text`` in folder ``slug``: its first
