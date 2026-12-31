@@ -3,24 +3,29 @@
 #   a day across every request Haskap sends on an API key, whichever run or conversation sends
 #   it. A plan (a subscription) is never capped here: Haskap does not count or stop a plan's
 #   use. Nothing is capped until the owner sets a cap.
-# Used by: harness.runtime.proxy (_admit asks refusal() before a paid request is sent;
-#   _reconcile adds its cost with add()), harness.ui.server (GET/POST /api/key-spend-cap),
-#   tests/spending/test_key_spend_cap.py.
+# Used by: harness.runtime.proxy and its Rust (src/runtime/proxy_ask.rs), which hold() a paid request
+#   before it is sent and settle() it once it is answered, harness.providers.search.key_search (the same
+#   for a paid search), harness.ui.server (GET/POST /api/key-spend-cap), tests/spending/test_key_spend_cap.py.
 #
 # The cap is kept in <config dir>/key-spend-cap.json: {"version": 1, "usd_per_day": <number or
 # null>, "saved_at"}. The day's spending is kept in <data dir>/spend/<YYYY-MM-DD>.json (the
 # local calendar day): {"day", "usd", "requests"}, each request's cost added once its answer is
-# priced (its reservation when the answer reported no usage). A request is refused before it
-# is sent when what was spent today plus the most it can cost would pass the cap, so the cap
-# is never passed by a request Haskap admitted alone; requests admitted at the same moment in
-# different runs are each checked against what was spent, so together they can go past it by
-# at most their own bounds. A paid web search (harness.providers.search.key_search) is different:
-# it holds an estimate of its cost (hold), counted in the day's spending at once, so searches at
-# once are checked against each other; it is charged what its answer reports in place of that
-# (settle), and the one that reports more than its estimate can end slightly past the cap, after
-# which the next is not sent. A cap file that cannot be read caps at $0 (nothing is sent on a key
-# until it is saved again); a day's record that cannot be read refuses while a cap is set, and
-# is never written over (what an answer then costs is not added to it).
+# priced (its reservation when the answer reported no usage).
+#
+# A request is refused before it is sent when what was spent today plus the most it can cost
+# would pass the cap. While a cap is set each request on its way is held at that most
+# (<data dir>/spend/in-flight.json: {<hold>: {"usd", "pid", "start", "boot"}}, whose it is by its
+# process), and the check and the hold are made together under one lock, across every process: so
+# requests at once cannot pass the cap together. Held is not spent: what Settings shows is without it,
+# and a request that finds room for itself but for what others are held at waits until they cost what
+# they cost. What a process that has ended still held is let go of. A paid web search is held at an
+# estimate of its cost, so the one that reports more than that can end slightly past the cap, after
+# which the next is not sent.
+#
+# A cap file that cannot be read caps at $0 (nothing is sent on a key until it is saved again); a
+# day's record that cannot be read, or the requests on their way, refuses while a cap is set. A day's
+# record is never written over then (what an answer then costs is not added to it); the requests on
+# their way are, when the cap is saved again. Without a cap nothing is held, and a request writes once.
 # Reading or saving sends nothing to any provider.
 
 from __future__ import annotations
@@ -28,7 +33,11 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import os
+import secrets
+import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -38,8 +47,15 @@ from harness.ui.words import tr
 NAME = "key-spend-cap.json"
 LOCK = "key-spend-cap.lock"
 DAY_LOCK = "key-spend-day.lock"
+IN_FLIGHT = "in-flight.json"
 MAX_USD = 100000.0
 LABEL = "Spending cap for pay-per-use keys"
+# How long a request waits for room before it looks again (another process tells nobody when it settles).
+WAIT_S = 0.25
+
+# The holds this process has in flight, and what those that wait for room are told by when one ends.
+_ours: set[str] = set()
+_settled = threading.Condition()
 
 
 def _path() -> Path:
@@ -94,6 +110,11 @@ def save(usd) -> dict:
     with private_json.locked(LOCK):
         private_json.write_json(_path(), {"version": 1, "usd_per_day": value,
                                           "saved_at": time.time()})
+    with private_json.locked(DAY_LOCK):
+        try:
+            _in_flight()
+        except ValueError:
+            (_day_dir() / IN_FLIGHT).unlink(missing_ok=True)
     return {"ok": True, "cap": view()}
 
 
@@ -129,44 +150,119 @@ def add(usd: float | None) -> None:
         _count(_today(), usd, 1)
 
 
-# Holds ``usd`` (a paid search's estimate) of the day's cap: counted in today's spending until it is
-# settled, the check and the count made together, across every process.
-# Returns: ((day, usd), "") or (None, why it may not be sent: as refusal).
-def hold(usd: float | None) -> tuple[tuple[str, float] | None, str]:
+# Returns: What requests on their way are held at: {hold: {"usd", "pid", "start", "boot"}}, without
+#   those of a process that has ended; DAY_LOCK is held.
+# Errors: OSError or ValueError when they cannot be read.
+def _in_flight() -> dict[str, dict]:
+    from harness.runtime import run_control
+
+    try:
+        doc = json.loads((_day_dir() / IN_FLIGHT).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    held, lives = {}, {}
+    try:
+        for key, h in doc.items():
+            whose = run_control.Identity(int(h["pid"]), str(h["start"]), str(h["boot"]))
+            if not 0 <= h["usd"] < math.inf:
+                raise ValueError
+            if whose not in lives:
+                lives[whose] = whose.pid == os.getpid() or run_control.alive(whose)
+            if lives[whose] and (whose.pid != os.getpid() or key in _ours):
+                held[key] = h
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ValueError(f"the record {IN_FLIGHT} cannot be read") from None
+    return held
+
+
+# Holds ``usd``, the most a request can cost, under the day's cap until it is settled: the check
+# and the hold are made together, across every process. Where only what other requests are held at is in
+# the way it waits for them, as long as ``stop`` returns "" (else why it is not to be sent any more).
+# Inputs: ``estimate`` as refusal's: such a cost must be a number of dollars, cap or no cap.
+# Returns: (the hold, "" when nothing needs one: no cap, or it costs nothing), "") or (None, why it may
+#   not be sent: as refusal, or stop's).
+def hold(usd: float | None, estimate: bool = True,
+         stop: Callable[[], str] = lambda: "") -> tuple[str | None, str]:
     try:
         amount = None if usd is None else float(usd)
     except (TypeError, ValueError):
         amount = None
-    if amount is None or not math.isfinite(amount) or amount < 0:
-        # No estimate, or one that is not a number of dollars: counted as held it
-        # would poison the day's record (a NaN total reads back as $0 spent), so it
-        # is refused whether or not a cap stands.
-        return None, refusal(amount, estimate=True) or \
-            "this search's cost cannot be estimated; not sent"
-    usd = amount
-    with private_json.locked(DAY_LOCK):
-        why = refusal(usd, estimate=True)
+    if amount is not None and not math.isfinite(amount):
+        amount = None
+    if amount is None or amount < 0:
+        why = refusal(amount, estimate)
+        if estimate and not why:
+            why = "this search's cost cannot be estimated; not sent"
+        return (None, why) if why else ("", "")
+    why = refusal(amount, estimate)
+    if why:
+        return None, why
+    if amount == 0 or current()["usd_per_day"] is None:
+        return "", ""
+    while True:
+        try:
+            with private_json.locked(DAY_LOCK):
+                why, limit = refusal(amount, estimate), current()["usd_per_day"]
+                if why:
+                    return None, why
+                if limit is None:
+                    return "", ""
+                held = _in_flight()
+                if spent() + sum(h["usd"] for h in held.values()) + amount <= limit + 1e-9:
+                    return _hold(held, amount), ""
+        except (OSError, ValueError):
+            return None, UNREADABLE
+        with _settled:
+            _settled.wait(WAIT_S)
+        why = stop()
         if why:
             return None, why
-        day = _today()
-        _count(day, float(usd), 1)
-    return (day, float(usd)), ""
 
 
-# Puts what a held search cost (``usd``) in place of what it held. Never raises.
-def settle(held: tuple[str, float] | None, usd: float | None) -> None:
+# Adds a hold of ``amount`` to ``held``, those in flight; DAY_LOCK is held. Returns: It.
+def _hold(held: dict[str, dict], amount: float) -> str:
+    from harness.runtime import run_control
+
+    key, me = secrets.token_hex(8), run_control.identify(os.getpid())
+    if me is None:
+        raise ValueError("this process cannot be told from another")
+    held[key] = {"usd": amount, "pid": me.pid, "start": me.start, "boot": me.boot}
+    private_json.write_json(_day_dir() / IN_FLIGHT, held)
+    _ours.add(key)
+    return key
+
+
+# Ends a hold: adds what its request cost (``usd``; nothing when it was not sent) to today's
+# spending in place of it. A cost that is no number of dollars counts as it was held. "" and None hold
+# nothing: the cost is added alone. A hold that was settled is left as it is. Never raises.
+def settle(held: str | None, usd: float | None) -> None:
     if not held:
+        add(usd)
         return
     try:
-        amount, was_held = float(usd or 0.0), float(held[1])
+        cost = float(usd or 0.0)
     except (TypeError, ValueError):
-        return
-    if not (math.isfinite(amount) and math.isfinite(was_held)):
-        # Not a number of dollars: the held estimate stays counted rather than the
-        # day's record being rewritten from a NaN (which reads back as $0 spent).
-        return
+        cost = math.nan
     with contextlib.suppress(Exception), private_json.locked(DAY_LOCK):
-        _count(held[0], amount - was_held, 0)
+        if held not in _ours:
+            return
+        try:
+            holds = _in_flight()
+        except (OSError, ValueError):
+            holds = {}
+        _ours.discard(held)
+        was = holds.pop(held, None)
+        if not math.isfinite(cost):
+            cost = was["usd"] if was else 0.0
+        # (Counted before it is let go of: in between it counts twice, never not at all.)
+        with contextlib.suppress(OSError, ValueError):
+            if cost > 0:
+                _count(_today(), cost, 1)
+        if was:
+            private_json.write_json(_day_dir() / IN_FLIGHT, holds)
+    _ours.discard(held)
+    with _settled:
+        _settled.notify_all()
 
 
 # Adds ``usd`` and ``n`` requests to the record of ``day``; DAY_LOCK is held.
@@ -188,6 +284,11 @@ def _count(day: str, usd: float, n: int) -> None:
                                 "requests": had + n})
 
 
+# Why nothing is sent while what the cap is checked against cannot be read.
+UNREADABLE = ("today's spending on keys could not be read, so the spending cap for pay-per-use "
+              "keys cannot be checked; not sent")
+
+
 # Returns: Why a paid request that may cost up to ``worst_usd`` may not be sent now (one
 #   sentence), or "" when it may. ``worst_usd`` None is a cost that cannot be bounded.
 #   ``estimate``: it is what the request is expected to cost (a paid search), not its most.
@@ -201,8 +302,7 @@ def refusal(worst_usd: float | None, estimate: bool = False) -> str:
     try:
         today = spent()
     except (OSError, ValueError):
-        return ("today's spending on keys could not be read, so the spending cap for pay-per-use "
-                "keys cannot be checked; not sent")
+        return UNREADABLE
     try:
         worst = None if worst_usd is None else float(worst_usd)
     except (TypeError, ValueError):

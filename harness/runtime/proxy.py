@@ -503,9 +503,11 @@ def truncated(provider: str, doc) -> bool:
 #                              steps, its spending cap (max_usd dollars and max_requests requests over all of them
 #                              together; None: no such bound, and None for both takes it away);
 #   cap_refusal, cap_admit,    why a new request would pass its step's cap ("" when it would not); admitted, it counts
-#   cap_release, cap_join      (and holds its call's reserved_usd) until it is recorded or released, the check and the
-#                              count in one step, so requests sent at once cannot pass the cap together; a paid
-#                              search's own grant joins the cap of the step that asked, held at its estimate;
+#   cap_release                until it is recorded or released, the check and the count in one step, so requests sent
+#                              at once cannot pass the cap together;
+#   cap_hold, cap_wait         the same for its dollars once the most it can cost is known (Ask::hold_caps): it is held
+#                              at that, and waits while only what others are held at is in its way;
+#   cap_join                   a paid search's own grant joins the cap of the step that asked, held at its estimate;
 #   requests_on                how many requests grants carried (those refused are not counted);
 #   mint                       a token for one LLM client: (token "hx-...", for the client; grant_id "grant-...", its
 #                              public name). adapter is the route every request goes to ("" by its path), auth the
@@ -786,12 +788,19 @@ class _Handler(BaseHTTPRequestHandler):
     def _follow(self, grant: Grant, call: CallRecord, protocol: str, said) -> None:
         _REQUEST.follow(self.state, grant, call, protocol, said)
 
-    # The spending cap for pay-per-use keys (harness.runtime.key_spend_cap) for a request at
-    # ``price`` (None: not known) that may cost up to its input bound at ``rate_in`` and
-    # ``requested`` output tokens at ``rate_out``.
-    # Returns: The refusal, or "" (also when no cap is set).
-    def _day_cap(self, price, size, rate_in: float, rate_out: float, requested: int) -> str:
-        return _REQUEST.day_cap(price, size, (rate_in, rate_out), requested)
+    # Returns: Why a request on ``grant`` that waits for room under a spending cap (its step's, or the
+    #   day's on keys) is not to be sent any more: its run ended, its grant did, or its client left. "" when
+    #   it may go on; not before its entry does, where that is paused.
+    def _given_up(self, grant: Grant) -> str:
+        while True:
+            if self.state.stopping:
+                return "the run ended; not sent"
+            why = self.state.refusal_of(grant)
+            if why:
+                return why
+            if not grant.held:
+                return "its client left before it was sent" if _left(self.connection) else ""
+            time.sleep(HOLD_POLL_S)
 
     # Returns: The hx- token from Authorization: Bearer, x-api-key, x-goog-api-key or a key= query, or None.
     def _presented_token(self) -> str | None:
@@ -936,29 +945,36 @@ class _Handler(BaseHTTPRequestHandler):
             to_client(rt.TEXT, json.dumps({"type": "error", "error": {
                 "type": "haskap_refused", "message": words}}).encode())
 
-        def reserve(out: int) -> tuple[dict | None, str]:
+        # ``waits``: whether it may wait for room under the day's cap (one that runs already cannot).
+        def reserve(out: int, waits: bool = True) -> tuple[dict | None, str]:
             rid = "req-" + secrets.token_hex(6)
             why = request_limit.take_one(rid, note=grant.note)
             if why:
                 return None, why
             worst = meter.worst(out)
-            why = key_spend_cap.refusal(worst)
+            held, why = key_spend_cap.hold(worst, False, lambda: self._given_up(grant) or (
+                "the session ended" if closed.is_set() else "" if waits else
+                "what other requests may still cost leaves no room under the spending cap for "
+                "pay-per-use keys"))
             reserved = worst
             if not why and ledger is not None:
                 _l, reserved, why, _w = ledger.reserve_request(
                     call_id=grant.call_id, request_id=rid, input_usd=worst, output_rate=0.0,
                     requested=1, minimum=1)
             if why:
+                key_spend_cap.settle(held, 0.0)
                 request_limit.untake(rid)
                 if ledger is not None:
                     ledger.refuse(grant.call_id, why)
                 return None, why
+            # (However the session ends; one that was settled stays so.)
+            after.callback(key_spend_cap.settle, held, 0.0)
             self.state.record_sent({
                 "request_id": rid, "call_id": grant.call_id, "grant_id": grant.grant_id,
                 "role": grant.role, "provider": "openai", "model": call.model,
                 "kind": "realtime", "forwarded_output": out,
                 "bound_usd": round(reserved, 6), "refused": ""})
-            return {"rid": rid, "reserved": reserved, "t0": time.monotonic()}, ""
+            return {"rid": rid, "reserved": reserved, "held": held, "t0": time.monotonic()}, ""
 
         def settle(r: dict, usage: dict | None, status: int = 200, why: str = "") -> None:
             spent = meter.done(usage) if usage is not None else None
@@ -977,7 +993,7 @@ class _Handler(BaseHTTPRequestHandler):
                 rec.usage_unknown = True
             if ledger is not None:
                 ledger.request_done(grant.call_id, r["rid"], spent, grant.role, call.model)
-            key_spend_cap.add(spent if spent is not None else r["reserved"])
+            key_spend_cap.settle(r["held"], spent if spent is not None else r["reserved"])
             self.state.record(rec)
 
         def from_client() -> None:
@@ -1036,7 +1052,7 @@ class _Handler(BaseHTTPRequestHandler):
                         if r is None:
                             # Started by the server itself (its turn detection): reserved now,
                             # or cancelled.
-                            r, why = reserve(meter.max_out)
+                            r, why = reserve(meter.max_out, waits=False)
                             if r is None:
                                 to_up(rt.TEXT, json.dumps({"type": "response.cancel",
                                                            "response_id": rid}).encode())
@@ -1066,6 +1082,26 @@ class _Handler(BaseHTTPRequestHandler):
                 left = list(by_id.values()) + pending
             for r in left:
                 settle(r, None, status=499, why="the session ended before the response was done")
+
+
+# Returns: Whether the client on ``conn`` has closed its side (away from Linux, only once nothing of it
+#   is left to read).
+def _left(conn) -> bool:
+    import select
+    import socket
+
+    try:
+        if hasattr(select, "poll"):
+            poll, gone = select.poll(), getattr(select, "POLLRDHUP", 0)
+            poll.register(conn, select.POLLIN | gone)
+            said = poll.poll(0)
+            if said and said[0][1] & (gone | select.POLLHUP | select.POLLERR):
+                return True
+        else:
+            said = select.select([conn], [], [], 0)[0]
+        return bool(said) and not conn.recv(1, socket.MSG_PEEK)
+    except (OSError, ValueError):
+        return True
 
 
 # Ends a request waiting on a provider: shuts its socket down, so the thread reading it
