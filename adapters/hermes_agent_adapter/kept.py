@@ -20,11 +20,11 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import sqlite3
 import time
 from pathlib import Path
 
+from adapters._shared.injail import plain_file
 from harness.runtime import anchored, file_lock
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
@@ -116,10 +116,9 @@ def skill_name(text: str, slug: str) -> str:
     return title[:80]
 
 
-def _read(path: Path, limit: int = MAX_TEXT) -> str:
+def _read(home: Path, path: Path, limit: int = MAX_TEXT) -> str:
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return fh.read(limit)
+        return plain_file.read_bytes(path, home, 4 * limit).decode("utf-8", "replace")[:limit]
     except OSError:
         return ""
 
@@ -135,7 +134,7 @@ def skills(home: Path) -> list[dict]:
         if md.is_symlink() or any(p.startswith(".") for p in rel.parts):
             continue
         folder = md.parent
-        text = _read(md, 64 * 1024)
+        text = _read(home, md, 64 * 1024)
         fm, _body = front_matter(text)
         group = folder.parent.relative_to(root).as_posix() if folder.parent != root else ""
         desc = " ".join(str(fm.get("description") or "").split())
@@ -157,7 +156,7 @@ def memories(home: Path) -> list[dict]:
     for md in sorted(root.rglob("*.md")):
         if md.is_symlink() or not md.is_file():
             continue
-        text = _read(md)
+        text = _read(home, md)
         n = len([x for x in text.split(ENTRY_SEP) if x.strip()]) if text.strip() else 0
         out.append({"kind": "memory", "id": "memory:" + md.relative_to(home).as_posix(),
                     "name": MEMORY_NAMES.get(md.name, _words(md.stem)),
@@ -328,7 +327,7 @@ def _other_text(home: Path, folder: str) -> str:
                                                    if r["sha256"] else "") for r in rows]
     elif folder == "python-extras":
         try:
-            rows = json.loads((home / folder / "installed.json").read_text(encoding="utf-8"))
+            rows = json.loads(plain_file.read_text(home / folder / "installed.json", within=home))
         except (OSError, ValueError):
             rows = []
         head = "# Python extras"
@@ -345,12 +344,12 @@ def _other_text(home: Path, folder: str) -> str:
 def text(home: Path, item: str) -> str:
     kind, _, ref = str(item or "").partition(":")
     if kind == "skill":
-        return _read(_inside(home, ref + "/SKILL.md"))
+        return _read(home, _inside(home, ref + "/SKILL.md"))
     if kind == "memory":
         f = _inside(home, ref)
         if f.suffix.lower() != ".md" or f.relative_to(home).parts[0] != "memories":
             raise ValueError("no such memory file")
-        return _read(f).replace(ENTRY_SEP, "\n\n---\n\n")
+        return _read(home, f).replace(ENTRY_SEP, "\n\n---\n\n")
     if kind == "session":
         return _session_text(home, ref)
     if kind == "job":
@@ -384,6 +383,16 @@ def _jobs_lock(home: Path):
             file_lock.flock(fh.fileno(), file_lock.LOCK_UN)
 
 
+# Deletes what is at ``rel`` in ``home``, a folder with all it holds. Its runs write there, and some of its names are
+#   ones they chose (a job's id): nothing is deleted through a link, nor by a name that is a way out of ``home``.
+# Errors: ValueError when it cannot be deleted.
+def _delete(home: Path, rel: str) -> None:
+    try:
+        anchored.remove(home, rel)
+    except OSError as exc:
+        raise ValueError("it could not be deleted: it is not a file or folder that Hermes Agent keeps") from exc
+
+
 def _forget_job(home: Path, jid: str) -> None:
     with _jobs_lock(home):
         data, rows = _jobs_doc(home)
@@ -392,9 +401,9 @@ def _forget_job(home: Path, jid: str) -> None:
         kept = [j for j in rows if str(j.get("id") or "") != jid]
         doc = {**data, "jobs": kept} if isinstance(data, dict) else kept
         anchored.put_bytes(home, "cron/jobs.json", json.dumps(doc, indent=2).encode())
-    out = home / "cron" / "output" / jid
-    if out.is_dir() and not out.is_symlink():
-        shutil.rmtree(out, ignore_errors=True)
+    # (An id that is no plain name has no output of its own.)
+    if jid == Path(jid).name != "..":
+        _delete(home, f"cron/output/{jid}")
 
 
 # Turns its job ``jid`` off or on in its jobs file, under its cron's own lock, as its cron's
@@ -423,27 +432,24 @@ def forget(home: Path, item: str) -> None:
         f = _inside(home, ref)
         if f.relative_to(home).parts[0] != "skills" or not (f / "SKILL.md").is_file():
             raise ValueError("no such skill")
-        shutil.rmtree(f)
+        _delete(home, ref)
     elif kind == "memory":
         f = _inside(home, ref)
         if f.suffix.lower() != ".md" or f.relative_to(home).parts[0] != "memories" \
                 or not f.is_file():
             raise ValueError("no such memory file")
-        f.unlink()
+        _delete(home, ref)
     elif kind == "session":
         from adapters.hermes_agent_adapter import sessions as store
 
         if not store.forget(_db(home), ref):
             raise ValueError("no such session")
         for name in (f"{ref}.jsonl", f"{ref}.json"):
-            p = home / "sessions" / name
-            if p.is_file() and not p.is_symlink():
-                p.unlink()
+            if name == Path(name).name:
+                _delete(home, f"sessions/{name}")
     elif kind == "job":
         _forget_job(home, ref)
     elif kind == "other" and ref in ("packages", "python-extras"):
-        p = home / ref
-        if p.is_dir() and not p.is_symlink():
-            shutil.rmtree(p)
+        _delete(home, ref)
     else:
         raise ValueError("no such thing")

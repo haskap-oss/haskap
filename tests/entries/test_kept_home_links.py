@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sqlite3
 import sys
 from pathlib import Path
@@ -234,6 +235,70 @@ def test_hermes_history_and_jobs(kept):
     runner.kept_home(SimpleNamespace(entry=SimpleNamespace(id="hermes-agent")))
     assert not (kept.home / "memories").is_symlink()
     _untouched(kept)
+
+
+# A job's or a session's id is Hermes Agent's own to choose: forgetting one deletes its output in the home and nothing
+# by a name that is a way out of it, and nothing through a folder that is a link. What it forgets otherwise goes as ever.
+def test_hermes_forgets_only_what_is_in_its_home(kept):
+    from adapters.hermes_agent_adapter import kept as hermes
+
+    out = kept.home / "cron" / "output"
+    (out / "good").mkdir(parents=True)
+    up = "../../../person"
+    ids = [up, str(kept.person), ".", "..", "", "good"]
+    (kept.home / "cron" / "jobs.json").write_text(
+        json.dumps({"jobs": [{"id": i, "name": "Daily news"} for i in ids]}), encoding="utf-8")
+    for i in ids[:4]:
+        hermes.forget(kept.home, f"job:{i}")
+        _untouched(kept)
+        assert (out / "good").is_dir()
+    hermes.forget(kept.home, "job:good")
+    assert out.is_dir() and not (out / "good").exists()
+    (kept.person / "notes.json").write_text("theirs", encoding="utf-8")
+    with sqlite3.connect(kept.home / "state.db") as con:
+        con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, parent_session_id TEXT)")
+        con.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT)")
+        con.executemany("INSERT INTO sessions (id) VALUES (?)", [("../../person/notes",), ("mine",)])
+    con.close()
+    (kept.home / "sessions").mkdir()
+    (kept.home / "sessions" / "mine.jsonl").write_text("{}", encoding="utf-8")
+    hermes.forget(kept.home, "session:../../person/notes")
+    hermes.forget(kept.home, "session:mine")
+    assert (kept.person / "notes.json").read_text(encoding="utf-8") == "theirs"
+    assert not list((kept.home / "sessions").iterdir())
+    (kept.person / "notes.json").unlink()
+    (kept.home / "skills" / "own").mkdir(parents=True)
+    (kept.home / "skills" / "own" / "SKILL.md").write_text("# Own", encoding="utf-8")
+    hermes.forget(kept.home, "skill:skills/own")
+    assert not (kept.home / "skills" / "own").exists()
+    (kept.home / "packages").symlink_to(kept.person)
+    hermes.forget(kept.home, "other:packages")
+    assert not (kept.home / "packages").is_symlink()
+    _untouched(kept)
+
+
+# A pipe a run left where a file of its home is read for its Setup page is not waited for.
+def test_a_pipe_in_a_home_never_holds_up_its_setup_page(kept, monkeypatch):
+    from adapters.hermes_agent_adapter import extras, runner
+    from adapters.hermes_agent_adapter import kept as hermes
+    from harness.entries import schedules, setup
+
+    for rel in ("skills/a/SKILL.md", "cron/jobs.json", "packages/facts.json", "python-extras/installed.json"):
+        (kept.home / rel).parent.mkdir(parents=True)
+        os.mkfifo(kept.home / rel)
+    signal.alarm(20)
+    try:
+        assert hermes.items(kept.home) is not None and runner.packages(kept.home) == []
+        assert extras._read(kept.home / "python-extras" / "installed.json") == []
+        assert hermes.text(kept.home, "other:python-extras").endswith("Nothing listed.")
+        monkeypatch.setattr(setup, "_adapter_module", lambda _e: SimpleNamespace(
+            home_listing=lambda _h: {"skills": ["skills/a/SKILL.md", "../person/own.txt"]}))
+        entry = SimpleNamespace(id="hermes-agent")
+        assert schedules._jobs(entry, kept.home) == []
+        rows = setup._plain_items(entry, kept.home)
+        assert [r["name"] for r in rows] == ["A", "Person"]
+    finally:
+        signal.alarm(0)
 
 
 # Codex Security's state folder, which its jail could replace: made private, and its lock made,
