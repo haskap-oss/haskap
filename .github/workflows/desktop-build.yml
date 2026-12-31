@@ -47,7 +47,40 @@ concurrency:
   group: desktop-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # The Windows package carries Haskap's native library for Linux too, x64 and ARM64: its Linux VM and
+  # a saved Linux machine load it from their copy of Haskap (desktop/electron/build.cjs
+  # stageLinuxLibraries).
+  linux-library:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: cargo build --release --locked
+        working-directory: harness/platform/shared/native
+      # (It loads on Debian 12 and Ubuntu 22.04 or later.)
+      - name: Check that it asks for no newer C library than glibc 2.35
+        working-directory: harness/platform/shared/native/target/release
+        run: |
+          newest=$(objdump -T libhaskap_native.so | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -V | tail -1)
+          echo "newest: $newest"
+          test "$(printf '%s\n2.35\n' "$newest" | sort -V | tail -1)" = 2.35
+      # (A check that keeps nothing makes the Windows package without it.)
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !inputs.check_only }}
+        with:
+          retention-days: 1
+          name: haskap-library-linux-${{ matrix.arch }}
+          path: harness/platform/shared/native/target/release/libhaskap_native.so
+          if-no-files-found: error
   desktop:
+    needs: linux-library
     # (A package build takes about 20 minutes; one that hangs ends here, not at six hours.)
     timeout-minutes: 60
     strategy:
@@ -98,10 +131,21 @@ jobs:
         run: python -m unittest discover -s tests/platform/linux -p "test_linux*removal*.py" -v
       - name: Test staged source line endings
         run: python -m unittest discover -s tests/system -p test_desktop_source_newlines.py -v
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: matrix.target == 'windows' && !inputs.check_only
+        with:
+          name: haskap-library-linux-x64
+          path: ${{ runner.temp }}/linux-libraries/linux-x64
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        if: matrix.target == 'windows' && !inputs.check_only
+        with:
+          name: haskap-library-linux-arm64
+          path: ${{ runner.temp }}/linux-libraries/linux-arm64
       - run: npm run dist:${{ matrix.target }} -- ${{ matrix.arch }}
         if: matrix.target != 'macos'
         working-directory: desktop/electron
         env:
+          HASKAP_LINUX_LIBRARIES: ${{ matrix.target == 'windows' && !inputs.check_only && format('{0}/linux-libraries', runner.temp) || '' }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       # The command a person runs on a Mac, without the .venv made above, as in a clean checkout.
       - name: Build the Mac app with make dmg

@@ -7,7 +7,7 @@
 //   harness/platform/linux/command-check is Linux's alone.
 // Used by: node --test (desktop/electron).
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {cargoProject,nativeProjects,buildNative}=require('../build.cjs');
+const {cargoProject,nativeProjects,buildNative,stageLinuxLibraries}=require('../build.cjs');
 
 test('a Cargo.toml gives its binaries and systems',()=>{
   const p=cargoProject('[package]\nname = "x-tool"\n\n[package.metadata.haskap]\nplatforms = ["linux", "macos"] # comment\n\n[[bin]]\nname = "x-one"\npath = "a.rs"\n[[bin]]\nname = "x-two"\n[dependencies]\nlibc = "0.2"\n','folder');
@@ -40,6 +40,20 @@ test('the library Haskap loads is staged under the name its system gives it',()=
       const staged=path.join(root,'staged-'+system);
       assert.deepEqual(buildNative(staged,root,system,()=>({status:0})),[path.join(staged,'harness','platform','bin',file)]);
     }
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('the Windows package carries the library built for Linux on both architectures, or none',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-linux-libraries-'));
+  try{
+    const from=path.join(root,'from'),staged=path.join(root,'staged'),file='libhaskap_native.so';
+    fs.mkdirSync(path.join(from,'linux-x64'),{recursive:true});fs.writeFileSync(path.join(from,'linux-x64',file),'x64');
+    assert.deepEqual(stageLinuxLibraries(staged,''),[]);
+    assert.throws(()=>stageLinuxLibraries(staged,from),/no linux-arm64\/libhaskap_native\.so/);
+    fs.mkdirSync(path.join(from,'linux-arm64'));fs.writeFileSync(path.join(from,'linux-arm64',file),'arm64');
+    const bin=path.join(staged,'harness','platform','bin');
+    assert.deepEqual(stageLinuxLibraries(staged,from),[path.join(bin,'linux-x64',file),path.join(bin,'linux-arm64',file)]);
+    assert.equal(fs.readFileSync(path.join(bin,'linux-arm64',file),'utf8'),'arm64');
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 

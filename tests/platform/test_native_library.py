@@ -31,7 +31,7 @@ from harness.platform import native, native_build
 def places(tmp_path, monkeypatch):
     monkeypatch.setattr(native, "PLATFORM", tmp_path)
     monkeypatch.setattr(native, "PROJECT", tmp_path / "shared" / "native")
-    staged, built = native.candidates()
+    staged, *_, built = native.candidates()
     staged.parent.mkdir()
     built.parent.mkdir(parents=True)
     return staged, built
@@ -43,6 +43,28 @@ def test_a_staged_library_comes_before_a_checkouts(places):
     assert native.library() == built
     staged.touch()
     assert native.library() == staged
+
+
+# The Windows package carries Linux's library, for the Linux guests that get their copy of Haskap from it.
+def test_a_linux_guest_loads_the_library_its_copy_of_haskap_carries(places, monkeypatch):
+    staged, built = places
+    monkeypatch.setattr(native.sys, "platform", "linux")
+    monkeypatch.setattr(native, "FILE", native.file_of(native.NAME))
+    built.touch()
+    for machine, tag in native.CARRIED.items():
+        assert not native.carried_for_linux()
+        carried = staged.parent / tag / "libhaskap_native.so"
+        carried.parent.mkdir()
+        carried.touch()
+        monkeypatch.setattr(native.platform, "machine", lambda m=machine: m)
+        assert native.library() == carried
+    assert native.carried_for_linux()
+    # Only Linux looks there, and a computer it is not carried for builds its own.
+    monkeypatch.setattr(native.platform, "machine", lambda: "riscv64")
+    assert native.library() == built.with_name("libhaskap_native.so")
+    monkeypatch.setattr(native.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(native.sys, "platform", "win32")
+    assert native.staged() == [staged.with_name("libhaskap_native.so")]
 
 
 def test_without_the_library_haskap_says_how_to_build_it(places):
@@ -153,15 +175,15 @@ def test_a_rust_that_is_not_the_pinned_one_is_not_used(publisher):
 
 
 # Runs the build with a cargo that ends with ``codes`` by project folder. Returns: The folders it built in.
-def _build(monkeypatch, codes: dict) -> list[str]:
+def _build(monkeypatch, codes: dict, **kw) -> list[str]:
     ran = []
 
-    def run(argv, cwd, **kw):
+    def run(argv, cwd, **_kw):
         ran.append(cwd.name)
         return types.SimpleNamespace(returncode=codes.get(cwd.name, 0), stderr="error: it is broken")
 
     monkeypatch.setattr(native_build.subprocess, "run", run)
-    native_build.build()
+    native_build.build(**kw)
     return ran
 
 
@@ -171,6 +193,20 @@ def test_a_program_that_does_not_build_is_passed_over_and_the_library_is_not(pub
     assert "shared/native: built" in said and "shared/sandbox-helpers: did not build; its Python equivalent is used" in said
     with pytest.raises(native_build.BuildError, match=r"(?s)it is broken.*cannot start without it"):
         _build(monkeypatch, {"native": 101})
+
+
+def test_a_guest_builds_only_what_haskap_cannot_start_without(publisher, monkeypatch):
+    assert _build(monkeypatch, {}, only_needed=True) == ["native"]
+    monkeypatch.setattr(native_build, "packages", lambda: ["gcc", "libc6-dev"])
+    with pytest.raises(native_build.BuildError, match=r"lacks a C compiler \(gcc libc6-dev\)"):
+        _build(monkeypatch, {"native": 101}, only_needed=True)
+
+
+def test_a_library_that_was_brought_is_not_built(monkeypatch, tmp_path):
+    for project in native_build.projects():
+        (tmp_path / project.file).touch()
+    monkeypatch.setattr(native, "staged", lambda: [tmp_path / native.FILE])
+    assert native_build._wanted() == []
 
 
 def test_only_a_computer_without_a_compiler_is_asked_for_packages(publisher, monkeypatch):

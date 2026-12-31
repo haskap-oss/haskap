@@ -87,6 +87,11 @@ FIRST_BOOT_WAIT = 1200.0
 BOOT_WAIT = 120.0
 SETUP_TIMEOUT = 3600.0
 MB = 1024 * 1024
+# The folders of a checkout that are not Haskap's source, which a guest's copy goes without:
+# what the person's work with it leaves there (what cargo made for this computer, "target", too:
+# a guest cannot load it).
+NOT_SOURCE = frozenset({".git", ".venv", "node_modules", "__pycache__", "haskap-data",
+                        ".pytest_cache", ".ruff_cache", "dist", "target"})
 # The Mac's own OpenSSH client.
 SSH = "/usr/bin/ssh"
 
@@ -975,8 +980,7 @@ def _private_parts(root: Path) -> set[str]:
 def _source_archive(root: Path):
     import tempfile
 
-    skip = {".git", ".venv", "node_modules", "__pycache__", "haskap-data", ".pytest_cache",
-            ".ruff_cache", "dist", ".DS_Store"}
+    skip = NOT_SOURCE | {".DS_Store"}
     private = _private_parts(root)
 
     def keep(info: tarfile.TarInfo):
@@ -999,10 +1003,8 @@ def _source_archive(root: Path):
 #   the guest's copy is sent again after an update.
 def source_stamp(root: Path) -> str:
     h = hashlib.sha256()
-    skip = {".git", ".venv", "node_modules", "__pycache__", "haskap-data", ".pytest_cache",
-            ".ruff_cache", "dist"}
     for d, dirs, names in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in skip)
+        dirs[:] = sorted(x for x in dirs if x not in NOT_SOURCE)
         for n in sorted(names):
             with contextlib.suppress(OSError):
                 st = os.lstat(os.path.join(d, n))

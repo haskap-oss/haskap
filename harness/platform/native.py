@@ -6,6 +6,9 @@
 #   Where the library is looked for, first found wins:
 #   * harness/platform/bin/: where a desktop build stages it (desktop/electron/build.cjs), and where
 #     the Docker backend image's build stage puts its own (desktop/windows/backend/Dockerfile);
+#   * harness/platform/bin/linux-x64/ or linux-arm64/, on Linux: the one the Windows package carries
+#     for its Linux VM and for a saved Linux machine, which get their copy of Haskap from that PC
+#     (harness/machines/windows_vm.py, machine_guest.py);
 #   * harness/platform/shared/native/target/release/: a checkout's, built by setup.sh or
 #     `cargo build --release` there. One older than its own source is refused, because it would
 #     answer by yesterday's rules.
@@ -15,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import platform
 import re
 import sys
 from importlib.machinery import ExtensionFileLoader
@@ -23,6 +27,8 @@ from pathlib import Path
 NAME = "haskap_native"
 PLATFORM = Path(__file__).resolve().parent
 PROJECT = PLATFORM / "shared" / "native"
+# The folder of the library carried for each Linux machine, by the machine's own name.
+CARRIED = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
 BUILD = "cargo build --release --locked --manifest-path harness/platform/shared/native/Cargo.toml"
 
 
@@ -34,9 +40,15 @@ def file_of(name: str) -> str:
 FILE = file_of(NAME)
 
 
+# Returns: Where a library that was built elsewhere may be, in the order looked at (see the header).
+def staged() -> list[Path]:
+    carried = CARRIED.get(platform.machine()) if sys.platform == "linux" else None
+    return [PLATFORM / "bin" / FILE, *([PLATFORM / "bin" / carried / FILE] if carried else [])]
+
+
 # Returns: Where the library may be, in the order looked at (see the header).
 def candidates() -> list[Path]:
-    return [PLATFORM / "bin" / FILE, PROJECT / "target" / "release" / FILE]
+    return [*staged(), PROJECT / "target" / "release" / FILE]
 
 
 # Returns: Whether a checkout's library at ``path`` was built before its source last changed (the
@@ -52,12 +64,19 @@ def _is_old(path: Path) -> bool:
     return any(not s.is_file() or s.stat().st_mtime > built for s in sources)
 
 
+# Returns: Whether this copy of Haskap carries the library for Linux too (the Windows package does:
+#   desktop/electron/build.cjs), so that a Linux guest given the copy has nothing to build.
+def carried_for_linux() -> bool:
+    return all((PLATFORM / "bin" / tag / f"lib{NAME}.so").is_file() for tag in CARRIED.values())
+
+
 # Returns: The library's file.
 # Errors: ImportError, saying how to build it, when it is not here or older than its source.
 def library() -> Path:
-    staged, built = candidates()
-    if staged.is_file():
-        return staged
+    *elsewhere, built = candidates()
+    for path in elsewhere:
+        if path.is_file():
+            return path
     if not built.is_file():
         raise ImportError(f"Haskap's native library is not built. Run ./setup.sh, or, in {PLATFORM.parents[1]}: {BUILD}")
     if _is_old(built):

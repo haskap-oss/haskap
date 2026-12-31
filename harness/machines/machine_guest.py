@@ -16,6 +16,9 @@
 #     checked against its pinned sha256, sent checked by digest and unpacked there; with it
 #     Python GUEST_ENTRY_PYTHON (uv checks what it downloads) and haskap-env, Haskap's small
 #     environment there (windows_vm.GUEST_WHEELS, each pinned by hash in requirements.lock);
+#     Haskap's native library comes in its copy (the Windows package carries Linux's), or, from
+#     a checkout, is built there with the pinned Rust and the machine's C compiler
+#     (windows_vm.guest_library);
 #   * haskap-data: Haskap's data there (HASKAP_HOME: the entries installed there, the pinned
 #     uv where Haskap looks for it); it holds no key or sign-in of the person's;
 #   * hx: this PC's paths, each at its guest form (C:\Users\x at hx/c/Users/x), where the
@@ -201,7 +204,9 @@ class MachineGuest:
                  f"{{ [ -x {qv}/bin/python ] || {q} venv --quiet --python {py} {qv}; }} && "
                  f"cat > {qv}/wheels.txt && {q} pip install --quiet --python {qv}/bin/python "
                  f"--no-deps --require-hashes --only-binary :all: -r {qv}/wheels.txt 2>&1 "
-                 "| tail -n 20 && " + self.guest_env() + f"{shlex.quote(self.guest_python())} "
+                 "| tail -n 20 && "
+                 + windows_vm.guest_library(self.guest_env(), self.guest_python()) + " && "
+                 + self.guest_env() + f"{shlex.quote(self.guest_python())} "
                  "-c 'import harness.machines.vm_guest, harness.entries.broker'",
                  SETUP_TIMEOUT, "Haskap's Linux side did not finish there",
                  stdin=reqs.encode("utf-8"))

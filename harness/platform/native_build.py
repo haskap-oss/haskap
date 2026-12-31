@@ -4,6 +4,7 @@
 #   harness/platform/<system>/ with a Cargo.toml, unless that names other systems
 #   ([package.metadata.haskap] platforms).
 #     python -m harness.platform.native_build            builds them, saying a line for each
+#     python -m harness.platform.native_build needed     builds only what Haskap cannot start without
 #     python -m harness.platform.native_build packages   prints the packages that needs and lacks
 #   A library (crate-type "cdylib": shared/native, the part of Haskap's backend that is Rust) is
 #   needed: Haskap cannot start without it (harness.platform.native). A program (the exec check's
@@ -11,7 +12,8 @@
 #   Rust is this computer's own when recent enough (rust-version in shared/native/Cargo.toml), else,
 #   on Linux, the one config/toolchains.yaml pins (rust, rust_std, rust_cargo): the three parts
 #   downloaded, each checked against its sha256, and unpacked into rust-<version> under the toolchains.
-# Used by: setup.sh, tests/platform/test_native_library.py.
+# Used by: setup.sh; harness.machines.windows_vm and machine_guest ("needed", in the guest);
+#   tests/platform/test_native_library.py.
 
 from __future__ import annotations
 
@@ -152,7 +154,7 @@ def _stripped(tar):
 
 # Returns: The projects still to build (one staged beside the source is not).
 def _wanted() -> list[Project]:
-    return [p for p in projects() if not (native.PLATFORM / "bin" / p.file).is_file()]
+    return [p for p in projects() if not any((place.parent / p.file).is_file() for place in native.staged())]
 
 
 # Returns: The packages the build needs that this computer lacks: a C compiler, which Rust links with.
@@ -162,10 +164,12 @@ def packages() -> list[str]:
     return [name for part in _pinned() for name in part.get("build_packages") or []]
 
 
-# Builds every project this system needs, saying a line for each.
+# Builds every project this system needs, saying a line for each; with ``only_needed``, only those
+#   Haskap cannot start without.
 # Errors: BuildError when Haskap's library cannot be built.
-def build() -> None:
-    wanted, base = _wanted(), dict(os.environ)
+def build(only_needed: bool = False) -> None:
+    here = [p for p in projects() if p.needed or not only_needed]
+    wanted, base = [p for p in _wanted() if p in here], dict(os.environ)
     cargo = _cargo_here() if wanted else None
     if wanted and cargo is None:
         parts = _pinned()
@@ -176,7 +180,7 @@ def build() -> None:
         cargo = str(home / "bin" / "cargo")
         base |= {"PATH": os.pathsep.join([str(home / "bin"), base.get("PATH", os.defpath)]), "CARGO_HOME": str(home / "crates")}
     env = subprocess_env(base, harness_tools=False)
-    for project in projects():
+    for project in here:
         name = project.folder.relative_to(native.PLATFORM).as_posix()
         if project not in wanted:
             print(f"Native part {name}: staged")
@@ -187,8 +191,9 @@ def build() -> None:
         if done.returncode == 0:
             print(f"Native part {name}: built", flush=True)
         elif project.needed:
-            told = "\n".join(done.stderr.strip().splitlines()[-30:])
-            raise BuildError(f"{told}\nHaskap's native library ({name}) did not build (above), and Haskap cannot start without it.")
+            told, lacking = "\n".join(done.stderr.strip().splitlines()[-30:]), " ".join(packages())
+            raise BuildError(f"{told}\nHaskap's native library ({name}) did not build (above), and Haskap cannot start without it."
+                             + (f" This computer lacks a C compiler ({lacking})." if lacking else ""))
         else:
             print(f"Native part {name}: did not build; its Python equivalent is used", flush=True)
 
@@ -198,7 +203,7 @@ def main(argv: list[str]) -> int:
         print(" ".join(packages()))
         return 0
     try:
-        build()
+        build(only_needed=argv == ["needed"])
     except (BuildError, subprocess.TimeoutExpired) as exc:
         print(exc, file=sys.stderr)
         return 1

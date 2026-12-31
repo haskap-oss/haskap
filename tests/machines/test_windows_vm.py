@@ -630,6 +630,32 @@ def test_setting_the_guest_up_installs_the_pinned_uv_there(monkeypatch, tmp_path
     assert calls == []
 
 
+# The guest's Haskap needs its native library: brought with its copy, or built there, which takes a
+# compiler. A build that fails says why, not only that the import did.
+def test_the_guest_has_haskaps_native_library_before_it_is_ready(monkeypatch, tmp_path):
+    import harness.paths
+
+    snap = "20261201T000000Z"
+    for carried in (True, False):
+        monkeypatch.setattr(windows_vm.native, "carried_for_linux", lambda c=carried: c)
+        assert (" gcc libc6-dev" in windows_vm.first_boot_script(snap)) is not carried
+    (tmp_path / "haskap").mkdir()
+    shutil.copy(ROOT / "requirements.lock", tmp_path / "haskap" / "requirements.lock")
+    monkeypatch.setattr(harness.paths, "harness_root", lambda: tmp_path / "haskap")
+    calls = []
+
+    def call(command, *, stdin=None, input=None, timeout=0):
+        calls.append(command)
+        fails = "native_build needed" in command
+        return SimpleNamespace(returncode=int(fails), stdout="no compiler" if fails else "", stderr="")
+
+    with pytest.raises(MachineError) as said:
+        windows_vm.provision(runner_=call)
+    assert "no compiler" in str(said.value) and calls[-1] == windows_vm.guest_library(
+        windows_vm.guest_env(), windows_vm.guest_python())
+    assert not windows_vm.state().get("ready")
+
+
 # ---------------------------------------------------------------- which entries run there
 
 

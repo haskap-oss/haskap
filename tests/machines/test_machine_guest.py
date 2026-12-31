@@ -161,7 +161,8 @@ def test_haskaps_linux_side_is_set_up_in_the_users_own_folder_without_root(setup
     uv = f"{BASE}/uv/uv-x86_64-unknown-linux-gnu/uv"
     assert f"{uv} python install 3.12" in env and f"{uv} venv" in env
     assert "--require-hashes" in env and "--only-binary :all:" in env and "--no-deps" in env
-    assert "import harness.machines.vm_guest, harness.entries.broker" in env
+    assert env.index("native_build needed") < env.index(
+        "import harness.machines.vm_guest, harness.entries.broker")
     assert any(b"--hash=sha256:" in f for f in t.fed)
     # The pinned uv put where Haskap's Linux side there looks for it, then the record written.
     assert any("uv_home_dir" in c and f"HASKAP_HOME={BASE}/haskap-data" in c for c in t.ran)

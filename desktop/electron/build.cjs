@@ -131,6 +131,22 @@ function buildNative(staged,root=path.resolve(__dirname,'..','..'),platform=proc
   }
   return done;
 }
+// The Windows package also carries the library built for Linux, on x64 and on ARM64: its Linux VM and
+// a saved Linux machine get their copy of Haskap from the PC (harness/machines/windows_vm.py,
+// machine_guest.py), and load it from harness/platform/bin/linux-<arch>/ (harness.platform.native).
+// This computer cannot build it: ``from`` (HASKAP_LINUX_LIBRARIES, which the package workflows set) has
+// a folder for each, linux-x64 and linux-arm64. Without ``from`` the package is made without them, and
+// a guest builds its own at set-up.
+// Returns: the staged libraries' paths. Errors: ``from`` lacks one.
+function stageLinuxLibraries(staged,from=process.env.HASKAP_LINUX_LIBRARIES,root=path.resolve(__dirname,'..','..')){
+  if(!from)return[];
+  const names=nativeProjects(path.join(root,'harness','platform'),'linux').flatMap(p=>p.libs.map(n=>libraryFile(n,'linux')));
+  return ARCHES.flatMap(arch=>names.map(name=>{
+    const source=path.join(from,'linux-'+arch,name),to=path.join(staged,'harness','platform','bin','linux-'+arch,name);
+    if(!fs.existsSync(source))throw Error('HASKAP_LINUX_LIBRARIES has no linux-'+arch+'/'+name+' ('+source+').');
+    fs.mkdirSync(path.dirname(to),{recursive:true});fs.copyFileSync(source,to);return to;
+  }));
+}
 function brandIcons(){const root=path.resolve(__dirname,'..','..');const result=spawnSync(brandPython(root),['-m','harness.desktop_icons','desktop'],{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw Error('Making the desktop icons from harness/ui/assets/haskap-oss.svg failed (above). Run ./setup.sh again, then build again.');}
 function main(){
  if(process.argv[2]==='brand'){brandIcons();return;}
@@ -139,9 +155,9 @@ function main(){
  const py=findPython();const staged=path.join(__dirname,'staged');if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});
  const tag=['stage','pack','macos'].includes(target)?macRuntimeTag():null;
  run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[]),...windowsRuntimeFlags(target,arch)]);
- for(const binPath of buildNative(path.join(staged,'Haskap')))console.log('  native: '+path.relative(staged,binPath));
+ for(const binPath of [...buildNative(path.join(staged,'Haskap')),...(target==='windows'?stageLinuxLibraries(path.join(staged,'Haskap')):[])])console.log('  native: '+path.relative(staged,binPath));
  if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];const config=[];if(target==='windows'){fs.writeFileSync(path.join(__dirname,'windows-builder.json'),JSON.stringify(windowsBuildConfig(),null,1)+'\n');config.push('--config','windows-builder.json');}config.push(...releaseFlags(target));run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...config,...output,'--publish','never']);}
 }
 // A refusal (a foreign OS, a missing .venv for the icons) is said plainly, without a stack.
 if(require.main===module){try{main();}catch(error){console.error(error.message);process.exit(1);}}
-module.exports={brandPython,brandIcons,options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags,cargoProject,nativeProjects,buildNative};
+module.exports={brandPython,brandIcons,options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags,cargoProject,nativeProjects,buildNative,stageLinuxLibraries};
