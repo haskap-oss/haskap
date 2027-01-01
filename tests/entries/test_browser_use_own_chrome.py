@@ -563,6 +563,27 @@ for code in ("document.title = 'Mine'", 'document.body.innerText'):
     assert got.said.count("\nrefused ") == 2, got.said
 
 
+# An address is asked about, and opened, as a browser's address line has it: no letter of another alphabet is taken for
+# the one it looks like.
+def test_an_address_is_shown_as_it_is_opened():
+    for given, shown in (("https://p\u0430ypal.com/a?b=\u00e9#x", "https://xn--pypal-4ve.com/a?b=\u00e9#x"),
+                         ("https://fa\u00df.de:8443/x", "https://xn--fa-hia.de:8443/x"),
+                         ("https://ev%69l\u2024com/", "https://evil.com/"), ("https://pay\u00adpal\u3002com/", "https://paypal.com/"),
+                         ("http://[::1]:8000/\u00e9", "http://[::1]:8000/\u00e9"), ("about:blank", "about:blank")):
+        assert person_chrome.spelled(given) == shown
+    for none in ("https://a%2fb.com/", "https://a\u2100b.com/", "https://" + "\u0430" * 90 + ".com/"):
+        with pytest.raises(ValueError):
+            person_chrome.spelled(none)
+
+
+@needs
+def test_an_address_in_other_letters_is_asked_about_as_it_is_opened(tmp_path, site, chrome):
+    got = _run(tmp_path, opened(site.replace("127", "\uff11\uff12\uff17") + "/") + "print('read', page_info()['title'])", yes)
+    assert "read Home" in got.said, got.said
+    assert f"address: {site}/" in got.asked[1]
+    assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/"]
+
+
 def test_no_cookie_is_in_what_the_network_says():
     told = {"requestId": "1", "response": {"headers": {"Set-Cookie": "a=1", "X": "y"}, "headersText": "Cookie: b",
                                            "requestHeaders": {"cookie": "a=1", "Host": "h"}},
