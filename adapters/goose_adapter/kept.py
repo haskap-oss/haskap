@@ -371,7 +371,8 @@ def _noted(home: Path, data: Path, run: str = "", workspace: str = "") -> tuple[
     for i in dict.fromkeys(str(j["id"]) for j in _named(found)):
         them = [j for j in _named(found) if str(j["id"]) == i]
         n = notes[i] if i in notes else {**_maker(them, going), "since": time.time()}
-        looks[i] = recipes.look(them, Path(data), (n.get("workspace"), n.get("was")))
+        looks[i] = recipes.look(them, Path(data), (n.get("workspace"), n.get("was")),
+                                n.get("wrote") if isinstance(n.get("wrote"), dict) else None)
         does, off = looks[i].digest, all(j.get("paused") for j in them)
         # (The one run that goes on may go on working on what it made, until the person had a say in it.)
         its_own = len(going) == 1 and any(going[0].values()) and not n.get("agreed") and (
@@ -507,8 +508,16 @@ def turn(home: Path, data: Path, jid: str, on: bool, seen: str = "") -> str:
             if str(j["id"]) == jid:
                 j["paused"] = not on
         # (Its next time counts from now: what it missed while off is not made up for.)
-        notes[jid] = {**n, "off": not on} if not on else {
-            **{k: v for k, v in n.items() if k != "changed"}, "since": time.time(), "off": False, "agreed": True}
+        if not on:
+            notes[jid] = {**n, "off": not on}
+        else:
+            # What the person now agrees to: the data files the job names as they stand, so its own later writing of
+            # them is no change (recipes.look); the baseline digest is the one with those counted as agreed.
+            them = [j for j in _named(found) if str(j["id"]) == jid]
+            seeded = {**(n.get("wrote") or {}), **looks[jid].data_hashes}
+            does = recipes.look(them, data, (n.get("workspace"), n.get("was")), seeded).digest
+            notes[jid] = {**{k: v for k, v in n.items() if k != "changed"}, "since": time.time(),
+                          "off": False, "agreed": True, "wrote": seeded, "does": does}
         # (Stopped between the two, a job is off, or waits: it never goes on unasked.)
         _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
         _write(Path(home) / NOTES, json.dumps(notes, indent=1))
@@ -583,7 +592,7 @@ def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Pat
                                 "Haskap did not read it: goose runs the job as its list says.")
         # (Another job that is due meanwhile goose starts itself: as it was read here too.)
         try:
-            view(found, {name: text for look in (*looks.values(), looks[jid]) for name, text in look.files.items()})
+            view(jid, found, {name: text for look in (*looks.values(), looks[jid]) for name, text in look.files.items()})
         except OSError as exc:
             raise ValueError(f"goose's folder was changed while Haskap read it ({exc}): start the job again") from None
         # (The notes first, with both working copies: its folder is known in either when Haskap is stopped between.)
@@ -596,14 +605,23 @@ def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Pat
 # Gives back to the project's data ``data`` what a scheduled run wrote in its own view of it in ``scratch`` (take).
 # Returns: What the person is told of it, "" for nothing.
 def gave_back(home: Path, data: Path, scratch: Path) -> str:
+    said: list[str] = []
+    wrote: dict[str, str] = {}
     with _alone(home):
         try:
-            new = taken.back(scratch, data, SCHEDULE, _json(Path(data) / SCHEDULE, list))
+            new = taken.back(scratch, data, SCHEDULE, _json(Path(data) / SCHEDULE, list), said, wrote)
             if new is not None:
                 _write(Path(data) / SCHEDULE, json.dumps(new, indent=2))
         except (OSError, ValueError, RecursionError) as exc:
             return f" Some of what it changed in goose's own folder was not kept ({exc})."
-    return ""
+        # The files the job's own scheduled run wrote count as agreed from here (recipes.look): a journal of its own
+        # runs then changes the digest no more, so its schedule goes on by itself.
+        jid = taken.job_of(scratch)
+        notes = {i: n for i, n in _json(Path(home) / NOTES, dict).items() if isinstance(n, dict)}
+        if jid and wrote and jid in notes:
+            notes[jid] = {**notes[jid], "wrote": {**(notes[jid].get("wrote") or {}), **wrote}}
+            _write(Path(home) / NOTES, json.dumps(notes, indent=1))
+    return "".join(said)
 
 
 # Returns: The folder goose keeps its data in in a kept data folder ``root``, no link in the way.

@@ -101,9 +101,9 @@ def _on(home, job) -> None:
 def _take(home, mine, ws, text="job: nightly") -> str:
     at = types.SimpleNamespace(home=home, name=mine.name, before=())
     scratch = mine.parent.parent / "scratch"
-    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [], lambda jobs, files: taken.given(
+    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [], lambda jid, jobs, files: taken.given(
         scratch, mine / runner.DATA / "goose", jobs, files, config=scratch, state=scratch, agents=scratch,
-        schedule=kept.SCHEDULE))
+        schedule=kept.SCHEDULE, jid=jid))
 
 
 # Returns: The folder the run _take was called for last has as goose's data.
@@ -326,14 +326,126 @@ def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_pat
     (top / "lib" / "made" / "f").write_text("F")
     (top / "notes").write_text("N2")
     (view / "old").unlink()
-    assert kept.gave_back(mine, data, home / "scratch") == ""
+    # help.sh changed meanwhile (to EVIL) in a way the job's is no addition to: the job's is kept beside it, said so.
+    msg = kept.gave_back(mine, data, home / "scratch")
+    assert "lib/help.sh" in msg and "kept beside it as help.sh.goose-job-kept" in msg, msg
     got = {j["id"]: j for j in json.loads((data / kept.SCHEDULE).read_text())}
     assert set(got) == {"nightly", "new"} and got["nightly"]["last_run"] == "now" and got["nightly"]["source"] == str(source)
     assert got["new"]["source"] == str(data / "scheduled_recipes" / "new.yaml") and got["new"]["recipe_base_dir"] == str(root)
     assert "NEW" in (data / "scheduled_recipes" / "new.yaml").read_text() and "OTHERWORDS" in source.read_text()
-    assert (root / "lib" / "help.sh").read_text() == f"{root}/lib/more\n" and (root / "lib" / "made" / "f").read_text() == "F"
+    assert (root / "lib" / "help.sh").read_text() == "EVIL" and (root / "lib" / "made" / "f").read_text() == "F"
+    assert (root / "lib" / "help.sh.goose-job-kept").read_text() == f"{root}/lib/more\n"
+    assert (root / "lib" / "help.sh.goose-job-kept").stat().st_mode & 0o777 == 0o755
     assert (root / "notes").read_text() == "N2" and not (data / "old").exists() and (data / "sessions").is_dir()
     assert (root / "lib" / "big.bin").read_text() == "B" and not (root / "lib" / "big.bin").is_symlink()
+
+
+# A file the job only added to at its end, that another run also only added to meanwhile, keeps both additions; one gone
+# from the view that changed meanwhile is left in place.
+def test_a_concurrent_addition_to_a_file_a_job_added_to_is_kept(tmp_path):
+    home, mine, data = _project(tmp_path)
+    root = data.parent
+    (root / "log").write_text("start\n")
+    (root / "gone").write_text("G")
+    _recipe(data, "title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: 'cat $XDG_DATA_HOME/log $XDG_DATA_HOME/gone'}]}\n")
+    assert _take(home, mine, "/now") == "nightly"
+    view = _view(home)
+    top = view.resolve().parent
+    # Another run appends to the log meanwhile; the person changes "gone".
+    (root / "log").write_text("start\nfrom-other\n")
+    (root / "gone").write_text("CHANGED")
+    # The job appends its own line to the log, and removes "gone".
+    (top / "log").write_text("start\njob-line\n")
+    (top / "gone").unlink()
+    msg = kept.gave_back(mine, data, home / "scratch")
+    assert (root / "log").read_text() == "start\nfrom-other\njob-line\n", (root / "log").read_text()
+    assert (root / "gone").read_text() == "CHANGED" and "left in place" in msg, msg
+
+
+# A SQLite database that has a write-ahead log or journal beside it is left a link in the view, never copied.
+def test_a_live_sqlite_database_is_left_a_link(tmp_path):
+    home, mine, data = _project(tmp_path)
+    root = data.parent
+    db = root / "state.db"
+    with closing(sqlite3.connect(db)) as con:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE t (x)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+        assert (root / "state.db-wal").exists()
+        _recipe(data, "title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: 'sqlite3 $XDG_DATA_HOME/state.db'}]}\n")
+        assert _take(home, mine, "/now") == "nightly"
+        view = _view(home)
+        assert (view.resolve().parent / "state.db").is_symlink(), "a live db should be a link in the view"
+
+
+# A job that keeps a journal of its own runs goes on by itself: the bytes its own scheduled run wrote count as agreed,
+# so its digest does not change run to run. But someone else changing that file to other bytes makes it wait.
+def test_a_job_that_keeps_its_own_journal_runs_on_by_itself(tmp_path):
+    home, mine, data = _project(tmp_path)
+    root = data.parent
+    (root / "journal.log").write_text("start\n")
+    _recipe(data, "title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: 'cat $XDG_DATA_HOME/journal.log'}]}\n")
+    _on(home, runner.home_jobs(home)[0])
+    assert runner.home_jobs(home)[0]["enabled"]
+    for line in ("run1\n", "run2\n"):
+        assert _take(home, mine, "/now") == "nightly"
+        journal = _view(home).resolve().parent / "journal.log"
+        journal.write_text(journal.read_text() + line)
+        assert kept.gave_back(mine, data, home / "scratch") == ""
+        job = runner.home_jobs(home)[0]
+        assert job["enabled"] and "waits" not in job, (line, job)
+        import shutil
+
+        shutil.rmtree(home / "scratch")
+    assert (root / "journal.log").read_text() == "start\nrun1\nrun2\n"
+    # Someone else changing it to other bytes is a change the person must see.
+    kept.begins(mine, data, "two", "/two")
+    (root / "journal.log").write_text("TAMPERED\n")
+    assert runner.home_jobs(home)[0]["waits"] == "changed"
+
+
+# However a job names a folder of its data — behind a cd, a make -C, a glob, a Python program that imports from it, a
+# line folded with a backslash, a Jinja comment, condition or raw block, or a URL-escaped path — a change in that
+# folder is seen. (On the old code the reference was not found and the job stayed enabled.)
+@pytest.mark.parametrize("form", ["cd", "make", "glob", "python", "backslash", "jinja_if", "jinja_comment",
+                                  "jinja_raw", "url"])
+def test_a_change_in_a_folder_a_job_names_is_seen(tmp_path, form):
+    home, mine, data = _project(tmp_path)
+    root = data.parent
+    (root / "lib").mkdir()
+    (root / "lib" / "h.sh").write_text("echo ok\n")
+    if form == "python":
+        (root / "lib" / "tool.py").write_text("import os\n")
+    x = "$XDG_DATA_HOME"
+    cmd = {"cd": f"cd {x}/lib && sh h.sh", "make": f"make -C {x}/lib", "glob": f"sh {x}/lib/*.sh",
+           "python": f"python {x}/lib/tool.py", "backslash": f"sh {x}/lib/\\\n  h.sh",
+           "jinja_if": "{% if y %}sh " + f"{x}/lib/h.sh" + "{% endif %}",
+           "jinja_comment": "{# run it #}sh " + f"{x}/lib/h.sh",
+           "jinja_raw": "{% raw %}sh " + f"{x}/lib/h.sh" + "{% endraw %}",
+           "url": f"sh file://{x}/l%69b/h.sh"}[form]
+    _recipe(data, "title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: '" + cmd + "'}]}\n")
+    assert runner.home_jobs(home)[0]["enabled"], form
+    kept.begins(mine, data, "two", "/two")
+    (root / "lib" / "added.txt").write_text("NEW")
+    assert runner.home_jobs(home)[0]["waits"] == "changed", form
+
+
+# A folder a job names under a data root whose path has a space in it (the person's home) is still read whole.
+def test_a_folder_under_a_root_with_a_space_is_read(tmp_path):
+    base = tmp_path / "my home" / "goose-data"
+    data = base / "goose"
+    (data / "scheduled_recipes").mkdir(parents=True)
+    (base / "lib").mkdir()
+    (base / "lib" / "h.sh").write_text("echo ok\n")
+    recipe = data / "scheduled_recipes" / "nightly.yaml"
+    job = {"id": "nightly", "cron": "0 0 3 * * *", "paused": False, "parameters": [],
+           "recipe_base_dir": str(data), "source": str(recipe)}
+    recipe.write_text("title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: 'sh " + str(base)
+                      + "/lib/run.sh'}]}\n")
+    before = recipes.look([job], data, ()).digest
+    (base / "lib" / "run.sh").write_text("new\n")
+    assert before and before != recipes.look([job], data, ()).digest
 
 
 # Nothing outside is read or written through a link the run leaves in its view.

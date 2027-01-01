@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shlex
+import stat
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -28,6 +29,21 @@ _WENT = ("last_run", "currently_running", "current_session_id", "process_start_t
 # How many letters are shown of a job; how many files, and of how many bytes together, are read for one; and how long a
 # text is taken apart to be shown (goose schedules no longer recipe).
 SHOWN, FILES, MOST, LONGEST = 20_000, 200, 16 << 20, 1 << 20
+# A folder a job names is read whole into its digest, so any change in it is seen, up to this many files and bytes;
+# a bigger one is said to be one Haskap cannot tell (Look.unknown).
+FOLDER_FILES, FOLDER_BYTES = 256, 4 << 20
+# The extensions of a program that loads what is beside it (its own folder goes into the digest, not the file alone).
+_LOADS = (".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".rb", ".pl", ".lua", ".ps1", ".r")
+# Stands in a digest for a data file the job's own scheduled run wrote, in the place of its bytes, so its own writing
+# is no change (point: a job that keeps a journal of its own runs on by itself).
+_AGREED = "=the job's own="
+# What names a file only goose can fill in, and what spells a glob: a folder Haskap reads whole stands for it.
+_GLOB = re.compile(r"[*?\[\]]")
+# goose's and Haskap's own files in the data folder, left out of a folder's digest: they change on their own (a run's
+# schedules, Haskap's notes, goose's sessions and keys), not by a change the person should see.
+_CONTROL = re.compile(r"(?:^|/)(?:haskap[^/]*|schedule\.json|secrets\.yaml)$|(?:^|/)sessions(?:/|$)")
+# Where a path a job names ends in a text: at a space, a quote, or a shell or list mark.
+_ENDS = re.compile(r"[^\s\"'`:;|&<>\n\r]*")
 # What may stand around a file's name in a recipe, and a letter written by its number.
 _AROUND = re.compile(r"[\s\"'`,;:=()\[\]{}<>|&]+")
 _NUMBERED = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U000([0-9a-fA-F]{5})|/)")
@@ -49,22 +65,35 @@ class Look(NamedTuple):
     shown: Callable[[], dict]
     files: dict[str, str]
     unknown: list[str]
+    # {where it is: a digest of it} for each plain data file the job names that nothing loads as a program or recipe:
+    # what the person agrees to when they turn the job on, so the job's own later writing of it is no change (``agreed``).
+    data_hashes: dict[str, str]
 
 
 # Returns: What the jobs ``them`` (of one name) of data folder ``data`` do. ``places``: the working copies their folder can
 #   be in.
-def look(them: list[dict], data: Path, places) -> Look:
-    does, found = [], [(j, *_files(j, Path(data))) for j in them]
-    for j, files, _read, _unknown in found:
+def look(them: list[dict], data: Path, places, agreed: dict[str, str] | None = None) -> Look:
+    agreed = agreed or {}
+    does, found, data_hashes = [], [(j, *_files(j, Path(data))) for j in them], {}
+    for j, files, _read, _unknown, fold in found:
         base = str(j.get("recipe_base_dir") or "")
-        rel = inside(base, places)
-        does.append([[j.get(k) or [] for k in _DOES], base if rel is None else rel,
-                     [(name, hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()) for name, text in files]])
-    read = all(r for _j, _files, r, _u in found)
+        rel, src = inside(base, places), where(str(j.get("source") or ""), Path(data))
+        hashes = []
+        for name, text in files:
+            h = hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+            # A plain data file the job's own scheduled run wrote (agreed) and nothing loads as a program or recipe does
+            # not change the digest: its bytes count as agreed from the bringing-back, so its schedule runs on by itself.
+            data_file = name != src and not name.endswith((*_RECIPES, *_LOADS))
+            if data_file:
+                data_hashes[name] = h
+            hashes.append((name, _AGREED if data_file and agreed.get(name) == h else h))
+        does.append([[j.get(k) or [] for k in _DOES], base if rel is None else rel, hashes, fold])
+    read = all(r for _j, _files, r, _u, _f in found)
     digest = hashlib.sha256(json.dumps(does, sort_keys=True).encode()).hexdigest() if read else ""
-    return Look(digest, lambda: _shown([(j, files) for j, files, _r, _u in found], read),
-                {name: text for _j, files, _r, _u in found for name, text in files if text},
-                list(dict.fromkeys(u for *_rest, unknown in found for u in unknown))[:_SAID])
+    return Look(digest, lambda: _shown([(j, files) for j, files, _r, _u, _f in found], read),
+                {name: text for _j, files, _r, _u, _f in found for name, text in files if text},
+                list(dict.fromkeys(u for _j, _files, _r, unknown, _f in found for u in unknown))[:_SAID],
+                data_hashes)
 
 
 # Returns: What is shown of the jobs ``found``, each with its files (look).
@@ -90,13 +119,22 @@ def inside(base: str, places) -> str | None:
 # Returns: (the files job ``j`` names in what the project's runs can write, its recipe first: [(name, text)]; whether
 #   each could be read; the paths it names that only goose can fill in). One that is a link, is no plain file or is too
 #   large could not be read.
-def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool, list[str]]:
+def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool, list[str], list[tuple[str, str]]]:
     source, base = str(j.get("source") or ""), str(j.get("recipe_base_dir") or "")
-    there, out, seen, read, left, unknown = _There(data), [], set(), True, MOST, []
+    there, out, seen, read, left, unknown, folders = _There(data), [], set(), True, MOST, [], {}
     given = [p for p in j.get("parameters") or [] if isinstance(p, list) and len(p) == 2] \
         if isinstance(j.get("parameters"), list) else []
     values = {str(k): str(v) for k, v in given}
-    names = [source, *_named(json.dumps(j.get("parameters") or [], ensure_ascii=False), there, {}, base)]
+
+    # The files and folders ``text`` names by a data-folder spelling, added to what is looked at (folder_refs).
+    def also(text: str, *froms: str) -> list[str]:
+        more, these, said = _folder_refs(text, there, values, *froms)
+        folders.update(these)
+        unknown.extend(said)
+        return more
+
+    params = json.dumps(j.get("parameters") or [], ensure_ascii=False)
+    names = [source, *_named(params, there, {}, base), *also(params, base)]
     while names:
         name = names.pop(0)
         rel = there.where(name)
@@ -113,12 +151,19 @@ def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool, list[str]]
                 values = {**_defaults(text), **values}
             # (goose gives a recipe its folder: the job's, and a sub-recipe its own.)
             froms = (base or os.path.dirname(name), os.path.dirname(name))
-            names += _named(text, there, values, *froms)
+            names += [*_named(text, there, values, *froms), *also(text, *froms)]
             if name == source or rel.endswith(_RECIPES):
                 unknown += _unfilled(_filled(text, {**values, "recipe_dir": froms[0]}))
     if there.where(source) is None:
         out.insert(0, (source, ""))
-    return out, read, unknown
+    fold = []
+    for rel in sorted(folders):
+        digest = _folder_digest(there, rel)
+        if digest is None:
+            unknown.append((rel + "/" if rel else "") + "\u2026")
+        else:
+            fold.append((rel, digest))
+    return out, read, unknown, fold
 
 
 # The project's own data folder (``data`` is goose's in it) while one job is looked at: its folders are listed once.
@@ -191,6 +236,149 @@ def _named(text: str, there: _There, values: dict[str, str], *froms: str) -> lis
             out.update(dict.fromkeys(p for w in (word, *([tail.lstrip("/")] if slash and tail.strip("/") else []))
                                      if there.has(p := os.path.join(f, w))))
     return list(out)
+
+
+# Returns: ``text`` with what hides a path put plainly: a letter by its number (\xNN, %NN), a path folded with a
+#   backslash at a line's end joined up, and Jinja's comments, conditionals and raw blocks taken out, so the data
+#   folder it names shows through however it was written.
+def _demark(text: str) -> str:
+    text = _NUMBERED.sub(lambda m: chr(int(next((g for g in m.groups() if g), "2f"), 16)), text)
+    text = re.sub(r"%([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), text)
+    text = re.sub(r"\\\r?\n", "", text)
+    text = re.sub(r"\{#.*?#\}", "", text, flags=re.DOTALL)
+    return re.sub(r"\{%-?\s*(?:raw|endraw|if\b.*?|elif\b.*?|else|endif)\s*-?%\}", "", text, flags=re.DOTALL)
+
+
+# Returns: What is at ``rel`` of the project's own data folder: "dir", "file", "link", "other" or "" for nothing
+#   (the last component as itself, no link followed).
+def _kind(there: _There, rel: str) -> str:
+    p = os.path.join(str(there.data.parent), *rel.split("/")) if rel else str(there.data.parent)
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return ""
+    if stat.S_ISLNK(st.st_mode):
+        return "link"
+    return "dir" if stat.S_ISDIR(st.st_mode) else ("file" if stat.S_ISREG(st.st_mode) else "other")
+
+
+# Returns: The deepest folder of the project's own data that is a prefix of ``rel`` ("" for the data folder itself).
+def _existing_dir(there: _There, rel: str) -> str:
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    while parts:
+        at = "/".join(parts)
+        if _kind(there, at) == "dir":
+            return at
+        parts.pop()
+    return ""
+
+
+# Returns: How the path ``seg`` (what stands after a data-folder mark) names something in the data: ("file", where) for
+#   a plain file (read as one of the job's); ("folder", where) for a folder read whole into the digest (a folder it
+#   names, a glob, a not-yet file, or a program that loads what is beside it); ("unknown", text) for one outside or a
+#   link; None for nothing to note.
+def _classify(there: _There, seg: str) -> tuple[str, str] | None:
+    rel0 = seg.strip().lstrip("/")
+    if not rel0:
+        return None
+    if _GLOB.search(rel0):
+        before = rel0[:_GLOB.search(rel0).start()]
+        folder = before.rsplit("/", 1)[0] if "/" in before else ""
+        return ("folder", folder) if _kind(there, folder) == "dir" else ("unknown", seg.strip())
+    rel = there.where(os.path.join(str(there.data.parent), rel0))
+    if rel is None:
+        return ("unknown", seg.strip())
+    kind = _kind(there, rel)
+    if kind == "dir":
+        return ("folder", rel)
+    if kind == "file":
+        return ("folder", rel.rsplit("/", 1)[0]) if rel.endswith(_LOADS) and "/" in rel \
+            else ("file", os.path.join(str(there.data.parent), *rel.split("/")))
+    if kind in ("link", "other"):
+        return ("unknown", seg.strip())
+    # Nothing is there yet: its folder is read whole, so making the file it names is seen.
+    return ("folder", _existing_dir(there, rel.rsplit("/", 1)[0] if "/" in rel else ""))
+
+
+# Returns: (the files ``text`` names by a data-folder spelling, decoded; the folders it names to read whole; the
+#   references Haskap cannot tell), looked for filled in from the folders ``froms``. The spelling of the data folder is
+#   put by a mark before the text is taken apart, so a name is found however a list, a command or a template wrote it.
+def _folder_refs(text: str, there: _There, values: dict[str, str], *froms: str) -> tuple[list[str], dict, list[str]]:
+    text = re.sub(r"\$\{?XDG_DATA_HOME\}?", lambda _m: str(there.data.parent), _demark(text))
+    roots_re = re.compile("|".join(re.escape(r) for r in sorted(there._roots, key=len, reverse=True)))
+    files, folders, unknown = {}, {}, []
+    for said in dict.fromkeys(_filled(text, {**values, "recipe_dir": f}) for f in dict.fromkeys(froms or ("",))):
+        for m in roots_re.finditer(said):
+            got = _classify(there, _ENDS.match(said, m.end()).group())
+            if got is None:
+                continue
+            kind, val = got
+            if kind == "file":
+                files[val] = None
+            elif kind == "folder":
+                folders[val] = None
+            else:
+                unknown.append(plain(val)[:_LONG])
+    return list(files), folders, unknown
+
+
+# Returns: A digest of every byte of folder ``rel`` of the project's own data, so any change in it is seen; None when
+#   it holds more than the bound (FOLDER_FILES, FOLDER_BYTES) or a link is in the way: then it is said to be one
+#   Haskap cannot tell.
+def _folder_digest(there: _There, rel: str) -> str | None:
+    root, h, count, total = there.data.parent, hashlib.sha256(), [0], [0]
+
+    def walk(r: str) -> bool:
+        try:
+            with anchored.parent_of(root, f"{r}/x" if r else "x") as (held, _):
+                found = {n: anchored.lstat_at(held, n).st_mode for n in anchored.names_at(held)}
+        except (OSError, ValueError):
+            return False
+        for name, mode in sorted(found.items()):
+            at = f"{r}/{name}" if r else name
+            if _CONTROL.search(at):
+                continue
+            if stat.S_ISLNK(mode):
+                h.update(b"l\0" + at.encode("utf-8", "surrogateescape") + b"\0")
+            elif stat.S_ISDIR(mode):
+                h.update(b"d\0" + at.encode("utf-8", "surrogateescape") + b"\0")
+                if not walk(at):
+                    return False
+            elif stat.S_ISREG(mode):
+                count[0] += 1
+                if count[0] > FOLDER_FILES:
+                    return False
+                try:
+                    got = anchored.read_bytes(root, at, FOLDER_BYTES - total[0] + 1) or b""
+                except (OSError, ValueError):
+                    return False
+                total[0] += len(got)
+                if total[0] > FOLDER_BYTES:
+                    return False
+                h.update(b"f\0" + at.encode("utf-8", "surrogateescape") + b"\0" + hashlib.sha256(got).digest())
+            else:
+                h.update(b"o\0" + at.encode("utf-8", "surrogateescape") + b"\0")
+        return True
+
+    return h.hexdigest() if walk(rel) else None
+
+
+# The first bytes of a SQLite database file.
+_SQLITE = b"SQLite format 3\x00"
+
+
+# Returns: Whether file ``rel`` of ``folder`` is a SQLite database with a write-ahead log or a rollback journal
+#   beside it: a copy of it alone could not be opened by the job (the log or journal holds writes not in it), so it is
+#   left a link to where it is.
+def live_db(folder: Path, rel: str) -> bool:
+    try:
+        head = anchored.read_bytes(Path(folder), rel, len(_SQLITE))
+    except (OSError, ValueError):
+        return False
+    if head != _SQLITE:
+        return False
+    here = os.path.join(str(folder), *rel.split("/"))
+    return any(os.path.lexists(here + sfx) for sfx in ("-wal", "-journal"))
 
 
 # Returns: Where in the project's own data folder (``data`` is goose's in it) the file ``name`` is, None for elsewhere.
