@@ -563,6 +563,35 @@ for code in ("document.title = 'Mine'", 'document.body.innerText'):
     assert got.said.count("\nrefused ") == 2, got.said
 
 
+# Back in a tab's history is asked about with its address, and a file the person had open there is not gone back to, in
+# Full auto either.
+@needs
+@pytest.mark.parametrize("mode", ["ask", "full_auto"])
+def test_going_back_names_the_page_and_opens_no_file(tmp_path, site, chrome, mode):
+    (tmp_path / "private.html").write_text("<title>Private</title>the person's letter", encoding="utf-8")
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"]
+               if t["url"] == site + "/mine")
+    mine = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    for url in ((tmp_path / "private.html").as_uri(), site + "/", site + "/mine"):
+        chrome.call("Page.navigate", {"url": url}, mine)
+        time.sleep(1)
+    got = _run(tmp_path, """
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+for e in cdp('Page.getNavigationHistory')['entries']:
+    if e['url'].endswith('/') or e['url'] != 'about:blank' and not e['url'].endswith('/mine'):
+        print('entry', e['url'], e['title'])
+        try:
+            cdp('Page.navigateToHistoryEntry', entryId=e['id'])
+            print('went')
+        except Exception as x:
+            print('refused')
+""", yes, mode=mode)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert got.said == f"entry  \nrefused\nentry {site}/ Home\nwent\n", got.said
+    assert any(f"address: {site}/" in q for q in got.asked) is (mode == "ask"), got.asked
+    assert site + "/" in chrome.tabs()
+
+
 # An address is asked about, and opened, as a browser's address line has it: no letter of another alphabet is taken for
 # the one it looks like.
 def test_an_address_is_shown_as_it_is_opened():

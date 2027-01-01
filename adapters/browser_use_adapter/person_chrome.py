@@ -602,6 +602,12 @@ class Relay:
             self.worlds[sid].discard(context)
         return {}
 
+    # Returns: The address of the page of tab ``target``'s history that ``params`` names, "" for none.
+    def _entry(self, params: dict, target: str) -> str:
+        got = self.told("Page.getNavigationHistory", {}, self.own.get(target, "")).get("result") or {}
+        return next((str(e.get("url") or "") for e in got.get("entries") or []
+                     if e.get("id") == params.get("entryId")), "")
+
     # Returns: Why a command names the guard's own world of page ``target``, or one not known, as a
     #   context or by an object of it (V8's object ids are "<isolate>.<context>.<number>"), at any
     #   depth; "" when it names none. Code run there could answer the guard for the person.
@@ -671,6 +677,8 @@ class Relay:
             if url not in ("", "about:blank") and self.opened >= self.pages:
                 return f"the run's page-visit limit is reached ({self.pages} more when it began)"
             return "looks" if method != "Page.navigate" and url in ("", "about:blank") else "asks"
+        if method == "Page.navigateToHistoryEntry":
+            return browser_relay.navigation_refusal(self._entry(params, target) or "none:", local=self.local) or "asks"
         if method in ("Target.closeTarget", "Page.close"):
             return "looks" if str(params.get("targetId") or target) in self.tabs else "asks"
         if method == "Target.attachToTarget":
@@ -762,6 +770,9 @@ class Relay:
         elif method in CHANGED_SIGN_INS:
             what = tr("change or clear your browser's cookies, which are your sign-ins")
             sites, lines = [""], _named(params)
+        elif method == "Page.navigateToHistoryEntry":
+            to = self._entry(params, target)
+            what, sites, lines = tr("open an address"), ["", site(to)], [(tr("address"), plain(to, SHOWN))]
         elif method == "Page.reload":
             what = tr("load the page again")
         elif method == "Page.handleJavaScriptDialog":
@@ -864,6 +875,10 @@ class Relay:
                 result["targetInfos"] = [t for t in result.get("targetInfos") or [] if shown(t)]
             elif method == "Target.getTargetInfo" and not shown(result.get("targetInfo") or {}):
                 return _error("there is no such page")
+            elif method == "Page.getNavigationHistory":
+                # (A file or a settings page the person had open in that tab is not named.)
+                result["entries"] = [e if shown({"type": "page", "url": e.get("url")}) else {
+                    **e, **{k: "" for k in ("url", "userTypedURL", "title") if k in e}} for e in result.get("entries") or []]
         return got
 
     # Returns: The field of page ``target`` that has its keys, as it is told from another.
