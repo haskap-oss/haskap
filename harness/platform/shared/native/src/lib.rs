@@ -203,6 +203,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::publish::part as publish;
     #[pymodule_export]
+    use crate::host::read_ahead::part as read_ahead;
+    #[pymodule_export]
     use crate::host::refusals::part as refusals;
     #[pymodule_export]
     use crate::host::replan::part as replan;

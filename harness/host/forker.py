@@ -312,6 +312,9 @@ def _no_plugins():
 #   the last run it started has ended, or there was none for IDLE_SECONDS.
 # Returns: The arguments of the run this process now is (in a fork of it), or None (it is done).
 def _serve(sock: socket.socket) -> list[str] | None:
+    from harness.host import read_ahead
+
+    read_ahead.ask()
     with _no_plugins():
         for name in MODULES:
             importlib.import_module(name)
@@ -323,6 +326,7 @@ def _serve(sock: socket.socket) -> list[str] | None:
     _known = (accounts.ACCOUNTS, intercept.SERVICES)
     files = _files()
     code = _stamp(files)
+    read_ahead.keep()
     # (What is loaded is kept out of the garbage collector's rounds, which would write to all of it,
     # and so copy it, in every run; here they are off, as each would part this process from its runs.)
     gc.collect()
