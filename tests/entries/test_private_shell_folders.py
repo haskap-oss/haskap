@@ -10,15 +10,19 @@
 #     an O_PATH directory descriptor; /proc/self/root and /proc/1/root; a new user and mount
 #     namespace then umount; a new mount namespace alone) nor write through to the shared folder
 #     under them: the jail has no capability and bubblewrap locks its binds;
-#   * that every kind of run that is given Claude Code's or Codex' kept configuration folder
-#     (its own change and terminal runs) has those folders bound over it, while a run that is not
-#     given the kept folder (a skill pack's host, a custom entry) gets a configuration of its own
-#     in its scratch, shared with nobody: checked in the launch Haskap builds, not by analogy.
+#   * in the command line the broker builds, which kinds of run are given anything of what Claude
+#     Code or Codex keeps, and that those have the folders bound over it: their own change and
+#     terminal runs alone. Their other entry points, a skill pack on either, each entry point of
+#     every orchestrator that runs them, Haskap's own Claude Code and Codex, and its reader of an
+#     entry's database are given nothing of it, and the broker refuses it to any other entry. Two
+#     attempts at a step, and routes side by side, start each agent as a step of its own does
+#     (harness.host.graph._run_entry): that is not looked at here.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed parts are skipped where the
 #   pinned program or bubblewrap is missing.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +31,7 @@ import pytest
 from adapters.claude_code_adapter import own_runs as cc_own
 from adapters.codex_adapter import own_runs as codex_own
 from harness.entries import broker, install, registry
+from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.subscription import claude_code
 from tests.entries.test_run_entry import _bwrap_works
@@ -158,65 +163,185 @@ def test_codex_cannot_rename_or_write_through_its_private_folders(tmp_path):
     _must_all_fail((tmp_path / "ws" / "result.txt").read_text(), codex_own.EACH_OWN)
 
 
-# ---- The launch Haskap builds for each kind of run, checked for the mounts.
+# ---- The command line Haskap builds for each kind of run, checked for the mounts.
 
-def _ctx(entry_id: str, point: str, tmp: Path, *, pack: str = "", skills=(), caps=None):
+AGENTS = {"claude-code": ("anthropic/claude-sonnet-5", cc_own.EACH_OWN),
+          "codex": ("openai/gpt-5.4", codex_own.EACH_OWN)}
+# The orchestrators that run either agent in their own jail, and a task for an entry point whose
+# own is not plain words ("": none).
+LEADS = sorted(e.id for e in registry.entries().values()
+               if not getattr(e, "custom", False) and set(AGENTS) & set(getattr(e.manifest, "agents", ()) or ()))
+TASKS = {("ralph-orchestrator", "terminal"): "", ("ralph-orchestrator", "dashboard"): "",
+         ("bernstein", "terminal"): "", ("spec-kit", "workflow"): "input: spec=A tidy one.\n"}
+
+
+def _ready_entry(entry_id: str) -> bool:
+    e = registry.entries().get(entry_id)
+    return (sys.platform.startswith("linux") and _bwrap_works() and e is not None
+            and install.installed(e) is not None)
+
+
+def _ctx(entry_id: str, point: str, tmp: Path, agent: str, *, pack: str = ""):
     e = registry.entries()[entry_id]
-    inst = install.installed(e)
     for d in ("ws", "out", "scratch"):
         (tmp / d).mkdir(parents=True, exist_ok=True)
-    (tmp / "task.md").write_text("Do it.\n", encoding="utf-8")
-    pt = {p.id: p for p in e.manifest.entry_points}[point]
-    return RunContext(entry=e, entry_point=pt, install_dir=Path(str(inst)), workspace=tmp / "ws",
-                      outputs_dir=tmp / "out", scratch=tmp / "scratch",
-                      inputs={"task": tmp / "task.md"}, connection="api_key",
-                      model="anthropic/claude-sonnet-5" if entry_id == "claude-code"
-                      else "openai/gpt-5.4", proxy_port=broker.PROXY_PORT,
-                      proxy_token="hx-" + "a" * 32, risk_socket=broker.RISK_INSIDE,
-                      pack=pack, skills=skills, capabilities=caps)
+    inputs, text = {}, TASKS.get((entry_id, point), "Do it.\n")
+    if text:
+        (tmp / "out" / "task.md").write_text(text, encoding="utf-8")
+        inputs["task"] = tmp / "out" / "task.md"
+    for name in (i.name for i in next(p for p in e.manifest.entry_points if p.id == point).inputs):
+        if name == "paper":
+            (tmp / "out" / "paper.pdf").write_bytes(b"%PDF-1.4\n")
+            inputs["paper"] = tmp / "out" / "paper.pdf"
+        elif name == "results":
+            (tmp / "out" / "earlier").mkdir(exist_ok=True)
+            (tmp / "out" / "earlier" / "run.json").write_text("{}", encoding="utf-8")
+            inputs["results"] = tmp / "out" / "earlier"
+    return RunContext(entry=e, entry_point={p.id: p for p in e.manifest.entry_points}[point],
+                      install_dir=Path(str(install.installed(e))), workspace=tmp / "ws",
+                      outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs=inputs,
+                      connection="api_key", model=AGENTS[agent][0], proxy_port=broker.PROXY_PORT,
+                      proxy_token="hx-" + "a" * 32, risk_socket=broker.RISK_INSIDE, pack=pack)
 
 
-# Each pair of own_folders becomes one "--bind <the run's own folder> <the folder in the kept
-# configuration>" in the bwrap command line (broker._own_folders): the folder in the kept
-# configuration is covered by an empty folder of the run's alone.
-def _binds(plan, kept: Path):
-    rw_named = [(kept, kept)] + [(Path(p), Path(p)) for p in (plan.rw or ())]
-    return broker._own_folders(list(plan.own_folders or ()), rw_named, {})
+# Returns: The mounts of the command line the broker builds for ``plan`` of entry ``entry_id``, in
+#   their order: (the kind, what it shows or None, where), a path held open by its number as its path.
+def _mounts(plan, entry_id: str, tmp: Path) -> list[tuple[str, str | None, str]]:
+    ptmp = tmp / "ptmp"
+    ptmp.mkdir(exist_ok=True)
+    for s in ("relay", "risk", "agents"):
+        (ptmp / f"{s}.sock").touch()
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp / "ws", tmp / "out", tmp / "scratch"])
+
+    def said(paths):
+        return [str(p) for p in paths]
+
+    def pairs(two):
+        return [[str(a), str(c)] for a, c in two]
+
+    got = b._launch({
+        "op": "launch", "entry": entry_id, "signin": False, "proxy_socket": "/tmp/relay.sock",
+        "risk_socket": "/tmp/risk.sock", "pack": "",
+        **({"agents_socket": "/tmp/agents.sock"} if plan.agent_jails else {}),
+        "plan": {"argv": said(plan.argv), "env": dict(plan.env), "chdir": str(plan.chdir),
+                 "ro": said(plan.ro), "rw": said(plan.rw), "hidden": said(plan.hidden),
+                 "sealed": said(plan.sealed), "swapped": pairs(plan.swapped),
+                 "own_folders": pairs(plan.own_folders), "hosted": list(plan.hosted),
+                 **({"login_shell": str(plan.login_shell)} if plan.login_shell else {})}})
+    try:
+        cmd = [str(a) for a in got.cmd()]
+        out = []
+        for i, a in enumerate(cmd):
+            if a == "--tmpfs":
+                out.append(("tmpfs", None, cmd[i + 1]))
+            elif a in ("--bind", "--ro-bind", "--bind-try", "--ro-bind-try"):
+                out.append((a[2:], cmd[i + 1], cmd[i + 2]))
+            elif a in ("--bind-fd", "--ro-bind-fd"):
+                out.append((a[2:], os.readlink(f"/proc/self/fd/{cmd[i + 1]}"), cmd[i + 2]))
+        return out
+    finally:
+        got.unmake()
 
 
-@pytest.mark.skipif(not claude_code.installed(), reason="the pinned Claude Code is missing")
-@pytest.mark.parametrize("point", ["change", "terminal"])
-def test_claude_own_run_binds_its_private_folders_over_the_kept_config(tmp_path, point):
-    from adapters.claude_code_adapter import runner as cc_runner
+# What of ``mounts`` shows anything of the home an agent keeps between runs.
+def _kept(mounts, tmp: Path) -> list[tuple[str, str | None, str]]:
+    homes = [tmp / "homes" / a for a in AGENTS]
 
-    plan = cc_runner.RUNNER.prepare(_ctx("claude-code", point, tmp_path))
-    config = Path(plan.env["CLAUDE_CONFIG_DIR"])
-    # The kept configuration (homes/claude-code/config), not the run's scratch.
-    assert "homes" in config.parts and config.name == "config", config
-    assert tmp_path / "scratch" not in config.parents, config
-    bound = {Path(b[2]).name for b in _binds(plan, config)}
-    assert set(cc_own.EACH_OWN) <= bound, (cc_own.EACH_OWN, bound)
+    def of(p) -> bool:
+        return p is not None and any(Path(p) == h or h in Path(p).parents or Path(p) in h.parents for h in homes)
+
+    return [m for m in mounts if of(m[1])]
 
 
-@pytest.mark.skipif(not _ready_codex(), reason="Codex is missing here, or no sandbox")
-@pytest.mark.parametrize("point", ["change", "terminal"])
-def test_codex_own_run_binds_its_private_folders_over_the_kept_home(tmp_path, point):
-    from adapters.codex_adapter import runner as codex_runner
+@pytest.mark.parametrize("agent,point", [(a, p.id) for a in AGENTS if a in registry.entries()
+                                         for p in registry.entries()[a].manifest.entry_points])
+def test_an_agents_own_run_has_its_private_folders_over_what_it_keeps(tmp_path, agent, point):
+    if not _ready_entry(agent):
+        pytest.skip(f"{agent} is not installed here, or no sandbox")
+    plan = entry_run.load_runner(registry.entries()[agent]).prepare(_ctx(agent, point, tmp_path, agent))
+    mounts = _mounts(plan, agent, tmp_path)
+    config = Path(plan.env["CLAUDE_CONFIG_DIR" if agent == "claude-code" else "CODEX_HOME"])
+    if point not in ("change", "terminal"):
+        # (No run of its own: a configuration in its scratch, which no other run has.)
+        assert tmp_path / "scratch" in config.parents and not _kept(mounts, tmp_path)
+        return
+    assert tmp_path / "homes" / agent in config.parents
+    shown = next(i for i, m in enumerate(mounts) if m[2] == str(config))
+    for name in AGENTS[agent][1]:
+        last = [(i, m) for i, m in enumerate(mounts) if m[2] == str(config / name)][-1]
+        assert last[0] > shown and last[1][0].startswith("bind"), (name, mounts)
+        assert tmp_path / "scratch" in Path(last[1][1]).parents, (name, last)
 
-    plan = codex_runner.RUNNER.prepare(_ctx("codex", point, tmp_path))
-    home = Path(plan.env["CODEX_HOME"])
-    assert "homes" in home.parts and tmp_path / "scratch" not in home.parents, home
-    bound = {Path(b[2]).name for b in _binds(plan, home)}
-    assert set(codex_own.EACH_OWN) <= bound, (codex_own.EACH_OWN, bound)
+
+@pytest.mark.parametrize("agent", sorted(AGENTS))
+def test_a_skill_packs_host_gets_nothing_an_agent_keeps(tmp_path, agent):
+    if not _ready_entry(agent):
+        pytest.skip(f"{agent} is not installed here, or no sandbox")
+    pack = next(e.id for e in registry.entries().values()
+                if e.manifest.pack is not None and not getattr(e, "custom", False)
+                and agent in e.manifest.pack.hosts and e.source_dir is not None and e.source_dir.is_dir())
+    plan = entry_run.load_runner(registry.entries()[agent]).prepare(
+        _ctx(agent, "change", tmp_path, agent, pack=pack))
+    assert not _kept(_mounts(plan, agent, tmp_path), tmp_path)
 
 
-@pytest.mark.skipif(not claude_code.installed(), reason="the pinned Claude Code is missing")
-def test_a_skill_pack_host_gets_a_configuration_in_its_own_scratch(tmp_path):
-    # A skill pack's host (ctx.pack set) is not given the kept configuration: its folder is in the
-    # run's scratch, shared with no other run, so there is nothing across runs to bind over.
-    from adapters.claude_code_adapter import runner as cc_runner
-
-    plan = cc_runner.RUNNER.prepare(_ctx("claude-code", "change", tmp_path, pack="skills-pack"))
-    config = Path(plan.env["CLAUDE_CONFIG_DIR"])
-    assert tmp_path / "scratch" in config.parents or config == tmp_path / "scratch" / "config", config
+@pytest.mark.parametrize("agent", sorted(AGENTS))
+@pytest.mark.parametrize("lead,point", [(i, p.id) for i in LEADS
+                                        for p in registry.entries()[i].manifest.entry_points])
+def test_an_orchestrators_agents_get_nothing_an_agent_keeps(tmp_path, lead, point, agent):
+    if not (_ready_entry(lead) and _ready_entry(agent)):
+        pytest.skip(f"{lead} or {agent} is not installed here, or no sandbox")
+    plan = entry_run.load_runner(registry.entries()[lead]).prepare(_ctx(lead, point, tmp_path, agent))
     assert not plan.own_folders
+    if "container-daemon" in registry.entries()[lead].manifest.sandbox.needs:
+        # (Its launch starts a container daemon: what its run asks of the broker is looked at instead.)
+        assert not _kept([("bind", str(p), str(p)) for p in (*plan.ro, *plan.rw)], tmp_path)
+    else:
+        assert not _kept(_mounts(plan, lead, tmp_path), tmp_path)
+    for one in plan.agent_jails:
+        assert not _kept([("bind", str(p), str(p)) for p in (*one.ro, *one.rw)], tmp_path), one.host
+
+
+# The broker shows an entry only its own home, whatever its run asks: no orchestrator, pack or
+# custom entry can be given what an agent keeps.
+@pytest.mark.parametrize("way", ["ro", "rw"])
+def test_the_broker_gives_another_entry_nothing_an_agent_keeps(tmp_path, way):
+    from harness.entries.contract import LaunchPlan
+
+    if not _ready_entry("codex"):
+        pytest.skip("Codex is missing here, or no sandbox")
+    theirs = tmp_path / "homes" / "claude-code" / "config"
+    for p in (theirs, tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"):
+        p.mkdir(parents=True)
+    places = {"ro": (), "rw": (tmp_path / "ws",)}
+    places[way] = (*places[way], theirs)
+    plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path / "ws", **places)
+    with pytest.raises(broker.Refused):
+        _mounts(plan, "codex", tmp_path)
+    plan = LaunchPlan(argv=("/bin/true",), env={}, chdir=tmp_path / "ws", rw=(tmp_path / "ws",), ro=())
+    assert not _kept(_mounts(plan, "codex", tmp_path), tmp_path)
+
+
+# Haskap's own Claude Code and Codex (their sign-ins and roles) and its reader of an entry's
+# database have none of it in their jails either.
+def test_haskaps_own_sessions_and_reader_get_nothing_an_agent_keeps(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.entries import homes
+    from harness.runtime import jail, run_database
+    from harness.subscription import codex_runtime
+
+    if not (_ready_entry("claude-code") and _ready_entry("codex")):
+        pytest.skip("Claude Code or Codex is missing here, or no sandbox")
+    kept = homes.home("claude-code").parent
+    seen = []
+    monkeypatch.setattr(jail, "argv", lambda layout, inner, *, missing: seen.append(layout) or ["x"])
+    monkeypatch.setattr(claude_code, "refuse_outside_standins", lambda *a: None)
+    claude_code.jail_argv(["auth", "status"], net={"socket": str(tmp_path / "s"), "ca": None})
+    codex_runtime.jail_argv(["codex"], home=paths.codex_home(), workdir=paths.codex_home(), binary_dir=tmp_path)
+    run_database._jailed(tmp_path)
+    assert len(seen) == 3
+    for layout in seen:
+        for m in layout.mounts:
+            assert not any(kept == Path(a) or kept in Path(a).parents for a in m[1:]), m
+    for own in (claude_code.config_dir(), claude_code.signin_dir(), claude_code.terminal_dir(), paths.codex_home()):
+        assert kept not in own.parents
