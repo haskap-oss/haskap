@@ -418,6 +418,7 @@
  "It is ready for review.": "Está lista para revisión.",
  "{done} (already done)": "{done} (ya hecho)",
  "This run has no workflow yet.": "Esta ejecución aún no tiene ningún flujo de trabajo.",
+ "Part of this run’s record cannot be read.": "No se puede leer una parte del registro de esta ejecución.",
  "it ended": "terminó",
  "{n} problem": "{n} problema",
  "{n} problems": "{n} problemas",

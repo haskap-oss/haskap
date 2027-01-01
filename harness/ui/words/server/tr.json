@@ -1608,6 +1608,7 @@
  "It is ready for review.": "İncelemeye hazır.",
  "{done} (already done)": "{done} (zaten yapıldı)",
  "This run has no workflow yet.": "Bu çalıştırmanın henüz bir iş akışı yok.",
+ "Part of this run’s record cannot be read.": "Bu çalıştırmanın kaydının bir bölümü okunamıyor.",
  "it ended": "sona erdi",
  "{n} problem": "{n} sorun",
  "{n} problems": "{n} sorun",

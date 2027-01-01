@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Ouvre ce qu’elle sert sur le port {port} dans son bac à sable, dans un nouvel onglet, pendant qu’elle s’exécute.",
  "Run": "Exécution",
  "Could not read this run: {error}": "Impossible de lire cette exécution : {error}",
+ "Part of this run’s record cannot be read.": "Une partie de l’enregistrement de cette exécution est illisible.",
  "What it printed": "Ce qu’elle a affiché",
  "Nothing yet.": "Rien pour l’instant.",
  "{who} asks": "{who} demande",

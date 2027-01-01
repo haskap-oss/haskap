@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.platform import native
-from harness.runtime import file_lock
+from harness.runtime import damaged, file_lock
 
 # (harness/platform/shared/native/src/host/runs.rs)
 _native = native.part("runs")
@@ -98,9 +98,16 @@ def copy_folder(src: Path, dest: Path) -> None:
     copy_plain(src, dest)
 
 
-# Returns: The JSON at path, or None when it is missing or unreadable.
+# Returns: The JSON at path, or None when it is missing or unreadable (which is said where that is counted:
+#   harness.runtime.damaged).
 def read_json(path: Path) -> Any:
-    return _native.read_json(path)
+    got = _native.read_json(path)
+    if got is None and damaged.is_counted() and Path(path).is_file():
+        # (Read again: it may have been written since. And a file may hold null.)
+        got = _native.read_json(path)
+        if got is None and Path(path).read_bytes().strip() != b"null":
+            damaged.left_out(ValueError("no JSON"))
+    return got
 
 
 # Returns: The time now, as the run's records write it (ISO 8601 with its zone).

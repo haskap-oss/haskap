@@ -1878,6 +1878,7 @@
  "It is ready for review.": "Jest gotowy do przeglądu.",
  "{done} (already done)": "{done} (już zrobione)",
  "This run has no workflow yet.": "Ten przebieg nie ma jeszcze workflowu.",
+ "Part of this run’s record cannot be read.": "Nie można odczytać części zapisu tego przebiegu.",
  "it ended": "zakończył się",
  "{n} problem": {
   "one": "{n} problem",

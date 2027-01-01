@@ -29,6 +29,7 @@ const CONV_RUN_CSS = `
 .cr-status .cr-facts{color:var(--dim);overflow-wrap:anywhere;min-width:0;font-variant-numeric:tabular-nums}
 .cr-status .cr-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.cr-status .cr-acts button{min-height:32px}
 .cr-said:empty{display:none}.cr-said{font-size:13px;color:var(--dim);flex-basis:100%}
+.cr-damaged{margin:0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
 .cr-live{flex-basis:100%;display:grid;gap:6px;min-width:0}
 .cr-live-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
 .cr-live-row code{font-size:13px;overflow-wrap:anywhere;padding:1px 6px;border-radius:min(6px,var(--r-cap));background:var(--panel);border:1px solid var(--line-soft)}
@@ -561,7 +562,11 @@ function crRun(rid, hooks){
   };
   // Which attempt it goes on from, and which went on from it (page/go_back.js).
   const lines = el('div', 'gb-lines'); lines.dataset.part = 'go-back-lines'; lines.hidden = true;
-  me.why = why; me.whyAt = lines; flow.append(status, lines, why, vers, views, steps, graph, was, onMap);
+  // (A file of the run that cannot be read: its view or its graph, which reads more, says so.)
+  const damaged = el('p', 'cr-damaged', T('Part of this run’s record cannot be read.')); damaged.dataset.part = 'run-damaged'; damaged.hidden = true;
+  let graphDamaged = false;
+  const drawDamaged = () => { damaged.hidden = !((me.v && me.v.damaged) || graphDamaged); };
+  me.why = why; me.whyAt = lines; flow.append(status, damaged, lines, why, vers, views, steps, graph, was, onMap);
   // What a press in Workflow did, and what one in its failure did.
   const psaid = el('span', 'cr-said'), wsaid = el('span', 'cr-said');
   for (const x of [psaid, wsaid]) { x.setAttribute('role', 'status'); x.dataset.part = 'run-status-said'; }
@@ -576,6 +581,7 @@ function crRun(rid, hooks){
   // run's own page's composer; else the conversation's), the panel closed where it covers the chat
   // (phone width).
   const graphHooks = {
+    read: g => { graphDamaged = !!g.damaged; drawDamaged(); },
     goBack: node => gbOpen(rid, node, 0, () => me.again()),
     seeAttempt: a => raceSee(rid, a), takeAttempt: a => raceTake(rid, a, () => me.again()),
     watchStep: s => wsOpen('activity', {node: s.node, name: s.name}),
@@ -616,7 +622,7 @@ function crRun(rid, hooks){
     if (me.stopped) return 0;
     // (The very answers that are drawn: nothing changed, and they are not looked through.)
     if (v === me.v && props === proposed && live && live.same && lastKey) { crAfterRead(v, me); return next(v); }
-    me.v = v; me.proposals = props.proposals || []; proposed = props;
+    me.v = v; me.proposals = props.proposals || []; proposed = props; drawDamaged();
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish,
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,

@@ -418,6 +418,7 @@
  "It is ready for review.": "レビュー可能になりました。",
  "{done} (already done)": "{done}（完了済み）",
  "This run has no workflow yet.": "この実行にはまだワークフローがありません。",
+ "Part of this run’s record cannot be read.": "この実行の記録の一部を読み取れません。",
  "it ended": "終了した",
  "{n} problem": "{n} 件の問題",
  "{n} problems": "{n} 件の問題",

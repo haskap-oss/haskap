@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "פותח בלשונית חדשה את מה שהיא מגישה ביציאה {port} בארגז החול שלה, כל עוד היא רצה.",
  "Run": "הרצה",
  "Could not read this run: {error}": "לא ניתן לקרוא את ההרצה הזו: {error}",
+ "Part of this run’s record cannot be read.": "לא ניתן לקרוא חלק מהרישום של ההרצה הזו.",
  "What it printed": "מה שהיא הדפיסה",
  "Nothing yet.": "עדיין כלום.",
  "{who} asks": "{who} שואל",

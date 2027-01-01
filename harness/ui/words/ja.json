@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "実行中、サンドボックス内のポート {port} で提供されている内容を新しいタブで開きます。",
  "Run": "実行",
  "Could not read this run: {error}": "この実行を読み取れませんでした: {error}",
+ "Part of this run’s record cannot be read.": "この実行の記録の一部を読み取れません。",
  "What it printed": "出力内容",
  "Nothing yet.": "まだ何もありません。",
  "{who} asks": "{who} からの質問",

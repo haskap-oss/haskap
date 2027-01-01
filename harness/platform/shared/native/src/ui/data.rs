@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
 
@@ -50,6 +50,19 @@ pub fn dicts<'py>(d: &Dict<'py>, key: &str) -> PyResult<Vec<Dict<'py>>> {
 // Returns: ``int(d.get(key) or other)``. Errors: Python's own, for what is no number.
 pub fn int<'py>(d: &Dict<'py>, key: &str, other: i64) -> PyResult<Any<'py>> {
     crate::data::int(&raw(d, key)?, other)
+}
+
+// Returns: What ``made`` is, ``other`` where it could not be made: a file of a run that an agent or a bad disk left
+//   another than Haskap writes takes its own part from what is shown, which is counted (harness.runtime.damaged).
+// Errors: what is no Exception (a program being stopped).
+pub fn or<T>(py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
+    match made {
+        Err(why) if why.is_instance_of::<PyException>(py) => {
+            crate::data::call(py, "harness.runtime.damaged", "left_out", (why,))?;
+            Ok(other)
+        }
+        made => made,
+    }
 }
 
 // Returns: ``text[:n]``.

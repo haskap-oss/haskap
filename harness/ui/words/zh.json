@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "在它运行期间，在新标签页中打开它在沙箱中通过端口 {port} 提供的内容。",
  "Run": "运行",
  "Could not read this run: {error}": "无法读取此运行：{error}",
+ "Part of this run’s record cannot be read.": "无法读取此运行的部分记录。",
  "What it printed": "它的输出",
  "Nothing yet.": "暂无内容。",
  "{who} asks": "{who} 提问",

@@ -7,12 +7,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet};
 
 use super::data::{
-    Any, Dict, dict, dicts, int, is, is_text, items, named, raw, some, string, text,
+    Any, Dict, dict, dicts, int, is, is_text, items, named, or, raw, some, string, text,
 };
 use super::races::{Races, Tries, folded, step_state};
 use super::step_details::{self, Details};
@@ -67,19 +66,6 @@ fn has(d: &Dict<'_>, key: &str) -> PyResult<bool> {
 fn number(d: &Dict<'_>, key: &str) -> PyResult<f64> {
     let float = d.py().get_type::<pyo3::types::PyFloat>();
     some(d, key)?.map_or(Ok(0.0), |v| float.call1((v,))?.extract())
-}
-
-// Returns: What ``made`` is, ``other`` where it could not be made: a file of the run that an agent or a bad disk left
-//   another than Haskap writes takes its own part from the graph, never the graph.
-// Errors: what is no Exception (a program being stopped).
-fn or<T>(py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
-    match made {
-        Err(why) if why.is_instance_of::<PyException>(py) => {
-            call(py, "harness.ui.host_runs", "left_out", (why,))?;
-            Ok(other)
-        }
-        made => made,
-    }
 }
 
 // Returns: {step: how many times it finished} in a run with records ``rows``.
@@ -510,34 +496,38 @@ impl Graph {
         let asked = PyDict::new(py);
         for p in call(py, "harness.ui.run_changes", "proposals_shown", (folder,))?.try_iter()? {
             let p: Dict<'py> = p?.cast_into()?;
-            asked.set_item(raw(&p, "id")?, p)?;
+            or(py, asked.set_item(raw(&p, "id")?, p), ())?;
         }
-        let mut out = Vec::new();
-        for r in call(py, DRIVING, "rows", (folder,))?.try_iter()? {
-            let r: Dict<'py> = r?.cast_into()?;
+        // Returns: What row ``r`` is on the graph, None for nothing.
+        let drawn = |r: Dict<'py>| -> PyResult<Option<(f64, Dict<'py>)>> {
             let card = joined(&[&"wf:", &text(&r, "at")?]);
-            if is(&r, "kind", "note")? {
+            let line = if is(&r, "kind", "note")? {
                 // (To the step it looked at while that worked, else to the one after it.)
                 let side = if raw(&r, "to")?.eq(raw(&r, "at")?)? {
                     "before"
                 } else {
                     "after"
                 };
-                let line = dict!(py, {"kind" => "note", side => card, "text" => text(&r, "note")?});
-                out.push((number(&r, "ts")?, line));
+                dict!(py, {"kind" => "note", side => card, "text" => text(&r, "note")?})
             } else if is(&r, "kind", "plan")? || is(&r, "kind", "stop")? {
                 let Some(p) = asked.get_item(raw(&r, "id")?)? else {
-                    continue;
+                    return Ok(None);
                 };
                 let p: Dict<'py> = p.cast_into()?;
                 let kind = match () {
                     _ if is(&p, "status", "approved")? => raw(&r, "kind")?,
                     _ if is(&p, "status", "open")? => "hold".into_pyobject(py)?.into_any(),
-                    _ => continue,
+                    _ => return Ok(None),
                 };
-                let line = dict!(py, {"kind" => kind, "after" => card, "text" => text(&p, "why")?});
-                out.push((number(&r, "ts")?, line));
-            }
+                dict!(py, {"kind" => kind, "after" => card, "text" => text(&p, "why")?})
+            } else {
+                return Ok(None);
+            };
+            Ok(Some((number(&r, "ts")?, line)))
+        };
+        let mut out = Vec::new();
+        for r in call(py, DRIVING, "rows", (folder,))?.try_iter()? {
+            out.extend(or(py, drawn(r?.cast_into()?), None)?);
         }
         Ok(out)
     }
@@ -550,10 +540,13 @@ impl Graph {
             let notes = call(py, STEERING, "notes", (folder, steering.getattr(place)?))?;
             for n in notes.try_iter()? {
                 let n: Dict<'py> = n?.cast_into()?;
-                if is(&n, "by", "person")? && has(&n, "step")? {
+                let drawn = || -> PyResult<(f64, Dict<'py>)> {
                     let card = joined(&[&"wf:", &named(&n, "step")?]);
                     let line = dict!(py, {"kind" => "yours", "before" => card, "text" => text(&n, "text")?});
-                    out.push((epoch(&named(&n, "posted")?)?.unwrap_or(0.0), line));
+                    Ok((epoch(&named(&n, "posted")?)?.unwrap_or(0.0), line))
+                };
+                if is(&n, "by", "person")? && has(&n, "step")? {
+                    out.extend(or(py, drawn().map(Some), None)?);
                 }
             }
         }

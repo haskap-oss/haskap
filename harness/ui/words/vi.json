@@ -1370,6 +1370,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Mở những gì nó phục vụ trên port {port} trong sandbox của nó, ở thẻ mới, trong lúc nó chạy.",
  "Run": "Lượt chạy",
  "Could not read this run: {error}": "Không đọc được lượt chạy này: {error}",
+ "Part of this run’s record cannot be read.": "Không đọc được một phần bản ghi của lượt chạy này.",
  "What it printed": "Những gì nó đã in ra",
  "Nothing yet.": "Chưa có gì.",
  "{who} asks": "{who} hỏi",

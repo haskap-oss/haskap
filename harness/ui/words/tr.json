@@ -1377,6 +1377,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Çalışırken korumalı alanında {port} portunda sunduğunu yeni bir sekmede açar.",
  "Run": "Çalıştır",
  "Could not read this run: {error}": "Bu çalıştırma okunamadı: {error}",
+ "Part of this run’s record cannot be read.": "Bu çalıştırmanın kaydının bir bölümü okunamıyor.",
  "What it printed": "Ne yazdırdı",
  "Nothing yet.": "Henüz bir şey yok.",
  "{who} asks": "{who} soruyor",

@@ -418,6 +418,7 @@
  "It is ready for review.": "यह रिव्यू के लिए तैयार है।",
  "{done} (already done)": "{done} (पहले ही हो चुका)",
  "This run has no workflow yet.": "इस रन में अभी कोई वर्कफ़्लो नहीं है।",
+ "Part of this run’s record cannot be read.": "इस रन के रिकॉर्ड का एक हिस्सा पढ़ा नहीं जा सकता।",
  "it ended": "यह खत्म हुआ",
  "{n} problem": "{n} समस्या",
  "{n} problems": "{n} समस्याएँ",

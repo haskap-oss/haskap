@@ -1608,6 +1608,7 @@
  "It is ready for review.": "Nó đã sẵn sàng để review.",
  "{done} (already done)": "{done} (đã làm rồi)",
  "This run has no workflow yet.": "Lượt chạy này chưa có workflow.",
+ "Part of this run’s record cannot be read.": "Không đọc được một phần bản ghi của lượt chạy này.",
  "it ended": "nó đã kết thúc",
  "{n} problem": "{n} vấn đề",
  "{n} problems": "{n} vấn đề",

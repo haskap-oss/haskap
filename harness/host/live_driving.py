@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 
 from harness.platform import native
+from harness.runtime import damaged
 
 # (harness/platform/shared/native/src/host/runs.rs)
 _runs = native.part("runs")
@@ -204,15 +205,22 @@ def log(run_dir: Path, row: dict) -> None:
 # Returns: What Haskap decided in run ``run_dir``, oldest first ([] when it drove nothing).
 def rows(run_dir: Path) -> list[dict]:
     try:
-        lines = (_dir(run_dir) / "log.jsonl").read_text(encoding="utf-8").splitlines()
+        lines = (_dir(run_dir) / "log.jsonl").read_bytes().split(b"\n")
     except OSError:
         return []
     out = []
-    for ln in lines:
-        with contextlib.suppress(ValueError):
+    for k, ln in enumerate(lines, 1):
+        if not ln.strip():
+            continue
+        try:
             d = json.loads(ln)
-            if isinstance(d, dict):
-                out.append(d)
+        except (ValueError, RecursionError) as why:
+            # (The last line may still be being written.)
+            if k < len(lines):
+                damaged.left_out(why)
+            continue
+        if isinstance(d, dict):
+            out.append(d)
     return out
 
 

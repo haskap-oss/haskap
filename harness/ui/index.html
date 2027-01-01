@@ -257,6 +257,7 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .conv .l.l-state > span:last-child{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .conv .m{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;margin-top:1px}
+.conv .m-all{white-space:normal;overflow-wrap:anywhere}
 .chip{display:inline-block;font-size:12.5px;font-weight:500;padding:0;
   border:0;color:var(--dim);
   margin-inline-start:6px;vertical-align:1px}
@@ -2762,6 +2763,8 @@ function rowFor(it, nested, shortcut){
   const l = el('div', 'l' + (it.labelState ? ' l-state' : ''));
   if (it.labelState) l.append(el('span', null, label), el('span', null, ' · ' + it.labelState)); else l.textContent = label;
   t.append(l, el('div', 'm', meta));
+  // (A file of its run that cannot be read took a part of what is said here away.)
+  if (it.damaged) { const d = el('div', 'm m-all', T('Part of this run’s record cannot be read.')); d.dataset.part = 'side-damaged'; t.append(d); }
   // The whole title and state, which the narrow sidebar may cut.
   row.title = [(shortcut && it.parent ? it.parent.label : it.full || it.label) + (it.labelState ? ' · ' + it.labelState : ''), meta].filter(Boolean).join('\n');
   // The dot's shape says the state too (page/status.js); `st` names it where the tone alone would not.
@@ -2825,6 +2828,7 @@ function plannerItem(r){
     meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
     runs: []};
   if (runWord && !own) item.runState = at;
+  item.damaged = !!er.damaged;
   return item;
 }
 // What the sidebar was last drawn from (loadSidebar): the answers, what is open and the day.
@@ -2860,7 +2864,7 @@ async function loadSidebar(quiet){
   if (hostRuns && Array.isArray(hostRuns.runs)) {
     entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || '',
       step: x.step || null, asking: x.asking || 0, pr: x.pr || null, purpose: x.purpose || '', entry: x.entry || '',
-      entry_name: x.entry_name || '', entry_point: x.entry_point || '', reason: x.reason || '', started: x.started || '',
+      damaged: !!x.damaged, entry_name: x.entry_name || '', entry_point: x.entry_point || '', reason: x.reason || '', started: x.started || '',
       schedule: x.schedule || ''}]));
     // (Entries' services, scheduled jobs and pull requests say what happened in the notifications,
     // recorded by Haskap whether or not a page is open: page/notifications.js.)
@@ -2904,7 +2908,7 @@ function backgroundItems(){
     out.push({kind: 'entryrun', id, label: (r.entry_name || r.entry) + ' · ' + BG_WHAT[r.purpose](r.entry_point),
       ts: r.started, needs, running: live && !needs, runState: r.state, background: true,
       dot: needs ? 'warn' : live ? 'run' : r.state === 'ended' ? (r.outcome === 'completed' ? 'ok' : 'err') : 'err',
-      st: needs ? 'waiting' : live ? 'running' : '', meta: word, runs: []});
+      st: needs ? 'waiting' : live ? 'running' : '', meta: word, damaged: r.damaged, runs: []});
   }
   return out;
 }

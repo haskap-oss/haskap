@@ -1,0 +1,53 @@
+# harness/runtime/damaged.py
+# Purpose: A damaged file of a run (an agent wrote over it, a disk failed) takes only its own part from what is shown of
+#   the run, and what is shown says so: whoever shows a run counts here what was left out of it.
+# Used by: harness.ui.host_runs (a run's page, its graph and its row in the list), what reads a run's files
+#   (harness.host.run_files and live_driving, harness.entries.ask_person, browser_approval and steering), the native
+#   library (src/ui/run_graph.rs, run_lists.rs), tests/ui/test_run_damaged.py.
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import logging
+from collections.abc import Callable, Iterator
+
+_log = logging.getLogger(__name__)
+# What was left out since counting() began here, None while nobody counts.
+_LEFT: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("damaged", default=None)
+
+
+# Notes that a part of a run is left out, for ``why``: a file of the run that is damaged.
+def left_out(why: BaseException) -> None:
+    _log.debug("a part of a run is left out: a file of the run cannot be used", exc_info=why)
+    left = _LEFT.get()
+    if left is not None:
+        left.append(type(why).__name__)
+
+
+# Returns: Whether what is left out is counted now.
+def is_counted() -> bool:
+    return _LEFT.get() is not None
+
+
+# Yields: A list that has something in it once a part of a run was left out in here.
+@contextlib.contextmanager
+def counting() -> Iterator[list[str]]:
+    left: list[str] = []
+    token = _LEFT.set(left)
+    try:
+        yield left
+    finally:
+        _LEFT.reset(token)
+
+
+# Returns: What ``read`` gives; ``other`` where a damaged file of the run stops it.
+def part(read: Callable, other):
+    try:
+        return read()
+    except Exception as why:  # noqa: BLE001 - one damaged file never takes the whole of a run
+        left_out(why)
+        return other
+
+
+__all__ = ("counting", "is_counted", "left_out", "part")

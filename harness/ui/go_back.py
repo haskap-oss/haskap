@@ -41,7 +41,9 @@ def name_of(n: dict, wf: dict) -> str:
 
 
 def _names(wf: dict) -> dict[str, str]:
-    return {str(n.get("id")): name_of(n, wf) for n in wf.get("nodes") or () if isinstance(n, dict)}
+    from harness.ui import host_runs
+
+    return {str(n.get("id")): name_of(n, wf) for n in host_runs._nodes(wf)}
 
 
 # Returns: The steps of a run that finished, with each time they did: {step: [visit]}, from its records
@@ -58,19 +60,22 @@ def offered(rows: list[dict], state: str, wf: dict | None = None) -> dict[str, l
 def view_part(state, rid: str, folder: Path, now: str) -> dict:
     from harness.host import cli, run_files
     from harness.record.jsonl import run_steps
+    from harness.runtime import damaged
     from harness.ui import host_runs
 
     rows = run_steps(folder)
     ui = host_runs._ui_dir(state, rid)
-    started = host_runs._read(ui / "started.json") or {}
-    wf = host_runs._read(Path(folder) / "host" / "workflow.json") or {}
+    # (One that is damaged, and so no object, is said at the run's top: harness.runtime.damaged.)
+    started, wf = (x if isinstance(x, dict) else {} for x in (
+        host_runs._read(ui / "started.json"), host_runs._read(Path(folder) / "host" / "workflow.json")))
+    wf = {**wf, "nodes": host_runs._nodes(wf)}
     back = started.get("went_back")
     settings = run_files.read_json(Path(folder) / run_files.HOST_DIR / cli.RUN_FILE)
     mine = settings.get("went_back") if isinstance(settings, dict) else None
     if not isinstance(back, dict) and isinstance(mine, dict):
         # (Gone back in with `harness host back`.)
         back = {**mine, "name": _names(wf).get(str(mine.get("step")), str(mine.get("step")))}
-    return {"steps": offered(rows, now, wf),
+    return {"steps": damaged.part(lambda: offered(rows, now, wf), {}),
             "from": {**{k: back.get(k) for k in ("run_id", "step", "name", "visit", "note", "model", "at")},
                      **({"take": back["take"]} if back.get("take") else {}),
                      # (When it took over: what its records say before that was the old run's.)

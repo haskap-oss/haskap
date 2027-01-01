@@ -78,7 +78,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
-import logging
 import os
 import re
 import secrets
@@ -90,7 +89,7 @@ from pathlib import Path
 
 from harness.platform import native
 from harness.record.jsonl import MAX_ARTIFACT
-from harness.runtime import file_lock, language
+from harness.runtime import damaged, file_lock, language
 from harness.ui.words import (
     _WORDS,
     N_,
@@ -101,7 +100,6 @@ from harness.ui.words import (
     tr_known,
 )
 
-_log = logging.getLogger(__name__)
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 # Where this window keeps what it started, under the host runs folder.
@@ -1326,14 +1324,14 @@ def asking_of(folder: Path) -> list[dict]:
     from harness.host import workflow as hw
 
     wf = _read(folder / "host" / "workflow.json")
-    tries = hw.attempts(wf if isinstance(wf, dict) else {})
-    steps = [n for n in ((wf or {}).get("nodes") or []) if isinstance(n, dict)
-             and n.get("type") in ("entry", "agent", "extracted")] if isinstance(wf, dict) else []
-    out = []
-    for q in ask_person.pending(folder):
+    tries = damaged.part(lambda: hw.attempts(wf if isinstance(wf, dict) else {}), {})
+    steps = [n for n in _nodes(wf) if n.get("type") in ("entry", "agent", "extracted")]
+
+    # Returns: Question ``q`` as the page says it, None for one that waits on no one.
+    def said(q: dict) -> dict | None:
         # (Answered already, its entry not yet given the answer: it waits on no one.)
         if ask_person.take(folder, str(q.get("id") or "")) is not None:
-            continue
+            return None
         entry = str(q.get("entry_id") or "")
         # (One of two attempts at a step asks for its step.)
         node = hw.step_of(tries, str(q.get("step") or ""))
@@ -1352,15 +1350,18 @@ def asking_of(folder: Path) -> list[dict]:
             q = {**q, "question": "\n".join(lines) or q.get("question"),
                  "choices": [{"label": a, "detail": b} for a, b in named] or q.get("choices")}
             say, name = str, "Haskap"
-        out.append({"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
-                    "choices": [{"label": say(str(c.get("label") or "")),
-                                 "detail": say(c["detail"]) if c.get("detail") else ""}
-                                for c in q.get("choices") or () if isinstance(c, dict)],
-                    "other": bool(q.get("other", True)), "entry_id": entry,
-                    "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0),
-                    "step": str(s.get("id") or node), "step_n": n,
-                    "step_name": str(s.get("label") or s.get("entry") or ""), "asker": name})
-    return out
+        return {"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
+                "choices": [{"label": say(str(c.get("label") or "")),
+                             "detail": say(c["detail"]) if c.get("detail") else ""}
+                            for c in q.get("choices") or () if isinstance(c, dict)],
+                "other": bool(q.get("other", True)), "entry_id": entry,
+                "asked_at": str(q.get("asked_at") or ""), "max_s": int(q.get("max_s") or 0),
+                "step": str(s.get("id") or node), "step_n": n,
+                "step_name": str(s.get("label") or s.get("entry") or ""), "asker": name}
+
+    # (One that is damaged takes only itself away.)
+    each = (damaged.part(functools.partial(said, q), None) for q in ask_person.pending(folder))
+    return [q for q in each if q is not None]
 
 
 # Returns: The run's events in words, oldest first: [{"at", "event", "text", "node" (the
@@ -1444,10 +1445,15 @@ def _output_tail(state, run_id: str, chars: int = 3000) -> str:
         return ""
 
 
+# Returns: The nodes of a host workflow's data.
+def _nodes(wf) -> list[dict]:
+    nodes = wf.get("nodes") if isinstance(wf, dict) else None
+    return [n for n in nodes if isinstance(n, dict)] if isinstance(nodes, list) else []
+
+
 # Returns: The entry node of a host workflow's data (the first), or {}.
 def _entry_node(wf) -> dict:
-    nodes = (wf or {}).get("nodes") if isinstance(wf, dict) else None
-    return next((n for n in nodes or [] if isinstance(n, dict) and n.get("type") == "entry"), {})
+    return next((n for n in _nodes(wf) if n.get("type") == "entry"), {})
 
 
 # Returns: (status, GET /api/entry-runs/<id>): {"run_id", "state" (running | waiting | paused
@@ -1473,8 +1479,26 @@ def _entry_node(wf) -> dict:
 #   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
 #   "plan_limit", "failure", "replaced", "retries", "left" and "scheduled", "plan_asked", and "back"
 #   (harness.ui.go_back.view_part).
+#   With "damaged" (whether a file of the run that cannot be read took a part of all this away: harness.runtime.damaged).
 def view(state, run_id: str) -> tuple[int, dict]:
+    from harness.entries import steering
 
+    with damaged.counting() as left:
+        try:
+            code, out = _view(state, run_id)
+        except Exception as why:  # noqa: BLE001 - its plan is damaged: all that is said without one
+            damaged.left_out(why)
+            code, out = _view(state, run_id, has_plan=False)
+        if code == 200:
+            folder = root_of(state) / run_id
+            _read(folder / "host" / "status.json")
+            # (Said by its graph alone: the steps it is held before.)
+            damaged.part(lambda: steering.holds(folder), None)
+            out["damaged"] = bool(left)
+    return code, out
+
+
+def _view(state, run_id: str, has_plan: bool = True) -> tuple[int, dict]:
     if not RUN_ID.match(run_id or ""):
         return 404, {"error": tr("There is no such run.")}
     folder = root_of(state) / run_id
@@ -1501,7 +1525,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
         _money_said(out, started)
         return 200, out
     status = desc.get("status") or {}
-    wf = _read(folder / "host" / "workflow.json")
+    wf = _read(folder / "host" / "workflow.json") if has_plan else None
+    wf = wf if isinstance(wf, dict) else None
     node = _entry_node(wf)
     st = desc["state"]
     if st != "running" and _stopped_by_you(state, run_id, folder):
@@ -1563,7 +1588,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
     machine = str((settings or {}).get("machine") or "") if isinstance(settings, dict) else ""
     out["where"] = {"id": machine, "name": _machine_name(machine)} if machine else None
     # (A step with no machine of its own runs on the run's; "this-pc" is this computer's own Incus.)
-    on = [str(n.get("machine") or machine or "local") for n in (wf or {}).get("nodes") or []
+    on = [str(n.get("machine") or machine or "local") for n in _nodes(wf)
           if n.get("type") in ("entry", "agent", "extracted")]
     out["away"] = next((m for m in on if st == "running" and m not in ("local", "this-pc")), "")
     # How this run goes (its modifiers, harness.host.modifiers), each in words.
@@ -1895,8 +1920,21 @@ def _step_now(folder: Path) -> dict:
 def _waits_on_you(folder: Path) -> int:
     from harness.ui import run_changes
 
-    return len(asking_of(folder)) + bool(browser_approval_of(folder)) + sum(
-        p.get("status") == "open" and run_changes.of_a_route(p) for p in run_changes.proposals(folder))
+    part = damaged.part
+    return part(lambda: len(asking_of(folder)), 0) + part(lambda: bool(browser_approval_of(folder)), 0) + part(lambda: sum(
+        p.get("status") == "open" and run_changes.of_a_route(p) for p in run_changes.proposals(folder)), 0)
+
+
+# Returns: How run ``folder``, which has not ended, stands: (_step_now; _waits_on_you of one that ``works``, 0 for another;
+#   whether a file of it that cannot be read took a part of this, or a step it is held before, away).
+def _stands(folder: Path, works: bool) -> tuple[dict, int, bool]:
+    from harness.entries import steering
+
+    with damaged.counting() as left:
+        step = damaged.part(lambda: _step_now(folder), {"n": 0, "of": 0})
+        asking = _waits_on_you(folder) if works else 0
+        damaged.part(lambda: steering.holds(folder), None)
+    return step, asking, bool(left)
 
 
 # Returns: Where run ``folder`` (its workflow's data ``wf``) is among the steps the person
@@ -2267,7 +2305,20 @@ def _graphs():
 #   with each step's details (``details``: its time, machine, model, spend, tool, inputs and
 #   outputs, and why a setting is what it is: harness.ui.step_details). With ``version`` (an
 #   earlier version of the run's plan, harness.ui.run_changes.versions' "n"): that plan as it was.
+#   "damaged" in it: whether a file of the run that cannot be read took a part of it away.
 def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict]:
+    with damaged.counting() as left:
+        try:
+            code, out = _run_graph(state, run_id, version)
+        except Exception as why:  # noqa: BLE001 - of a damaged plan there is no graph
+            damaged.left_out(why)
+            return 404, {"error": tr("Part of this run’s record cannot be read.")}
+        if left and code == 200:
+            out["damaged"] = True
+    return code, out
+
+
+def _run_graph(state, run_id: str, version: int | None) -> tuple[int, dict]:
     from harness.entries import signals
     from harness.host import deliverables
     from harness.ui import go_back, plan_graph
@@ -2284,15 +2335,7 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         was = run_changes.workflow_of(folder, version)
         return (200, plan_graph.of_workflow(was)) if was is not None \
             else (404, {"error": tr("That version of the plan is not kept.")})
-
-    # Returns: What ``read`` gives; ``other`` where a damaged file of the run stops it: the graph is drawn without it.
-    def part(read, other):
-        try:
-            return read()
-        except Exception as why:  # noqa: BLE001 - one damaged file never takes the run's page
-            left_out(why)
-            return other
-
+    part = damaged.part
     settings = part(lambda: _read(folder / "host" / "run.json"), None)
     started = part(lambda: _plan_of(_read(_ui_dir(state, run_id) / "started.json")), None) or {}
     return 200, _graphs().of_run({
@@ -2301,11 +2344,6 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         "settings": settings if isinstance(settings, dict) else {},
         "groups": part(lambda: deliverables.of_run(folder)["groups"], []), "busy": _busy(run_id),
         "still": go_back.STILL, "conversation": str(started.get("conversation") or "")})
-
-
-# Notes that a run's page is shown without a part of it, for ``why``: a file of the run that is damaged.
-def left_out(why: BaseException) -> None:
-    _log.debug("a part of a run's page is left out: a file of the run cannot be used", exc_info=why)
 
 
 # The run's proposals (harness.ui.run_changes): Haskap's to put an agent in after a step, to move

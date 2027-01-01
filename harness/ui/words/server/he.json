@@ -418,6 +418,7 @@
  "It is ready for review.": "מוכן לסקירה.",
  "{done} (already done)": "{done} (כבר בוצע)",
  "This run has no workflow yet.": "להרצה הזו עדיין אין תהליך עבודה.",
+ "Part of this run’s record cannot be read.": "לא ניתן לקרוא חלק מהרישום של ההרצה הזו.",
  "it ended": "היא הסתיימה",
  "{n} problem": "בעיה {n}",
  "{n} problems": "{n} בעיות",

@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "चलते समय, यह अपने सैंडबॉक्स में पोर्ट {port} पर जो देता है उसे नए टैब में खोलता है।",
  "Run": "रन",
  "Could not read this run: {error}": "यह रन पढ़ा नहीं जा सका: {error}",
+ "Part of this run’s record cannot be read.": "इस रन के रिकॉर्ड का एक हिस्सा पढ़ा नहीं जा सकता।",
  "What it printed": "इसने क्या प्रिंट किया",
  "Nothing yet.": "अभी कुछ नहीं।",
  "{who} asks": "{who} पूछता है",

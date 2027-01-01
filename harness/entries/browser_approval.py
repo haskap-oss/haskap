@@ -17,7 +17,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import damaged, file_lock
 
 FOLDER = "browser-approval"
 PENDING = "pending.json"
@@ -49,9 +49,15 @@ def _read(path: Path) -> dict | None:
         return None
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
         return None
-    return doc if isinstance(doc, dict) else None
+    except (ValueError, RecursionError) as why:
+        damaged.left_out(why)
+        return None
+    if not isinstance(doc, dict):
+        damaged.left_out(ValueError("no object"))
+        return None
+    return doc
 
 
 # Records that the run in ``run_dir`` waits for the person's approval of ``asked`` (the

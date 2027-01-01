@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Membuka apa yang dilayaninya di port {port} di sandbox-nya, di tab baru, selama berjalan.",
  "Run": "Eksekusi",
  "Could not read this run: {error}": "Tidak dapat membaca eksekusi ini: {error}",
+ "Part of this run’s record cannot be read.": "Sebagian catatan eksekusi ini tidak dapat dibaca.",
  "What it printed": "Yang dicetaknya",
  "Nothing yet.": "Belum ada apa pun.",
  "{who} asks": "{who} bertanya",

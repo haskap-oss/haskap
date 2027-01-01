@@ -997,7 +997,7 @@ body.g-full-open{overflow:hidden}
   //   If-None-Match) or the graph itself; opts is {key (the graph's name), headers(), poll
   //   (default: for a URL; every 2 s while the run runs, at most every 15 s after), preview, fill,
   //   fit (mounted again, its view is made again: a pop-up's or a card's graph opens fitted once it has its size),
-  //   download, watchStep(step), askAbout(step), goBack(step), seeAttempt and takeAttempt (a run's step's
+  //   read(g) (each time it was read anew), download, watchStep(step), askAbout(step), goBack(step), seeAttempt and takeAttempt (a run's step's
   //   buttons in its details), and what a line's menu can do: addStep({text}: the words for Haskap's chat box),
   //   steer(step, text) and hold(step, on) (each promises the answer's {words, error})}.
   // Returns: a handle {host, key, fit(), destroy()}.
@@ -1093,6 +1093,7 @@ body.g-full-open{overflow:hidden}
       if (!r.ok) { st.error = body.error || T('The graph could not be read ({status}).', {status: r.status}); drawError(st); return; }
       st.error = '';
       update(st, body);
+      if (st.opts.read) st.opts.read(body);
     } catch (e) {
       st.error = T('Could not reach Haskap to read the graph.'); drawError(st);
     } finally {

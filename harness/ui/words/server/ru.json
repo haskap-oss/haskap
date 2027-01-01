@@ -1828,6 +1828,7 @@
  "It is ready for review.": "Готово к ревью.",
  "{done} (already done)": "{done} (уже сделано)",
  "This run has no workflow yet.": "У этого запуска пока нет воркфлоу.",
+ "Part of this run’s record cannot be read.": "Часть записи этого запуска не читается.",
  "it ended": "он завершился",
  "{n} problem": {
   "one": "{n} проблема",

@@ -6,21 +6,22 @@
 //
 // What only the running window knows (its processes, what a run at work asks you) is asked of harness/ui/host_runs.py.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
-use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList};
 
-use crate::data::{Dict, call, dict};
+use crate::data::{Any, Dict, call, dict};
 use crate::files;
 use crate::host::publish;
 use crate::host::runs::{self, Run};
 use crate::py::Text;
 use crate::record::kept::Look;
+use crate::ui::data::or;
 use crate::val::{Val, word};
 
 // Where the window keeps what it knows of its runs, in the folder they are in.
@@ -109,6 +110,8 @@ struct Own {
     watch: bool,
     // When it was stopped by the person, where that is the last thing known of it.
     is_stopped: bool,
+    // Whether a file of the run that cannot be read took a part of what is said of it away.
+    is_damaged: Cell<bool>,
 }
 
 impl Own {
@@ -133,12 +136,22 @@ impl Own {
             None => false,
         };
         Ok(Own {
+            is_damaged: Cell::new(is_open.is_none() || run.is_damaged()),
             started: kept(own.join("started.json"), object)?,
             intent,
             pull,
             watch,
             is_stopped,
         })
+    }
+
+    // Returns: What ``made`` is, ``other`` where a damaged file of the run stops it: one run never empties the list of all.
+    // Errors: what is no Exception (a program being stopped).
+    fn or<T>(&self, py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
+        if made.is_err() {
+            self.is_damaged.set(true);
+        }
+        or(py, made, other)
     }
 
     // Returns: The word its start has for ``key``.
@@ -183,7 +196,7 @@ fn described<'py>(py: Python<'py>, run: &Run, own: &Own) -> PyResult<Dict<'py>> 
             Some(pid) => {
                 let pid = py.get_type::<PyInt>().call1((pid,));
                 let drives = pid.and_then(|pid| call(py, HOST, "_drives", (pid, name.clone())));
-                or(py, drives.and_then(|d| d.is_truthy()), false)?
+                own.or(py, drives.and_then(|d| d.is_truthy()), false)?
             }
             None => false,
         };
@@ -210,18 +223,6 @@ fn entry_name(py: Python<'_>, entry: &Val) -> PyResult<Text> {
         return Ok(Text::default());
     }
     call(py, HOST, "_entry_named", (entry,))?.extract()
-}
-
-// Returns: ``made``, ``other`` where a damaged file of the run stops it: one run never empties the list of all.
-// Errors: what is no Exception (a program being stopped).
-fn or<T>(py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
-    match made {
-        Err(why) if why.is_instance_of::<PyException>(py) => {
-            call(py, HOST, "left_out", (why,))?;
-            Ok(other)
-        }
-        made => made,
-    }
 }
 
 // Returns: What a list says of the pull request last read as ``pull`` (harness.ui.run_finish.listing_pr), None for none.
@@ -296,17 +297,20 @@ pub mod part {
                 row.set_item("entry_name", entry_name(py, entry)?)?;
             }
             if ["running", "waiting", "paused"].iter().any(|s| state.is(s)) {
-                let none = dict!(py, {"n" => 0, "of" => 0}).into_any();
-                let step = call(py, HOST, "_step_now", (&run.folder,));
-                row.set_item("step", or(py, step, none)?)?;
+                let works = state.is("running");
+                let stands = call(py, HOST, "_stands", (&run.folder, works))?;
+                let (step, asking, is_damaged): (Any<'py>, Any<'py>, bool) = stands.extract()?;
+                row.set_item("step", step)?;
+                if works {
+                    row.set_item("asking", asking)?;
+                }
+                own.is_damaged.set(own.is_damaged.get() || is_damaged);
             }
-            if state.is("running") {
-                let asking = call(py, HOST, "_waits_on_you", (&run.folder,));
-                let none = PyInt::new(py, 0).into_any();
-                row.set_item("asking", or(py, asking, none)?)?;
-            }
-            if let Some(pull) = or(py, pull_of(py, &own.pull), None)? {
+            if let Some(pull) = own.or(py, pull_of(py, &own.pull), None)? {
                 row.set_item("pr", pull)?;
+            }
+            if own.is_damaged.get() {
+                row.set_item("damaged", true)?;
             }
             if own.watch {
                 watch.push(run.name());
@@ -341,7 +345,7 @@ pub mod part {
                     (&run.folder,),
                 );
                 let asked = asked.and_then(|a| a.extract());
-                (question, browser) = or(py, asked, Default::default())?;
+                (question, browser) = own.or(py, asked, Default::default())?;
             }
             let row = dict!(py, {
                 "state" => state,
@@ -354,7 +358,7 @@ pub mod part {
                 "entry_name" => name,
                 "question" => question,
                 "browser" => browser,
-                "pr" => or(py, pull_of(py, &own.pull), None)?,
+                "pr" => own.or(py, pull_of(py, &own.pull), None)?,
                 "schedule" => has(&own.started, "schedule"),
                 "outdated" => has(&own.intent, "outdated"),
             });

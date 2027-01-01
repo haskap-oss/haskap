@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "يفتح ما يقدّمه على المنفذ {port} في بيئته المعزولة، في علامة تبويب جديدة، أثناء عمله.",
  "Run": "تشغيل",
  "Could not read this run: {error}": "تعذّرت قراءة هذا التشغيل: {error}",
+ "Part of this run’s record cannot be read.": "تعذّرت قراءة جزء من سجل هذا التشغيل.",
  "What it printed": "ما طبعه",
  "Nothing yet.": "لا شيء بعد.",
  "{who} asks": "{who} يسأل",

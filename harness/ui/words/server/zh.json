@@ -418,6 +418,7 @@
  "It is ready for review.": "它已可供审查。",
  "{done} (already done)": "{done}（之前已完成）",
  "This run has no workflow yet.": "此运行还没有工作流。",
+ "Part of this run’s record cannot be read.": "无法读取此运行的部分记录。",
  "it ended": "它已结束",
  "{n} problem": "{n} 个问题",
  "{n} problems": "{n} 个问题",

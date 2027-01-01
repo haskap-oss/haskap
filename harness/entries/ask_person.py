@@ -70,7 +70,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.runtime import file_lock, sock_compat
+from harness.runtime import damaged, file_lock, sock_compat
 
 FOLDER = "questions"
 PENDING, ANSWERS, DONE = "pending", "answers", "done"
@@ -127,9 +127,15 @@ def _read(path: Path) -> dict | None:
         return None
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
         return None
-    return doc if isinstance(doc, dict) else None
+    except (ValueError, RecursionError) as why:
+        damaged.left_out(why)
+        return None
+    if not isinstance(doc, dict):
+        damaged.left_out(ValueError("no object"))
+        return None
+    return doc
 
 
 def _qid_ok(qid: str) -> bool:

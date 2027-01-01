@@ -259,7 +259,7 @@ function erGraph(panel, id, hooks){
   panel.append(el('p', 'dim', T('Click a step for its details, or the line before a step that has not started to see what you can do there.')));
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
-    {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
+    {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true, read: hooks && hooks.read,
      watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout, goBack: hooks && hooks.goBack, seeAttempt: hooks && hooks.seeAttempt, takeAttempt: hooks && hooks.takeAttempt,
      addStep: hooks && hooks.addStep,
      steer: (step, text) => post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step}),

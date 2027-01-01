@@ -1445,6 +1445,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Открывает то, что он отдаёт на порту {port} в своей песочнице, в новой вкладке, пока он работает.",
  "Run": "Запуск",
  "Could not read this run: {error}": "Не удалось прочитать этот запуск: {error}",
+ "Part of this run’s record cannot be read.": "Часть записи этого запуска не читается.",
  "What it printed": "Что он вывел",
  "Nothing yet.": "Пока ничего.",
  "{who} asks": "{who} спрашивает",

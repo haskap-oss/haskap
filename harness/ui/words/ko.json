@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "실행되는 동안 샌드박스의 포트 {port}에서 제공하는 내용을 새 탭에서 엽니다.",
  "Run": "실행",
  "Could not read this run: {error}": "이 실행을 읽을 수 없습니다: {error}",
+ "Part of this run’s record cannot be read.": "이 실행 기록의 일부를 읽을 수 없습니다.",
  "What it printed": "출력 내용",
  "Nothing yet.": "아직 없습니다.",
  "{who} asks": "{who}의 질문",

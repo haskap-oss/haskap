@@ -10,13 +10,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pyo3::exceptions::{PyOSError, PyValueError};
+use pyo3::exceptions::{PyException, PyMemoryError, PyOSError};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple};
 
 use super::data::{
-    Any, Dict, at, cut, dict, dicts, is, is_text, listed, named, raw, read, same, some, string,
+    Any, Dict, at, cut, dict, dicts, is, is_text, listed, named, or, raw, read, same, some, string,
     text,
 };
 use super::plan_graph::routes;
@@ -26,7 +26,6 @@ use crate::copied::copied;
 use crate::py::{self, Text};
 use crate::record::kept::Kept;
 use crate::record::rows::{self, Taken};
-use crate::val::is_no_json;
 
 // The workflows, and the runs, whose steps and rows are kept.
 const KEPT: usize = 16;
@@ -131,13 +130,8 @@ struct Held {
 const MOST: usize = 32 << 20;
 static HELD: Kept<Held> = Kept::within(KEPT, MOST);
 
-// Returns: Whether Python takes ``e`` for a record that cannot be read.
-fn unreadable(py: Python<'_>, e: &PyErr) -> bool {
-    e.is_instance_of::<PyOSError>(py) || e.is_instance_of::<PyValueError>(py)
-}
-
 // Returns: The rows of the record of run ``folder`` (harness.record.jsonl.read_steps), none for one that cannot
-//   be read. They are the ones kept: nobody changes them.
+//   be read (which is counted: data::or). They are the ones kept: nobody changes them.
 pub fn run_rows<'py>(py: Python<'py>, folder: &Path, cap: u64) -> PyResult<Vec<Dict<'py>>> {
     let path = folder.join("audit.jsonl");
     let kept = HELD.of(py, &path);
@@ -151,8 +145,13 @@ pub fn run_rows<'py>(py: Python<'py>, folder: &Path, cap: u64) -> PyResult<Vec<D
         }
         for line in &lines {
             match py::loads(PyString::new(py, line).as_any()) {
-                Ok(row) => held.rows.push(row.cast_into::<PyDict>()?.unbind()),
-                Err(e) if is_no_json(py, &e) => sound = false,
+                Ok(row) => match row.cast_into::<PyDict>() {
+                    Ok(row) => held.rows.push(row.unbind()),
+                    Err(_) => sound = false,
+                },
+                // (Too little memory is no fault of the file's.)
+                Err(e) if e.is_instance_of::<PyMemoryError>(py) => return Err(e),
+                Err(e) if e.is_instance_of::<PyException>(py) => sound = false,
                 Err(e) => return Err(e),
             }
             held.bytes += line.len();
@@ -170,13 +169,11 @@ pub fn run_rows<'py>(py: Python<'py>, folder: &Path, cap: u64) -> PyResult<Vec<D
     HELD.weighs(py, &path, 0);
     let jsonl = py.import("harness.record.jsonl")?;
     match jsonl.call_method1("read_steps", (path,)) {
-        Err(e) if unreadable(py, &e) => Ok(Vec::new()),
+        Err(e) if e.is_instance_of::<PyOSError>(py) => Ok(Vec::new()),
         read => {
-            let rows = read?.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-            Ok(rows
-                .into_iter()
-                .filter_map(|r| r.cast_into().ok())
-                .collect())
+            let rows = read.and_then(|r| r.try_iter()?.collect::<PyResult<Vec<_>>>());
+            let rows = or(py, rows, Vec::new())?.into_iter();
+            Ok(rows.filter_map(|r| r.cast_into().ok()).collect())
         }
     }
 }
@@ -805,16 +802,25 @@ impl Steps {
     ) -> PyResult<Dict<'py>> {
         let py = wf.py();
         let rows = run_rows(py, &folder, self.cap)?;
-        let mut look = self.look(wf)?;
+        // (A damaged file takes only its own part: with a workflow that is none, what is said without one.)
+        let mut look = match or(py, self.look(wf).map(Some), None)? {
+            Some(look) => look,
+            None => Look::empty(py)?,
+        };
         let tries = look.flow.tries.bind(py).clone();
+        let none = || PyList::empty(py);
+        let steps = catalog_steps(&mut look, wf);
+        let flow = look.flow();
+        let progress = look.progress(&folder, wf, &rows);
+        let stages = self.stages(&mut look, &folder, wf, &rows, state, outcome);
         Ok(dict!(py, {
-            "events" => self.told(py, &rows, &tries, calls_model)?,
-            "rounds" => asked_again(py, &rows)?,
-            "checks" => self.checks(py, &rows)?,
-            "steps" => catalog_steps(&mut look, wf)?,
-            "flow" => look.flow()?,
-            "progress" => look.progress(&folder, wf, &rows)?,
-            "stages" => self.stages(&mut look, &folder, wf, &rows, state, outcome)?,
+            "events" => or(py, self.told(py, &rows, &tries, calls_model), none())?,
+            "rounds" => or(py, asked_again(py, &rows), none())?,
+            "checks" => or(py, self.checks(py, &rows), none())?,
+            "steps" => or(py, steps, none())?,
+            "flow" => or(py, flow, none())?,
+            "progress" => or(py, progress, dict!(py, {"n" => 0, "of" => 0}))?,
+            "stages" => or(py, stages, none())?,
         }))
     }
 }

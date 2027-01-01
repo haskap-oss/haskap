@@ -418,6 +418,7 @@
  "It is ready for review.": "검토 준비가 되었습니다.",
  "{done} (already done)": "{done}(이미 완료됨)",
  "This run has no workflow yet.": "이 실행에는 아직 워크플로가 없습니다.",
+ "Part of this run’s record cannot be read.": "이 실행 기록의 일부를 읽을 수 없습니다.",
  "it ended": "종료됨",
  "{n} problem": "문제 {n}개",
  "{n} problems": "문제 {n}개",

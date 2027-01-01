@@ -418,6 +418,7 @@
  "It is ready for review.": "إنه جاهز للمراجعة.",
  "{done} (already done)": "{done} (تم بالفعل)",
  "This run has no workflow yet.": "ليس لهذا التشغيل سير عمل بعد.",
+ "Part of this run’s record cannot be read.": "تعذّرت قراءة جزء من سجل هذا التشغيل.",
  "it ended": "انتهى",
  "{n} problem": "{n} مشكلة",
  "{n} problems": "المشكلات: {n}",

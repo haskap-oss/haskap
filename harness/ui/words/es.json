@@ -1384,6 +1384,7 @@
  "Opens what it serves on port {port} in its sandbox, in a new tab, while it runs.": "Abre lo que sirve en el puerto {port} de su entorno aislado, en una pestaña nueva, mientras se ejecuta.",
  "Run": "Ejecución",
  "Could not read this run: {error}": "No se pudo leer esta ejecución: {error}",
+ "Part of this run’s record cannot be read.": "No se puede leer una parte del registro de esta ejecución.",
  "What it printed": "Lo que imprimió",
  "Nothing yet.": "Aún no hay nada.",
  "{who} asks": "{who} pregunta",

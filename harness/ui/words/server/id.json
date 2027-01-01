@@ -418,6 +418,7 @@
  "It is ready for review.": "Siap ditinjau.",
  "{done} (already done)": "{done} (sudah selesai)",
  "This run has no workflow yet.": "Eksekusi ini belum memiliki alur kerja.",
+ "Part of this run’s record cannot be read.": "Sebagian catatan eksekusi ini tidak dapat dibaca.",
  "it ended": "sudah berakhir",
  "{n} problem": "{n} masalah",
  "{n} problems": "{n} masalah",
