@@ -167,7 +167,7 @@ KNOWN = {
             qwen_code_adapter/own_runs.py _bring 2
             roo_cli_adapter/own_runs.py _bring
             _shared/project_copy.py copy_plugin
-            _shared/project_deps.py _prune
+            _shared/project_deps.py _prune.folders
             _shared/skills.py link
             copilot_cli_adapter/own_runs.py ended
             copilot_cli_adapter/own_runs.py resumed
