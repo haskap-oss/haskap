@@ -18,7 +18,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use regex::Regex;
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::py::{self, is_space, loads, str_of};
@@ -66,9 +66,32 @@ const REFUSED: &[(&str, &str)] = &[
         "Security.setIgnoreCertificateErrors",
         "certificate errors are never ignored",
     ),
+    (
+        "Target.sendMessageToTarget",
+        "a page's commands are sent in its own session (attach to it with flatten)",
+    ),
+    (
+        "Debugger.setScriptSource",
+        "the scripts of a page are not rewritten while they run",
+    ),
+    (
+        "Debugger.setReturnValue",
+        "what a script of a page answers is not changed while it runs",
+    ),
 ];
 const OUTSIDE: &str = "a page is given files only from the run's own upload folders";
 const OWN_CONTEXT: &str = "that context is Haskap's own";
+// (The browser's own words for it, which its clients know.)
+const NO_CONTEXT: &str = "Cannot find context with specified id";
+const ODD_OBJECT: &str = "that is no object of a page";
+const OWN_BINDING: &str = "that binding is Haskap's own";
+// How deep a command's parameters may go (the browser itself reads no deeper).
+const DEEPEST: usize = 300;
+
+// V8's ids of an object and of a call frame: "<isolate>.<context>.<number>".
+static OBJECT_ID: LazyLock<Regex> = LazyLock::new(|| pattern(r"^-?[0-9]+\.([0-9]+)\.[0-9]+$"));
+// The heap profiler's, which names no context (what it finds is told as an object above).
+static HEAP_ID: LazyLock<Regex> = LazyLock::new(|| pattern("^[0-9]+$"));
 
 fn cut(text: &str, n: usize) -> String {
     py::cut(text, n).into()
@@ -473,6 +496,14 @@ struct Download {
     ended: bool,
 }
 
+// A world code runs in: its unique id, whether it is the relay's own, and whether the relay's own session told of it
+// (an entry's may be the first to).
+struct Context {
+    unique: String,
+    guard: bool,
+    told: bool,
+}
+
 #[derive(Default)]
 struct State {
     // What came from the browser and was not taken yet, how much of it was, and how far a message's end was sought.
@@ -484,9 +515,8 @@ struct State {
     // The relay's own sessions, and every target.
     own: IndexMap<String, Target>,
     targets: HashMap<String, Target>,
-    // The contexts of the relay's own world: (target, context), and their unique ids.
-    guards: HashSet<(String, i64)>,
-    guard_ids: HashSet<String>,
+    // The contexts of every page and frame: (target, context).
+    contexts: HashMap<(String, i64), Context>,
     visits: i64,
     // The network ids of the pages counted, the frames recorded and the answers recorded.
     counted: HashSet<String>,
@@ -510,6 +540,30 @@ struct Relay {
     max_download: i64,
     approved_for: Duration,
     state: Mutex<State>,
+}
+
+impl State {
+    // Takes what a session on ``target`` was told of a context; ``told`` for the relay's own session.
+    fn context(&mut self, target: String, ctx: &Object<'_>, told: bool) -> PyResult<()> {
+        let unique = ctx.text("uniqueId");
+        let of = (target, ctx.whole("id")?);
+        let before = self.contexts.get(&of);
+        let told = told || before.is_some_and(|c| c.told && c.unique == unique);
+        let guard = ctx.text("name") == WORLD;
+        let context = Context {
+            unique,
+            guard,
+            told,
+        };
+        self.contexts.insert(of, context);
+        Ok(())
+    }
+
+    fn guards(&self, target: String, context: i64) -> bool {
+        self.contexts
+            .get(&(target, context))
+            .is_some_and(|c| c.guard)
+    }
 }
 
 impl Relay {
@@ -540,6 +594,7 @@ impl Relay {
         let Some((key, client)) = found else {
             return Ok(Vec::new());
         };
+        let (key, root) = (*key, client.root.clone());
         match &*msg.text("method") {
             // (The sessions its auto-attach opens are its own.)
             "Target.attachedToTarget" => {
@@ -553,15 +608,21 @@ impl Relay {
                 let session = msg.within("params")?.text("sessionId");
                 client.sessions.remove(&session);
             }
+            "Runtime.executionContextCreated" => {
+                if let Some(target) = client.sessions.get(&sid).cloned() {
+                    let ctx = msg.within("params")?.within("context")?;
+                    state.context(target, &ctx, false)?;
+                }
+            }
             _ => {}
         }
         // (Its session on the browser target is left out.)
-        let text = if sid == client.root {
+        let text = if sid == root {
             msg.written(&["sessionId"], &[])
         } else {
             raw.into()
         };
-        Ok(vec![Act::Send(*key, text)])
+        Ok(vec![Act::Send(key, text)])
     }
 
     // The browser's answer to a command: the relay's own, or an entry's, given back under the entry's own number (and
@@ -612,22 +673,34 @@ impl Relay {
                 }
             }
             "Target.targetDestroyed" => {
-                self.state()?.targets.remove(&p.text("targetId"));
+                let (id, mut state) = (p.text("targetId"), self.state()?);
+                state.targets.remove(&id);
+                state.contexts.retain(|(target, _), _| *target != id);
             }
             "Target.attachedToTarget" => return self.attached(p),
             "Target.detachedFromTarget" => {
                 self.state()?.own.shift_remove(&p.text("sessionId"));
             }
             "Fetch.requestPaused" if sid.is_empty() => return self.paused_one(py, p, host),
-            "Runtime.executionContextCreated" if !sid.is_empty() => {
-                let ctx = p.within("context")?;
-                if ctx.text("name") == WORLD {
-                    let mut state = self.state()?;
-                    let target = state.own.get(sid).map_or(String::new(), |t| t.id.clone());
-                    state.guards.insert((target, ctx.whole("id")?));
-                    if ctx.has("uniqueId") {
-                        state.guard_ids.insert(ctx.text("uniqueId"));
+            "Runtime.executionContextCreated"
+            | "Runtime.executionContextDestroyed"
+            | "Runtime.executionContextsCleared"
+                if !sid.is_empty() =>
+            {
+                let mut state = self.state()?;
+                let target = state.own.get(sid).map_or(String::new(), |t| t.id.clone());
+                if method.ends_with("Created") {
+                    state.context(target, &p.within("context")?, true)?;
+                } else if method.ends_with("Destroyed") {
+                    let of = (target, p.whole("executionContextId")?);
+                    let unique = p.text("executionContextUniqueId");
+                    let now = state.contexts.get(&of);
+                    if now.is_some_and(|c| unique.is_empty() || c.unique == unique) {
+                        state.contexts.remove(&of);
                     }
+                } else {
+                    // (One an entry's session was told of first is a new one.)
+                    state.contexts.retain(|(t, _), c| *t != target || !c.told);
                 }
             }
             "Runtime.bindingCalled" if !sid.is_empty() && p.text("name") == BINDING => {
@@ -786,7 +859,7 @@ impl Relay {
         {
             let state = self.state()?;
             let target = state.own.get(sid).map_or(String::new(), |t| t.id.clone());
-            if !state.guards.contains(&(target, context)) {
+            if !state.guards(target, context) {
                 return Ok(Vec::new());
             }
         }
@@ -956,12 +1029,7 @@ impl Relay {
             {
                 "that world is Haskap's own"
             }
-            "Runtime.addBinding"
-                if params.text("executionContextName") == WORLD
-                    || params.text("name") == BINDING =>
-            {
-                "that binding is Haskap's own"
-            }
+            "Runtime.addBinding" if self.binds_own(&params) => OWN_BINDING,
             "Target.detachFromTarget" if params.has("sessionId") => {
                 let state = self.state()?;
                 let own = state.clients.get(&client);
@@ -973,25 +1041,94 @@ impl Relay {
                     "that session is not this connection's"
                 }
             }
-            _ if self.in_guard(client, sid, raw)? => OWN_CONTEXT,
+            // (A breakpoint's condition is code run in the script it is met in, which may be the guard.)
+            "Debugger.setBreakpoint" | "Debugger.setBreakpointByUrl"
+                if params.has("condition") && !params.has("url") =>
+            {
+                "a breakpoint with a condition names its script by its url"
+            }
+            // (Its context's number may be another's by the time it runs, and it takes no unique id.)
+            "Runtime.runScript" if params.get("executionContextId").is_some() => {
+                "a script is run in a context of its own by Runtime.evaluate or Runtime.callFunctionOn"
+            }
             _ => "",
         };
+        let why = if why.is_empty() {
+            self.place_refusal(client, sid, &sent)?
+        } else {
+            why
+        };
+        let by = match method {
+            "Runtime.evaluate" => "contextId",
+            "Runtime.callFunctionOn" => "executionContextId",
+            _ => return Ok((why.into(), sent)),
+        };
+        // (A command waits while a page changes, and its context's number may then be the guard's: it is sent with the
+        // id no other context ever has.)
+        if why.is_empty() && params.get(by).is_some() && params.get("uniqueContextId").is_none() {
+            let state = self.state()?;
+            let target = state.clients.get(&client).and_then(|c| c.sessions.get(sid));
+            let of = target.cloned().zip(number(params.get(by)));
+            let unique = of
+                .and_then(|of| state.contexts.get(&of))
+                .map(|c| &*c.unique);
+            if let Some(unique) = unique.filter(|u| !u.is_empty()) {
+                sent = params.written(&[by], &[("uniqueContextId", &json(unique))]);
+            }
+        }
         Ok((why.into(), sent))
     }
 
-    // Returns: Whether a command's parameters ``raw`` name the relay's own world in the page of session ``sid``, as a
-    //   context or as an object of it: code run there could answer the guard for the person.
-    fn in_guard(&self, client: u64, sid: &str, raw: &str) -> PyResult<bool> {
+    // Returns: Whether a binding would be the relay's own, or would take the place of something the guard's script
+    //   uses (one that names no context is put in every world of the page, before its scripts run).
+    fn binds_own(&self, params: &Object<'_>) -> bool {
+        let name = params.text("name");
+        let world = params.text("executionContextName");
+        let mut code = self
+            .guard
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"));
+        let words = |line: &str| {
+            let mut all = line.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'));
+            all.any(|word| word == name)
+        };
+        world == WORLD || name.starts_with("__haskap") || (world.is_empty() && code.any(words))
+    }
+
+    // Returns: Why a command's parameters ``raw`` may not name the places they do in the page of session ``sid``, as a
+    //   context or as an object of one: the relay's own world (code run there could answer the guard for the person),
+    //   or one the page is not known to have, which may be the relay's by the time the command is read. "" when they
+    //   may.
+    fn place_refusal(&self, client: u64, sid: &str, raw: &str) -> PyResult<&'static str> {
         let state = self.state()?;
         let own = state.clients.get(&client);
         let Some(target) = own.and_then(|c| c.sessions.get(sid)) else {
-            return Ok(false);
+            return Ok("");
         };
-        let named = serde_json::from_str(raw).map_or_else(|_| Vec::new(), |Places(named)| named);
-        Ok(named.iter().any(|place| match place {
-            Place::Context(n) => state.guards.contains(&(target.clone(), *n)),
-            Place::Unique(id) => state.guard_ids.contains(id),
-        }))
+        let mut named = Vec::new();
+        if places(raw, 0, &mut named).is_none() {
+            return Ok("its parameters cannot be read");
+        }
+        // (A worker has no world of the relay's, and the relay is not told of its contexts.)
+        let kind = state.targets.get(target).map_or("page", |t| &*t.kind);
+        let page = ["page", "iframe"].contains(&kind);
+        let why = |place: &Place| match place {
+            Place::Context(n) => match state.contexts.get(&(target.clone(), *n)) {
+                Some(context) if context.guard => OWN_CONTEXT,
+                None if page => NO_CONTEXT,
+                _ => "",
+            },
+            Place::Unique(id) if state.contexts.values().any(|c| c.guard && c.unique == *id) => {
+                OWN_CONTEXT
+            }
+            Place::Unique(_) => "",
+            Place::Odd => ODD_OBJECT,
+        };
+        Ok(named
+            .iter()
+            .map(why)
+            .find(|w| !w.is_empty())
+            .unwrap_or_default())
     }
 
     // Returns: A download setting held to the run's folder: "deny" kept, anything else saved by guid in the
@@ -1080,67 +1217,80 @@ impl Relay {
     }
 }
 
-// A context a command names: by its number, or by its unique id.
+// A context a command names: by its number, or by its unique id; or an object named as V8 names none.
 enum Place {
     Context(i64),
     Unique(String),
+    Odd,
 }
 
-// Every context the parameters of a command name, at any depth, also one named twice: itself, or as the one an object
-// is of (V8's object ids are "<isolate>.<context>.<number>").
-struct Places(Vec<Place>);
+// Every name of an object with its value, both as written, also one given twice.
+struct Pairs<'a>(Vec<(&'a RawValue, &'a RawValue)>);
 
-impl<'de> Deserialize<'de> for Places {
+impl<'de> Deserialize<'de> for Pairs<'de> {
     fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        struct Within;
-
-        impl<'de> Visitor<'de> for Within {
-            type Value = Places;
+        struct Read;
+        impl<'de> Visitor<'de> for Read {
+            type Value = Pairs<'de>;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a list or an object")
+                f.write_str("an object")
             }
 
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Places, A::Error> {
-                let mut found = Vec::new();
-                while let Some(raw) = seq.next_element::<&RawValue>()? {
-                    found.extend(within(raw));
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(pair) = map.next_entry()? {
+                    out.push(pair);
                 }
-                Ok(Places(found))
+                Ok(Pairs(out))
             }
+        }
+        from.deserialize_map(Read)
+    }
+}
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Places, A::Error> {
-                let mut found = Vec::new();
-                while let Some(name) = map.next_key::<String>()? {
-                    let raw = map.next_value::<&RawValue>()?;
-                    if name == "contextId" || name == "executionContextId" {
-                        // (A number may be written as 3.0 or 3e0.)
-                        let n = raw.get().parse::<f64>().ok();
-                        found.extend(n.map(|n| Place::Context(n as i64)));
-                    } else if name == "uniqueContextId" {
-                        found.push(Place::Unique(word(raw.get()).into()));
-                    } else if name.ends_with("bjectId") {
-                        let context = word(raw.get())
-                            .split('.')
-                            .nth(1)
-                            .and_then(|n| n.parse().ok());
-                        found.extend(context.map(Place::Context));
+// Returns: The whole number ``raw`` is (it may be written as 3.0 or 3e0), or None.
+fn number(raw: Option<&str>) -> Option<i64> {
+    let n = raw?.parse::<f64>().ok()?;
+    (n.fract() == 0.0 && n.abs() < 9e15).then_some(n as i64)
+}
+
+// Adds to ``out`` every context the parameters ``raw`` of a command name, at any depth: itself, or as the one an object
+// or a call frame is of. (What is under "value" is a value handed to a page's code, which names nothing.)
+// Returns: None when they cannot be read.
+fn places(raw: &str, depth: usize, out: &mut Vec<Place>) -> Option<()> {
+    if depth > DEEPEST {
+        return None;
+    }
+    match raw.as_bytes().first() {
+        Some(b'[') => {
+            let all: Vec<&RawValue> = serde_json::from_str(raw).ok()?;
+            all.iter()
+                .try_for_each(|value| places(value.get(), depth + 1, out))
+        }
+        Some(b'{') => {
+            let Pairs(all) = serde_json::from_str(raw).ok()?;
+            for (name, value) in all {
+                let value = value.get();
+                match &*word(name.get()) {
+                    "value" => {}
+                    "contextId" | "executionContextId" => {
+                        out.push(number(Some(value)).map_or(Place::Odd, Place::Context));
                     }
-                    found.extend(within(raw));
+                    "uniqueContextId" => out.push(Place::Unique(word(value).into())),
+                    name if name.ends_with("bjectId") || name.ends_with("allFrameId") => {
+                        let id = word(value);
+                        let context = OBJECT_ID.captures(&id).and_then(|c| c[1].parse().ok());
+                        if !HEAP_ID.is_match(&id) {
+                            out.push(context.map_or(Place::Odd, Place::Context));
+                        }
+                    }
+                    _ => places(value, depth + 1, out)?,
                 }
-                Ok(Places(found))
             }
+            Some(())
         }
-
-        // What is in a value: nothing in a word, a number, true, false or null.
-        fn within(raw: &RawValue) -> Vec<Place> {
-            if !raw.get().starts_with(['[', '{']) {
-                return Vec::new();
-            }
-            serde_json::from_str(raw.get()).map_or_else(|_| Vec::new(), |Places(found)| found)
-        }
-
-        from.deserialize_any(Within)
+        _ => Some(()),
     }
 }
 
