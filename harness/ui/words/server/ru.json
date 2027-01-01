@@ -2324,7 +2324,6 @@
  "its background shader used a #version, #extension or #include line": "его фоновый шейдер использовал строку #version, #extension или #include",
  "its background shader read a texture, and a background has none": "его фоновый шейдер читал текстуру, а у фона её нет",
  "its background shader reacted to the mouse, and a background never does": "его фоновый шейдер реагировал на мышь, а фон никогда этого не делает",
- "its background was not an object": "его фон оказался не объектом",
  "its background added keys Haskap does not use: {keys}": "его фон добавил ключи, которые Haskap не использует: {keys}",
  "its background left out shader": "в его фоне не было shader",
  "its background name was not a short text": "имя его фона оказалось не коротким текстом",

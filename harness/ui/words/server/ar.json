@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "استخدم مظلّل الخلفية سطر #version أو #extension أو #include",
  "its background shader read a texture, and a background has none": "قرأ مظلّل الخلفية نسيجًا (texture)، والخلفية لا نسيج لها",
  "its background shader reacted to the mouse, and a background never does": "تفاعل مظلّل الخلفية مع الفأرة، والخلفية لا تفعل ذلك أبدًا",
- "its background was not an object": "لم تكن الخلفية كائنًا",
  "its background added keys Haskap does not use: {keys}": "أضافت الخلفية مفاتيح لا يستخدمها Haskap: {keys}",
  "its background left out shader": "أغفلت الخلفية المظلّل",
  "its background name was not a short text": "لم يكن اسم الخلفية نصًا قصيرًا",

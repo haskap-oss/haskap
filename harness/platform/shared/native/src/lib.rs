@@ -171,7 +171,11 @@ mod haskap_native {
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::actions::part as actions;
+    #[pymodule_export]
     use crate::haskap_agents::activity::part as activity;
+    #[pymodule_export]
+    use crate::haskap_agents::docs::part as help_docs;
     #[pymodule_export]
     use crate::haskap_agents::floor::part as floor;
     #[pymodule_export]
@@ -405,6 +409,8 @@ mod haskap_native {
     use crate::ui::run_web::part as run_web;
     #[pymodule_export]
     use crate::ui::step_details::part as step_details;
+    #[pymodule_export]
+    use crate::ui::theme::part as theme_maker;
     #[pymodule_export]
     use crate::ui::words::part as words;
     #[pymodule_export]

@@ -152,16 +152,24 @@ def test_a_command_records_its_exit_its_output_tail_and_what_it_made(home):
     assert bad["out"]["lines"] == ["!oops"] and bad["meta"].startswith("exit 3")
 
 
-def test_only_the_lines_shown_are_gone_over_for_secrets(monkeypatch):
-    seen = []
-    real = activity.safe
-    monkeypatch.setattr(activity, "safe", lambda x, *a, **k: (seen.append(x), real(x, *a, **k))[1])
-    text = "".join(f"row {i} token={SECRET}\n" for i in range(5000))
+def test_only_the_lines_shown_are_gone_over_for_secrets():
+    text = "".join(f"row {i} token={SECRET}\n" for i in range(50000))
     out = activity.tail(text, f"oops token={SECRET}\n")
-    assert len(out["lines"]) == activity.TAIL_LINES and out["total"] == 5001 and out["more"] is True
-    assert out["lines"][-1].startswith("!oops") and out["lines"][-2].startswith("row 4999 ")
+    assert len(out["lines"]) == activity.TAIL_LINES and out["total"] == 50001 and out["more"] is True
+    assert out["lines"][-1].startswith("!oops") and out["lines"][-2].startswith("row 49999 ")
     assert SECRET not in json.dumps(out)
-    assert len(seen) == activity.TAIL_LINES
+
+    # Returns: The shortest of three times ``fn`` takes.
+    def takes(fn) -> float:
+        times = []
+        for _ in range(3):
+            began = time.perf_counter()
+            fn()
+            times.append(time.perf_counter() - began)
+        return min(times)
+
+    # (To go over all of it takes a hundred times as long.)
+    assert takes(lambda: activity.tail(text, "")) * 10 < takes(lambda: activity.safe(text, len(text), fold=False))
 
 
 def test_refusals_say_why_and_failures_are_kept_apart(home, monkeypatch):

@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "它的背景着色器使用了 #version、#extension 或 #include 行",
  "its background shader read a texture, and a background has none": "它的背景着色器读取了纹理，而背景没有纹理",
  "its background shader reacted to the mouse, and a background never does": "它的背景着色器会响应鼠标，而背景从不响应鼠标",
- "its background was not an object": "它的背景不是一个对象",
  "its background added keys Haskap does not use: {keys}": "它的背景添加了 Haskap 不使用的键：{keys}",
  "its background left out shader": "它的背景缺少 shader",
  "its background name was not a short text": "它的背景名称不是简短的文本",
