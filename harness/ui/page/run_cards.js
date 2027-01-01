@@ -430,8 +430,8 @@ function rcFailure(v, fl, ctx){
     rcButton(T('Stop here'), 'ghost small', () => rcFinish(v, {action: 'leave'}, ctx), {part: 'rc-stop-here'}));
   // (Its folder may be a project the person moved: only they can say.)
   const moved = fl.moved ? el('p', 'rc-text', fl.moved.words + ' ' + T('Is it that project? If you say yes, it gets that project’s conversations.')) : null;
-  if (moved) row.append(rcMoved(v, fl.moved.place, {node: fl.node || ''}, ctx));
-  if (moved && fl.moved.here) row.append(rcApart(v, fl.moved.place, ctx));
+  if (moved) row.append(rcMoved(v, {from: fl.moved.place, now: fl.moved.now, node: fl.node || ''}, ctx));
+  if (moved && fl.moved.here) row.append(rcApart(v, {from: fl.moved.place, now: fl.moved.now}, ctx));
   // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
   if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;
@@ -439,24 +439,28 @@ function rcFailure(v, fl, ctx){
   return [lead, moved, row, explain];
 }
 
-// The two answers to whether the run's folder is the project that was at place.
-function rcMoved(v, place, more, ctx){
+// The two answers to whether the run's folder is the project that was at a place (asked: {from: that place, ...}, what the
+// answer is to).
+function rcMoved(v, asked, ctx){
   return rcButton(T('Yes, it is that project'), 'ghost small', b => { b.disabled = true;
-    rcFinish(v, {action: 'moved', from: place, ...more}, ctx).then(rcFollow); }, {part: 'rc-moved'});
+    rcFinish(v, {action: 'moved', ...asked}, ctx).then(rcFollow); }, {part: 'rc-moved'});
 }
-function rcApart(v, place, ctx){
+function rcApart(v, asked, ctx){
   return rcButton(T('No, it is another project'), 'ghost small', b => { b.disabled = true;
-    rcFinish(v, {action: 'apart', from: place}, ctx); }, {part: 'rc-apart'});
+    rcFinish(v, {action: 'apart', ...asked}, ctx); }, {part: 'rc-apart'});
 }
 
 // Returns: what is asked below the card, whatever the run does, until it is answered: whether its folder is the project
-// that was at its place before; null when that is not asked.
+// that was at its place before. After a yes: that what was said in this run is set aside, and the way back. Else null.
 function rcReplaced(v, ctx){
   if (!v.replaced) return null;
   const box = el('div', 'rc-ask'); box.dataset.part = 'rc-replaced';
-  const row = el('div', 'rc-acts');
-  row.append(rcMoved(v, v.replaced.place, {stay: true}, ctx), rcApart(v, v.replaced.place, ctx));
-  box.append(el('p', 'rc-text', T('Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?', {place: v.replaced.place})), row);
+  const row = el('div', 'rc-acts'), {place, how} = v.replaced, asked = {from: place, stay: true};
+  if (how === 'open') row.append(rcMoved(v, asked, ctx));
+  row.append(rcApart(v, asked, ctx));
+  box.append(el('p', 'rc-text', how === 'open'
+    ? T('Haskap worked on a project in {place} before, and the folder there now is another one.', {place}) + ' ' + T('Is it that project? If you say yes, it gets that project’s conversations.')
+    : T('You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.', {place, button: T('No, it is another project')})), row);
   return box;
 }
 

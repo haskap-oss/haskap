@@ -287,13 +287,22 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
             for _ in range(2):
                 page.js("location.hash = '#'; await new Promise(r => setTimeout(r, 200)); return 1")
                 got = _card(page, d.name, "paused")
-                assert f"Haskap worked on a project in {at} before, and the folder there now is another one: is it that project?" in got["text"], got
+                assert (f"Haskap worked on a project in {at} before, and the folder there now is another one. Is it that project? "
+                        "If you say yes, it gets that project’s conversations.") in got["text"], got
                 assert got["buttons"][-2:] == ["Yes, it is that project", "No, it is another project"] and got["primary"] == ["Resume"], got
             _looks(page, f"asked-{part}")
             page.js(f"document.querySelector('[data-part={part}]').click();"
-                    " await until(() => !document.querySelector('[data-part=rc-replaced]'), 10000); return 1")
+                    " await until(() => !document.querySelector('[data-part=rc-replaced] [data-part=rc-moved]'), 10000); return 1")
             assert project_names.named(at) == (old if same else new) and old != new
             assert sorted(p.name for p in root.iterdir()) == before
+            got = _card(page, d.name, "paused")
+            assert ("What was said there in between, as in this run, is set aside. “No, it is another project” brings it back." in got["text"]) == same, got
+            assert got["buttons"][-1:] == (["No, it is another project"] if same else ["Resume"]), got
+            if same:
+                _looks(page, "asked-set-aside")
+                page.js("document.querySelector('[data-part=rc-apart]').click();"
+                        " await until(() => !document.querySelector('[data-part=rc-replaced]'), 10000); return 1")
+                assert project_names.named(at) == new
 
         got = _card(page, stopped.name, "stopped")
         assert got["text"].startswith("Stopped, with its whole sandbox."), got

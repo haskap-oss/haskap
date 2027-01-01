@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import shutil
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -153,7 +154,7 @@ def test_haskaps_folder_moves_before_anyone_answered(world, ran):
         a.rmdir()
         second = _run(world, "r2", _make(a))
     assert project_names.named(a) == second != first and _job("r1") is None and _job("r2") == a
-    assert str(a) in project_names.gone(a) and project_names.unanswered(a, second)
+    assert str(a) in project_names.gone(a) and project_names.asked(a, second) == "open"
 
 
 # Of several that were at a place, yes means the one that was there last; and each says so until it is answered.
@@ -164,19 +165,100 @@ def test_yes_is_the_one_that_was_there_last(world, answer):
     a.rename(x)
     project_names.moved(a, x)
     for n in range(2, 5):
-        assert not project_names.unanswered(x, names[-1]) or n > 2
+        assert project_names.asked(x, names[-1]) != "open" or n > 2
         x.rmdir()
         names.append(_run(world, f"r{n}", _make(x)))
-        assert names[-1] == _run(world, f"r{n}b", x) and project_names.unanswered(x, names[-1])
-    assert len(set(names)) == 4 and not any(project_names.unanswered(x, n) for n in names[:-1])
+        assert names[-1] == _run(world, f"r{n}b", x) and project_names.asked(x, names[-1]) == "open"
+    assert len(set(names)) == 4 and not any(project_names.asked(x, n) == "open" for n in names[:-1])
     if answer == "same":
         project_names.moved(x, x)
         assert project_names.named(x) == names[2] and (_job("r3"), _job("r4")) == (x, None)
+        assert (project_names.asked(x, names[3]), project_names.asked(x, names[2])) == ("same", "")
         assert project_names.apart(x) is not None and project_names.named(x) == names[3]
     else:
         assert project_names.apart(x) == ("", "") and project_names.named(x) == names[3]
-    assert not project_names.unanswered(x, names[3]) and _run(world, "r9", x) == names[3]
-    assert not project_names.unanswered(x, names[3])
+    assert project_names.asked(x, names[3]) != "open" and _run(world, "r9", x) == names[3]
+    assert project_names.asked(x, names[3]) != "open"
+
+
+# What a page asked is answered, and nothing else: also pressed twice, or on a page that is older than what is there.
+@pytest.mark.parametrize("same", [True, False])
+def test_an_answer_is_only_to_what_was_asked(world, same):
+    x = _make(world.tmp / "x")
+    first = _run(world, "r1", x)
+    x.rmdir()
+    second = _run(world, "r2", _make(x))
+    assert not project_names.answer(x, first, True) and not project_names.answer(x, "", True)
+    for _ in range(2):
+        assert project_names.answer(x, second, same)
+        assert project_names.named(x) == (first if same else second) and project_names.asked(x, second) == ("same" if same else "")
+    # (Yes can be taken back where it was said; a no is for good there.)
+    assert project_names.answer(x, second, not same) is same
+    assert project_names.named(x) == second and project_names.asked(x, second) == ""
+    assert not project_names.answer(x, second, True)
+    # Another one has come: whatever an old page says of the one before gives it nothing.
+    x.rmdir()
+    _make(x)
+    for answer in (True, False):
+        assert not project_names.answer(x, second, answer)
+    with pytest.raises(project_names.Changed):
+        project_names.moved(x, x, only=second)
+    with pytest.raises(project_names.Changed):
+        project_names.apart(x, only=second)
+    third = project_names.named(x)
+    assert third not in (first, second) and _run(world, "r3", x) == third and project_names.asked(x, third) == "open"
+    project_names.moved(x, x, only=third)
+    assert project_names.named(x) == second
+    x.rmdir()
+    assert project_names.asked(x, third) == "" and not project_names.answer(x, third, False)
+
+
+# Haskap's own folder on another disk, where every folder is made anew: what came in a project's place after Haskap's first
+# start there is another one. (What came before it, unseen, cannot be told.)
+@pytest.mark.parametrize("same_path", [True, False])
+@pytest.mark.parametrize("replaced", ["after the start", "before the start", "never"])
+def test_haskaps_folder_on_another_disk(world, monkeypatch, replaced, same_path):
+    from harness.runtime import root_move
+
+    monkeypatch.delenv("HASKAP_SANDBOX", raising=False)
+    a, b = _make(world.home / "projects/a"), _make(world.home / "projects/b")
+    root_move.note_location()
+    first, other = _run(world, "r1", a), _run(world, "r2", b)
+    old, new = world.home, world.tmp / "disk"
+    time.sleep(0.006)
+    shutil.copytree(old, new, symlinks=True)
+    shutil.rmtree(old)
+    if same_path:
+        shutil.copytree(new, old, symlinks=True)
+    else:
+        world.home, world.pairs = new, [(str(old), str(new))]
+    a, b = world.home / "projects/a", world.home / "projects/b"
+    if replaced == "before the start":
+        a.rmdir()
+        _make(a)
+    for _ in range(2):
+        root_move.note_location()
+    assert root_move.read_marker(world.home)["born"] == project_names._born(world.home)
+    if replaced == "after the start":
+        a.rmdir()
+        _make(a)
+    now = _run(world, "r3", a)
+    assert (now != first) == (replaced == "after the start") == (project_names.asked(a, now) == "open")
+    assert _job("r1") == (None if now != first else a) and _run(world, "r4", b) == other and _job("r2") == b
+
+
+# A note that cannot be read keeps Haskap from no start, and the next start looks again.
+def test_a_start_with_a_note_that_cannot_be_read(world, monkeypatch):
+    from harness.runtime import root_move
+
+    monkeypatch.delenv("HASKAP_SANDBOX", raising=False)
+    _run(world, "r1", _make(world.home / "projects/a"))
+    note = project_names._homes() / project_names.PLACES
+    good = note.read_bytes()
+    note.write_bytes(b"[]")
+    assert "born" not in root_move.note_location() and note.read_bytes() == b"[]"
+    note.write_bytes(good)
+    assert root_move.note_location()["born"] == project_names._born(world.home)
 
 
 # A project's own folder that comes back to its place is that project's, whatever was there since.
@@ -190,7 +272,7 @@ def test_back_at_its_own_place(world):
     project_names.moved(a, c)
     aside.rename(a)
     assert (project_names.named(a), project_names.named(c)) == (first, second) and (_job("r1"), _job("r2")) == (a, c)
-    assert _run(world, "r3", a) == first and not project_names.unanswered(a, first)
+    assert _run(world, "r3", a) == first and project_names.asked(a, first) != "open"
 
 
 # Notes of a version that said less, and two projects of one place, each told from the other.

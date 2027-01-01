@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다.",
  "Yes, it is that project": "예, 그 프로젝트입니다",
  "No, it is another project": "아니요, 다른 프로젝트입니다",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap은 이전에 {place}에 있던 프로젝트에서 작업했고, 지금 그곳에 있는 폴더는 다른 폴더입니다. 그 프로젝트인가요?"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap은 이전에 {place}에 있던 프로젝트에서 작업했고, 지금 그곳에 있는 폴더는 다른 폴더입니다.",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "{place}에 있는 폴더가 Haskap이 이전에 작업한 프로젝트라고 답했습니다. 이 실행처럼 그사이 그곳에서 나눈 내용은 따로 보관되어 있습니다. “{button}”을 누르면 다시 가져옵니다."
 }

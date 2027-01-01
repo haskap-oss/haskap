@@ -592,7 +592,7 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
 #   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (None, or when it asked for the last
 #   session of a project that has none: {"place" that project may have been at before, "words" for the person, "here":
-#   whether another folder was at this very place})}, or None.
+#   whether another folder was at this very place, "now": the name the project in the run's folder has now})}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -609,7 +609,8 @@ def failure_of(folder: Path, v: dict) -> dict | None:
         with contextlib.suppress(project_names.NoteUnread):
             same = project_names.gone(repo).get(place)
             out["moved"] = None if same is None else {"place": place, "here": place == os.path.realpath(repo),
-                                                      "words": saying_text(project_names.found(place, same, repo))}
+                                                      "words": saying_text(project_names.found(place, same, repo)),
+                                                      "now": project_names.named(repo)}
     if out["moved"]:
         # (What follows its first sentence says the same.)
         out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
@@ -618,17 +619,17 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     return out
 
 
-# Returns: What the person is asked on the page of run ``folder``, also while it goes on, until they answer: {"place"} when
-#   its project began in a folder that stands where another project was (the failure card asks it when that is why it
-#   failed: failure_of); else None.
+# Returns: What the person is asked on the page of run ``folder``, also while it goes on, until they answer: {"place",
+#   "how": "open"} when its project began in a folder that stands where another project was (the failure card asks it when
+#   that is why it failed: failure_of); "how" is "same" once they said that it is that project, as what was said in this
+#   run is set aside then; else None.
 def replaced_of(folder: Path, failure: dict | None) -> dict | None:
     from harness.entries import project_names
 
     doc = _read(Path(folder) / "host" / "run.json") or {}
     repo, name = str(doc.get("repo") or ""), str(doc.get("project") or "")
-    if not repo or not name or (failure or {}).get("moved") or not project_names.unanswered(repo, name):
-        return None
-    return {"place": os.path.realpath(repo)}
+    how = project_names.asked(repo, name) if repo and name and not (failure or {}).get("moved") else ""
+    return {"place": os.path.realpath(repo), "how": how} if how else None
 
 
 # Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each
@@ -1514,24 +1515,36 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         return 200, {"ok": True, "words": tr("Left as it is.")}
     if action in ("moved", "apart"):
         # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on. Or
-        # that it is not, where another folder was at its place. (``stay``: nothing is tried again.)
+        # that it is not, where another folder was at its place. (``stay``: what replaced_of asks; nothing is tried again.)
+        # A page may be older than what is in the folder now: an answer is only to what was asked.
         from harness.entries import project_names
 
         folder = _folder(state, rid)
-        repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
+        doc = (_read(folder / "host" / "run.json") or {}) if folder is not None else {}
+        repo, now = str(doc.get("repo") or ""), str(body.get("now") or "")
+        place, same = str(body.get("from") or ""), action == "moved"
         try:
-            known = bool(repo) and str(body.get("from") or "") in project_names.gone(repo)
-            if action == "apart":
-                project_names.apart(repo) if known else None
-                return 200, {"ok": True, "words": tr("It is a project of its own. What the earlier one had stays kept.")}
-            if known:
-                project_names.moved(str(body["from"]), repo)
+            if body.get("stay"):
+                done = bool(repo) and place == os.path.realpath(repo) and project_names.answer(repo, str(doc.get("project") or ""), same)
+            elif same and live_again(state, rid):   # (Pressed twice: the round that goes on.)
+                done = True
+            elif not repo or not now:
+                done = False
+            elif place in project_names.gone(repo):
+                project_names.moved(place, repo, only=now) if same else project_names.apart(repo, only=now)
+                done = True
+            else:
+                done = not same and project_names.named(repo) == now
+        except project_names.Changed:
+            done = False
         except project_names.NoteUnread as exc:
             return 409, {"error": saying_text(exc.say)}
-        if known and body.get("stay"):
+        if not done:
+            return 409, {"error": tr("Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.")}
+        if not same:
+            return 200, {"ok": True, "words": tr("It is a project of its own. What the earlier one had stays kept.")}
+        if body.get("stay"):
             return 200, {"ok": True, "words": tr("From the next run on, this folder has that project’s conversations.")}
-        if not known and not live_again(state, rid):   # (Pressed twice: the round that goes on.)
-            return 409, {"error": tr("Choose what to do.")}
         action = "rerun"
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]

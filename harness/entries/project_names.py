@@ -18,6 +18,7 @@
 #   begins with nothing, what the project had stays kept under its name, and so it does when they say that it is another
 #   one (``apart``). Haskap tells folders apart by when they were made, where the disk says so.
 # Used by: harness.host.cli (a run's project), harness.cli (``harness entries moved``), harness.ui.run_finish,
+#   harness.runtime.root_move (home_made_anew),
 #   harness.entries.run (what its adapter is told), harness.entries.schedules (now_in), harness.entries.pack_kept
 #   (worked_on), harness.entries.setup (of_run, and whose a kept thing is), adapters/hermes_agent_adapter/kept.py (the
 #   same), adapters/_shared/own_sessions.py, tests/entries/test_project_names.py, tests/entries/test_moved_projects.py.
@@ -137,12 +138,63 @@ def begins(folder: str | Path | None) -> str:
     return name
 
 
-# Returns: Whether project ``name``, which a run was given in ``folder``, began where another project was, is in that folder
-#   still, and nobody has said yet whether it is that one (``moved``, ``apart``).
+# Notes again when the folders of the projects in Haskap's own folder were made, which is another one than they were noted
+#   in: on another disk each is made anew. Called at Haskap's first start there (harness.runtime.root_move), before one of
+#   them can be replaced unseen: until then another folder in a project's place cannot be told from that project.
+# Errors: NoteUnread; OSError.
+def home_made_anew() -> None:
+    if not os.path.lexists(_homes() / PLACES):
+        return
+    done = _Done()
+    with _locked() as where:
+        doc = _places()
+        had = json.dumps(doc)
+        for key, past in doc["seen"].items():
+            at = _there(key) if key.startswith(OURS) and past else None
+            if at is not None and next(reversed(past.values()))[2:] != [_top(key)]:
+                _see(doc, key, _now(doc, done, key, at), at)
+        if json.dumps(doc) != had:
+            _note_places(where, doc)
+
+
+# What is asked about project ``name``, which a run was given in ``folder`` where another project was before.
+# Returns: "open" while it is in that folder and nobody has said yet whether it is that one; "same" when the person said so
+#   (what it had is set aside) and the folder is still the one they said it of; else "".
 # Errors: NoteUnread.
-def unanswered(folder: str | Path, name: str) -> bool:
-    doc, key = _places(), _key(folder)
-    return name in doc["open"].get(key, ()) and os.path.isdir(folder) and _now(doc, _Done(), key, folder) == name
+def asked(folder: str | Path, name: str) -> str:
+    return _standing(_places(), _Done(), _key(folder), folder, name)
+
+
+def _standing(doc: dict, done: _Done, key: str, folder: str | Path, name: str) -> str:
+    if name in doc["open"].get(key, ()):
+        how, now = "open", name
+    elif doc["moved"].get(key, {}).get("had") == name:
+        how, now = "same", doc["names"].get(key)
+    else:
+        return ""
+    return how if os.path.isdir(folder) and _now(doc, done, key, folder) == now else ""
+
+
+# Notes the person's answer to that (``asked``): ``same``, or a project of its own (also after they said that it was the
+#   same). Returns: Whether that is how it is now: False, and nothing noted, when it is not what is asked (any more).
+# Errors: NoteUnread.
+def answer(folder: str | Path, name: str, same: bool) -> bool:
+    key, done = _key(folder), _Done()
+    with _locked() as where:
+        doc = _places()
+        how = _standing(doc, done, key, folder, name)
+        if how == "same" and same:
+            return True
+        if not how:
+            return not same and os.path.isdir(folder) and _now(doc, done, key, folder) == name
+        if not same:
+            _own_now(doc, done, key, folder)
+        elif found := _gone_from(doc, done, key, folder):
+            _move(doc, done, key, found[0], key, folder)
+        else:
+            return False
+        _note_places(where, doc)
+    return True
 
 
 # What is asked of every run there is, looked up once and only when it is needed (_by_place).
@@ -402,13 +454,17 @@ def _gone_from(doc: dict, done: _Done, key: str, folder: str | Path) -> list[str
 #   it is found there from now on. A folder that comes to the earlier place later is another project. (What was
 #   kept for ``folder`` itself until now stays, and is found again when the person says ``apart``.) The same folder
 #   twice: what is there now, another folder than before, is that project all the same.
-# Errors: ValueError, in words for the person, when that cannot be; NoteUnread.
-def moved(earlier: str | Path, folder: str | Path) -> None:
+# Inputs: only: the name the project in ``folder`` has, when the person was asked about it ("": whichever it has).
+# Errors: ValueError, in words for the person, when that cannot be (Changed: the project there is another one now);
+#   NoteUnread.
+def moved(earlier: str | Path, folder: str | Path, only: str = "") -> None:
     if not os.path.isdir(folder):
         raise ValueError(f"there is no folder {folder}")
     now, done = _key(folder), _Done()
     with _locked() as where:
         doc = _places()
+        if only and _now(doc, done, now, folder) != only:
+            raise Changed("another project is in that folder now")
         for was in dict.fromkeys((_key_at(str(earlier)), _key(earlier))):
             if was != now and was == doc["moved"].get(now, {}).get("place") and _there(was) is None \
                     and _now(doc, done, now, folder) == doc["names"].get(now):
@@ -424,6 +480,11 @@ def moved(earlier: str | Path, folder: str | Path) -> None:
     if os.path.isdir(earlier):
         raise ValueError(f"{earlier} is still there, so its project was not moved")
     raise ValueError(f"no run of Haskap's has worked on a project in {earlier}")
+
+
+# What the person was asked about a folder is not so any more: another project is in it.
+class Changed(ValueError):
+    pass
 
 
 # Returns: A name no other project has, for what is or comes at ``key``.
@@ -489,24 +550,32 @@ def _asked(doc: dict, done: _Done, key: str, folder: str | Path) -> bool:
 #   that what is in ``folder`` is not the project that was at that place before: that one is in no folder then.
 # Returns: None when that had not been said and nobody would ask; else (that place, the name of what was kept there since
 #   or ""), or ("", "") when another folder is there.
-# Errors: NoteUnread.
-def apart(folder: str | Path) -> tuple[str, str] | None:
+# Inputs: only: as for ``moved``.
+# Errors: Changed; NoteUnread.
+def apart(folder: str | Path, only: str = "") -> tuple[str, str] | None:
     key, done = _key(folder), _Done()
     with _locked() as where:
         doc = _places()
-        # (What is asked now is answered first, whatever was said of the folder that was there.)
-        if os.path.isdir(folder) and _asked(doc, done, key, folder):
-            name, out = _now(doc, done, key, folder), ("", "")
-            doc["moved"].pop(key, None)
-            doc["left"][key] = [*reversed(_gone_from(doc, done, key, folder))]
-            doc["names"][key] = name
-            doc["open"].pop(key, None)
-            _see(doc, key, name, folder)
-        else:
-            out = _undone(doc, key, folder, done)
+        if only and _now(doc, done, key, folder) != only:
+            raise Changed("another project is in that folder now")
+        out = _own_now(doc, done, key, folder)
         if out is not None:
             _note_places(where, doc)
     return out
+
+
+# Notes in ``doc`` (PLACES) what ``apart`` says of ``folder`` (``key``). Returns: As that.
+def _own_now(doc: dict, done: _Done, key: str, folder: str | Path) -> tuple[str, str] | None:
+    # (What is asked now is answered first, whatever was said of the folder that was there.)
+    if not (os.path.isdir(folder) and _asked(doc, done, key, folder)):
+        return _undone(doc, key, folder, done)
+    name = _now(doc, done, key, folder)
+    doc["moved"].pop(key, None)
+    doc["left"][key] = [*reversed(_gone_from(doc, done, key, folder))]
+    doc["names"][key] = name
+    doc["open"].pop(key, None)
+    _see(doc, key, name, folder)
+    return "", ""
 
 
 # Takes back in ``doc`` (PLACES) that the folder ``key`` is the project of another place. Returns: As ``apart``.
@@ -518,8 +587,9 @@ def _undone(doc: dict, key: str, folder: str | Path, done: _Done) -> tuple[str, 
     name, out = names.pop(key, ""), ("", "")
     there = [r for k, r, n in done if k == was and n == name]
     if (made := _born(folder)) is None or (_past(doc, done, key).get(name) or ["", None])[1] == made:
-        # (No run there since says that it is this folder's.)
-        doc["seen"].setdefault(key, {})[name] = [os.path.realpath(folder), 0]
+        # (No run there since says that it is this folder's; nor was it the last one there.)
+        rest = {n: known for n, known in doc["seen"].get(key, {}).items() if n != name}
+        doc["seen"][key] = {name: [os.path.realpath(folder), 0], **rest}
     if was and _is_back(doc, was, name, there):
         since = names.get(was, "")
         names[was] = name

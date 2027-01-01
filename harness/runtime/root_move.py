@@ -11,6 +11,9 @@
 # checked with git worktree list and git status; and the Claude Code session folders,
 # which Claude Code names after the directory a session ran in, are renamed to follow it.
 # A folder copied (the old path still holds a marker with the same id) gets a new id.
+# The marker also says when the folder was made ("born"): on another disk it is made anew,
+# and every folder in it, also where its path stays the same. What tells a project's folder
+# in it from another one is noted again then (harness.entries.project_names.home_made_anew).
 # Records are not rewritten: they keep the earlier path and are read through
 # harness.paths.current_path, which maps it here (relocation_pairs). Second,
 # startup_problem refuses to start on an empty HASKAP_HOME folder while this checkout's
@@ -206,7 +209,8 @@ def ensure_home() -> Path | None:
 #   malformed (an unreadable marker is replaced, losing its history). When the recorded
 #   path is neither the folder's path nor its resolved path, records the earlier path,
 #   gives a copied folder a new id, runs repair_after_relocation (confined git, session
-#   folder renames), writes the marker and clears the relocation cache.
+#   folder renames), writes the marker and clears the relocation cache. At the first start in
+#   a folder made anew: _note_made.
 def note_location(log: Callable[[str], None] | None = None) -> dict | None:
     if paths.layout() == "xdg" or _sandboxed():
         return None
@@ -219,9 +223,11 @@ def note_location(log: Callable[[str], None] | None = None) -> dict | None:
         if m is None:
             m = _new_marker(home)
             _write_marker(home, m)
+            _note_made(home, m)
             return m
         spellings = {here, str(home.resolve())}
         if m["path"] in spellings:
+            _note_made(home, m)
             return m
         old = m["path"]
         now = time.time()
@@ -238,12 +244,29 @@ def note_location(log: Callable[[str], None] | None = None) -> dict | None:
                                                 "copied": copied, **report})
         _write_marker(home, m)
         _PAIRS_CACHE.clear()
+        _note_made(home, m)
         if log is not None:
             log(f"Haskap's folder was {'copied' if copied else 'moved'} from {old} to {here}; "
                 f"{report['repositories']} repositories and {report['worktrees']} worktrees "
                 "checked at the new place"
                 + (": " + "; ".join(report["problems"][:3]) if report["problems"] else "."))
         return m
+
+
+# Notes in the marker ``m`` of ``home`` when that folder was made, where the disk says it, and when that is another time
+# than before, which project folders are in it now. (Where that cannot be noted yet, the next start tries again.)
+def _note_made(home: Path, m: dict) -> None:
+    from harness.platform import native
+
+    made = native.part("paths").born(os.fspath(home))
+    if made is None or made == m.get("born"):
+        return
+    from harness.entries import project_names
+
+    with contextlib.suppress(OSError):
+        project_names.home_made_anew()
+        m["born"] = made
+        _write_marker(home, m)
 
 
 # Returns Claude Code's session folder name for a working directory: every character

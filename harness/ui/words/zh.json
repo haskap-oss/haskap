@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "是那个项目吗？如果回答“是”，它会得到那个项目的对话。",
  "Yes, it is that project": "是的，就是那个项目",
  "No, it is another project": "不，这是另一个项目",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap 以前在 {place} 的一个项目上工作过，而那里现在是另一个文件夹：它就是那个项目吗？"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap 以前在 {place} 的一个项目上工作过，而那里现在是另一个文件夹。",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "你说过 {place} 中的文件夹就是 Haskap 以前处理的项目。这期间在那里说过的内容（如本次运行）已被搁置。“{button}”可将其恢复。"
 }

@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "Bu o proje mi? Evet derseniz o projenin konuşmalarını alır.",
  "Yes, it is that project": "Evet, bu o proje",
  "No, it is another project": "Hayır, bu başka bir proje",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap daha önce {place} konumundaki bir projede çalıştı ve şu anda oradaki klasör başka bir klasör: bu o proje mi?"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap daha önce {place} konumundaki bir projede çalıştı ve şu anda oradaki klasör başka bir klasör.",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "{place} konumundaki klasörün, Haskap'ın daha önce çalıştığı proje olduğunu söylediniz. Bu çalıştırmada olduğu gibi orada bu arada konuşulanlar bir kenara ayrıldı. “{button}” bunları geri getirir."
 }

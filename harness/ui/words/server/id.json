@@ -3379,5 +3379,6 @@
  "Changed {when}. Before: {before}. Now: {now}.": "Diubah {when}. Sebelumnya: {before}. Sekarang: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "Tugas “{job}” dihapus {when}. Sebelumnya: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model yang dipakai evaluasi ini ({what}) mungkin diunduh oleh proses sebelumnya dari proyek ini. Kode dari proses itu bisa saja mengubah modelnya, dan dengan begitu hasil ini.",
- "From the next run on, this folder has that project’s conversations.": "Mulai proses jalan berikutnya, folder ini memiliki percakapan proyek tersebut."
+ "From the next run on, this folder has that project’s conversations.": "Mulai proses jalan berikutnya, folder ini memiliki percakapan proyek tersebut.",
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Tidak ada yang diubah: ini sudah dijawab, atau sekarang ada folder lain di sana. Halaman ini menunjukkan keadaannya."
 }
