@@ -40,8 +40,8 @@
 # server, which takes open files, one in a sandbox may have lent it, hiding its own.
 # So that none of the person's other programs is in the group of a run, Haskap leaves the one it was started in, such
 # as a terminal's, for one of its own (harness.runtime.own_group). What this leaves open: where it stays (no
-# systemd of the person's, over SSH with no lingering, a limit on the group), what takes open files in the same group
-# passes for the caller, and when something of the person's that cannot be looked into is there (an ssh-agent), so
+# systemd of the person's, the group of a login itself with no lingering, a limit on the group), what takes open
+# files in the same group passes for the caller, and when something of the person's that cannot be looked into is there (an ssh-agent), so
 # does a connection handed on by a sandbox that is gone.
 # Haskap's own sockets take no open file, from Linux 6.16 on (harness.runtime.sock_compat.no_files).
 # A program of the person's that cannot be looked into and shares its group with a sandbox that

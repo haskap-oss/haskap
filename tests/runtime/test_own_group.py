@@ -106,10 +106,10 @@ def test_it_stays_under_a_limit_and_in_a_login_it_is_to_end_with(monkeypatch, tm
     # What holds the slice goes on holding Haskap, as its own group is made there too.
     (folder.parent / "memory.max").write_text("268435456\n")
     assert own_group._stays(terminal) == ""
-    for name, value, stays in (("DISPLAY", "", True), ("DISPLAY", ":0", False), ("SSH_CONNECTION", "1.2.3.4 5 6 7", True)):
-        monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-        monkeypatch.setenv(name, value)
-        assert bool(own_group._stays(login)) is stays, name
+    # What is in a login's own group goes on after the logout, also of one with a screen (startx, Xfce): with the person's systemd
+    # it would end.
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert "what goes on after a logout" in own_group._stays(login)
     import getpass
 
     (tmp_path / "linger").mkdir()
@@ -152,8 +152,43 @@ def test_a_systemd_that_does_not_do_it_stops_nothing(monkeypatch, tmp_path, does
     before, at = own_group.current(), time.monotonic()
     assert why in own_group._moved(APP + "app-x.scope")
     monkeypatch.setattr(own_group, "_stays", lambda path: "")
-    own_group.own()()
+    monkeypatch.setenv(own_group.ASKED, "")
+    own_group.own(anew=True)()
     assert own_group.current() == before and time.monotonic() - at < 2 * own_group.LATEST + 1
+
+
+# As many processes as the group could have, with those around it; without a limit there, without one (systemd would give its own).
+def test_it_may_have_as_many_processes_as_before(monkeypatch, tmp_path):
+    monkeypatch.setattr(own_group, "_GROUPS", tmp_path)
+    terminal = APP + "app-org.kde.konsole-1234.scope"
+    tab = tmp_path / (terminal + "/tab(7).scope").lstrip("/")
+    tab.mkdir(parents=True)
+    for around, own, most in (("max", "max", own_group.UNLIMITED), ("900", "max", "900"), ("900", "1000", "900"), ("1000", "900", "900")):
+        (tab.parent / "pids.max").write_text(around + "\n")
+        (tab / "pids.max").write_text(own + "\n")
+        assert own_group._processes(terminal + "/tab(7).scope") == most
+    (tab.parent.parent / "pids.max").write_text("5\n")      # (the slice's: it goes on holding the new group)
+    assert own_group._processes(terminal) == "1000"
+
+
+# A run does not wait for a systemd that its window asked in vain; the next window asks it again, and so does one in another group.
+def test_systemd_is_asked_in_vain_once(monkeypatch):
+    asked, at = [], [APP + "app-x.scope"]
+    monkeypatch.setattr(own_group.sys, "platform", "linux")
+    monkeypatch.setattr(own_group, "current", lambda: at[0])
+    monkeypatch.setattr(own_group, "_stays", lambda path: "")
+    monkeypatch.setattr(own_group, "_moved", lambda path: asked.append(path) or "it says nothing")
+    monkeypatch.setenv(own_group.ASKED, "")
+    own_group.own(anew=True)()
+    own_group.own()()
+    assert asked == at
+    from harness.runtime.run_env import subprocess_env
+
+    assert subprocess_env()[own_group.ASKED] == at[0]
+    own_group.own(anew=True)()
+    at[0] += "/tab(1).scope"
+    own_group.own()()
+    assert len(asked) == 3
 
 
 def test_it_is_settled_before_anything_is_started(monkeypatch):
@@ -161,7 +196,7 @@ def test_it_is_settled_before_anything_is_started(monkeypatch):
     from harness.host import cli as host_cli
 
     did = []
-    monkeypatch.setattr(own_group, "own", lambda: did.append("asked") or (lambda: did.append("settled")))
+    monkeypatch.setattr(own_group, "own", lambda **_: did.append("asked") or (lambda: did.append("settled")))
     for act in ("_run", "_resume", "_back"):
         monkeypatch.setattr(host_cli, act, lambda args: did.append("starts") or 0)
         host_cli.cmd_host(type("Args", (), {"host_action": act[1:]}))

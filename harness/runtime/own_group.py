@@ -11,6 +11,12 @@
 # The scope is gone with the last process in it: what goes on after Haskap ends, such as a run, keeps it. Where there is
 # no such systemd (a container, another init system), it does not answer, or this is not Linux, all stays as it was. And
 # nothing leaves a limit that somebody set: see _stays.
+#
+# Nor does it leave the group of a login itself (session-N.scope: a text console, SSH, startx, and the programs of a desktop that
+# starts them there, as Xfce or i3 may): a run goes on after such a logout, as the login lasts as long as something is in its group,
+# and with the last login the person's systemd ends, and all that it has. Where the person's systemd outlasts logins
+# (`loginctl enable-linger`), it leaves that group too. A desktop that starts each program in a group of the person's systemd
+# (GNOME, KDE) ends them with the last logout, before as well as now.
 
 from __future__ import annotations
 
@@ -35,11 +41,14 @@ ANSWERS, LATEST = 2, 4
 _STARTED = re.compile(r"(app-|session-|vte-spawn-|ptyxis-spawn-|kitty-|tmux-spawn-|gnome-launched-|dbus-:).*\.(scope|service)"
                       r"|(tab\(\d+\)|main)\.scope")
 # The files of a group that say what it is held to, and what they say where it is held to nothing. (How many processes it may
-# have is said of every group by systemd itself: that is taken along, see _moved.)
+# have is said of every group by systemd itself: that is taken along, see _processes.)
 _FREE = {"memory.max": ("max",), "memory.high": ("max",), "memory.swap.max": ("max",), "memory.swap.high": ("max",),
          "memory.zswap.max": ("max",), "cpu.max": ("max",), "cpu.weight": ("100",), "cpu.idle": ("0",), "cpuset.cpus": (),
          "cpuset.mems": (), "io.max": (), "io.latency": (), "io.weight": ("default", "100")}
 LINGERS = Path("/var/lib/systemd/linger")
+# As many processes as there may be, as systemd takes it. And the group that systemd was asked in vain to take Haskap out of: told
+# to what Haskap starts (a run), which does not wait for it once more.
+UNLIMITED, ASKED = "18446744073709551615", "HASKAP_GROUP_ASKED"
 
 
 # Returns: What file ``name`` of control group ``path`` says, as its words; None where there is none.
@@ -68,15 +77,13 @@ def _stays(path: str) -> str:
             said = _said("/".join(parts[:deep]), name)
             if said is not None and tuple(said[:len(free)] if free else said) != free:
                 return f"the group is held to something ({name})"
-    # Over SSH, or on a text console, the session lasts as long as something is in its group, and with the last session
-    # the person's systemd ends, and what it has: Haskap left running there would end with the login.
-    has_screen = (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and not os.environ.get("SSH_CONNECTION")
-    if parts[-1].startswith("session-") and not has_screen:
+    # (What goes on after a logout must go on doing so: see this file's header.)
+    if parts[-1].startswith("session-"):
         import pwd
 
         try:
             if not (LINGERS / pwd.getpwuid(os.getuid()).pw_name).exists():
-                return "the login ends with it"
+                return "what goes on after a logout would end with it"
         except KeyError:
             return "the person has no name here"
     return ""
@@ -91,6 +98,19 @@ def current() -> str:
     return lines[0].removeprefix("0::") if len(lines) == 1 and lines[0].startswith("0::/") else ""
 
 
+# Returns: How many processes control group ``path`` may have, by itself and the groups around it up to the slice, where the new
+#   one is made: as many as before, where systemd would give it a number of its own.
+def _processes(path: str) -> str:
+    parts, least = path.strip("/").split("/"), UNLIMITED
+    for deep in range(len(parts), 0, -1):
+        if parts[deep - 1].endswith(".slice"):
+            break
+        said = _said("/".join(parts[:deep]), "pids.max")
+        if said and said[0].isdigit():
+            least = min(least, said[0], key=int)
+    return least
+
+
 # Moves this process into a group of its own, in the slice it is in already.
 # Returns: "" once it is there, else why it is not.
 def leave() -> str:
@@ -98,7 +118,14 @@ def leave() -> str:
         return "only Linux has control groups"
     path = current()
     why = _stays(path)
-    return why or _moved(path)
+    if why:
+        return why
+    if os.environ.get(ASKED) == path:
+        return "systemd was asked in vain by what started this"
+    why = _moved(path)
+    if why:
+        os.environ[ASKED] = path
+    return why
 
 
 # ``more``: what else the group is given, as busctl takes a property ("MemoryMax", "t", "268435456").
@@ -109,9 +136,7 @@ def _moved(path: str, more: tuple[str, ...] = ()) -> str:
     busctl = shutil.which("busctl")
     if busctl is None:
         return "there is no systemd here"
-    processes = _said(path, "pids.max")
-    if processes and processes[0].isdigit():
-        more = (*more, "TasksMax", "t", processes[0])
+    more = (*more, "TasksMax", "t", _processes(path))
     name = f"haskap-{os.getpid()}-{secrets.token_hex(4)}.scope"
     asked = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
              "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", str(4 + len(more) // 3),
@@ -137,7 +162,12 @@ def _moved(path: str, more: tuple[str, ...] = ()) -> str:
 # Begins that. Returns: What waits until it is settled, one way or the other (at most LATEST seconds): to be called before
 #   anything is started, which would stay in the group Haskap leaves. It never stops Haskap: where it cannot be done, a
 #   program in a sandbox is told from the person's as well as without it.
-def own() -> Callable[[], None]:
+# Inputs: anew: whether systemd is asked also where what started this asked it in vain (the window, which may have been started
+#   by an earlier one of itself).
+def own(anew: bool = False) -> Callable[[], None]:
+    if anew:
+        os.environ.pop(ASKED, None)
+
     def go() -> None:
         try:
             why = leave()

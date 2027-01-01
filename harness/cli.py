@@ -128,7 +128,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
     # (It is settled while the rest is loaded, before anything is started.)
     from harness.runtime import own_group
 
-    is_settled = own_group.own()
+    is_settled = own_group.own(anew=True)
     # (All that is made until it serves is kept as long as it runs: Python looks through none of it for
     # what can go, now or later.)
     gc.disable()
