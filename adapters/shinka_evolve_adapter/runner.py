@@ -225,6 +225,12 @@ def task_dir(ctx) -> Path:
     return folder
 
 
+# The runs now going on, by their private folders, that go on from scores of another state of the task folder, and what is said.
+_SEVERAL: set[str] = set()
+OTHER = ("It went on from an earlier run, and the task folder has changed since: a score from that run is of your evaluator "
+         "as it was then.")
+
+
 class _Runner:
 
     # Returns: The launch of ShinkaEvolve's command over the task folder.
@@ -255,6 +261,9 @@ class _Runner:
         # (Every run of the project's stays, for its viewer.)
         results = project_home.last(ctx, kept, name=again if isinstance(again, str) else "") if again \
             else project_home.new(ctx, kept)
+        alike = kept_by_project.scored(kept, results.name, kept_by_project.state(folder), bool(again))
+        if not alike:
+            _SEVERAL.add(str(ctx.scratch))
         # The ensemble its evolution draws from (the run's one model without a "models:" line) and
         # the models it adds to the run's grant beyond the run's own, each itself on the run's
         # connection; the bandit that selects among them (its own default without a "bandit:" line).
@@ -276,7 +285,7 @@ class _Runner:
                 "--source", str(ctx.entry.source_dir), "--task-text", str(given),
                 "--task-dir", str(folder), "--work", str(ctx.scratch / "shinka"),
                 "--workspace", str(ctx.workspace), "--out", str(ctx.outputs_dir),
-                "--results", str(results),
+                "--results", str(results), *(() if alike else ("--scored-before", OTHER)),
                 "--model", f"local/{bare}@{model_env.base_url(ctx)}",
                 *(f"--ensemble={m}" for m in models),
                 *others,
@@ -358,13 +367,15 @@ class _Runner:
             score = json.loads(best.path.read_text()).get("combined_score") if best else None
             return Outcome(status="completed", outputs=outputs,
                            detail=f"ShinkaEvolve's best program scored {score} on your "
-                                  "evaluator (in evolved.*).")
+                                  "evaluator (in evolved.*)."
+                                  + (f" {OTHER}" if str(ctx.scratch) in _SEVERAL else ""))
         why = ("no program it tried was correct by your evaluator"
                if returncode == NOT_CORRECT else f"it exited with status {returncode}")
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"ShinkaEvolve: {why}.")
 
     def ended(self, ctx):
+        _SEVERAL.discard(str(ctx.scratch))
         project_home.ended(ctx)
 
 

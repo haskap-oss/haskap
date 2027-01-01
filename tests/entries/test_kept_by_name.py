@@ -245,9 +245,11 @@ def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
     repo, other = git_repo(tmp_path / "repo", files), git_repo(tmp_path / "other" / "repo", files)
     srv = ThreadingHTTPServer(("127.0.0.1", 0), t.ScriptedModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    at = tmp_path
 
-    def evolve(name: str, at: Path, more: str) -> tuple[int, str]:
-        rc, _at = host(name, at, "shinka-evolve", "evolve", f"{more}max_cost: 0.1\nMake value() bigger.",
+    def evolve(name: str, of: Path, more: str) -> tuple[int, str]:
+        nonlocal at
+        rc, at = host(name, of, "shinka-evolve", "evolve", f"{more}max_cost: 0.1\nMake value() bigger.",
                        "openrouter/qwen/qwen3-coder", srv.server_address[1])
         return rc, _said(capsys)
 
@@ -261,6 +263,19 @@ def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
         assert rc == 0, said
         assert [results] == list((_by_project(tmp_path, "shinka-evolve", repo) / "evolutions").glob("*/*/"))
         assert (results / "gen_2").is_dir() and not planted.exists()
+        # A score is of the evaluator as it was: once that is another, a run that goes on says so, and a new one has its own.
+        assert "the task folder has changed since" not in _ended(at)
+        (repo / "evaluate.py").write_text(t.EVALUATE.replace("float(m.value())", "float(m.value()) / 10"), encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qam", "b"],
+                       check=True)
+        for name, more, changed in (("changed", "resume: on\ngenerations: 3\n", True), ("still", "resume: on\ngenerations: 3\n", True),
+                                    ("anew", "generations: 2\n", False)):
+            rc, said = evolve(name, repo, more)
+            told = _ended(at)
+            assert rc == 0 and ("the task folder has changed since" in told) is changed, said
+            assert ("scored 0.5 on your evaluator" in told) is not changed, told
+            report = next(at.rglob("report.md"))
+            assert ("the task folder has changed since" in report.read_text(encoding="utf-8")) is changed
         rc, said = evolve("three", other, "resume: on\ngenerations: 3\n")
         assert rc != 0 and "no earlier run" in said
     finally:

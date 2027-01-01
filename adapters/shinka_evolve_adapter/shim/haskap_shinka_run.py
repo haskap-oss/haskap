@@ -269,6 +269,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--jobs", action="append", default=[])
     # Its results folder, kept by Haskap across runs (a new one, or the last one to resume).
     ap.add_argument("--results", type=Path, default=None)
+    # What is said of scores that are of another state of the task folder.
+    ap.add_argument("--scored-before", default="")
     args = ap.parse_args(argv)
     again = _not_dumpable()
     work = args.work
@@ -358,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         "# Improve a measured result\n\n"
         f"ShinkaEvolve ran {len(generations)} generations. Its best program scored "
         f"{metrics.get('combined_score')} on your evaluator, and is in `{evolved.name}`.\n\n"
+        + (f"{args.scored_before}\n\n" if args.scored_before else "") +
         "Its metrics:\n\n```json\n" + json.dumps(metrics, indent=2) + "\n```\n",
         encoding="utf-8")
     # Its figures: an extra, so their failure is only said.
