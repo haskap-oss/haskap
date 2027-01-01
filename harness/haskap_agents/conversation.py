@@ -85,6 +85,8 @@ IDLE_SECONDS = 30 * 60
 REAP_SECONDS = 60.0
 # The longest a turn asked for while the reaper closes its session waits for the close.
 REAP_WAIT = 120.0
+# How often the requests of a summary wait for the turn that goes on to have saved them.
+BESIDE_SECONDS = 0.5
 _HEADS = native.part("heads")
 _ID = re.compile(r"^[a-z]{1,10}-[0-9a-f]{16}$")
 _log = logging.getLogger(__name__)
@@ -350,6 +352,9 @@ class Conversation:
         self.opened = 0.0          # when its session opened (_clock), for the idle reaper
         self._this_turn: dict = {}
         self.given = Given()       # what its session was given
+        self._counted = 0          # the requests made beside it (keeping) its record has
+        with contextlib.suppress(keeping.Deleted), keeping.kept(self.id, self.root) as kept:
+            self._counted = kept.written
 
     # ---- the record
 
@@ -380,6 +385,10 @@ class Conversation:
             self.doc["updated"] = _now()
             if not self._write():
                 return
+        self._written()
+
+    # What follows a write of the record: its ledger, and its crew's members.
+    def _written(self) -> None:
         self._sync_ledger()
         if self.doc.get("crew"):
             # A crew's conversation hosted here: what changed goes to its members
@@ -396,11 +405,22 @@ class Conversation:
 
         with self.mu:
             try:
-                with keeping.kept(self.id, self.root):
+                with keeping.kept(self.id, self.root) as kept:
+                    self.count_beside()
                     private_json.write_json(self.root / f"{self.id}.json", self.doc)
+                    kept.written = self._counted
             except keeping.Deleted:
                 return False
         return True
+
+    # Adds to this record the model requests made beside the conversation (its summaries) that it has not yet.
+    def count_beside(self) -> None:
+        with self.mu, contextlib.suppress(keeping.Deleted), keeping.kept(self.id, self.root) as kept:
+            more, self._counted = kept.asked - self._counted, kept.asked
+            if more:
+                usage = self.doc.setdefault("usage", {})
+                for name in ("requests", "summary_requests"):
+                    usage[name] = int(usage.get(name) or 0) + more
 
     # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
     #   a ledger that cannot be written never fails the conversation.
@@ -949,6 +969,13 @@ class Conversation:
                     crew_note = crew_planning.note(self.doc)
                 except Exception:  # noqa: BLE001 - a note that cannot be made is left out
                     crew_note = ""
+                # (What the person said is on the disk before the archive has it, and before a summary that may take
+                # minutes is written for a new session.)
+                with self.mu:
+                    self.doc["pending"] = {"prompt": text, "images": list(images or []),
+                                           "at": _now()}
+                    self.doc["updated"] = _now()
+                    self._write()
                 prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
                           + (cards + "\n\n" if cards else "") + self.turn_note()
                           + self.memory_note() + crew_note + crew_chat.prompt_text(text)
@@ -959,10 +986,10 @@ class Conversation:
                 if stop_ev.is_set():
                     # Stopped while the session opened: nothing is sent.
                     self._stopped(self._stop("stopped", sent=False), text, images)
-                with self.mu:
-                    self.doc["pending"] = {"prompt": text, "images": list(images or []),
-                                           "at": _now()}
-                self.save()
+                if fresh:
+                    self.save()
+                else:
+                    self._written()
                 done = threading.Event()
                 threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
                                  name=f"stop-{self.id}").start()
@@ -1111,13 +1138,58 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
     if not isinstance(cid, str) or not _ID.match(cid) or not cid.startswith(cls.KIND + "-"):
         raise AgentError(f"{cid!r} is not a {cls.KIND} conversation")
     path = store(root) / f"{cid}.json"
+    # (Nobody writes the record between its reading and what it is said to hold: Conversation._counted.)
+    with contextlib.suppress(keeping.Deleted), keeping.kept(cid, root):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise AgentError(f"conversation {cid} cannot be read: {exc}") from None
+        if not isinstance(doc, dict) or doc.get("id") != cid or doc.get("kind") != cls.KIND:
+            raise AgentError(f"conversation {cid} is not one this version reads")
+        return cls(doc, root)
+    raise AgentError(f"conversation {cid} cannot be read: it was deleted")
+
+
+# Counts ``n`` model requests made beside conversation ``conv`` (its summary's) in its record as it is now: ``conv`` may
+#   be closed, and its record an old one, which is never written. A turn that goes on has them in what it saves.
+def count_requests(conv: Conversation, n: int) -> None:
+    with contextlib.suppress(keeping.Deleted, AgentError):
+        with keeping.kept(conv.id, conv.root) as kept:
+            kept.asked += n
+        for one in {conv, _LIVE.get(conv.id) or conv}:
+            one.count_beside()
+        _keep_requests(conv)
+
+
+# Writes the requests counted beside conversation ``conv`` in its record, unless a turn goes on, which saves them.
+# Returns: Whether they are on the disk.  Errors: keeping.Deleted; AgentError for a record that cannot be read.
+def _keep_requests(conv: Conversation) -> bool:
+    cid, root = conv.id, conv.root
+    with keeping.kept(cid, root) as kept:
+        if kept.written >= kept.asked:
+            return True
+    lock = _lock(cid)
+    if not lock.reap():
+        return False
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise AgentError(f"conversation {cid} cannot be read: {exc}") from None
-    if not isinstance(doc, dict) or doc.get("id") != cid or doc.get("kind") != cls.KIND:
-        raise AgentError(f"conversation {cid} is not one this version reads")
-    return cls(doc, root)
+        live = _LIVE.get(cid)
+        if live is not None:
+            live._write()
+        else:
+            # (Without a session it is read, changed and written in one go.)
+            with keeping.kept(cid, root):
+                load(type(conv), cid, root)._write()
+    finally:
+        lock.unreap()
+    return True
+
+
+# Returns once the requests counted beside conversation ``conv`` are on the disk, whoever wrote them: a turn may have been
+#   about to end as they came. (For a thread of its own.)
+def await_requests(conv: Conversation) -> None:
+    with contextlib.suppress(keeping.Deleted, AgentError):
+        while not _keep_requests(conv):
+            time.sleep(BESIDE_SECONDS)
 
 
 # Returns: Every saved conversation of ``kind`` (newest first): id, kind, title, state,

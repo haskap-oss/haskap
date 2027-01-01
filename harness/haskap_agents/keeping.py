@@ -2,7 +2,9 @@
 # Purpose: One writer at a time of what is kept of a conversation (its record, its ledger, its summary and its part of the
 #   archive), and none once the person deleted it for good: what still goes on for it then (a run's ledger, a summary being
 #   written) brings nothing of it back.
-# Used by: harness.haskap_agents.conversation (save, delete), ledger (each write), recall (the archive and the summary).
+#   And the model requests made beside a conversation, which whoever writes its record next adds to it: many may have it
+#   open at once, each with a record of its own, and who made them may have an old one.
+# Used by: harness.haskap_agents.conversation (load, save, delete), ledger (each write), recall (the archive and the summary).
 #
 #   kept(cid, root)      held around a write: nothing else of ``cid`` is written and it is not deleted in between
 #                        (Deleted when it was deleted for good: nothing is written)
@@ -22,12 +24,15 @@ class Deleted(RuntimeError):
     """The conversation was deleted for good: nothing of it is kept any more."""
 
 
+# ``asked`` counts the model requests made for the conversation beside it (its summaries) while Haskap runs, ``written``
+#   those of them its record on the disk has.
 class _Kept:
-    __slots__ = ("gone", "mu")
+    __slots__ = ("asked", "gone", "mu", "written")
 
     def __init__(self) -> None:
         self.mu = threading.RLock()
         self.gone = False
+        self.asked = self.written = 0
 
 
 _MU = threading.Lock()

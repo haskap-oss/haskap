@@ -346,7 +346,14 @@ def fold_behind(conv, opener=None) -> threading.Thread | None:
     older = _spoken(conv)[:-conversation.HANDOFF_MESSAGES]
     if sum(1 for i, _m in older if i > through) < FOLD_EVERY:
         return None
-    thread = threading.Thread(target=fold, args=(conv, opener), daemon=True, name=f"fold-{conv.id}")
+
+    # (A turn in a new session waits for the summary, so the summary never waits for the turn: only its numbers do.)
+    def work() -> None:
+        fold(conv, opener)
+        with contextlib.suppress(OSError):
+            conversation.await_requests(conv)
+
+    thread = threading.Thread(target=work, daemon=True, name=f"fold-{conv.id}")
     thread.start()
     return thread
 
@@ -400,13 +407,8 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
             with contextlib.suppress(Exception):    # closing never fails the conversation
                 session.close()
         if used["requests"]:
-            with conv.mu:
-                usage = conv.doc.setdefault("usage", {})
-                usage["requests"] = int(usage.get("requests") or 0) + used["requests"]
-                usage["summary_requests"] = (int(usage.get("summary_requests") or 0)
-                                             + used["requests"])
-            with contextlib.suppress(OSError, RuntimeError):
-                conv.save()
+            with contextlib.suppress(OSError):
+                conversation.count_requests(conv, used["requests"])
     if kept["text"]:
         archive(conv.id, "summary", "rolling", kept["text"], {"who": "Haskap"}, root=conv.root)
     return summary(conv.id, root=conv.root)
