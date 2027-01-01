@@ -1978,7 +1978,10 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   `--max-cost-usd 5`...); `timeout: 12h` how long it may take (8 hours unless said). It works on a copy of the working copy, kept with Bernstein's state in the
   home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
   put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
-  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.
+  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`. A task
+  whose work Bernstein did not merge, or not all of it (a quality gate of the project's that it did not pass, a change
+  that does not go together with another's, files its agent had not committed), does not count as done: the run names it
+  with the reason, and that work is a patch in `not-merged/`.
 * **terminal** (Linux): Bernstein's own commands on that kept project, in the run's live preview:
   `run --goal "..."` opens its live dashboard, and `status`, `plan`, `approve`, `cost`, `recap`,
   `replay` and the rest work as in your own terminal.

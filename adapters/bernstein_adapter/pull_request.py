@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 
 from adapters._shared import show_parts
+from adapters.bernstein_adapter.shim import haskap_bernstein_own as own
 from harness.github import auth, branches, client, identity, publishing, remote
 from harness.runtime import file_lock, git_ops, host_git
 
@@ -43,9 +44,7 @@ _ALLOWED: dict[str, str] = {}
 _SHA = re.compile(r"[0-9a-f]{40}")
 # The branch the run's work is on in the bundle it gives.
 GIVEN = "refs/heads/haskap"
-# Files of Bernstein's and Haskap's own in the run's copy, never part of what was made.
-OWN = (".sdd", ".claude/settings.local.json", ".claude/mcp.json")
-# (And skills Haskap put where Codex reads them: not a change of the person's either.)
+# (Skills Haskap put where Codex reads them: not a change of the person's.)
 MOVED = (".agents/skills", ".codex/skills")
 # Characters that would show the person something else than what is sent.
 _UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
@@ -114,7 +113,7 @@ def _store(room: Path, repo: Path, base: str, bundle: Path) -> Path:
 
 
 # Returns: [(mode, object, path)] of what changed from ``a`` to ``b`` in ``store``, mode "" for a file that
-#   is gone; without what is not the run's own work (OWN and ``but``).
+#   is gone; without what is not the run's own work (own.OWN and ``but``).
 def _changed(store: Path, a: str, b: str, but: tuple[str, ...] = ()) -> list[tuple[str, str, str]]:
     raw = host_git.run(store, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", a, b, binary=True)
     if raw.returncode:
@@ -124,8 +123,33 @@ def _changed(store: Path, a: str, b: str, but: tuple[str, ...] = ()) -> list[tup
     for head, name in zip(parts[::2], parts[1::2], strict=False):
         _, mode, _, sha, state = head.decode().split(" ")
         path = os.fsdecode(name)
-        if not any(path == p or path.startswith(p + "/") for p in (*OWN, *but)):
+        if not own.is_own(path) and not any(path == p or path.startswith(p + "/") for p in but):
             out.append(("" if state == "D" else mode, sha, path))
+    return out
+
+
+# Returns: ``rows``, of _changed since ``start``, without what Bernstein wrote in a file the project may have too (own.kept).
+def _without_its_own(store: Path, start: str, rows: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    def read(name: str) -> bytes | None:
+        size = host_git.run(store, "cat-file", "-s", name)
+        if size.returncode or int(size.stdout) > own.MOST:
+            return None
+        return host_git.run(store, "cat-file", "blob", name, binary=True).stdout
+
+    out = []
+    for mode, sha, path in rows:
+        now = read(sha) if mode in ("100644", "100755") and path in own.SHARED else None
+        if now is not None:
+            had = read(f"{start}:{path}")
+            try:
+                want = own.kept(path, now, had)
+            except Exception:  # noqa: BLE001 - it is shown to the person as it is
+                want = now
+            if want == had:
+                continue
+            if want != now:
+                sha = host_git.out(store, "hash-object", "-w", "--stdin", input=want).strip()
+        out.append((mode, sha, path))
     return out
 
 
@@ -135,7 +159,7 @@ def _tree(store: Path, base: str, start: str, commit: str) -> str:
     index.unlink(missing_ok=True)
     env = {"GIT_INDEX_FILE": str(index)}
     _git(store, "read-tree", base, env=env)
-    rows = _changed(store, start, commit)
+    rows = _without_its_own(store, start, _changed(store, start, commit))
     gone = [p for mode, _, p in rows if not mode]
     there = [x for mode, sha, p in rows if mode for x in ("--cacheinfo", f"{mode},{sha},{p}")]
     for i in range(0, len(gone), AT_ONCE):

@@ -82,6 +82,8 @@ entry_points:
       - {name: tasks, kind: data, glob: orchestration.json}
       # Its own account of the run.
       - {name: retrospective, kind: document, glob: retrospective.md, required: false}
+      # The work of a task that was not merged.
+      - {name: not-merged, kind: data, glob: not-merged/*.patch, required: false}
     timeout_s: 604800
   - id: terminal
     summary: >-
@@ -96,6 +98,8 @@ entry_points:
       - {name: change, kind: files}
       - {name: tasks, kind: data, glob: orchestration.json, required: false}
       - {name: retrospective, kind: document, glob: retrospective.md, required: false}
+      # The work of a task that was not merged.
+      - {name: not-merged, kind: data, glob: not-merged/*.patch, required: false}
     terminal: true
     timeout_s: 28800
 # The agents it starts: the plan's own client on a plan, else the one whose protocol the

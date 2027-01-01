@@ -14,11 +14,12 @@
 #   What Bernstein's processes start goes by haskap_bernstein_guard.py.
 #   With --auto-pr (or a `run --auto-pr` typed in the terminal), when a task was done and something was
 #   merged, the pull request is asked of Haskap at the end (haskap_bernstein_pull.py).
-#   Outputs: orchestration.json (its tasks and what became of each), retrospective.md (its own).
+#   Outputs: orchestration.json (its tasks and what became of each), retrospective.md (its own), not-merged/*.patch (the work
+#   of a task that is not in the working copy: haskap_bernstein_unmerged.py).
 # Used by: adapters/bernstein_adapter/runner.py (`python -m haskap_bernstein_run`, in the jail,
 #   on the entry's own Python).
 #
-# Exit status: 0 when a task was done, 2 when none was (said in orchestration.json).
+# Exit status: 0 when a task was done and its work brought back, 2 when none was (said in orchestration.json).
 
 from __future__ import annotations
 
@@ -36,8 +37,10 @@ import urllib.request
 from pathlib import Path
 
 import haskap_bernstein_compete as compete
+import haskap_bernstein_own as own
 import haskap_bernstein_port
 import haskap_bernstein_pull as pull
+import haskap_bernstein_unmerged as unmerged
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
 import command_prompt
@@ -50,13 +53,11 @@ compete.confined = list
 PORT = 8052
 URL = f"http://127.0.0.1:{PORT}"
 BRANCH = "haskap"
-# Bernstein's own files in the project, never part of what it changed.
-OWN = (*compete.OWN, ".claude/mcp.json")
 # Bernstein starts no agent it finds no key or sign-in of; each has the run's connection through
 # its wrapper, which puts its own in place of these.
 KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
         "DASHSCOPE_API_KEY", "MOONSHOT_API_KEY", "KIMI_API_KEY")
-DONE = ("done", "closed")
+DONE = unmerged.DONE
 # Seconds Bernstein's own watchdog has to start an orchestrator that died again.
 GONE = 45
 HELLO = ("Bernstein on your project. Type its commands as you would after `bernstein`: run "
@@ -95,13 +96,19 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
         compete._git("init", "-q", "-b", "main", cwd=project)
         compete._git("commit", "-q", "--allow-empty", "-m", "start", cwd=project)
         compete._git("checkout", "-q", "-b", BRANCH, cwd=project)
+    else:
+        # (Its settings are not kept. Without what git itself writes there, git takes none a worktree has of its own,
+        # by which Bernstein keeps what it writes for an agent out of the agent's change.)
+        compete._git("init", "-q", cwd=project)
     # (Of the last run's, git's history alone is left: ../kept_by_project.py.)
     for key, value in (("user.name", "Haskap"), ("user.email", "haskap@localhost"),
                        ("commit.gpgsign", "false")):
         compete._git("config", key, value, cwd=project)
+    (project / ".git" / own.TOLD).unlink(missing_ok=True)
+    shutil.rmtree(project / ".git" / own.LEFT, ignore_errors=True)
     (project / ".git" / "info").mkdir(exist_ok=True)
     with open(project / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
-        f.write("".join(f"/{p}\n" for p in OWN))
+        f.write("".join(f"/{p}\n" for p in own.OWN))
     if again:
         compete._git("checkout", "-q", "-f", BRANCH, cwd=project)
     _refresh(workspace, project)
@@ -116,14 +123,22 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
             shutil.copytree(skills, project / ".codex" / "skills", symlinks=True)
     compete._git("add", "-A", cwd=project)
     compete._git("commit", "-q", "--allow-empty", "-m", "the working copy as given", cwd=project)
-    return compete._git("rev-parse", "HEAD", cwd=project).strip()
+    base = compete._git("rev-parse", "HEAD", cwd=project).strip()
+    # (Bernstein's quality gates look at what an agent changed since "main", where bernstein.yaml names no other.)
+    compete._git("branch", "-q", "-f", "main", base, cwd=project)
+    own.both_sides(project, base)
+    return base
 
 
 # Puts what was merged since ``base`` in the working copy.
 # Returns: The files changed.
 def bring_back(project: Path, base: str, work: Path, workspace: Path) -> list[str]:
+    try:
+        own.settled(project, BRANCH, base)
+    except Exception as exc:  # noqa: BLE001 - what was merged is the person's whatever went wrong here
+        own.tell(project, f"{own.ORDERS} and {own.TIMES} are as Bernstein left them: {exc!r}.")
     patch = compete._git_exact("diff", "--binary", base, BRANCH, "--", ".",
-                               *(f":(exclude){p}" for p in OWN), cwd=project)
+                               *(f":(exclude){p}" for p in own.OWN), cwd=project)
     if not patch.strip():
         return []
     work.mkdir(parents=True, exist_ok=True)
@@ -224,7 +239,7 @@ def stop(project: Path) -> None:
 # Asks for the pull request of what was merged since ``base`` (``files``) by the done ones of ``rows``.
 # Returns: {"sent", "text"} (haskap_bernstein_pull.ask).
 def _pull(args, base: str, rows: list[dict], files: list[str], word: str) -> dict:
-    done = [t for t in rows if t["status"] in DONE]
+    done = [t for t in rows if t["status"] in DONE and t.get("merged", True) in (True, "part")]
     if not done or not files:
         return {"sent": False, "text": "nothing was merged, so there is no pull request to open"}
     say("asking you about the pull request")
@@ -265,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.terminal:
         say("preparing the project")
     base = prepare(args.workspace, args.project, resume=args.resume, skills=args.skills)
+    before = unmerged.branches(args.project)
     # Past the run's limit of model requests every agent is ended, whoever started it.
     watch = limit_watch.Watch(args.meter, lambda: limit_watch.end(
         *(p for a in args.agent_program for p in limit_watch.running(a))))
@@ -305,17 +321,28 @@ def main(argv: list[str] | None = None) -> int:
             say("putting what was merged in your working copy")
         stop(args.project)
         record["files"] = bring_back(args.project, base, args.work, args.workspace)
+        try:
+            own.look_at_both(args.project, BRANCH, base)
+            lost = unmerged.put_by(args.project, BRANCH, base, before, follow.tasks, rows, args.out)
+        except Exception as exc:  # noqa: BLE001 - what was merged is the person's whatever went wrong here
+            lost = [f"It could not be seen whether all of its agents' work was merged ({exc!r})."]
+        if (left := args.project / ".git" / own.LEFT).is_dir():
+            shutil.copytree(left, args.out / own.LEFT, symlinks=True, dirs_exist_ok=True)
+        record["told"] = [*lost, *own.told(args.project)]
+        for sentence in record["told"]:
+            say(sentence)
         retro = args.project / ".sdd" / "runtime" / "retrospective.md"
         if retro.is_file():
             shutil.copyfile(retro, args.out / "retrospective.md")
         if watch.hit.is_set():
             record["why"] = watch.why
         watch.close()
-        done = sum(t["status"] in DONE for t in rows)
+        done = sum(t["status"] in DONE and t.get("merged", True) in (True, "part") for t in rows)
         if args.terminal or (done and "why" not in record):
             status = 0
         elif "why" not in record:
-            record["why"] = ("it ended with no task" if not rows else "none of its tasks was done"
+            record["why"] = ("it ended with no task" if not rows else "no work of its tasks is in your project"
+                             if any(t["status"] in DONE for t in rows) else "none of its tasks was done"
                              + "".join(f"; {t['title']}: {t['summary'][:200]}" for t in rows
                                        if t["summary"])[:600])
         if (args.auto_pr or pull.typed(record.get("commands") or [])) and status == 0:
@@ -325,7 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         (args.out / "orchestration.json").write_text(json.dumps(record, indent=1) + "\n",
                                                      encoding="utf-8")
     if not args.terminal:
-        say(f"ended: {done} of {len(rows)} tasks done, {len(record['files'])} files changed")
+        whole = sum(t["status"] in DONE and t.get("merged", True) is True for t in rows)
+        say(f"ended: {whole} of {len(rows)} tasks done and merged, {len(record['files'])} files changed")
     time.sleep(0.2)
     return status
 
