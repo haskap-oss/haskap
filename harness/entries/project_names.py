@@ -387,9 +387,15 @@ def spelled_in(words: str) -> str:
     return words if words == NONE or re.fullmatch(r".{1,30}-[0-9a-f]{20}", words) else ""
 
 
-# Returns: The project of the name ``name`` as a person knows it: its folder's name.
-def shown(name: str) -> str:
-    return "runs without a project" if name == NONE else name.rpartition("-")[0] or name
+# Returns: {each of the projects ``names``: it as a person knows it}: its folder's name, and for several of one name where
+#   each is, by its last run (the start of its digest where no run says it).
+def shown(names: Iterable[str]) -> dict[str, str]:
+    out = {n: "runs without a project" if n == NONE else n.rpartition("-")[0] or n for n in names}
+    alike = {n for n, word in out.items() if list(out.values()).count(word) > 1}
+    if alike:
+        at = {n: str(_current(r.repo)) for _k, r, n in _by_place(_runs()) if n in alike and r.repo}
+        out |= {n: f"{out[n]} ({at.get(n) or n.rpartition('-')[2][:6]})" for n in alike}
+    return out
 
 
 # Returns: Whether what earlier versions kept of every project together can only be project ``name``'s: by

@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
@@ -57,6 +58,8 @@ from harness.ui.words import Said
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
 SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
+# The signs that turn the writing direction of what follows.
+_BIDI = frozenset("\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 # The entry point that installs one Python extra into an entry's home (its task: the request).
 EXTRAS_POINT = "extras"
 
@@ -411,6 +414,21 @@ def _once(home: Path, rels: list[str]) -> dict[str, tuple[str, list[str]]]:
     return {files[0]: (k[0], files) for k, files in things.items()}
 
 
+# Returns: Whether ``rel`` of a home is in the folder of one project. What is not is every project's, and what its path says
+#   is no more than a name: a run on any of them may have written it there.
+def _apart(rel: str) -> bool:
+    from adapters._shared import own_sessions
+
+    return rel.startswith(own_sessions.APART + "/")
+
+
+# Returns: What the person is told of whose the ``files`` of one thing are (_once) that is said to be of ``project``.
+def _whose(project: str, files: list[str]) -> str:
+    if not _apart(files[0]):
+        return f"every project's, under the name \u201c{project}\u201d"
+    return project if all(map(_apart, files)) else f"{project}, also every project's"
+
+
 def _same(home: Path, one: str, other: str) -> bool:
     try:
         return plain_file.read_bytes(home / one, home, MAX_FILE) == plain_file.read_bytes(home / other, home, MAX_FILE)
@@ -435,10 +453,12 @@ def _plain_items(entry, home: Path) -> list[dict]:
         out.append({"kind": "skills", "id": "file:" + rel, "detail": "",
                     "name": readable_skill_name(text, p.parent.name), "size": size,
                     "changed": at})
-    for rel, (project, _files) in _once(home, got["memory"]).items():
+    things = _once(home, got["memory"])
+    words = project_names.shown({project for project, _files in things.values() if project})
+    for rel, (project, files) in things.items():
         size, at = _stat(home / rel)
         out.append({"kind": "memory", "id": "file:" + rel, "name": Path(rel).stem,
-                    "detail": project_names.shown(project) if project else "", "size": size, "changed": at})
+                    "detail": _whose(words[project], files) if project else "", "size": size, "changed": at})
     for j in got["schedules"]:
         out.append({"kind": "jobs", "id": "", "name": j.get("name") or j.get("id"),
                     "detail": j.get("schedule") or "", "size": 0, "changed": 0.0})
@@ -471,6 +491,8 @@ def kept(entry) -> dict:
         items = None
     if items is None:
         items = _plain_items(entry, home)
+    # (A run may have chosen it.)
+    items = [{**i, "name": _plain(str(i.get("name") or "")), "detail": _plain(str(i.get("detail") or ""))} for i in items]
     # (With what Haskap put beside it: harness.entries.homes.programs.)
     sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None and p.is_dir()] or [(0, 0.0)]
     out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
@@ -483,6 +505,11 @@ def kept(entry) -> dict:
     out["summary"] = ", ".join(f"{g['count']} {_KIND_WORDS[g['kind']][g['count'] != 1]}"
                                for g in out["groups"])
     return out
+
+
+# Returns: ``text`` on one line, with a sign in place of each character that only changes how the ones around it are shown.
+def _plain(text: str) -> str:
+    return "".join("\ufffd" if unicodedata.category(c) in ("Cc", "Cs") or c in _BIDI else c for c in " ".join(text.split()))
 
 
 def _item(entry, item: str) -> dict | None:
@@ -500,7 +527,14 @@ def item_text(entry, item: str) -> tuple[str, str]:
         raise SetupRefused("It keeps no such thing now.")
     home = home_path(entry)
     if item.startswith("file:"):
-        return found["name"], _markdown(home, item[5:])
+        text = _markdown(home, item[5:])
+        # (What lies elsewhere too, and says something else, is not passed over: an agent may read that one.)
+        files = _once(home, listing(entry, home)["memory"]).get(item[5:], ("", []))[1][1:]
+        for file in files:
+            other = _markdown(home, file)
+            if other != text:
+                text += f"\n\n---\n\nAlso kept in `{_plain(file).replace('`', '')}`:\n\n{other}"
+        return found["name"], text
     fn = getattr(_adapter_module(entry), "home_item_text", None)
     if fn is None:
         raise SetupRefused("This cannot be shown.")

@@ -261,7 +261,8 @@ def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, mo
 
 # What a project has of its own and still lies where earlier versions kept it, under the project's earlier names or
 # with every project's, is one thing, said to be that project's, and can be opened; Forget forgets it there too, but
-# not what another project still has. What only lies in the same place is another thing.
+# not what another project still has, and says before that it is every project's too. What only lies in the same place is
+# another thing, and the name of a project in a path there is no more than a name: any run may have written it.
 def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
     from harness import paths
     from harness.entries import project_names
@@ -279,7 +280,8 @@ def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
                       (f"config/projects/{copy}/memory/only.md", "one's alone"), (own.format(one, "only"), "one's alone"),
                       (f"by-project/{one}/config/plans/p.md", "a plan"), ("config/plans/p.md", "a plan"),
                       (f"by-project/{one}/config/agent-memory/x.md", "the project's"), ("config/agent-memory/x.md", "the person's"),
-                      (f"by-project/-making-{one}/config/plans/p.md", "a pl")):
+                      (f"by-project/-making-{one}/config/plans/p.md", "a pl"),
+                      (f"config/agent-memory/{one}/y.md", "another's")):
         (h / rel).parent.mkdir(parents=True, exist_ok=True)
         (h / rel).write_text(text)
 
@@ -287,12 +289,35 @@ def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
         return {(i["name"], i["detail"]): i["id"] for g in setup.kept(e)["groups"] for i in g["items"]}
 
     got = items()
-    assert sorted(got) == [("MEMORY", "one"), ("MEMORY", "two"), ("only", "one"), ("p", "one"), ("x", ""), ("x", "one")]
-    assert setup.item_text(e, got["MEMORY", "one"]) == ("MEMORY", "one's, changed since")
-    setup.forget_item(e, got["MEMORY", "one"])
-    assert (h / f"config/projects/{old}/memory/MEMORY.md").exists() and ("MEMORY", "one") not in items()
-    for name in (("MEMORY", "two"), ("only", "one"), ("p", "one"), ("x", "one")):
+    both = "one, also every project's"
+    assert sorted(got) == [("MEMORY", both), ("MEMORY", "two, also every project's"), ("only", both), ("p", both), ("x", ""),
+                           ("x", "one"), ("y", "every project's, under the name \u201cone\u201d")]
+    # (What the other one of them says is not passed over.)
+    name, text = setup.item_text(e, got["MEMORY", both])
+    assert name == "MEMORY" and text.startswith("one's, changed since\n") and text.endswith(f"projects/{old}/memory/MEMORY.md`:\n\nas it was")
+    assert setup.item_text(e, got["p", both]) == ("p", "a plan")
+    setup.forget_item(e, got["MEMORY", both])
+    assert (h / f"config/projects/{old}/memory/MEMORY.md").exists() and ("MEMORY", both) not in items()
+    for name in sorted({*got} - {("MEMORY", both), ("x", "")}):
         setup.forget_item(e, got[name])
     assert list(items()) == [("x", "")] and setup.item_text(e, got["x", ""])[1] == "the person's"
     with pytest.raises(ValueError):
         setup.item_text(e, "file:config/../../outside.md")
+
+
+# Two projects whose folders have the same name are told apart by where they are, and a name a run chose is shown as it is.
+def test_things_of_projects_of_one_name_are_told_apart(tmp_path, monkeypatch):
+    from harness.entries import project_names
+
+    e = registry.get("claude-code")
+    h = homes.home(e.id)
+    one, other = "one-" + "a" * 20, "one-" + "b" * 20
+    for rel in (f"by-project/{one}/config/plans/p.md", f"by-project/{other}/config/plans/p.md",
+                "config/plans/a\u202edm.md"):
+        (h / rel).parent.mkdir(parents=True, exist_ok=True)
+        (h / rel).write_text(rel)
+    ran = project_names._Ran(**{f: "" for f in project_names._Ran.__dataclass_fields__} | {
+        "repo": str(tmp_path / "a" / "one"), "project": one})
+    monkeypatch.setattr(project_names, "_runs", lambda *_a: [ran])
+    got = [(i["name"], i["detail"]) for g in setup.kept(e)["groups"] for i in g["items"]]
+    assert sorted(got) == [("a\ufffddm", ""), ("p", f"one ({tmp_path / 'a' / 'one'})"), ("p", "one (bbbbbb)")]
