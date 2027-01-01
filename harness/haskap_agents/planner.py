@@ -57,6 +57,7 @@ from harness.haskap_agents import (
     activity,
     catalog_view,
     entry_choice,
+    floor,
     ledger,
     merge_workflow,
     new_chat,
@@ -71,8 +72,11 @@ from harness.haskap_agents import (
 from harness.haskap_agents.conversation import (
     MAX_QUESTIONS,
     AgentError,
+    Busy,
     Conversation,
     _now,
+    hold,
+    note_in,
 )
 from harness.haskap_agents.conversation import listing as _listing
 from harness.haskap_agents.conversation import load as _load
@@ -938,7 +942,8 @@ class Planner(Conversation):
     # Records what the person said; an open question takes it as its answer.
     # answers=False: a message that is not an answer (Fix it and try again) leaves it open.
     # One that says @all with no other agent here is marked "alone": the page says so under it.
-    def person_says(self, text: str, spoken: bool = False, answers: bool = True) -> None:
+    # Returns: Its message.
+    def person_says(self, text: str, spoken: bool = False, answers: bool = True) -> dict:
         with self.mu:
             # Their new words come before any install the last answers left it waiting for.
             self.doc.pop("install_wait", None)
@@ -953,6 +958,7 @@ class Planner(Conversation):
         self._standing_done = ""
         with contextlib.suppress(Exception):
             self._standing_done = standing.on_person_message(self, text, msg["at"])
+        return msg
 
 
 # ----------------------------------------------------------------- the API
@@ -1201,8 +1207,8 @@ def create_for_call(connection: str, *, root: Path | None = None, project: dict 
 
 
 # Runs the first turn of conversation ``conv`` (made by ``create``) on its request.
-# Returns: The view.  Errors: as Conversation.run.
-def first_turn(conv: Planner, opener=None) -> dict:
+# Inputs: ``held`` as Conversation.run.  Returns: The view.  Errors: as Conversation.run.
+def first_turn(conv: Planner, opener=None, *, held: bool = False) -> dict:
     text = conv.doc.get("request", "")
     how = "spoken (transcribed)" if conv.doc.get("spoken") else "typed"
     parts = [INTENTS[conv.doc["intent"]]] if conv.doc.get("intent") in INTENTS else []
@@ -1223,7 +1229,7 @@ def first_turn(conv: Planner, opener=None) -> dict:
         parts.append(conv.doc["attached_text"])
     pictures = [f["picture"] for f in conv.doc.get("files") or []
                 if f.get("picture") and Path(f["picture"]).is_file()]
-    return conv.run("\n\n".join(parts), opener, images=pictures)
+    return conv.run("\n\n".join(parts), opener, images=pictures, held=held)
 
 
 # Records on conversation ``cid`` a run started from its plan (harness.ui.plan_runs):
@@ -1242,38 +1248,70 @@ def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
     return conv.view()
 
 
+# Copies the attached ``files`` (as ``say``'s) into conversation files folder ``place``.
+# Returns: How the record names them.
+def _take_files(place: Path, files: dict) -> list[dict]:
+    if files.get("copy") is not None:
+        files["copy"](place)
+    rows = [{k: str(f.get(k) or "") for k in ("id", "name", "kind", "path", "picture")} for f in files["files"]]
+    for row in rows:
+        if row["picture"]:
+            row["picture"] = str(place / row["id"] / "picture.png")
+    return rows
+
+
 # Continues conversation ``cid`` with what the person says, and runs the planner's turn.
-# Returns: The view.  Errors: AgentError, Busy.
+# Returns: The view.  Errors: AgentError; Busy while someone speaks in it, after ``wait`` seconds: what the person said is
+#   on the record then, with its files, and nobody answers it.
 # Inputs: ``files`` files attached to this message, as for ``create``: copied into the
 #   conversation's files folder, their text given with the message and their pictures as
 #   images; the session is opened anew for the turn, so its readers cover them.
 def say(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
-        opener=None, files: dict | None = None, answers: bool = True) -> dict:
+        opener=None, files: dict | None = None, answers: bool = True, wait: float = 0.0) -> dict:
     text = str(text or "").strip()
     if not text:
         raise AgentError("say something")
-    conv = _load(Planner, cid, root)
+    files = files if files and files.get("files") else None
+    with hold(Planner, cid, root, wait=wait) as conv:
+        if conv is not None:
+            return _say(conv, text, spoken, opener, files, answers)
+    rows: list[dict] = []
+
+    def noted(c: Planner) -> None:
+        c.person_says(text, spoken, answers)
+        if rows:
+            # (The open session reads them too: its readers go by their folder, Planner.specs.)
+            _note_files(c, c.doc["messages"][-1], rows)
+
+    try:
+        if files:
+            rows = _take_files(_load(Planner, cid, root).files_place(), files)
+    finally:
+        note_in(Planner, cid, root, noted, wait=floor.STOP_WAIT)
+    raise Busy("Someone is speaking in this conversation; wait for them to finish.")
+
+
+# Records the files ``rows`` (_take_files) of the person's message ``msg``.
+def _note_files(conv: Planner, msg: dict, rows: list[dict]) -> None:
+    with conv.mu:
+        conv.doc.setdefault("files", []).extend(rows)
+        msg["files"] = [f["name"] for f in rows]
+
+
+# say, in conversation ``conv``, which is held.
+def _say(conv: Planner, text: str, spoken: bool, opener, files: dict | None, answers: bool) -> dict:
     open_q = (conv.doc.get("questions") or [{}])[-1]
     waiting = answers and bool(open_q.get("n")) and open_q.get("answer") is None
     # A conversation a voice call started (create_for_call), on the first thing the person says.
     first = bool(conv.doc.get("started_on_call")) and not conv.doc.get("request")
-    conv.person_says(text, spoken, answers)
+    msg = conv.person_says(text, spoken, answers)
     pictures: list[str] = []
     extra = ""
-    if files and files.get("files"):
-        place = conv.files_place()
-        if files.get("copy") is not None:
-            files["copy"](place)
-        added = []
-        for f in files["files"]:
-            row = {k: str(f.get(k) or "") for k in ("id", "name", "kind", "path", "picture")}
-            if row["picture"]:
-                row["picture"] = str(place / row["id"] / "picture.png")
-                pictures.append(row["picture"])
-            added.append(row)
-        with conv.mu:
-            conv.doc.setdefault("files", []).extend(added)
-            conv.doc["messages"][-1]["files"] = [f["name"] for f in added]
+    if files:
+        conv.save()             # what was said stays, whatever becomes of its files
+        rows = _take_files(conv.files_place(), files)
+        pictures = [f["picture"] for f in rows if f["picture"]]
+        _note_files(conv, msg, rows)
         conv.save()
         extra = "\n\n" + str(files.get("text") or "")
         conv.close()            # the next session is offered the readers over them
@@ -1283,11 +1321,11 @@ def say(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
         if extra:
             conv.doc["attached_text"] = extra.strip()
         conv.save()
-        return first_turn(conv, opener)
+        return first_turn(conv, opener, held=True)
     if waiting:
         return conv.run(f"Answer to question {open_q['n']}: {text}{extra}", opener,
-                        images=pictures)
-    return conv.run(text + extra, opener, images=pictures)
+                        images=pictures, held=True)
+    return conv.run(text + extra, opener, images=pictures, held=True)
 
 
 # Answers the open question of ``cid`` with option ``choice`` (0 is the recommended one),

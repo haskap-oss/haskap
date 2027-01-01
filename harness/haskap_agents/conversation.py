@@ -698,8 +698,9 @@ class Conversation:
             self.doc["host"] = hosting.host_of(connection)
             self.doc["effort"] = str(effort or "") or None
             self.moved_to = ""
-        if moved:
-            self.close()
+            # (In one step with the choice: no turn finds the new model beside the old one's session.)
+            ended = self._take_session() if moved else (None, None)
+        self._end_session(*ended)
         self.save()
 
     # Ends the session (the record stays); its runtime is ended even when its tool server's
@@ -707,9 +708,19 @@ class Conversation:
     #   writes the record, so what is changed meanwhile is changed here, never in a copy read from the disk.
     def close(self) -> None:
         with self.mu:
-            s, srv, self.session, self.server = self.session, self.server, None, None
-            self._closes += 1
-            self._rest()
+            ended = self._take_session()
+        self._end_session(*ended)
+
+    # Returns: The session and its tool server, no longer this conversation's: for _end_session. (Hold ``mu``.)
+    def _take_session(self) -> tuple:
+        ended, self.session, self.server = (self.session, self.server), None, None
+        self._closes += 1
+        self._rest()
+        return ended
+
+    # Ends session ``s`` and its tool server ``srv`` (None for none).
+    @staticmethod
+    def _end_session(s, srv) -> None:
         try:
             if srv is not None:
                 srv.close()
@@ -972,12 +983,16 @@ class Conversation:
                 activity.end_turn(self.id, self.root, t, state)
 
     # Runs one turn of the agent with ``text`` (what the person said, already recorded).
-    # Inputs: ``opener`` a session opener (broker.session's signature) or None.
+    # Inputs: ``opener`` a session opener (broker.session's signature) or None; ``held``, whether the caller holds it
+    #   already (hold).
     # Returns: The view after the turn.
     # Errors: Busy while another turn runs; TurnStopped (an AgentError) when the turn did not
     #   finish or was not sent: kept as the conversation's "stop" with ``text`` to retry, and said
     #   as a Haskap message; the next turn opens a new session.
-    def run(self, text: str, opener=None, images: list[str] | None = None) -> dict:
+    def run(self, text: str, opener=None, images: list[str] | None = None, *,
+            held: bool = False) -> dict:
+        if held:
+            return self._run(text, opener, images)
         lock = _lock(self.id)
         if not lock.acquire(blocking=False):
             raise Busy("Someone is speaking in this conversation; wait for them to finish.")
@@ -1090,7 +1105,6 @@ class Conversation:
                         (r.get("requests") if isinstance(r, dict) else 0) or 0)
                     if isinstance(r, dict) and isinstance(r.get("usd"), int | float):
                         usage["usd"] = round(float(r["usd"]), 6)
-                    self.doc["pending"] = None
                 if isinstance(r, dict) and (r.get("context") or {}).get("compactions"):
                     # Its client condensed the thread: what it was given is given again.
                     self.given.forget()
@@ -1123,7 +1137,8 @@ class Conversation:
                 usage["input_tokens"] += int(u.get("input_tokens") or u.get("inputTokens") or 0)
                 usage["output_tokens"] += int(u.get("output_tokens") or u.get("outputTokens")
                                               or 0)
-                self.doc["stop"] = None
+                # (Kept until here, also while it went from one model to another: a Haskap that ends before says so, with Retry.)
+                self.doc["pending"] = self.doc["stop"] = None
                 turned.tell(tried[-1])
                 # Its message takes its draft's place in one step (drafts): the finished text is
                 # what is kept, never the draft.
@@ -1231,6 +1246,55 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
             raise AgentError(f"conversation {cid} is not one this version reads")
         return cls(doc, root)
     raise AgentError(f"conversation {cid} cannot be read: it was deleted")
+
+
+# Conversation ``cid`` of ``cls`` for a with-block that notes something and then runs its turn (Conversation.run, ``held``),
+#   however long the noting takes: read once nobody speaks in it, the block's alone, and open in this process until it ends
+#   (Conversation.at_work), so what is changed meanwhile is changed in it, never in a copy read from the disk.
+# Yields: It, or None when someone still speaks in it after ``wait`` seconds.  Errors: as load.
+@contextlib.contextmanager
+def hold(cls, cid: str, root: Path | None = None, *, wait: float = 0.0):
+    lock = _lock(cid)
+    if not lock.acquire(timeout=wait):
+        yield None
+        return
+    try:
+        conv = load(cls, cid, root)
+        with conv.at_work():
+            yield conv
+    finally:
+        # (A Stop of a block that ended before its turn reaches no later turn.)
+        with _STOP_MU:
+            _STOPS.pop(cid, None)
+        lock.release()
+
+
+# Applies ``fn(conv)`` to conversation ``cid`` of ``cls`` and saves it, also while someone speaks in it: then to the open one,
+#   which that turn writes too. Where neither can be had, someone holds it who has not opened it; waited for, at most ``wait``
+#   seconds.  Returns: Whether it was applied.  Errors: as load.
+def note_in(cls, cid: str, root: Path | None, fn, *, wait: float) -> bool:
+    lock, end = _lock(cid), time.monotonic() + wait
+    while True:
+        mine = lock.acquire(timeout=0.05)
+        try:
+            conv = load(cls, cid, root) if mine else open_now(cid)
+            if conv is not None:
+                # (Under ``mu`` an open conversation stays the open one: Conversation._rest.)
+                with conv.mu:
+                    here = mine or open_now(cid) is conv
+                    if here:
+                        fn(conv)
+                        conv.doc["updated"] = _now()
+                        wrote = conv._write()
+                if here:
+                    if wrote:
+                        conv._written()
+                    return True
+        finally:
+            if mine:
+                lock.release()
+        if time.monotonic() > end:
+            return False
 
 
 # Counts ``n`` model requests made beside conversation ``conv`` (its summary's) in its record as it is now: ``conv`` may

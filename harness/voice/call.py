@@ -169,8 +169,7 @@ class Agents:
     def say(self, cid: str, text: str, spoken: bool) -> dict:
         from harness.haskap_agents import planner
 
-        return self._wait(lambda: planner.say(cid, text, spoken=spoken, root=self.root,
-                                              opener=self.opener))
+        return planner.say(cid, text, spoken=spoken, root=self.root, opener=self.opener, wait=BUSY_WAIT)
 
     # Haskap replies to the guests who just spoke. Returns: the view.
     def reply_to_guests(self, cid: str, names: list[str]) -> dict:
