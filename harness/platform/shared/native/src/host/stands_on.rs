@@ -46,7 +46,7 @@ fn look(about: &Metadata, out: &mut Vec<u8>) -> i64 {
 
 // Returns: The text of small file ``path``, without the spaces around it.
 fn said(path: &Path) -> Option<Vec<u8>> {
-    let data = std::fs::read(path).ok()?;
+    let data = crate::files::bytes(path).ok()?;
     Some(data.trim_ascii().to_vec())
 }
 
@@ -82,7 +82,7 @@ fn files_of(repo: &Path, reference: &str, commit: &str) -> Option<Vec<PathBuf>> 
         return None;
     }
     let config = common.join("config");
-    let has = std::fs::read(&config).ok()?.to_ascii_lowercase();
+    let has = crate::files::bytes(&config).ok()?.to_ascii_lowercase();
     if MORE.iter().any(|m| has.windows(m.len()).any(|w| w == *m)) {
         return None;
     }

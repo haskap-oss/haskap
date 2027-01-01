@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -81,6 +82,30 @@ def test_a_scan_that_did_not_finish_or_leaves_a_package_out_holds_it(tmp_path):
     assert "GuardDog did not scan it" in got.unscanned[FLASK]
     got = packages.scan([FLASK], _runner(tmp_path / "c", {}, osv=known, dog=clean, status="failed"))
     assert "OSV-Scanner did not finish: it stopped" in got.unscanned[FLASK] and got.advisories == {}
+
+
+# A scanner looks at packages nobody knows, in its jail: what is in its report's place is not waited for, nor a link followed.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes among the files here")
+def test_a_report_that_is_no_file_holds_the_package_and_not_the_run(tmp_path):
+    known, clean = {("PyPI", "flask", "3.1.0"): []}, {"pypi:flask@3.1.0": _rated("low")}
+    for n, (entry, rel, put) in enumerate([
+            (e, rel, put) for e, rel in (("osv-scanner", "reports/osv-scanner.json"), ("guarddog", "guarddog.json"))
+            for put in (os.mkfifo, lambda p: p.symlink_to(p.with_name("moved")))]):
+        inner = _runner(tmp_path / str(n), {}, osv=known, dog=clean)
+
+        def run_entry(asked, task, files, inner=inner, entry=entry, rel=rel, put=put):
+            res, out = inner(asked, task, files)
+            if asked == entry:
+                (out / rel).rename((out / rel).with_name("moved"))
+                put(out / rel)
+            return res, out
+
+        got = []
+        t = threading.Thread(target=lambda got=got, run=run_entry: got.append(packages.scan([FLASK], run)), daemon=True)
+        t.start()
+        t.join(20)
+        assert got, f"it waits for {rel}"
+        assert "could not be read" in got[0].unscanned[FLASK]
 
 
 def test_a_scanner_that_cannot_be_installed_holds_it(tmp_path, monkeypatch):

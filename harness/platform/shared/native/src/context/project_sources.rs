@@ -139,7 +139,7 @@ fn json_file(path: &Path) -> PyResult<Record> {
 // Runs ``each`` with every line of the file at ``path`` that is not too long, and its number, until it answers
 // false. A file that cannot be read has none.
 fn lines(path: &Path, mut each: impl FnMut(usize, &[u8]) -> PyResult<bool>) -> PyResult<()> {
-    let Ok(file) = fs::File::open(path) else {
+    let Ok(file) = crate::files::regular(path) else {
         return Ok(());
     };
     let (mut file, mut line) = (BufReader::with_capacity(1 << 16, file), vec![]);

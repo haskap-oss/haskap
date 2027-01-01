@@ -24,6 +24,7 @@ PORTAL, PORTAL_AT = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/d
 SHORTCUTS, REQUEST = "org.freedesktop.portal.GlobalShortcuts", "org.freedesktop.portal.Request"
 NOTES, NOTES_AT = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
 WATCHER, ITEM, ITEM_AT = "org.kde.StatusNotifierWatcher", "org.kde.StatusNotifierItem", "/StatusNotifierItem"
+DBUS, DBUS_AT = "org.freedesktop.DBus", "/org/freedesktop/DBus"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 # The name Haskap's desktop app is installed by, which the desktop keeps the key under.
 APP = "Haskap"
@@ -63,7 +64,9 @@ class Bus:
         self._send = threading.Lock()
         self._serials = itertools.count(1000)
         self._waiting: dict[int, queue.SimpleQueue] = {}
-        self._signals: list[tuple[str, str, object]] = []
+        self._signals: list[tuple[str, str, str, object]] = []
+        # Who had each name signals are heard from (a program's own name on the bus is never another's).
+        self._owners: dict[str, set[str]] = {}
         self._objects: dict[tuple[str, str], object] = {}
         self._on_end, self._closed = on_end, False
         self._work: queue.SimpleQueue = queue.SimpleQueue()
@@ -107,11 +110,23 @@ class Bus:
                           str(reply.body[0]) if reply.body else "")
         return reply.body
 
-    # Has ``fn(path, body, sender)`` called for each signal ``member`` of ``interface`` from ``sender``.
+    # Has ``fn(path, body, sender)`` called for each signal ``member`` of ``interface`` from ``sender``, and from no other
+    #   program (one can send a signal to this connection itself, which the bus brings whatever was asked for here).
     def on(self, sender: str, interface: str, member: str, fn) -> None:
-        self._signals.append((interface, member, fn))
-        self.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+        self._signals.append((sender, interface, member, fn))
+        self.call(DBUS, DBUS_AT, DBUS, "AddMatch", "s",
                   (f"type='signal',sender='{sender}',interface='{interface}',member='{member}'",))
+        self._is_from(sender, "")
+
+    # Returns: Whether ``one``, a program's own name on the bus, is who has or had the name ``name`` there.
+    def _is_from(self, name: str, one: str) -> bool:
+        if name == DBUS:
+            return one == name
+        had = self._owners.setdefault(name, set())
+        if one not in had:
+            with contextlib.suppress(Refused, TimeoutError, OSError):
+                had.add(self.call(DBUS, DBUS_AT, DBUS, "GetNameOwner", "s", (name,))[0])
+        return one in had
 
     # Answers calls of ``interface`` at ``path`` with ``fn(member, body)`` -> (signature, body), None for one it
     # does not have.
@@ -152,8 +167,8 @@ class Bus:
             path, interface, member = f.get(fields.path), f.get(fields.interface), f.get(fields.member)
             try:
                 if msg.header.message_type is lib.MessageType.signal:
-                    for i, m, fn in list(self._signals):
-                        if (i, m) == (interface, member):
+                    for name, i, m, fn in list(self._signals):
+                        if (i, m) == (interface, member) and self._is_from(name, f.get(fields.sender)):
                             fn(path, msg.body, f.get(fields.sender))
                     continue
                 fn = self._objects.get((path, interface))

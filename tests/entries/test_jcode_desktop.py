@@ -196,6 +196,45 @@ def test_a_desktop_that_gives_no_key(w, tmp_path, monkeypatch, names, given, wan
 
 
 # Switched off, or Haskap's end: its session with the desktop is closed, and nothing of it is left there.
+# Another program of the desktop can send a signal to Haskap itself, which the bus brings whoever it is from: only the
+#   desktop's own is a press of the key, also once another program has the desktop's name.
+def test_a_signal_of_another_program_is_no_press_of_the_key(w, monkeypatch):
+    from jeepney import DBusAddress, HeaderFields, new_method_call, new_signal
+    from jeepney.io.blocking import open_dbus_connection
+
+    from adapters.jcode_adapter import bus
+
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", w.d.address)
+    dbus = "org.freedesktop.DBus"
+    there, heard = bus.Bus(), []
+    there.on(PORTAL, bus.SHORTCUTS, "Activated", lambda _p, body, _s: heard.append(body[0]))
+    there.on(dbus, dbus, "NameOwnerChanged", lambda _p, body, _s: heard.append(body[0]))
+    other = open_dbus_connection(w.d.address)
+
+    def say(words: str, interface=bus.SHORTCUTS, member="Activated", to: str | None = there.name) -> None:
+        msg = new_signal(DBusAddress(bus.PORTAL_AT, None, interface), member, "s", (words,))
+        if to:
+            msg.header.fields[HeaderFields.destination] = to
+        other.send(msg)
+
+    try:
+        say("forged")
+        say("forged", dbus, "NameOwnerChanged")
+        w.d.signal(bus.PORTAL_AT, bus.SHORTCUTS, "Activated", "s", ("pressed",))
+        until(lambda: "pressed" in heard)
+        # (The name goes to another, as when the desktop's part starts anew.)
+        address = DBusAddress("/org/freedesktop/DBus", dbus, dbus)
+        w.d._say(new_method_call(address, "ReleaseName", "s", (PORTAL,)))
+        until(lambda: PORTAL in heard)
+        other.send_and_get_reply(new_method_call(address, "RequestName", "su", (PORTAL, 4)))
+        say("anew", to=None)
+        until(lambda: "anew" in heard)
+        assert "forged" not in heard, heard
+    finally:
+        other.close()
+        there.close()
+
+
 def test_switched_off_the_desktop_keeps_nothing_of_it(w):
     w.run("widgets")
     h = w.on(key="desktop", icon=True, bar=True)

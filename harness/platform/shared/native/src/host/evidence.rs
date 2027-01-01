@@ -3,7 +3,6 @@
 //   from the agent's record of events and the guards' records a line at a time.
 // Used by: lib.rs (harness/host/evidence.py, whose header says what is told from it).
 
-use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -123,7 +122,7 @@ fn tool_calls(path: &Path, names: &[String], most: u64) -> PyResult<Told> {
     if path.is_symlink() || !about.is_ok_and(|a| a.len() <= most) {
         return Ok((0, false, false));
     }
-    let Ok(file) = File::open(path) else {
+    let Ok(file) = crate::files::regular(path) else {
         return Ok((0, false, false));
     };
     let (mut file, mut data) = (BufReader::with_capacity(1 << 18, file), Vec::new());
@@ -165,7 +164,7 @@ fn guarded(path: &Path, names: &[String], start: u64, most: u64) -> PyResult<boo
         return Ok(false);
     };
     let mut data = Vec::new();
-    let read = File::open(path).and_then(|mut f| {
+    let read = crate::files::regular(path).and_then(|mut f| {
         f.seek(SeekFrom::Start(start))?;
         f.take(most).read_to_end(&mut data)
     });

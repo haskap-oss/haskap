@@ -3379,5 +3379,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "ジョブ「{job}」は {when} に取り除かれました。内容: {before}。",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "この評価が使うモデル（{what}）は、このプロジェクトの以前の実行がダウンロードしたものかもしれません。その実行のコードがモデルを変え、この結果も変えた可能性があります。",
  "From the next run on, this folder has that project’s conversations.": "次の実行から、このフォルダーはそのプロジェクトの会話を引き継ぎます。",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "何も変更されていません。すでに回答済みか、今そこに別のフォルダーがあります。現在の状態はページに表示されています。"
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "何も変更されていません。すでに回答済みか、今そこに別のフォルダーがあります。現在の状態はページに表示されています。",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "以前のバージョンが、1 回の実行の作業コピーのためにこれを残しました。今はどの実行も使いませんが、あなたの作業が含まれている可能性があります。場所は {folder} です。忘れさせる前にそこを確認してください。",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "このプロジェクトでの今後の実行は、ここから続けることができます。このプロジェクトでの以前の実行が書いたものです。場所は {folder} です。"
 }

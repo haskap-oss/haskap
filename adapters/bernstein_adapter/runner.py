@@ -54,7 +54,7 @@ from pathlib import Path
 
 from adapters._shared import grant_env, host_agents, project_home
 from adapters._shared.jail_path import git_folder, jail_path
-from adapters.bernstein_adapter import pull_request
+from adapters.bernstein_adapter import kept_by_project, pull_request
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored, plain_copy
 
@@ -123,11 +123,11 @@ def settings_of(text: str) -> tuple[str, int, str, int]:
 
 
 # Returns: {"goal", "plan" (a file of the project), "options" (`bernstein run`'s own),
-#   "resume", "first" (the terminal's first command), "wait" (the seconds it may take), "auto_pr"
-#   (whether a pull request is asked for)} from an "orchestrate" or terminal task.
+#   "resume", "must" (the task's own line asks for that), "first" (the terminal's first command), "wait" (the seconds it may
+#   take), "auto_pr" (whether a pull request is asked for)} from an "orchestrate" or terminal task.
 # Errors: ValueError for an option Haskap decides (REFUSED), or a bad value.
 def orchestra_of(text: str, terminal: bool = False) -> dict:
-    out = {"goal": "", "plan": "", "options": [], "resume": terminal, "first": "",
+    out = {"goal": "", "plan": "", "options": [], "resume": terminal, "must": False, "first": "",
            "wait": WAIT, "auto_pr": False}
     lines = text.strip().splitlines()
     while lines:
@@ -142,7 +142,7 @@ def orchestra_of(text: str, terminal: bool = False) -> dict:
         if key == "resume":
             if value.lower() not in ("on", "off", "yes", "no"):
                 raise ValueError("resume: is on or off")
-            out["resume"] = value.lower() in ("on", "yes")
+            out["resume"] = out["must"] = value.lower() in ("on", "yes")
         elif key == "options":
             out["options"] += shlex.split(value)
         elif key == "timeout":
@@ -358,8 +358,9 @@ class _Runner:
                              "tasks: give it a plan (\"plan: plan.yaml\")")
         bound = host_agents.meter_bound(ctx, [(h, ctx.connection) for h in hosts])
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        kept, bin_dir = project_home.folder(ctx), ctx.scratch / "bin"
-        project = anchored.folder(kept, "project")
+        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.KIND,
+                                        resume=asked["resume"], must=asked["must"])
+        bin_dir, project = ctx.scratch / "bin", anchored.folder(kept, kept_by_project.COPY)
         hosted = []
         for h in hosts:
             more = dict(host_agents.metered(h, bound))
@@ -406,7 +407,7 @@ class _Runner:
                 "--agent", first.command if len(hosted) == 1 else "auto", "--model", bare,
                 "--wait", str(asked["wait"]), f"--options={shlex.join(asked['options'])}",
                 f"--plan={asked['plan']}", f"--first={asked['first']}",
-                *(("--resume",) if asked["resume"] else ()),
+                *(("--resume",) if again else ()),
                 *(("--skills", str(ctx.scratch / "project-skills")) if "codex" in hosts else ()),
                 *(("--terminal",) if screen else ()),
                 *(("--auto-pr",) if asked["auto_pr"] else ())]
@@ -505,6 +506,7 @@ class _Runner:
         said = (f"{len(done)} of {len(rows)} tasks done, {len(files)} file(s) changed"
                 + (f"; not done: {', '.join(left[:10])}" if left else ""))
         if returncode == 0 and not problems:
+            project_home.completed(ctx)
             if ctx.entry_point.id == "terminal":
                 said = (f"its terminal was closed: {len(record.get('commands') or [])} "
                         f"command(s), {len(files)} file(s) changed")
@@ -539,6 +541,9 @@ class _Runner:
                        detail=f"Bernstein ({said}): {why}."
                               + host_agents.not_given_said(ctx.scratch))
 
+    def ended(self, ctx):
+        project_home.ended(ctx)
+
 
 # Returns: The compete record at ``path``, or {}.
 def _record(path: Path) -> dict:
@@ -550,3 +555,7 @@ def _record(path: Path) -> dict:
 
 
 RUNNER = _Runner()
+
+# What its Setup shows of what it keeps, by project.
+_SHOWN = project_home.Shown(kept_by_project.TURNS, "projects", (f"{kept_by_project.COPY}/.sdd/runtime/retrospective.md",))
+home_listing, home_items, home_item_text, home_forget = _SHOWN.listing, _SHOWN.items, _SHOWN.text, _SHOWN.forget

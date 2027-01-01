@@ -87,7 +87,7 @@ def test_its_browse_serves_its_terminal_ui_and_applies_a_mutant(tmp_path, monkey
         shutil.rmtree(tmp_path / d, ignore_errors=True)
     shutil.copy(Path(__file__).resolve().parents[1] / "support" / "terminal_attack.py", go)
     before = (ws / "src" / "calc.py").read_text(encoding="utf-8")
-    with preview_run.serving("mutmut", "browse", tmp_path, "", terminal.PORT) as page:
+    with preview_run.serving("mutmut", "browse", tmp_path, "", terminal.PORT, project="") as page:
         assert page.ports == [terminal.PORT], page.ports
         got = page.get(terminal.PORT, "/")
         assert b" 200 " in got.split(b"\r\n", 1)[0] and b"ttyd" in got.lower(), got[:300]
@@ -116,5 +116,5 @@ def test_its_browse_serves_its_terminal_ui_and_applies_a_mutant(tmp_path, monkey
     after = (ws / "src" / "calc.py").read_text(encoding="utf-8")
     assert after != before, after
     assert not (ws / "mutants").exists()
-    kept = list((tmp_path / "home" / "mutmut" / "results").glob("*/mutants"))
-    assert kept, list((tmp_path / "home").rglob("*"))[:20]
+    kept = tmp_path / "home" / "mutmut" / "by-project" / "no-project" / "mutants"
+    assert list(kept.glob("*/src/calc.py.meta")), list((tmp_path / "home").rglob("*"))[:20]

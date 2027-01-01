@@ -28,7 +28,7 @@ import stat
 import tarfile
 import tempfile
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
@@ -255,6 +255,48 @@ def _is_open(home: Path, db: str) -> bool:
         os.close(fd)
 
 
+# Where SQLite locks a database's own file: some of these bytes for each program that reads it or has it open with a log, all
+#   of them for one that changes it.
+_LOCKED_AT, _LOCKED = 0x40000000, 512
+
+
+# Holds database ``db`` of ``home``, ``was`` when it was looked at, while it is replaced or taken away: nobody can read it or
+#   write in it meanwhile. Yields: Whether that could be: nobody has it open, and it is as it was. Once it is gone from its
+#   name, a program that had opened it there just before finds no database in it and says so, where it would write in a file
+#   without a name.
+@contextlib.contextmanager
+def _held(home: Path, db: str, was: Thing) -> Iterator[bool]:
+    if _is_open(home, db):
+        yield False
+        return
+    fd = None
+    if os.name != "nt" and was[0] in ("file", "program"):
+        with anchored.parent_of(home, db) as (d, name), contextlib.suppress(PermissionError):
+            # (One that cannot be written is written by nobody else either.)
+            fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=d)
+    if fd is None:
+        yield True
+        return
+    import fcntl
+
+    try:
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, _LOCKED, _LOCKED_AT)
+        except OSError:
+            yield False
+            return
+        # (Read here: the lock goes as soon as any other descriptor of it is closed.)
+        digest, size = hashlib.sha256(), 0
+        while data := os.pread(fd, 1 << 20, size):
+            digest.update(data)
+            size += len(data)
+        yield (size, digest.hexdigest()) == was[1:]
+        if os.fstat(fd).st_nlink == 0:
+            os.pwrite(fd, bytes(16), 0)
+    finally:
+        os.close(fd)
+
+
 @dataclass
 class _Back:
 
@@ -430,27 +472,16 @@ class _Back:
         how = self.sent.databases.get(db)
         if new[0] is None:
             # (One that somebody has open here stays: what they write then would be in a file without a name.)
-            if free and here[0] is not None and not _is_open(self.home, db):
-                self._alone(db)
-                anchored.unlink(self.home, db)
+            if free and here[0] is not None:
+                with _held(self.home, db, here[0]) as held:
+                    if held and self._logs(db) == here[1:]:
+                        self._alone(db)
+                        anchored.unlink(self.home, db)
             return True
         if here == new:
             return True
         # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
-        if here[0] is None or free and not _is_open(self.home, db):
-            with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
-                if any(new[1:]):
-                    run_database_change.whole(root / at, Path(room) / "whole")
-                    root, at = Path(room), "whole"
-                ready = f"{db}.{os.urandom(4).hex()}"
-                anchored.put_file(root, at, self.home, ready)
-                try:
-                    with anchored.parent_of(self.home, db) as (d, name):
-                        self._alone(db)
-                        os.replace(ready.rpartition("/")[2], name, src_dir_fd=d, dst_dir_fd=d)
-                finally:
-                    # (Not there any more, unless a folder is in its place.)
-                    anchored.unlink(self.home, ready)
+        if (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
             return True
         if how is None:
             self._apart(db)
@@ -464,6 +495,40 @@ class _Back:
             if not run_database_change.join(there, was, self.home / db, how.columns, how.counted, how.links) and not how.files:
                 self._apart(db)
         return True
+
+    # Puts ``at`` in ``root``, a database (``logged``: with its log beside it), in the place of ``db``, which ``here`` was with
+    #   its logs. Returns: False, and nothing is changed, when somebody has it open or it is another by now.
+    def _replaced(self, root: Path, at: str, logged: bool, db: str, here: list[Thing | None]) -> bool:
+        with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
+            if logged:
+                run_database_change.whole(root / at, Path(room) / "whole")
+                root, at = Path(room), "whole"
+            ready = f"{db}.{os.urandom(4).hex()}"
+            anchored.put_file(root, at, self.home, ready)
+            try:
+                with contextlib.nullcontext(True) if here[0] is None else _held(self.home, db, here[0]) as held, \
+                        anchored.parent_of(self.home, db) as (d, name):
+                    if not held or self._logs(db) != here[1:]:
+                        return False
+                    new = ready.rpartition("/")[2]
+                    if here[0] is None:
+                        # (One that was made here a moment ago stays; a log without its database is of no use to it.)
+                        if any(here[1:]):
+                            self._alone(db)
+                        with contextlib.suppress(PermissionError, NotImplementedError):
+                            os.link(new, name, src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
+                            return True
+                    self._alone(db)
+                    os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
+            except FileExistsError:
+                return False
+            finally:
+                # (Not there any more, unless a folder is in its place.)
+                anchored.unlink(self.home, ready)
+        return True
+
+    def _logs(self, db: str) -> list[Thing | None]:
+        return [_thing(self.home, db + end) for end in LOGS]
 
     # Takes away what SQLite kept beside database ``db`` here.
     def _alone(self, db: str) -> None:

@@ -88,6 +88,33 @@ pub fn open(path: &Path) -> io::Result<File> {
     how.open(path)
 }
 
+// Returns: File ``path`` (or the one a link there names) open to be read, at once: a named pipe or a device in its place is
+//   an error, where opening one to read waits until somebody writes.
+pub fn regular(path: &Path) -> io::Result<File> {
+    let mut how = OpenOptions::new();
+    how.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut how, libc::O_NONBLOCK);
+    let file = how.open(path)?;
+    let about = file.metadata()?;
+    if about.is_file() {
+        return Ok(file);
+    }
+    #[cfg(unix)]
+    if about.is_dir() {
+        return Err(io::Error::from_raw_os_error(libc::EISDIR));
+    }
+    Err(io::Error::other("it is no regular file"))
+}
+
+// Returns: The bytes of file ``path``. Errors: regular's.
+pub fn bytes(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = regular(path)?;
+    let mut data = Vec::with_capacity(file.metadata()?.len() as usize + 1);
+    file.read_to_end(&mut data)?;
+    Ok(data)
+}
+
 // Returns: The bytes of file ``path``; on Windows as Python reads one that another program may just be replacing
 //   (harness.runtime.file_lock.read_bytes).
 // Errors: Python's own OSError.
@@ -96,7 +123,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
         let lock = py.import("harness.runtime.file_lock")?;
         return lock.call_method1("read_bytes", (path,))?.extract();
     }
-    std::fs::read(path).map_err(|e| raised(py, &e, path))
+    bytes(path).map_err(|e| raised(py, &e, path))
 }
 
 // Reads a run artifact the way the host must read files agents could have written: never through a symlink,
@@ -173,7 +200,7 @@ pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
 pub fn json(path: &Path) -> PyResult<Option<Val>> {
     let read = match cfg!(windows) {
         true => Python::attach(|py| whole(py, path)).ok(),
-        false => std::fs::read(path).ok(),
+        false => bytes(path).ok(),
     };
     let Some(data) = read else {
         return Ok(None);

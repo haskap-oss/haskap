@@ -33,7 +33,7 @@ pub fn lines(
     events: &[impl AsRef<str>],
     each: impl FnMut(u64, Val) -> PyResult<()>,
 ) -> PyResult<bool> {
-    File::open(path).map_or(Ok(false), |file| lines_of(file, start, events, each))
+    files::regular(path).map_or(Ok(false), |file| lines_of(file, start, events, each))
 }
 
 // Returns: lines' of ``file``, a record that is open.

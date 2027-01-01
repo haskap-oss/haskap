@@ -3769,5 +3769,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "Zadanie „{job}” usunięto: {when}. Było to: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model, którego używa ta ewaluacja ({what}), mógł zostać pobrany przez wcześniejsze uruchomienie tego projektu. Kod takiego uruchomienia mógł zmienić model, a wraz z nim ten wynik.",
  "From the next run on, this folder has that project’s conversations.": "Od następnego uruchomienia ten folder ma rozmowy tego projektu.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Nic nie zmieniono: na to już odpowiedziano albo jest tam teraz inny folder. Strona pokazuje, jak jest."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Nic nie zmieniono: na to już odpowiedziano albo jest tam teraz inny folder. Strona pokazuje, jak jest.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Wcześniejsza wersja zachowała to dla kopii roboczej jednego uruchomienia. Żadne uruchomienie już tego nie używa, a może to zawierać Twoją pracę. Znajduje się w {folder}: zajrzyj tam, zanim to zapomnisz.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Późniejsze uruchomienia w tym projekcie mogą być kontynuowane od tego miejsca. Zapisały to wcześniejsze uruchomienia w nim. Znajduje się w {folder}."
 }
