@@ -1030,10 +1030,11 @@ def _brought(ctx) -> str:
 # Returns: The outcome of a city the person had open (the entry point "city"): completed once
 #   they left it, with what was done there.
 def _city_outcome(ctx, rec: dict, returncode, outputs, problems) -> Outcome:
-    beads = rec.get("beads") or []
-    done = sum(1 for b in beads if b.get("status") == "closed")
-    said = (f"{len(rec.get('changed') or [])} files changed, {done} of {len(beads)} beads done, "
-            f"{rec.get('requests', 0)} model requests")
+    beads = rec.get("beads", [])
+    # (None: what earlier cities had done could not be read, so this one's own is not known.)
+    done = ("how many beads were done is not known" if beads is None else
+            f"{sum(1 for b in beads if b.get('status') == 'closed')} of {len(beads)} beads done")
+    said = f"{len(rec.get('changed') or [])} files changed, {done}, {rec.get('requests', 0)} model requests"
     if rec.get("kept_merged"):
         said += ("; changed in the rig's folder too, where the merged version was kept: "
                  + ", ".join(str(x) for x in rec["kept_merged"][:8]))

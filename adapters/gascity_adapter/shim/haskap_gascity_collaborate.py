@@ -466,14 +466,16 @@ def meter_codex(home: Path, meter: Path) -> None:
 
 # Returns: The task beads of rig ``rig`` the Mayor has filed, by id with their status: issues
 #   of the rig that are work (task, bug, feature, chore), not Gas City's own (convoys,
-#   molecules, wisps, sessions, mail).
-def task_beads(city: Path, rig: str) -> dict[str, dict]:
-    p = run(["gc", "bd", "list", "--rig", rig, "--all", "--json", "--limit", "200"], cwd=city,
+#   molecules, wisps, sessions, mail). None when it could not be had.
+def task_beads(city: Path, rig: str) -> dict[str, dict] | None:
+    p = run(["gc", "bd", "list", "--rig", rig, "--all", "--json", "--limit", "0"], cwd=city,
             check=False, quiet=True, timeout=120)
     try:
         got = json.loads(p.stdout or "[]")
     except ValueError:
-        return {}
+        return None
+    if p.returncode != 0:
+        return None
     out = {}
     for it in got if isinstance(got, list) else []:
         if not isinstance(it, dict):
@@ -917,7 +919,7 @@ def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> Non
         if a.codex_home:
             meter_codex(Path(a.codex_home), meter)
         # The beads are the Mayor's: every task bead of the rig it has filed so far.
-        beads = task_beads(city, a.rig)
+        beads = task_beads(city, a.rig) or {}
         say_hands(seen, beads, record["agents"])
         seen.update(beads)
         bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
@@ -1124,10 +1126,7 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
 
     say("Waiting for the Mayor")
-    # (What earlier cities of the project closed is not this one's work.)
-    before: set[str] = set()
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        before.update(k for k, b in task_beads(city, a.rig).items() if b["status"] == "closed")
+    hands = Hands(city, a.rig, record)
     text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
@@ -1139,21 +1138,41 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     say("The city is open")
     ended = threading.Event()
 
-    seen: dict[str, dict] = {}
-
-    def beads_now() -> None:
-        beads = task_beads(city, a.rig)
-        say_hands(seen, beads, record["agents"])
-        seen.update(beads)
-        record["beads"] = [b for k, b in seen.items() if k not in before or b["status"] != "closed"]
-
     def follow() -> None:
         while not ended.wait(POLL):
             try:
                 record_panes(work / "panes.log")
                 if a.codex_home:
                     meter_codex(Path(a.codex_home), meter)
-                beads_now()
+                hands.look()
+# The beads of rig ``rig`` while a person works in the city at ``city``, for its ``record``: what earlier cities of the
+# project closed is not this one's work, and what the person deletes is none of its beads. Where it is not known what was
+# closed before, the record says none ("beads" is None).
+class Hands:
+
+    def __init__(self, city: Path, rig: str, record: dict) -> None:
+        self.city, self.rig, self.record = city, rig, record
+        self.now: dict[str, dict] = {}
+        self.before: set[str] | None = None
+        for _ in range(3):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                got = task_beads(city, rig)
+                if got is not None:
+                    self.before = {k for k, b in got.items() if b["status"] == "closed"}
+                    break
+        record["beads"] = [] if self.before is not None else None
+
+    # Looks at them, and says who has which.
+    def look(self) -> None:
+        beads = task_beads(self.city, self.rig)
+        if beads is None:
+            return
+        say_hands(self.now, beads, self.record["agents"])
+        self.now = beads
+        if self.before is not None:
+            self.record["beads"] = [b for k, b in beads.items() if k not in self.before or b["status"] != "closed"]
+
+
                 merges.bring()
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 say(f"looking at the city: {exc}")
@@ -1171,7 +1190,7 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
         look.join(60)
         # (What was done since the last look too.)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            beads_now()
+            hands.look()
         _quiet_log.clear()
 
 

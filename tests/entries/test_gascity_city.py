@@ -124,6 +124,44 @@ def test_a_projects_beads_and_mail_are_kept(tmp_path, monkeypatch):
     assert (tmp_path / "kept" / "rig-beads.jsonl").read_text(encoding="utf-8") == "as it was"
 
 
+# What a city's outcome counts: not what earlier ones closed, however many, nor what the person deleted; nothing where that
+# is not known.
+def test_a_citys_beads_are_counted_without_those_of_before(tmp_path, monkeypatch):
+    s, r = _shim(), _runner()
+    rows = {f"w-{i}": {"id": f"w-{i}", "title": "t", "issue_type": "task", "status": "closed"} for i in range(300)}
+    rows |= {f"w-{i}": {**rows["w-0"], "id": f"w-{i}", "status": "open"} for i in (300, 301, 302)}
+    broken: list = []
+
+    def run(argv, **k):
+        if broken:
+            return SimpleNamespace(returncode=broken.pop(), stdout="", stderr="")
+        most = int(argv[argv.index("--limit") + 1]) or None
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(list(rows.values())[:most]))
+
+    def said() -> str:
+        monkeypatch.setattr(r, "not_given", lambda scratch: "")
+        monkeypatch.setattr(r.host_agents, "not_given_said", lambda *a, **k: "")
+        ctx = SimpleNamespace(scratch=tmp_path, workspace=tmp_path)
+        return r._city_outcome(ctx, {**record, "ok": True}, 0, [], []).detail
+
+    monkeypatch.setattr(s, "run", run)
+    record: dict = {"agents": {}, "beads": []}
+    broken[:] = [1]
+    hands = s.Hands(tmp_path, "work", record)
+    hands.look()
+    assert "0 of 3 beads done" in said()
+    rows["w-300"]["status"] = "closed"
+    del rows["w-301"]
+    hands.look()
+    assert "1 of 2 beads done" in said()
+    broken[:] = [1]
+    hands.look()
+    assert "1 of 2 beads done" in said()
+    broken[:] = [1, 1, 1]
+    s.Hands(tmp_path, "work", record).look()
+    assert "how many beads were done is not known" in said() and " of " not in said()
+
+
 # bd takes all beads of a file or none: the one it does not take is left out, and where it takes none, that is said.
 def test_one_bead_that_bd_does_not_take_keeps_no_other_out(tmp_path, monkeypatch):
     s = _shim()
