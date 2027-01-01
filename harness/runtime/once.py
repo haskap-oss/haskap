@@ -4,16 +4,19 @@
 #   its 115 cards the same things.
 # Used by: harness.ui.entries_routes (the catalog), plan_runs, agents_routes, agents_page and server (the pages whose
 #   answers ask much), harness.entries.support, packs, sizes, stars, install, accounts, services,
-#   harness.providers.accounts (the connections), harness.runtime.request_limit, harness.runtime.toolchains.
+#   harness.providers.accounts (the connections), harness.runtime.request_limit, harness.runtime.toolchains; ``ever`` by
+#   harness.runtime.memory_limit and container.
 #
-# Only inside ``answer()``, on the thread that is in it, and only for what is read there: the next
+# But for ``ever``, only inside ``answer()``, on the thread that is in it, and only for what is read there: the next
 # answer asks again, so nothing here is ever older than the answer it is in. Outside it, ``of`` is
 # the call itself.
 
 from __future__ import annotations
 
 import contextlib
+import functools
 import threading
+from collections.abc import Callable
 
 _HERE = threading.local()
 
@@ -30,6 +33,20 @@ def answer():
         yield
     finally:
         _HERE.kept = None
+
+
+# Returns: ``ask``, a question to this computer whose answer stays what it is, so that it is asked once for this process,
+#   also when it is asked again while it is being answered.
+def ever(ask: Callable[[], str]):
+    lock, kept = threading.Lock(), functools.cache(ask)
+
+    @functools.wraps(ask)
+    def asked() -> str:
+        with lock:
+            return kept()
+
+    asked.cache_clear = kept.cache_clear
+    return asked
 
 
 # Returns: ``read(*args)``, inside an answer() as it was first read there. ``args`` can be hashed,

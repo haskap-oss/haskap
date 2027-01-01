@@ -446,10 +446,10 @@ def _places() -> dict[str, int]:
 #   (it is signed in to in the browser) and "signed_in_at" (when its last sign-in ended, 0 for none), its
 #   fields (set or not, a masked tail for a secret, the value of a plain setting), the catalog entries
 #   that can use it, and its "certificate" (_certificate); only ``ids`` when given (an entry's
-#   declared accounts).
-def status(ids=None) -> list[dict]:
+#   declared accounts). ``used_by``: False where nobody looks at which entries can use it: that reads the whole catalog.
+def status(ids=None, *, used_by: bool = True) -> list[dict]:
     saved = _read()
-    users = once.of(_users)
+    users = once.of(_users) if used_by or ids is None else {}
     # (The custom entries' own accounts, and the tool servers named, after the kinds Haskap knows.)
     own = [i for i in (users if ids is None else ids) if i.startswith(("custom-", "mcp-"))]
     known = _kinds().values() if ids is None else _known(ids)

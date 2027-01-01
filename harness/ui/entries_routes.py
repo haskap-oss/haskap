@@ -713,6 +713,9 @@ def catalog() -> dict:
 
 
 def _catalog() -> dict:
+    from harness.entries import needs
+
+    needs.ahead()
     from harness.entries import leftovers, sizes
     from harness.entries import shelves as shelf_defs
     from harness.ui import catalog_needs

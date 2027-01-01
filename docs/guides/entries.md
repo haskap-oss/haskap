@@ -3251,6 +3251,9 @@ run has one stream, made from its own records (`audit.jsonl`, `proxy.jsonl`,
 * every one of Haskap's checks and its verdict;
 * every steering note.
 
+A page that opens a run is given the last 500 of them first (`?want=newest`), so it shows at once where
+even a very long run stands. It then asks for everything before them, a part at a time (`?before=`).
+
 Files and log lines are what only a running entry's run sees, so they are recorded as
 `adapter_signal` events. Each event is mapped to a step of the entry's own graph by the rules
 its manifest declares (`signals:`), so each step goes Planned, Working, Done:

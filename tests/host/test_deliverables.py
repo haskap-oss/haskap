@@ -182,6 +182,19 @@ def test_a_code_change_is_shown_as_its_diff_from_the_runs_records(tmp_path, monk
     assert dv.change_of(w.run_dir)["source"] == "working_copy"
 
 
+# A new file's name cannot make the change show other files than it has: it is written as git writes it.
+def test_a_new_files_name_is_one_name_in_the_diff(tmp_path, monkeypatch):
+    name = 'a"\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x'
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"coder": lambda n: act(workspace={name: "one\n"})}
+    code = {"id": "code", "type": "entry", "entry": "coder", "entry_point": "solve"}
+    w.host({"format": hw.FORMAT, "name": "t", "start": "code", "nodes": [code],
+            "edges": [{"from": "code", "to": "end"}]}).start()
+    graph.write_json(w.run_dir / graph.HOST_DIR / "run.json", {"base": w.base})
+    got = dv.change_of(w.run_dir)
+    assert [(f["path"], f["status"]) for f in got["files"]] == [(name, "added")] and (got["added"], got["removed"]) == (1, 0)
+
+
 # A file of the working copy that an agent turns into a link, or whose folder it does, while Haskap is between looking
 # at the path and reading it: nothing of what the link names is shown, or told to the model that drives the run.
 @pytest.mark.skipif(os.name == "nt", reason="made with symbolic links")

@@ -13,8 +13,6 @@
 
 from __future__ import annotations
 
-import email.parser
-import email.policy
 import functools
 import json
 import re
@@ -102,6 +100,9 @@ def read(body: bytes, content_type: str) -> Request:
         boundary = _boundary(content_type)
         if not boundary:
             raise ImageError("a multipart image request names no boundary")
+        import email.parser
+        import email.policy
+
         msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
             b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + body)
         fields: dict[str, str] = {}

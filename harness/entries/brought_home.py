@@ -45,6 +45,7 @@ from harness.runtime import (
     run_database,
     run_database_change,
 )
+from harness.runtime.text_words import named
 
 _PLACES = native.part("places")
 # The folder of a home for what could not be put in place, one folder a run.
@@ -54,6 +55,8 @@ FROM = "from-machines"
 TRIES, PAUSE = 4, 0.3
 # The longest JSON file that is put together of both sides, in bytes.
 MAX_JSON = 8 << 20
+# The most that is added to a file of lines, which is done at once, in bytes.
+MAX_MORE = 64 << 20
 # What SQLite keeps beside a database: what was not yet written in it, and its memory of that (never sent for a change).
 LOGS, SHARED = ("-wal", "-journal"), "-shm"
 # One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
@@ -201,7 +204,7 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str)
         os.close(held)
     if not back.beside:
         return ""
-    what = ", ".join(back.beside[:3]) + (f" and {len(back.beside) - 3} more" if len(back.beside) > 3 else "")
+    what = ", ".join(named(rel) for rel in back.beside[:3]) + (f" and {len(back.beside) - 3} more" if len(back.beside) > 3 else "")
     return (f"While this run was on the machine, another run changed {what} of what {name} keeps too. What is here stays as "
             f"it is; what came from the machine is in {sent.home / back.apart}.")
 
@@ -365,7 +368,8 @@ class _Back:
     # Gives file of lines ``rel`` those that the run there added at its end. Returns: False when that is not what it did.
     def _lines(self, rel: str, had: Thing | None, here: Thing, new: Thing) -> bool:
         size = had[1] if had is not None and had[0] in ("file", "program") else 0
-        if had is None and not rel.endswith(".jsonl") or had is not None and min(here[1], new[1]) < size:
+        if had is None and not rel.endswith(".jsonl") or had is not None and min(here[1], new[1]) < size \
+                or new[1] - size > MAX_MORE:
             return False
         root, at = self._there(rel)
         with anchored.opened(root, at) as there, anchored.opened(self.home, rel) as mine:

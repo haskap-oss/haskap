@@ -211,11 +211,30 @@ let catalogShelf = '';
 let catalogTab = '';
 // The open pop-up: {id, kind ('graph' or 'workflow'), dismiss(back)}, or null.
 let catalogPop = null;
+// The catalog's answer that is on its way, or came a moment ago, for an opening that is near, or null.
+let catalogSoon = null;
 // Reads the catalog once per page view (the next render reads it again).
 async function catalogLoad(){
-  catalogData = await api('/api/catalog');
+  const soon = catalogSoon; catalogSoon = null;
+  catalogData = (soon && await soon) || await api('/api/catalog');
   return catalogData;
 }
+// The first opening after a start takes a slow computer a second or two: reading begins when the person rests on
+// the Catalog's link, with the pointer or the keyboard, or presses it, not once the page is there. What was read
+// so and not opened in three seconds is let go.
+const CATALOG_REST_MS = 80;
+function catalogAhead(){
+  if (catalogData || catalogSoon || view.kind === 'catalog') return;
+  const soon = catalogSoon = api('/api/catalog').catch(() => null);
+  soon.then(() => setTimeout(() => { if (catalogSoon === soon) catalogSoon = null; }, 3000));
+}
+(() => {
+  const nav = document.getElementById('nav-catalog'); if (!nav) return;
+  let rest = 0;
+  for (const ev of ['pointerenter', 'focus']) nav.addEventListener(ev, () => { clearTimeout(rest); rest = setTimeout(catalogAhead, CATALOG_REST_MS); });
+  for (const ev of ['pointerleave', 'blur']) nav.addEventListener(ev, () => clearTimeout(rest));
+  nav.addEventListener('pointerdown', catalogAhead);
+})();
 
 // An entry's risk as a person reads it: "Low", "Medium", "High" or "Very high" (never its tier's
 // code: harness.entries.tiers.RISK_NAMES, sent as risk.name).

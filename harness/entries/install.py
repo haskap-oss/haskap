@@ -54,7 +54,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path, PurePosixPath
@@ -288,6 +287,11 @@ def _pin_commit(entry: Entry) -> str:
     return entry.manifest.upstream.commit
 
 
+# Returns: The folder every pin of ``entry`` installs into, each in one of its own.
+def _installs_in(entry: Entry) -> Path:
+    return once.of(toolchains.install_root) / "entries" / entry.id
+
+
 # Returns: The folder this pin of ``entry`` installs into.
 def install_dir(entry: Entry) -> Path:
     lock = lock_sha256(entry)
@@ -295,7 +299,7 @@ def install_dir(entry: Entry) -> Path:
     up = entry.manifest.upstream
     name = (_pin_commit(entry)[:12] or f"terms{up.tag.replace('-', '')}") + (
         f"-{lock[:12]}" if lock else "")
-    return once.of(toolchains.install_root) / "entries" / entry.id / name
+    return _installs_in(entry) / name
 
 
 # Returns: What the marker of an installation of ``entry`` must say.
@@ -522,6 +526,10 @@ def own_installed(entry: Entry) -> Path | None:
             return None
         return Path(found["home"]) if found else None
     if m.method == "release" and platform_key() not in m.release_platforms:
+        return None
+    if not _installs_in(entry).is_dir():
+        # (Nothing of it was ever installed here. What it is pinned by, files to read and digest, says nothing more: the
+        # Catalog asks this of each of its entries.)
         return None
     dest = install_dir(entry)
     # (Where each download came from, FETCHED, is a record, not part of the pin.)
@@ -2657,6 +2665,8 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
 # Errors: InstallError naming the first member that is refused (nothing is written then).
 def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = (),
            skip: tuple[str, ...] = ()) -> None:
+    import zipfile
+
     dest.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as z:
         _UNPACK.unzip(z, dest, strip, only, skip, archive.name, sys.platform == "win32")
