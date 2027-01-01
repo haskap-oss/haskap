@@ -4934,6 +4934,8 @@
  "Add a key": "키 추가",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 제공업체의 키: 실행의 코드가 이 키로 쓴 비용은 Haskap의 지출 한도와 기록 밖에서 이 키로 청구됩니다. Haskap 자체 에이전트는 계속 연결된 모델을 사용합니다.",
  "Keys for runs": "실행용 키",
+ "On your desktop": "내 데스크톱에서",
+ "Which key": "어떤 키",
  "Keys for this run": "이 실행의 키",
  "Files it may not change": "바꾸면 안 되는 파일",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top}은(는) 프로젝트 자체 폴더에 있는 파일이고, {every}은(는) 모든 폴더에 있는 파일입니다. 의미가 있는 기호는 {name}(모든 이름), {folders}(모든 폴더), {one}(한 글자), {some}(이 중 하나)입니다. 다른 기호는 그 글자 그대로이며, {all}만 쓰면 프로젝트 전체입니다.",

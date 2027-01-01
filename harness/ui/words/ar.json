@@ -4934,6 +4934,8 @@
  "Add a key": "إضافة مفتاح",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "مفتاح مزوّد ذكاء اصطناعي: ما ينفقه كود التشغيل به يُحتسب على هذا المفتاح، خارج سقف إنفاق Haskap وسجلاته. يظل وكلاء Haskap أنفسهم يستخدمون نماذجك المتصلة.",
  "Keys for runs": "مفاتيح للتشغيلات",
+ "On your desktop": "على سطح مكتبك",
+ "Which key": "أي مفتاح",
  "Keys for this run": "مفاتيح لهذا التشغيل",
  "Files it may not change": "الملفات التي لا يجوز له تغييرها",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} هو الملف الموجود في مجلد المشروع نفسه، و{every} هو الموجود في كل مجلد. العلامات التي لها معنى هي {name} لأي اسم، و{folders} لأي مجلدات، و{one} لحرف واحد، و{some} لواحد من هذه. كل علامة أخرى تعني نفسها، و{all} وحدها تعني المشروع كله.",

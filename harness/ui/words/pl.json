@@ -6139,6 +6139,8 @@
  "Add a key": "Dodaj klucz",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Klucz dostawcy AI: to, co kod przebiegu na nim wyda, jest rozliczane na ten klucz, poza limitem wydatków i zapisami Haskapa. Agenci samego Haskapa nadal korzystają z Twoich połączonych modeli.",
  "Keys for runs": "Klucze dla przebiegów",
+ "On your desktop": "Na twoim pulpicie",
+ "Which key": "Który klawisz",
  "Keys for this run": "Klucze dla tego przebiegu",
  "Files it may not change": "Pliki, których nie wolno zmieniać",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} to plik w samym folderze projektu, {every} to ten w każdym folderze. Znaki, które mają znaczenie, to {name} (dowolna nazwa), {folders} (dowolne foldery), {one} (jeden znak) i {some} (jeden z tych). Każdy inny znak oznacza sam siebie, a samo {all} to cały projekt.",

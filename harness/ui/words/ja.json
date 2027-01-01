@@ -4934,6 +4934,8 @@
  "Add a key": "キーを追加",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI プロバイダーのキー: 実行のコードがこのキーで使った分は、Haskap の支出上限や記録の外で、このキーに請求されます。Haskap 自身のエージェントは引き続き接続済みのモデルを使います。",
  "Keys for runs": "実行用のキー",
+ "On your desktop": "デスクトップ上",
+ "Which key": "どのキー",
  "Keys for this run": "この実行のキー",
  "Files it may not change": "変更してはいけないファイル",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} はプロジェクト自身のフォルダーにあるもの、{every} はすべてのフォルダーにあるものです。意味を持つ記号は、{name}(任意の名前)、{folders}(任意のフォルダー)、{one}(1 文字)、{some}(このうちの 1 つ)です。ほかの記号はその文字のままで、{all} だけを書くとプロジェクト全体になります。",

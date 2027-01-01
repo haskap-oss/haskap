@@ -4934,6 +4934,8 @@
  "Add a key": "Tambah kunci",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Kunci penyedia AI: yang dibelanjakan kode eksekusi dengannya ditagihkan ke kunci itu, di luar batas pengeluaran dan catatan Haskap. Agen milik Haskap sendiri tetap memakai model Anda yang terhubung.",
  "Keys for runs": "Kunci untuk eksekusi",
+ "On your desktop": "Di desktop Anda",
+ "Which key": "Tombol mana",
  "Keys for this run": "Kunci untuk eksekusi ini",
  "Files it may not change": "File yang tidak boleh diubahnya",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} adalah yang ada di folder proyek itu sendiri, {every} yang ada di setiap folder. Tanda yang berlaku adalah {name} untuk nama apa pun, {folders} untuk folder apa pun, {one} untuk satu karakter, dan {some} untuk salah satu dari ini. Tanda lain berarti dirinya sendiri, dan {all} saja berarti seluruh proyek.",

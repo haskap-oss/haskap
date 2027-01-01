@@ -4934,6 +4934,8 @@
  "Add a key": "Thêm khóa",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Khóa của nhà cung cấp AI: những gì mã của lần chạy chi tiêu bằng khóa này sẽ tính vào khóa đó, nằm ngoài hạn mức chi tiêu và bản ghi của Haskap. Các agent của chính Haskap vẫn dùng các model bạn đã kết nối.",
  "Keys for runs": "Khóa cho các lần chạy",
+ "On your desktop": "Trên màn hình nền của bạn",
+ "Which key": "Phím nào",
  "Keys for this run": "Khóa cho lần chạy này",
  "Files it may not change": "Các tệp nó không được thay đổi",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} là tệp nằm ngay trong thư mục của dự án, {every} là tệp trong mọi thư mục. Các ký hiệu có nghĩa là {name} cho tên bất kỳ, {folders} cho các thư mục bất kỳ, {one} cho một ký tự và {some} cho một trong số này. Mọi ký hiệu khác là chính nó, và chỉ {all} là toàn bộ dự án.",

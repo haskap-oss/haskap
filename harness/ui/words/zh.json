@@ -4934,6 +4934,8 @@
  "Add a key": "添加密钥",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 提供商的密钥：运行的代码用它产生的费用会计入该密钥，不受 Haskap 支出封顶限制，也不在其记录之内。Haskap 自己的智能体仍使用你已连接的模型。",
  "Keys for runs": "运行用的密钥",
+ "On your desktop": "在你的桌面上",
+ "Which key": "哪个键",
  "Keys for this run": "本次运行的密钥",
  "Files it may not change": "它不能改动的文件",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} 是项目自身文件夹中的那个，{every} 是每个文件夹中的。有含义的符号是：{name} 表示任意名称，{folders} 表示任意文件夹，{one} 表示一个字符，{some} 表示其中之一。其他符号都代表其本身，单独的 {all} 表示整个项目。",

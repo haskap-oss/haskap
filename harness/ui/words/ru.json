@@ -5879,6 +5879,8 @@
  "Add a key": "Добавить ключ",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Ключ поставщика ИИ: то, что код запуска тратит с ним, оплачивается этим ключом, вне лимита расходов и записей Haskap. Собственные агенты Haskap по-прежнему используют ваши подключённые модели.",
  "Keys for runs": "Ключи для запусков",
+ "On your desktop": "На вашем рабочем столе",
+ "Which key": "Какая клавиша",
  "Keys for this run": "Ключи для этого запуска",
  "Files it may not change": "Файлы, которые нельзя менять",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} — это файл в самой папке проекта, {every} — в каждой папке. Знаки, которые имеют значение: {name} — любое имя, {folders} — любые папки, {one} — один символ, {some} — один из этих. Любой другой знак означает сам себя, а {all} отдельно — весь проект.",

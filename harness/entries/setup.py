@@ -190,7 +190,8 @@ def browser_signins(entry) -> dict:
 #   keeps between runs: harness.entries.entry_cache.view; left out when none), "gpu" (it has
 #   GPU environments, install.environments gpu: nvidia, whose size its page shows beside its
 #   own), "optional" (its optional downloads that wait for the person's yes, each with its
-#   answer kept: harness.entries.optional_terms.status; left out when none), "installed": True}.
+#   answer kept: harness.entries.optional_terms.status; left out when none), "desktop" (what it offers
+#   on the person's own desktop: harness.entries.desktop_helpers.view; left out when none), "installed": True}.
 #   An entry that is not installed has {"installed": False, "accounts", "services", "home"}, with
 #   "licence" when it asks for one to be accepted first (its Install is refused until it is): its
 #   accounts can be connected before it is installed too, the same as after.
@@ -220,6 +221,9 @@ def setup_of(entry) -> dict | None:
 
     gpu = bool(install.gpu_environments(entry))
     optional = _optional(entry)
+    from harness.entries import desktop_helpers
+
+    desktop = desktop_helpers.view(entry)
     # (Every entry has a Setup: its size at least.)
     from harness.entries import accounts, entry_cache
 
@@ -235,6 +239,7 @@ def setup_of(entry) -> dict | None:
             **({"optional": optional} if optional else {}),
             **({"browser_signins": browser_signins(entry)}
                if m.pack is not None and m.pack.browser_signins else {}),
+            **({"desktop": desktop} if desktop else {}),
             **({"version": _version(entry)} if _upgradable(entry) else {}),
             "gpu": gpu, "installed": True}
 

@@ -4934,6 +4934,8 @@
  "Add a key": "הוספת מפתח",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "מפתח של ספק בינה מלאכותית: מה שהקוד של ההרצה מוציא בו מחויב על המפתח הזה, מחוץ לתקרת ההוצאות ולרישומים של Haskap. הסוכנים של Haskap עצמו ממשיכים להשתמש במודלים המחוברים שלך.",
  "Keys for runs": "מפתחות להרצות",
+ "On your desktop": "בשולחן העבודה שלך",
+ "Which key": "איזה מקש",
  "Keys for this run": "מפתחות להרצה הזו",
  "Files it may not change": "קבצים שאסור לו לשנות",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} הוא הקובץ שבתיקיית הפרויקט עצמה, ו-{every} הוא הקובץ שבכל תיקייה. הסימנים שיש להם משמעות הם {name} לכל שם, {folders} לכל תיקיות שהן, {one} לתו אחד ו-{some} לאחד מאלה. כל סימן אחר מייצג את עצמו, ו-{all} לבדו הוא הפרויקט כולו.",

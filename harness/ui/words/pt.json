@@ -4934,6 +4934,8 @@
  "Add a key": "Adicionar uma chave",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Chave de um provedor de IA: o que o código da execução gastar com ela é cobrado nessa chave, fora do limite de gastos e dos registros do Haskap. Os agentes do próprio Haskap continuam usando seus modelos conectados.",
  "Keys for runs": "Chaves para execuções",
+ "On your desktop": "Na sua área de trabalho",
+ "Which key": "Qual tecla",
  "Keys for this run": "Chaves para esta execução",
  "Files it may not change": "Arquivos que não pode alterar",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} é o que está na própria pasta do projeto, {every} o de todas as pastas. Os sinais que contam são {name} para qualquer nome, {folders} para quaisquer pastas, {one} para um caractere e {some} para um destes. Qualquer outro sinal vale por si mesmo, e {all} sozinho é o projeto inteiro.",

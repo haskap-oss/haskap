@@ -4934,6 +4934,8 @@
  "Add a key": "Anahtar ekle",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Bir yapay zekâ sağlayıcısının anahtarı: çalıştırmanın kodunun bununla harcadığı tutar bu anahtara faturalanır; Haskap'in harcama sınırının ve kayıtlarının dışındadır. Haskap'in kendi ajanları bağlı modellerinizi kullanmaya devam eder.",
  "Keys for runs": "Çalıştırmalar için anahtarlar",
+ "On your desktop": "Masaüstünüzde",
+ "Which key": "Hangi tuş",
  "Keys for this run": "Bu çalıştırma için anahtarlar",
  "Files it may not change": "Değiştirmemesi gereken dosyalar",
  "{top} is the one in the project’s own folder, {every} the one in every folder. The signs that count are {name} for any name, {folders} for any folders, {one} for one character and {some} for one of these. Every other sign stands for itself, and {all} alone is the whole project.": "{top} projenin kendi klasöründeki dosyadır, {every} her klasördekidir. Anlamı olan işaretler: herhangi bir ad için {name}, herhangi klasörler için {folders}, tek bir karakter için {one} ve bunlardan biri için {some}. Diğer her işaret kendisi anlamına gelir; tek başına {all} ise projenin tamamıdır.",

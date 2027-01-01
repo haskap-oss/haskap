@@ -49,9 +49,10 @@ class Context:
         self.task, self.approval, self.pages = task, approval, pages
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
-    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
-    def ask(self, question: str, choices: list) -> dict:
-        return self._ask(question, choices)
+    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are. It is taken back when the tool
+    #   that had it sent goes away; one that ``lasts`` only when the run ends (for work a sender does after its answer).
+    def ask(self, question: str, choices: list, *, lasts: bool = False) -> dict:
+        return self._ask(question, choices, True) if lasts else self._ask(question, choices)
 
     # Returns: Whether the tool that asked for this send has gone away, or the run is ending.
     def gone(self) -> bool:
