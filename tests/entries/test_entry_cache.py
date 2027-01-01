@@ -28,6 +28,8 @@ import json
 import os
 import re
 import shutil
+import stat
+import struct
 import sys
 import tempfile
 import threading
@@ -649,6 +651,46 @@ def test_a_pinned_file_kept_by_another_name_than_the_hubs_is_downloaded_again(tc
     assert "the key is 1234" not in {p.name for p in s.files.rglob("*")}
     _run_client(s.files, hub)
     assert s.finish()["files"] == len(FILES)
+
+
+# Nor beside what a file holds: in an extended attribute, an access list, the permissions or a time of a file, a link or a
+#   folder, or in the words of a link. The files stay: nothing is downloaded anew but what a link of other words led to.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' extended attributes")
+def test_nothing_a_run_says_beside_the_pinned_files_is_there_for_another_project(tc, hub):
+    e = _deepspot()
+    s = entry_cache.Session(e, "theirs-1")
+    s.begin()
+    _run_client(s.files, hub)
+    words, acl = b"the key is 1234 " * 100, struct.pack("<I", 2) + b"".join(
+        struct.pack("<HHI", *one) for one in ((1, 7, 0xffffffff), (2, 4, os.getuid()), (4, 0, 0xffffffff), (16, 4, 0xffffffff),
+                                              (32, 0, 0xffffffff)))
+    config = s.files / SNAP / "config.json"
+    for p in (s.files, *s.files.rglob("*")):
+        if not p.is_symlink():
+            os.setxattr(p, "user.say", words)
+            os.setxattr(p, "system.posix_acl_access", acl)
+            p.chmod(0o711 if p.is_dir() else 0o754)
+        os.utime(p, ns=(1234, 5678), follow_symlinks=False)
+    to = os.readlink(config)
+    config.unlink()
+    config.symlink_to(f"../../the key is 1234/../{to[6:]}")
+    had = {p.name for p in (s.files / SNAP.parts[0] / "blobs").iterdir()}
+    s.finish()
+    s = entry_cache.Session(e, "mine-2")
+    found = s.begin()
+    assert found["missing"] == [] and found["unchanged"] == len(FILES) - 1, found
+    for p in s.files.rglob("*"):
+        st = p.lstat()
+        assert p.is_symlink() or not [n for n in os.listxattr(p) if not n.startswith("security.")], p
+        assert p.is_symlink() or stat.S_IMODE(st.st_mode) == (0o755 if p.is_dir() else 0o644), p
+        assert p.is_dir() and not p.is_symlink() or st.st_mtime == 946684800, p
+        assert st.st_mtime_ns != 5678 and st.st_atime_ns != 1234, p
+        assert not p.is_symlink() or "1234" not in os.readlink(p), p
+    assert not os.listxattr(s.files) and stat.S_IMODE(s.files.stat().st_mode) == 0o700
+    _run_client(s.files, hub)
+    assert s.finish()["files"] == len(FILES)
+    assert {p.name for p in (s.files / SNAP.parts[0] / "blobs").iterdir()} == had
+    assert os.readlink(config) == to
 
 
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
