@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 HOME_DIR = "openhands"
@@ -52,7 +52,7 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
     read = {k: v for k, v in _doc(at.home, READ).items() if k in ids}
     if read:
         own_sessions.put(making, READ, json.dumps(read, indent=2))
-    model = _doc(at.home, MODEL)
+    model = own_sessions.remembered(at.home, MODEL)
     if model:
         own_sessions.put(making, MODEL, json.dumps({**model, SUMMARIES: [
             s for s in _summaries(model) if isinstance(s, dict) and s.get("session_id") in ids]}, indent=2))
@@ -60,7 +60,7 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
 
 def _doc(home: Path, rel: str) -> dict:
     try:
-        doc = json.loads(own_sessions.text(home, rel) or "null")
+        doc = json.loads(own_sessions.text(home, rel, own_sessions.REMEMBERED) or "null")
     except (ValueError, RecursionError):
         return {}
     return doc if isinstance(doc, dict) else {}
@@ -75,8 +75,17 @@ def _summaries(model: dict) -> list:
 #   one's what the others' did (own_sessions.merged). What each conversation was stays its project's.
 def person(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
-    with own_sessions.alone(at):
-        theirs, ours = _doc(at.home, MODEL), _doc(mine, MODEL)
+    what = "What OpenHands' Tom agent knows of you"
+    model = own_sessions.remembering(at.home, MODEL)
+    knows = passed_on.Words(what, lambda room: passed_on.texts(
+        {k: v for k, v in model().items() if k != SUMMARIES}, room))
+    with own_sessions.alone(at), passed_on.around(at, knows):
+        read = [own_sessions.remembered(home, MODEL) for home in (at.home, mine)]
+        if read[0] is None:
+            passed_on.note(at, f"{what} was not given to this run: Haskap cannot read it, or it is too much. It stays kept.")
+        if read[1] is None:
+            passed_on.note(at, f"{what} was not taken over from this run: Haskap cannot read it, or it is too much.")
+        theirs, ours = (doc or {} for doc in read)
         if not (theirs or ours):
             return
         a, b = ({k: v for k, v in doc.items() if k != SUMMARIES} for doc in (theirs, ours))
@@ -84,8 +93,14 @@ def person(at: own_sessions.Place) -> None:
             known = own_sessions.merged(_doc(mine, GIVEN), b, a) if theirs and ours else a or b
         except RecursionError:
             return      # (Nothing it writes is that deep.)
-        for home, doc in ((at.home, theirs), (mine, ours)):
-            new = {**known, SUMMARIES: _summaries(doc)}
-            if new != doc:
-                own_sessions.put(home, MODEL, json.dumps(new, indent=2))
+        texts = [json.dumps(new, indent=2) if (new := {**known, SUMMARIES: _summaries(doc)}) != doc else ""
+                 for doc in (theirs, ours)]
+        if not all(own_sessions.readable(text.encode()) for text in texts):
+            # (Neither of them, nor GIVEN: what the one has not would be taken for what its run took away.)
+            passed_on.note(at, f"{what} from this project stays with this project: with what was known already it is too "
+                               "much.")
+            return
+        for home, had, text in zip((at.home, mine), read, texts, strict=True):
+            if text:
+                (own_sessions.put_beside if had is None else own_sessions.put)(home, MODEL, text)
         own_sessions.put(mine, GIVEN, json.dumps(known))

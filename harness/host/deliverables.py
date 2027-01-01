@@ -150,6 +150,16 @@ def _raced(node: dict, recs: list[dict]) -> tuple[dict, set[str], dict]:
     return hw.doers(node)[k], {hw.attempt_id(str(node["id"]), won)}, {"finished": finished, "running": False}
 
 
+# Returns: Whether more of the steps ``ids`` started than ended after that, by the run's records ``recs``. (One that was
+#   made ready and never started may have an ending too: harness.entries.run._told_all_the_same.)
+def _going(recs: list[dict], ids: set[str]) -> bool:
+    going = 0
+    for r in recs:
+        if r.get("state") in ids and r.get("event") in ("adapter_started", "adapter_finished"):
+            going = going + 1 if r["event"] == "adapter_started" else max(going - 1, 0)
+    return going > 0
+
+
 # Returns: GET /api/entry-runs/<id>/deliverables of run folder ``run_dir``: {"groups": [{"node",
 #   "entry", "entry_name", "state", "said" (_said), "site" (the web page it built: harness.host.sites.of, or None), "check", "check_words", "deliverables": [{"id", "name"
 #   (the output's), "kind", "kind_name", "entry", "node", "version", "versions" (how many),
@@ -185,7 +195,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
         started = [r for r in recs if r.get("event") == "adapter_started" and r.get("state") in mine]
         finished = [r for r in recs if r.get("event") == "adapter_finished"
                     and r.get("state") == nid] if ended is None else ended["finished"]
-        running = len(started) > len(finished) if ended is None else ended["running"]
+        running = _going(recs, mine) if ended is None else ended["running"]
         verdict, detail = _verdict(nid, wf, steps, checks)
         if running:
             verdict = "running"

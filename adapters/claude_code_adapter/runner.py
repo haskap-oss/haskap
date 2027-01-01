@@ -110,7 +110,7 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env, own_sessions, skills
+from adapters._shared import grant_env, model_env, own_sessions, passed_on, skills
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import helper_bin
 from adapters.claude_code_adapter import own_runs
@@ -593,6 +593,10 @@ class _Runner:
                           exec_check_marked=own_project["marked"],
                           # Its project's own MCP servers' hosts (_project_hosts).
                           hosts=own_project["hosts"])
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)

@@ -76,7 +76,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import grant_env, model_env, own_sessions, passed_on
 from adapters._shared import terminal as terminal_mod
 from adapters.qwen_code_adapter import github, own_runs, person, surfaces
 from harness.entries.contract import LaunchPlan, Outcome
@@ -647,6 +647,10 @@ class _Runner:
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
 
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
+
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
@@ -665,7 +669,9 @@ class _Runner:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Qwen Code finished its task{detail}."
                                   + kept)
-        why = str((result.get("error") or {}).get("message") or "")[:500]
+        # (What a run wrote may have any shape.)
+        why = result.get("error") or ""
+        why = str(why.get("message") or "" if isinstance(why, dict) else why)[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Qwen Code exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + kept)
