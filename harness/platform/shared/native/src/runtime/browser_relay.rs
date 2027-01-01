@@ -78,6 +78,11 @@ const REFUSED: &[(&str, &str)] = &[
         "Debugger.setReturnValue",
         "what a script of a page answers is not changed while it runs",
     ),
+    (
+        // (As $0 it would be in the reach of the page's own code, the guard's functions too.)
+        "HeapProfiler.addInspectedHeapObject",
+        "ask for the object itself with HeapProfiler.getObjectByHeapObjectId",
+    ),
 ];
 const OUTSIDE: &str = "a page is given files only from the run's own upload folders";
 const OWN_CONTEXT: &str = "that context is Haskap's own";
@@ -517,6 +522,8 @@ struct State {
     targets: HashMap<String, Target>,
     // The contexts of every page and frame: (target, context).
     contexts: HashMap<(String, i64), Context>,
+    // The pages and frames an entry has the script debugger on in: stopped there, and ended, the guard would hold nothing.
+    debugged: HashSet<String>,
     visits: i64,
     // The network ids of the pages counted, the frames recorded and the answers recorded.
     counted: HashSet<String>,
@@ -676,6 +683,7 @@ impl Relay {
                 let (id, mut state) = (p.text("targetId"), self.state()?);
                 state.targets.remove(&id);
                 state.contexts.retain(|(target, _), _| *target != id);
+                state.debugged.remove(&id);
             }
             "Target.attachedToTarget" => return self.attached(p),
             "Target.detachedFromTarget" => {
@@ -1051,6 +1059,13 @@ impl Relay {
             "Runtime.runScript" if params.get("executionContextId").is_some() => {
                 "a script is run in a context of its own by Runtime.evaluate or Runtime.callFunctionOn"
             }
+            "Runtime.terminateExecution" if self.debugged(client, sid, None)? => {
+                "turn the debugger off first (Debugger.disable)"
+            }
+            "Debugger.enable" | "Debugger.disable" => {
+                self.debugged(client, sid, Some(method == "Debugger.enable"))?;
+                ""
+            }
             _ => "",
         };
         let why = if why.is_empty() {
@@ -1077,6 +1092,28 @@ impl Relay {
             }
         }
         Ok((why.into(), sent))
+    }
+
+    // Returns: Whether the debugger is on in the page of session ``sid``, kept first as ``now`` says it is.
+    fn debugged(&self, client: u64, sid: &str, now: Option<bool>) -> PyResult<bool> {
+        let mut state = self.state()?;
+        let target = state.clients.get(&client).and_then(|c| c.sessions.get(sid));
+        let Some(target) = target.cloned() else {
+            return Ok(false);
+        };
+        // (Turned off on one session it may still be on in another.)
+        let others = state.clients.values().flat_map(|c| c.sessions.iter());
+        let more = others.filter(|(s, t)| **t == target && *s != sid).count() > 0;
+        match now {
+            Some(true) => {
+                state.debugged.insert(target.clone());
+            }
+            Some(false) if !more => {
+                state.debugged.remove(&target);
+            }
+            _ => {}
+        }
+        Ok(state.debugged.contains(&target))
     }
 
     // Returns: Whether a binding would be the relay's own, or would take the place of something the guard's script
