@@ -207,9 +207,13 @@ pub fn cut(text: &[u8], n: usize) -> &[u8] {
     &text[..at(text, n)]
 }
 
-// Returns: ``text[-n:]`` (``n`` above 0).
+// Returns: ``text[-n:]`` (``n`` above 0). (Counted from its end: what is before that is not looked at.)
 pub fn end(text: &[u8], n: usize) -> &[u8] {
-    &text[at(text, len(text).saturating_sub(n))..]
+    let begins = text.iter().enumerate().rev();
+    let begin = begins
+        .filter(|(_, b)| **b & 0xc0 != 0x80)
+        .nth(n.saturating_sub(1));
+    &text[begin.map_or(0, |(i, _)| i)..]
 }
 
 // Adds ``c`` to ``text``.
@@ -365,6 +369,9 @@ mod tests {
         assert_eq!(strip("\u{3000} é ".as_bytes()), "é".as_bytes());
         assert_eq!(cut("héé".as_bytes(), 2), "hé".as_bytes());
         assert_eq!(end("héé".as_bytes(), 2), "éé".as_bytes());
+        assert_eq!(end("héé".as_bytes(), 3), "héé".as_bytes());
+        assert_eq!(end("é".as_bytes(), 6), "é".as_bytes());
+        assert_eq!(end(b"", 1), b"");
         assert_eq!(rstrip(b"a.,", one_of(",.")), b"a");
         let half = [0xed, 0xa0, 0x80, b'A'];
         assert_eq!(lowered(&half), [0xed, 0xa0, 0x80, b'a']);
