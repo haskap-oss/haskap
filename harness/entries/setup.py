@@ -691,7 +691,7 @@ def kept(entry) -> dict:
     if not project_homes.apart(entry):
         # (One whose home is every project's, but for some of its folders.)
         found = [_tree_size(p) for p in _before_folders(entry, home)] or [(0, 0.0)]
-        late = pack_kept.waiting_ones(entry)
+        late = pack_kept.waiting_ones(entry, home)
         items = [*items, *(_before_item(name, _view_words(name, late), sum(s for s, _ in found), max(t for _, t in found))
                            for name in late)]
     # (A run may have chosen it.)

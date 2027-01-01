@@ -217,9 +217,10 @@ def waits(mine: Path) -> bool:
     return bool(_noted(mine).get("waits"))
 
 
-# Returns: The names of the projects of ``entry`` that wait so for what it keeps.
-def waiting_ones(entry) -> list[str]:
-    top = homes.home(entry.id) / FOLDER
+# Returns: The names of the projects of ``entry`` that wait so for what it keeps in ``home``; none while the disk that is
+#   on is not there.
+def waiting_ones(entry, home: Path) -> list[str]:
+    top = home / FOLDER
     if not _no_rules_for(entry) or not top.is_dir():
         return []
     return sorted(p.name for p in top.iterdir() if NAME.fullmatch(p.name) and waits(p))
