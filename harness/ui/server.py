@@ -3534,6 +3534,25 @@ def _linux_vm():
     return {"darwin": local_vm, "win32": windows_vm}.get(sys.platform, kvm_vm)
 
 
+# What the VM's module calls itself on each system (its ID).
+_VM_IDS = {"darwin": "mac-linux-vm", "win32": "win-linux-vm"}
+
+
+# Looks from now on whether the VM is idle (its module's watch). That module is loaded only once a program used a VM here:
+#   most computers have none.
+def _watch_vm() -> None:
+    from harness.machines import vm_hold
+
+    hold = vm_hold.Holds(_VM_IDS.get(sys.platform, "pc-linux-vm"))
+
+    def wait() -> None:
+        while hold.last_used() is None:
+            time.sleep(vm_hold.LOOK_S)
+        _linux_vm().watch()
+
+    threading.Thread(target=wait, daemon=True, name="linux-vm-first-use").start()
+
+
 # Keeps which files Haskap has read since its start, the page's and the catalog's with them, so that they are read ahead the
 #   next time (harness.host.read_ahead).
 def _keep_loaded() -> None:
@@ -3602,7 +3621,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     remote_access.start_upkeep(state.port)
     # This computer's Linux VM, stopped a while after its last use: a run's own program, which may
     # have started it, ends with the run. (Nothing runs for it while there is none.)
-    _linux_vm().watch()
+    _watch_vm()
     # Crews (harness.crews): its connection, only when the Experiments are on
     # (harness.experiments) and the person turned Crews on.
     try:
