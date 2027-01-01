@@ -84,6 +84,12 @@ def inputs(at: own_sessions.Place) -> Path:
         / at.name
 
 
+# Returns: The folder Aider's own caches are in (the index its /help builds), which the project has alone, made. One of
+#   every project's together, as it was before, is given to no run.
+def caches(at: own_sessions.Place) -> Path:
+    return anchored.folder(own_sessions.own(at, _bring), "caches", mode=0o700, always=True)
+
+
 # Writes the chat a run goes on with (``found``: taken's) in ``history``, its chat history file, and
 #   notes in ``record`` which chat the run is, and that chat as it was then.
 # Returns: Aider's own options for it.
