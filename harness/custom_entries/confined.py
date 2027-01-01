@@ -288,10 +288,10 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
             late.daemon = True
             late.start()
             try:
-                f = s.makefile("rwb", buffering=0)
+                f = s.makefile("rb")
 
                 def send(obj: dict) -> None:
-                    f.write(json.dumps(obj).encode() + b"\n")
+                    s.sendall(json.dumps(obj).encode() + b"\n")
 
                 def feed(data: bytes) -> None:
                     for i in range(0, len(data), 1 << 16):

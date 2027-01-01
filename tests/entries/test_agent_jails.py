@@ -18,11 +18,13 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import dataclasses
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -297,6 +299,44 @@ def test_pause_resume_and_stop_reach_every_agent_jail_running(tmp_path):
     finally:
         launcher.close()
     assert not launcher.path.exists()
+
+
+# What an agent prints goes through Haskap twice: a short line at once, while the agent waits for its answer, and much of it
+# in large pieces, not byte by byte, which took a processor 0.07 s for each 64 KB each time.
+def test_what_an_agent_prints_comes_at_once_and_much_of_it_costs_little(tmp_path):
+    from harness.runtime import winsock_unix
+
+    with tempfile.TemporaryDirectory(prefix="hx-") as short:
+        at = str(Path(short) / "b")
+        srv = winsock_unix.unix_listen(at, 1)
+        many, chunk = 60, base64.b64encode(os.urandom(1 << 16)).decode()
+
+        def stand_in() -> None:
+            conn, _ = srv.accept()
+            with conn, conn.makefile("rb") as f:
+                def tell(*messages) -> None:
+                    conn.sendall(b"".join(json.dumps(m).encode() + b"\n" for m in messages))
+
+                assert json.loads(f.readline())["plan"]["argv"][0] == AGENT_BIN
+                tell({"event": "started"}, {"event": "out", "fd": 1, "data": base64.b64encode(b"who?\n").decode()})
+                assert base64.b64decode(json.loads(f.readline())["data"]) == b"me\n"
+                tell(*[{"event": "out", "fd": 1, "data": chunk}] * many, {"event": "exited", "returncode": 7})
+
+        threading.Thread(target=stand_in, daemon=True).start()
+        with srv, agent_jails.serve({"claude": dataclasses.replace(_spec("claude-code"), ro=(tmp_path,))}, {"claude": {}}, at,
+                                    parent=Path(short)) as launcher:
+            before = sum(os.times()[:4])
+            with subprocess.Popen(
+                    [sys.executable, str(Path(host_agents.__file__).parent / "injail/agent_client.py"), "claude", "-p"],
+                    cwd=tmp_path, env={**os.environ, "HASKAP_AGENT_SOCKET": str(launcher.path)}, stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE) as p:
+                assert p.stdout.readline() == b"who?\n"
+                p.stdin.write(b"me\n")
+                p.stdin.flush()
+                said = p.stdout.read()
+            took = sum(os.times()[:4]) - before
+    assert p.returncode == 7 and said == base64.b64decode(chunk) * many
+    assert took < 2, took
 
 
 # ------------------------------------------------------------------ jailed, each its own

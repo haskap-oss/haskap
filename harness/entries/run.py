@@ -2914,8 +2914,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
     with winsock_unix.unix_connect(broker_path) as s:
-        f = s.makefile("rwb", buffering=0)
-        f.write(json.dumps(request).encode() + b"\n")
+        f = s.makefile("rb")
+        s.sendall(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
@@ -3010,7 +3010,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     taken += 1
                 said = browser.tick(grant_id)
                 if said is not None:
-                    f.write(json.dumps(said).encode() + b"\n")
+                    s.sendall(json.dumps(said).encode() + b"\n")
             if asking is not None:
                 # Its questions to the person: asked, answered, unanswered (each recorded).
                 for ev in asking.drain():
@@ -3031,7 +3031,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 if paused and hold is not None:
                     # Its way out first, so nothing new leaves as its processes stop.
                     hold(True)
-                f.write(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
                 if also is not None:
                     # Its agents in jails of their own are held and go on with it.
                     also.control("pause" if paused else "resume")
@@ -3060,7 +3060,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 why = f"stopped at its time limit ({timeout_s} s)"
             if why and not stop_sent:
                 stop_sent = True
-                f.write(json.dumps({"op": "stop"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
                 if also is not None:
                     also.control("stop")
                 emit({"event": "adapter_control", "control": "stop", "reason": why,
