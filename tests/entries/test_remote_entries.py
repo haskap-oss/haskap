@@ -27,7 +27,7 @@ import pytest
 from harness.entries import broker, install, registry, remote
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
-from harness.runtime import jail, proxy
+from harness.runtime import jail, jail_tie, proxy
 from tests.entries.test_remote_entry import _needs_the_stand_in
 from tests.entries.test_run_entry import _bwrap_works
 
@@ -229,7 +229,12 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
         # (And env_exec, which starts it there with its environment read from a descriptor,
         # as on this computer: harness.runtime.env_exec; with its way out to GitHub, the in-jail
         # forwarder, which reads it from a descriptor the same way: --env-fd; and the bridge of
-        # its terminal's page.)
+        # its terminal's page. The first thing the jail runs is what ends it once Haskap's agent
+        # is gone there: harness.runtime.jail_tie.)
+        tie = [r for r in rows if Path(r["argv"][0]).name == "sh"]
+        assert all(r["argv"][1:4] == ["-c", jail_tie.SCRIPT, jail_tie.INSIDE] for r in tie), json.dumps(tie)
+        assert len(tie) == 1, json.dumps(rows)
+        rows = [r for r in rows if r not in tie]
         assert {Path(r["argv"][0]).name for r in rows} <= {"bwrap", "python", "python3"}, \
             json.dumps(rows)
         assert all(r["argv"][2] == jail.ENV_EXEC_INSIDE
