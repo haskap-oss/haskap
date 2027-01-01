@@ -1,6 +1,6 @@
 // harness/platform/shared/native/src/host/deliverables.rs
 // Purpose: A git patch by file, as the pages show a change; and the files a step has written so far, from the run's record.
-// Used by: lib.rs (harness/host/deliverables.py).
+// Used by: haskap_agents/actions.rs, lib.rs (harness/host/deliverables.py).
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -314,6 +314,53 @@ fn visible(text: &[u8]) -> Vec<u8> {
     out
 }
 
+// Returns: Patch ``patch`` by file as harness/host/deliverables.py parse_patch says, at most ``files`` of them with at most
+//   ``shown`` lines each.
+pub fn read<'py>(
+    py: Python<'py>,
+    patch: &[u8],
+    files: usize,
+    shown: usize,
+) -> PyResult<Bound<'py, PyList>> {
+    let read = py.detach(|| parsed(patch, files, shown))?;
+    let out = PyList::empty(py);
+    for f in read {
+        let hunks = PyList::empty(py);
+        for h in f.hunks {
+            let lines = PyList::empty(py);
+            for Line(kind, old, new, text) in h.lines {
+                let kind = match kind {
+                    Kind::Added => pyo3::intern!(py, "add"),
+                    Kind::Removed => pyo3::intern!(py, "del"),
+                    Kind::Same => pyo3::intern!(py, "ctx"),
+                    Kind::Note => pyo3::intern!(py, "note"),
+                };
+                let line = PyList::empty(py);
+                line.append(kind)?;
+                line.append(old)?;
+                line.append(new)?;
+                line.append(Text::part(&seen(text)))?;
+                lines.append(line)?;
+            }
+            let one = PyDict::new(py);
+            one.set_item("header", Text::part(h.header))?;
+            one.set_item("lines", lines)?;
+            hunks.append(one)?;
+        }
+        let one = PyDict::new(py);
+        one.set_item("path", Text::part(&f.path))?;
+        one.set_item("old_path", Text::part(&f.old_path))?;
+        one.set_item("status", f.status)?;
+        one.set_item("binary", f.binary)?;
+        one.set_item("added", f.added)?;
+        one.set_item("removed", f.removed)?;
+        one.set_item("hunks", hunks)?;
+        one.set_item("cut", f.left_out)?;
+        out.append(one)?;
+    }
+    Ok(out)
+}
+
 #[pymodule(name = "deliverables")]
 pub mod part {
     use super::*;
@@ -326,43 +373,7 @@ pub mod part {
         files: usize,
         shown: usize,
     ) -> PyResult<Bound<'py, PyList>> {
-        let read = py.detach(|| parsed(patch.as_ref(), files, shown))?;
-        let out = PyList::empty(py);
-        for f in read {
-            let hunks = PyList::empty(py);
-            for h in f.hunks {
-                let lines = PyList::empty(py);
-                for Line(kind, old, new, text) in h.lines {
-                    let kind = match kind {
-                        Kind::Added => pyo3::intern!(py, "add"),
-                        Kind::Removed => pyo3::intern!(py, "del"),
-                        Kind::Same => pyo3::intern!(py, "ctx"),
-                        Kind::Note => pyo3::intern!(py, "note"),
-                    };
-                    let line = PyList::empty(py);
-                    line.append(kind)?;
-                    line.append(old)?;
-                    line.append(new)?;
-                    line.append(Text::part(&seen(text)))?;
-                    lines.append(line)?;
-                }
-                let one = PyDict::new(py);
-                one.set_item("header", Text::part(h.header))?;
-                one.set_item("lines", lines)?;
-                hunks.append(one)?;
-            }
-            let one = PyDict::new(py);
-            one.set_item("path", Text::part(&f.path))?;
-            one.set_item("old_path", Text::part(&f.old_path))?;
-            one.set_item("status", f.status)?;
-            one.set_item("binary", f.binary)?;
-            one.set_item("added", f.added)?;
-            one.set_item("removed", f.removed)?;
-            one.set_item("hunks", hunks)?;
-            one.set_item("cut", f.left_out)?;
-            out.append(one)?;
-        }
-        Ok(out)
+        read(py, patch.as_ref(), files, shown)
     }
 
     #[pyfunction]

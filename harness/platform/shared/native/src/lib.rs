@@ -165,6 +165,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::github::publishing::part as publishing;
     #[pymodule_export]
+    use crate::haskap_agents::actions::part as actions;
+    #[pymodule_export]
     use crate::haskap_agents::activity::part as activity;
     #[pymodule_export]
     use crate::haskap_agents::floor::part as floor;
