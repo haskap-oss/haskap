@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import stat
 from pathlib import Path
@@ -33,6 +35,9 @@ PROJECTS = "project-files.json"
 SAID = {"agent/summary.md"}
 # How many names are looked at for some work, how deep in folders, and how much of one file of events, in bytes.
 NAMES, DEEP, MOST = 20_000, 8, 16 << 20
+# Its note, beside its state, of a run's working copy while Ralph's state is in that (shim/haskap_ralph_build.py State), and the
+# longest one read, in bytes.
+OPEN, NOTE = "open.json", 4 << 20
 
 
 # Takes out of turn ``turn``, which the run about to start holds, all that is no record of the work.
@@ -81,6 +86,24 @@ def _reported(turn: Path, name: str) -> bool:
         if isinstance(row, dict) and "topic" in row and "iteration" not in row:
             return True
     return False
+
+
+# Returns: The turn in ``place`` of a run that was stopped while Ralph's state was in the working copy ``copy`` (copy_mark),
+#   where it still is; "" for none.
+def stopped_in(place: Path, copy: str) -> str:
+    for name in reversed(project_home.turns(place)):
+        try:
+            doc = json.loads(anchored.read_bytes(place, f"{name}/{OPEN}", NOTE) or b"{}")
+        except (OSError, ValueError, RecursionError):
+            continue
+        if isinstance(doc, dict) and doc.get("of") == copy:
+            return name
+    return ""
+
+
+# Returns: What tells working copy ``copy`` from every other.
+def copy_mark(copy: Path) -> str:
+    return hashlib.sha256(os.fsencode(copy)).hexdigest()
 
 
 KIND = project_home.Kind(STATE, only_data, worked)

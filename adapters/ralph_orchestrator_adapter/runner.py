@@ -575,8 +575,13 @@ class _Runner:
                 raise ValueError(f"there is no {asked[key]!r} in the working copy")
         program = install.program(ctx.entry, ctx.install_dir)
         bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
-        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.KIND,
-                                        resume=asked["resume"], must=asked["must"])
+        place = project_home.folder(ctx, kept_by_project.TURNS)
+        kept, again = project_home.turn(ctx, place, kept_by_project.KIND, resume=asked["resume"], must=asked["must"])
+        # (A run on this same working copy that was stopped with Ralph's state in it: put where it belongs first.)
+        mark, before = kept_by_project.copy_mark(ctx.workspace), None
+        if (name := kept_by_project.stopped_in(place, mark)) and name != kept.name:
+            with contextlib.suppress(project_home.InUse):
+                before = project_home.last(ctx, place, name)
         hosted, names, conns = [], {}, []
         # (Its built-in collection of a Claude model per hat keeps them where the plan's own
         # Claude Code runs; everywhere else every agent uses the run's model.)
@@ -659,7 +664,8 @@ class _Runner:
         runtime = max(60, ctx.entry_point.timeout_s - 60)
         argv = ["/usr/bin/python3", "-I", str(BUILD_SHIM),
                 "--mode", {"dashboard": "web"}.get(point, point), "--settings", str(settings),
-                "--workspace", str(ctx.workspace), "--kept", str(kept),
+                "--workspace", str(ctx.workspace), "--kept", str(kept), "--mark", mark,
+                *(("--stopped", str(before)) if before is not None else ()),
                 "--scratch", str(ctx.scratch), "--out", str(ctx.outputs_dir),
                 "--record", str(ctx.scratch / "build.json"), "--timeout", str(runtime),
                 *(("--resume",) if again else ())]
@@ -707,7 +713,7 @@ class _Runner:
         (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
         ro = [ctx.install_dir, HERE / "shim", shared, *(p for h in inside for p in h.ro),
               *git_folder()]
-        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, kept,
+        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, kept, *((before,) if before is not None else ()),
               *(p for h in inside for p in h.rw)]
         # Each agent's own jail: its adapter's places, the working copy and Ralph's temporary
         # folder (a long prompt is a file there), writable.

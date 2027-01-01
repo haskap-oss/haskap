@@ -134,13 +134,21 @@ def _put(a: Path, b: Path) -> None:
 # in ``kept`` (this run's folder of those Haskap keeps for the project) between runs.
 class State:
 
-    # Its note of what of .ralph is the project's own, in there while Ralph works: a run on this working copy that was
-    # stopped left it. (Another run's working copy has its own.)
-    NOTE = "haskap-project-files.json"
+    # Its note of what of .ralph is the project's own while Ralph works there, beside the kept state, never in the working
+    # copy, where a project could bring one: a run on this working copy (``mark``) that was stopped left it.
+    NOTE = "open.json"
 
-    def __init__(self, workspace: Path, kept: Path) -> None:
-        self.own, self.kept = workspace / ".ralph", kept / "ralph"
-        self.note = self.own / self.NOTE
+    def __init__(self, workspace: Path, kept: Path, mark: str) -> None:
+        self.own, self.kept, self.mark = workspace / ".ralph", kept / "ralph", mark
+        self.note = kept / self.NOTE
+
+    # Returns: What the note says is the project's own, None when Ralph's state is not in this working copy.
+    def _mine(self) -> list[Path] | None:
+        try:
+            doc = json.loads(self.note.read_text(encoding="utf-8"))
+            return [Path(p) for p in doc["mine"]] if doc["of"] == self.mark else None
+        except (OSError, ValueError, LookupError, TypeError):
+            return None
 
     # Makes .ralph ready for Ralph: a run that was stopped is put away first; the kept state is
     # laid beside the project's own files when ``resume``. Returns: whether there was any.
@@ -148,11 +156,13 @@ class State:
         if self.own.is_symlink():
             raise ValueError("the working copy's .ralph is a link; Ralph's state is not kept "
                              "through one")
-        if self.note.is_file():
-            self.close()
+        self.close()
         mine = _files(self.own) if self.own.is_dir() else []
+        # (Whole or not at all: a run can be stopped at any moment.)
+        new = self.note.with_name(f"{self.NOTE}.new")
+        new.write_text(json.dumps({"of": self.mark, "mine": [p.as_posix() for p in mine]}), encoding="utf-8")
+        os.replace(new, self.note)
         self.own.mkdir(exist_ok=True)
-        self.note.write_text(json.dumps([p.as_posix() for p in mine]), encoding="utf-8")
         found = self.kept.is_dir()
         if resume and found:
             for rel in set(_files(self.kept)) - set(mine):
@@ -164,14 +174,12 @@ class State:
                 pad.touch()
         return resume and found
 
-    # Moves Ralph's state out of the working copy and leaves the project's own files there.
+    # Moves Ralph's state, if it is in the working copy, out of it and leaves the project's own files there.
     def close(self) -> None:
-        try:
-            mine = [Path(p) for p in json.loads(self.note.read_text(encoding="utf-8"))]
-        except (OSError, ValueError):
-            mine = []
-        if not self.own.is_symlink():
+        mine = self._mine()
+        if mine is None:
             self.note.unlink(missing_ok=True)
+            return
         if self.own.is_symlink():
             self.own.unlink()
         elif self.own.is_dir():
@@ -182,6 +190,7 @@ class State:
             for rel in mine:
                 if os.path.lexists(self.kept / rel):
                     _put(self.kept / rel, self.own / rel)
+        self.note.unlink(missing_ok=True)
 
 
 # Returns: What Ralph's question ``doc`` (its robot-question.json) asks, and the choices it gives.
@@ -337,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--task", type=Path)
     ap.add_argument("--workspace", required=True, type=Path)
     ap.add_argument("--kept", required=True, type=Path)
+    ap.add_argument("--mark", required=True)
+    ap.add_argument("--stopped", type=Path)
     ap.add_argument("--scratch", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--record", required=True, type=Path)
@@ -356,11 +367,13 @@ def main(argv: list[str] | None = None) -> int:
     record: dict = {"exit": None, "mode": args.mode}
     status, began = 1, time.time() - 1
     ended = threading.Event()
-    state, watch, helpers = State(args.workspace, args.kept), None, None
+    state, watch, helpers = State(args.workspace, args.kept, args.mark), None, None
     task = args.task.read_text(encoding="utf-8") if args.task else ""
     front = [sys.executable, "-I", str(Path(haskap_ralph.__file__)), str(args.settings), "--"]
     env = dict(os.environ)
     try:
+        if args.stopped:
+            State(args.workspace, args.stopped, args.mark).close()
         record["resumed"] = state.open(args.resume)
         allowed = {a.strip() for a in env.pop("HASKAP_RALPH_ALLOWED", "").split(",") if a.strip()}
         if allowed:

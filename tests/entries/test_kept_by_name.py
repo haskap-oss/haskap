@@ -412,6 +412,17 @@ def test_a_run_that_did_nothing_takes_no_earlier_work_away(run):
     assert project_home.last(f, third.parent, third.name) == third
 
 
+# A run on the same working copy that was stopped while Ralph's state was in it is found by Haskap's own mark of that copy.
+def test_ralphs_stopped_run_is_known_by_its_working_copy(tmp_path):
+    place, mark = tmp_path / "loops", kept_ralph.copy_mark(tmp_path / "ws")
+    for name, text in (("20270101-000000", json.dumps({"of": mark, "mine": []})), ("20270101-000001", "[]"),
+                       ("20270101-000002", json.dumps({"of": kept_ralph.copy_mark(tmp_path / "other"), "mine": []}))):
+        (place / name).mkdir(parents=True)
+        (place / name / kept_ralph.OPEN).write_text(text, encoding="utf-8")
+    assert kept_ralph.stopped_in(place, mark) == "20270101-000000"
+    assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ""
+
+
 # What Ralph writes of a loop whose agents did nothing is no work; a note of theirs is, or a step they reported, and not a
 #   file of the project's own.
 def test_what_ralph_says_of_a_loop_is_no_work(tmp_path):
