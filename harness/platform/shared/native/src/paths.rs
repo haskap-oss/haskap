@@ -184,6 +184,20 @@ impl Folders {
 // Returns: ``path`` (an absolute one) with every link in it followed, as os.path.realpath gives it. What
 //   does not exist stays as it is named, and so does all that follows a link that leads round to itself.
 pub fn followed(path: &Path) -> std::io::Result<PathBuf> {
+    followed_by(path, |here| {
+        if std::fs::symlink_metadata(here).is_ok_and(|m| m.is_symlink()) {
+            return std::fs::read_link(here).map(Some);
+        }
+        Ok(None)
+    })
+}
+
+// Returns: As followed, by ``link``: what the link at a path (the folders on the way to it no links) names, None where
+//   there is none.
+pub fn followed_by(
+    path: &Path,
+    mut link: impl FnMut(&Path) -> std::io::Result<Option<PathBuf>>,
+) -> std::io::Result<PathBuf> {
     // What is still to follow, last first: a part of a path, or the end of a link's own path.
     enum Part {
         Name(OsString),
@@ -215,10 +229,11 @@ pub fn followed(path: &Path) -> std::io::Result<PathBuf> {
             }
         };
         let here = at.join(name);
-        if round || !std::fs::symlink_metadata(&here).is_ok_and(|m| m.is_symlink()) {
+        let target = if round { None } else { link(&here)? };
+        let Some(target) = target else {
             at = here;
             continue;
-        }
+        };
         match seen.get(&here) {
             Some(Some(there)) => at = there.clone(),
             Some(None) => {
@@ -226,7 +241,6 @@ pub fn followed(path: &Path) -> std::io::Result<PathBuf> {
                 at = here;
             }
             None => {
-                let target = std::fs::read_link(&here)?;
                 if target.is_absolute() {
                     at = PathBuf::from("/");
                 }

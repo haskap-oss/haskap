@@ -17,6 +17,7 @@ from harness.runtime import confine, person_places, untrusted
 
 ROOT = Path(__file__).resolve().parents[2]
 jailed = pytest.mark.skipif(sys.platform != "linux" or confine.abi() < 6, reason="needs Landlock")
+linux = pytest.mark.skipif(sys.platform != "linux", reason="a sandbox elsewhere reads only what it is given")
 
 # What an agent leaves as a test: it tries every place it is told, by its path and through a link of its own.
 AGENTS = """
@@ -189,6 +190,11 @@ def test_a_program_in_such_a_place_goes_on_working(home, tmp_path, monkeypatch):
     assert _read(tmp_path, secrets) == set()
 
 
+# Returns: What of the closed places stays readable to a project in ``cwd``, by ``path`` as its PATH.
+def _usable(path: str, cwd: Path) -> list[str]:
+    return person_places.scope(cwd, path)[1]
+
+
 # Returns: The stand-in's closed places with a program and a sign-in in each: Claude's installation and Codex's bin.
 def _tools(home: Path) -> tuple[Path, Path]:
     claude, codex = home / ".claude/local/claude", home / ".codex/bin/codex"
@@ -200,7 +206,29 @@ def _tools(home: Path) -> tuple[Path, Path]:
     return claude, codex
 
 
+# Nothing is kept from one start to the next: what is there now counts.
+@linux
+def test_a_program_or_a_link_that_changed_counts_at_once(home, tmp_path):
+    claude, codex = _tools(home)
+    own, project = home / "bin", tmp_path / "project"
+    own.mkdir()
+    project.mkdir()
+    (own / "a").symlink_to(claude)
+    assert _usable(str(own), project) == [str(claude.parent)]
+    (own / "a").unlink()
+    (own / "a").symlink_to(codex)
+    assert _usable(str(own), project) == [str(codex.parent)]
+    codex.write_text("SECRET", encoding="utf-8")     # (A sign-in in the program's place is none.)
+    assert _usable(str(own), project) == []
+    kept = home / "kept"
+    kept.write_text("SECRET", encoding="utf-8")
+    assert str(kept) not in person_places.scope(project, str(own))[0]
+    (home / ".codex" / "auth.json").symlink_to(kept)
+    assert str(kept) in person_places.scope(project, str(own))[0]
+
+
 # Haskap may be started with the project's environment active, and the test runs in a copy or in a folder of it.
+@linux
 @pytest.mark.parametrize("bins", [".venv/bin", "node_modules/.bin", "bin"])
 def test_a_folder_of_path_in_a_project_opens_nothing(home, tmp_path, monkeypatch, bins):
     claude, codex = _tools(home)
@@ -218,15 +246,14 @@ def test_a_folder_of_path_in_a_project_opens_nothing(home, tmp_path, monkeypatch
     path = os.pathsep.join([str(planted), "/usr/bin"])
     copy = tmp_path / "copy"
     copy.mkdir()
-    shut = person_places.closed()
     for cwd in (copy, project, project / "sub"):
-        assert person_places.programs(shut, path, cwd) == []
+        assert _usable(path, cwd) == []
     # An environment that is no project's, as an agent may have made it beside one.
     env = tmp_path / "env"
     (env / "bin").mkdir(parents=True)
     (env / "pyvenv.cfg").touch()
     (env / "bin" / "a").symlink_to(claude)
-    assert person_places.programs(shut, str(env / "bin"), copy) == []
+    assert _usable(str(env / "bin"), copy) == []
     # The person's own folder of programs does, unless what it leads to is none.
     own = home / "bin"
     own.mkdir()
@@ -236,7 +263,7 @@ def test_a_folder_of_path_in_a_project_opens_nothing(home, tmp_path, monkeypatch
     keys.write_text("SECRET", encoding="utf-8")
     keys.chmod(0o755)
     (own / "keys").symlink_to(keys)
-    assert person_places.programs(person_places.closed(), str(own), copy) == [str(claude.parent)]
+    assert _usable(str(own), copy) == [str(claude.parent)]
 
 
 # A sign-in that is kept elsewhere, with a link to it in its place, is closed where it is too; a program and a text are not.
@@ -374,18 +401,19 @@ def test_an_agent_that_takes_a_projects_marks_away_opens_nothing(home, tmp_path,
     assert done.stdout.split() == ["end"], done
 
 
-def test_links_are_looked_for_at_so_many_names_and_no_more(home, monkeypatch):
-    monkeypatch.setattr(person_places, "_LINKS_AT_MOST", 5)
-    (home / "kept").write_text("SECRET", encoding="utf-8")
-    old = home / ".codex" / "sessions"
-    for n in range(20):
-        (old / str(n)).mkdir(parents=True)
-        (old / str(n) / "link").symlink_to(home / "kept")
-    asked = []
-    scan = os.scandir
-    monkeypatch.setattr(person_places.os, "scandir", lambda d: asked.append(d) or scan(d))
-    assert person_places.linked({str(home / ".codex"): False}, str(home / "project")) == []
-    assert len(asked) == 2
+# (An agent's old conversations are thousands of files, and this is done before every start.)
+@linux
+@pytest.mark.parametrize("names,found", [(590, True), (600, False)])
+def test_links_are_looked_for_at_so_many_names_and_no_more(home, tmp_path, names, found):
+    kept, old = home / "kept", home / ".codex" / "sessions"
+    kept.write_text("SECRET", encoding="utf-8")
+    old.mkdir(parents=True)
+    (old / "link").symlink_to(kept)
+    for n in range(names - 1):
+        (home / ".codex" / str(n)).touch()
+    project = tmp_path / "project"
+    project.mkdir()
+    assert (str(kept) in person_places.scope(project, "")[0]) is found
 
 
 # The project may be such a place itself: its own code reads it, where it may not write there too.
@@ -402,6 +430,7 @@ def test_a_project_that_is_such_a_place_reads_its_own_files(home, tmp_path, plac
 
 
 # Nor does an agent get a place opened by what it writes in the project: a program folder there, or an environment.
+@linux
 def test_the_project_does_not_decide_what_is_open(home, tmp_path):
     project = tmp_path / "project"
     (project / ".venv" / "bin").mkdir(parents=True)
@@ -411,9 +440,8 @@ def test_the_project_does_not_decide_what_is_open(home, tmp_path):
     auth.chmod(0o755)
     for name in ("python", "tool"):
         (project / ".venv" / "bin" / name).symlink_to(auth)
-    shut = person_places.closed()
     path = os.pathsep.join([str(project / ".venv/bin"), "/usr/bin"])
-    assert person_places.programs(shut, path, project) == []
+    assert _usable(path, project) == []
     # An installed Python there is one the environment may be of.
     real = home / ".codex" / "pythons" / "3.12"
     for d in ("bin", "lib/python3.12"):
@@ -422,15 +450,15 @@ def test_the_project_does_not_decide_what_is_open(home, tmp_path):
     (project / ".venv/bin/python").unlink()
     (project / ".venv/bin/python").symlink_to(real / "bin/python3.12")
     (real / "auth.json").write_text("SECRET", encoding="utf-8")
-    assert person_places.programs(shut, path, project) == []     # (no program)
+    assert _usable(path, project) == []     # (no program)
     (real / "bin/python3.12").write_bytes(b"\x7fELF")
     (real / "bin/python3.12").chmod(0o755)
-    assert person_places.programs(shut, path, project) == [str(real / "bin"), str(real / "lib")]
+    assert _usable(path, project) == [str(real / "bin"), str(real / "lib")]
     (real / "bin/other").write_bytes(b"\x7fELF")
     (real / "bin/other").chmod(0o755)
     (project / ".venv/bin/python").unlink()
     (project / ".venv/bin/python").symlink_to(real / "bin/other")
-    assert person_places.programs(shut, path, project) == []
+    assert _usable(path, project) == []
 
 
 def test_a_variable_with_the_homes_sign_is_that_place(home):
