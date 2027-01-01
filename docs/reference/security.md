@@ -769,7 +769,10 @@ look like secrets (the gate's `secret_paths`: dotenv files, keys, certificates,
 `sandbox.secret_paths` and Haskap's own folders when they sit inside it, and the
 run names what it left out (`harness/host/cli.py`); a secret under another name
 is copied. The secret scan
-checks the change, not what the copy already held.
+checks the change, not what the copy already held. It reads every changed file, also one Git calls
+binary: a file that is mostly text is shown to the reviewers and counted like any other, and one
+that is not (a picture, a program) is searched for keys in pieces and named to them as changed
+(`harness/runtime/changed.py`). A key inside a compressed file is not found.
 
 **Retrieved content is untrusted.** A dependency's README, a web page or a
 remote error message can contain instructions. The jail bounds where an

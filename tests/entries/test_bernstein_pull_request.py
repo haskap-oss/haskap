@@ -190,7 +190,7 @@ def test_nothing_else_can_ask(world):
     assert len(world.asked) == 1 and world.untouched()
 
 
-@pytest.mark.parametrize("where", ["taken-away", "merged", "message", "title", "text", "file"])
+@pytest.mark.parametrize("where", ["taken-away", "merged", "message", "title", "text", "file", "nul"])
 def test_a_key_anywhere_stops_it_before_you_are_asked(world, where):
     _work(world)
     more, words = {}, "in the commit"
@@ -207,6 +207,9 @@ def test_a_key_anywhere_stops_it_before_you_are_asked(world, where):
     elif where == "message":
         commit(world.copy, f"Use {KEY}", {"conf.py": "x\n"})
         words = "the message of a commit"
+    elif where == "nul":
+        commit(world.copy, "Settings", {"tool.js": f"// \0\nid = '{KEY}'\n"})
+        words = "tool.js in the commit"
     elif where == "file":
         commit(world.copy, "Settings", {".env": "A=1\n"})
         words = ".env in the commit"
@@ -273,11 +276,11 @@ def test_no_branch_is_written_over(world, monkeypatch):
 
 # Characters that would hide or turn around what is sent are written out; a long change is shown whole.
 def test_the_whole_change_is_shown_as_it_is(world):
-    commit(world.copy, "Write", {"a.txt": "safe \u202e evil\n", "long.txt": "word\n" * 2000})
+    commit(world.copy, "Write", {"a.txt": "safe \u202e evil\n", "b.js": "// \0\ngo\u00ad()\n", "long.txt": "word\n" * 2000})
     world.answers = [2, 2, 2, 1]
     assert not world.ask()["sent"]
     shown = "".join(q.split(":\n\n", 1)[1] for q, _ in world.asked)
-    assert "safe <U+202E> evil" in shown and shown.count("+word\n") > 1500
+    assert "safe <U+202E> evil" in shown and "+// <U+0000>\n+go<U+00AD>()" in shown and shown.count("+word\n") > 1500
     assert "part 4 of" in world.asked[3][0] and world.untouched()
 
 

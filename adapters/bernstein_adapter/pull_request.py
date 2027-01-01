@@ -218,7 +218,7 @@ def _no_keys(store: Path, made: list[tuple[str, str, str]], words: dict[str, str
         in_words = held(text)
         if in_words:
             where.append("the message of a commit")
-        files = [f.file for f in keys.scan_secrets(diff.patch, known=known)]
+        files = [f.file for f in keys.scan_change(diff, known=known)]
         files += [p for p, _ in gate.denylisted_paths(
             [p for mode, _, p in _changed(store, before, commit) if mode], kinds)]
         where += [f"{f}" + ("" if in_words else f' in the commit "{subject}"') for f in files]
@@ -244,7 +244,9 @@ def _branch(hub: client.GitHubClient, full: str, title: str) -> str:
 # Returns: ``text`` with each character the person would not see, or that would turn what they see around,
 #   written out.
 def plain(text: str) -> str:
-    return _UNSEEN.sub(lambda m: f"<U+{ord(m[0]):04X}>", text)
+    from harness.host import deliverables
+
+    return _UNSEEN.sub(lambda m: f"<U+{ord(m[0]):04X}>", deliverables.visible(text))
 
 
 # Returns: ``names`` in one line, the first of them.

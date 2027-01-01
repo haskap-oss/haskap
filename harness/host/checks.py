@@ -451,7 +451,7 @@ def run_checks(run, node, visit: int, results: dict,
                     | {str(r.get("entry")) for r in results.values()
                        if isinstance(r, dict) and r.get("shared") and r.get("entry")},
                     key=len, reverse=True)
-    shown = blind.scrub(reviewable.patch, [t for t in tokens if len(t) > 2])
+    shown = blind.scrub(blind.told(reviewable.patch), [t for t in tokens if len(t) > 2])
     # A key for runs' value never reaches a reviewer: its name stands in for it (the change is
     # refused for it anyway: the secrets scan names it).
     from harness.checks.secrets import _run_key_values

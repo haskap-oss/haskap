@@ -39,6 +39,9 @@ from harness.models import (
     ReviewVerdict,
     Role,
 )
+from harness.platform import native
+
+_native = native.part("changed")
 
 # A reviewer is given the packet (its only information), a model, its role, and
 # a sanitized snapshot to work in. The snapshot is a *workspace*, not part of
@@ -83,40 +86,23 @@ def scrub(text: str, tokens: Iterable[str]) -> str:
     return out
 
 
-# Returns: A unified diff as (path, section) pairs in order, split at
-#   "diff --git" lines; the path is read from the +++ header (--- for a
-#   deletion), since the diff --git line is ambiguous for paths with spaces.
-#   Sections without a path are dropped.
+# Returns: A unified diff as (path, section) pairs in order, split at "diff --git" lines, every line of it in one of
+#   them; the path is "" for a section that names none.
 def split_patch_by_file(patch: str) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
-    current: list[str] = []
-    # (Git ends a line at a line feed alone. What a file holds after a carriage return or the like must not pass for the
-    # start of another file: a reviewer would not be shown it.)
-    for line in patch.split("\n"):
-        line += "\n"
-        if line.startswith("diff --git ") and current:
-            out.append((_section_path(current), "".join(current)))
-            current = []
-        current.append(line)
-    if current:
-        # (What follows the last line feed: nothing, but for a patch that was cut.)
-        out.append((_section_path(current), "".join(current)[:-1]))
-    return [(path, body) for path, body in out if path]
+    return [(path, body) for path, body, *_ in _native.sections(patch)]
 
 
-# Returns: A diff section's path from +++, else --- (a deletion), without its
-#   a/ or b/ prefix; "" when neither names a file.
-def _section_path(lines: list[str]) -> str:
-    new = old = ""
-    for line in lines:
-        if line.startswith("+++ ") and not new:
-            new = line[4:].strip()
-        elif line.startswith("--- ") and not old:
-            old = line[4:].strip()
-    for candidate in (new, old):
-        if candidate and candidate != "/dev/null":
-            return candidate[2:] if candidate[:2] in ("a/", "b/") else candidate
-    return ""
+# Returns: Patch ``patch`` for a reviewer: of a file whose lines git does not show, in words that it changed and is not
+#   shown, in the place of git's own line.
+def told(patch: str) -> str:
+    out = []
+    for path, body, unshown, before, after in _native.sections(patch):
+        if unshown:
+            did = "changed" if before and after else "added" if after else "deleted"
+            body = "\n".join(f"[The file {path!r} was {did}. It is not shown here: it is not text, or it is too long.]"
+                             if line.startswith("Binary files ") else line for line in body.split("\n"))
+        out.append(body)
+    return "".join(out)
 
 
 # Returns: The count of added and removed lines, ignoring ---/+++ headers.

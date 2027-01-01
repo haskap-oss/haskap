@@ -48,6 +48,9 @@ _ALLOW = (
     r"xxx+|<[^>]+>|\$\{[^}]+\}|os\.getenv|getenv\(|process\.env|fake|sample|test[_-]?key)"
 )
 
+# From how many bits a character on a generic assignment's value counts as a key.
+ENTROPY = 4.0
+
 _RULES = native.part("secrets")
 _SCANNER = _RULES.Scanner(list(_PATTERNS), _ALLOW)
 
@@ -71,7 +74,7 @@ _shannon_entropy = _RULES.entropy
 #   one finding per line. A line holding the value of one of the person's keys for runs
 #   (harness.runtime.run_keys; ``known``: {value: name}, read from there when None) is a
 #   "run_key" finding whatever its shape, its excerpt naming the key, never its value.
-def scan_secrets(patch: str, *, entropy_threshold: float = 4.0,
+def scan_secrets(patch: str, *, entropy_threshold: float = ENTROPY,
                  known: dict[str, str] | None = None) -> list[SecretFinding]:
     if known is None:
         known = _run_key_values()
@@ -81,6 +84,19 @@ def scan_secrets(patch: str, *, entropy_threshold: float = 4.0,
                           if kind == "run_key" else said)
             for kind, file, line_no, said
             in _SCANNER.scan(patch, entropy_threshold, list(known))]
+
+
+# Returns: scan_secrets() of the change ``diff`` (harness.models.Diff), the files in it that are no text included.
+def scan_change(diff, *, known: dict[str, str] | None = None) -> list[SecretFinding]:
+    if known is None:
+        known = _run_key_values()
+    return scan_secrets(diff.patch, known=known) + (scan_secrets(diff.keys, known=known) if diff.keys else [])
+
+
+# Returns: What looks for keys in a content that is no text, given piece by piece (.feed(bytes), then .end():
+#   harness/platform/shared/native/src/runtime/changed.rs), the person's own (_run_key_values) among them.
+def hunt():
+    return native.part("changed").Look(_SCANNER, list(_run_key_values()), ENTROPY)
 
 
 # Returns: {value: name} of the person's keys for runs; {} when they cannot be read.
