@@ -4,9 +4,12 @@
 // Used by: lib.rs (harness/host/runs.py, harness/host/run_files.py), ui/run_lists.rs.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
 
+use pyo3::exceptions::PyPermissionError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -112,7 +115,7 @@ fn looked(run: &Path, most: usize) -> PyResult<Option<Read>> {
         if which == RUN && *read[RUN] == Val::None {
             match host.join(FILES[WORKFLOW]).metadata() {
                 Ok(about) if about.is_file() => {}
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                     let path = host.join(FILES[WORKFLOW]);
                     return Err(Python::attach(|py| files::raised(py, &e, &path)));
                 }
@@ -150,6 +153,8 @@ fn keep(all: &mut All, run: &Path, now: Known) {
 pub struct Run {
     pub folder: PathBuf,
     pub read: Read,
+    // Whether its folder may not be looked into: then nothing else is known of it, nor whether it is one.
+    pub is_closed: bool,
 }
 
 impl Run {
@@ -158,12 +163,29 @@ impl Run {
         files::named(self.folder.file_name().unwrap_or_default())
     }
 
-    // Returns: Whether its host/run.json or host/status.json is there and is none of Haskap's.
+    // Returns: Whether its host/run.json, host/status.json or host/live.json is there and is none of Haskap's, or its folder may
+    //   not be looked into. (Read once more before that is said: it may have been written since.)
     pub fn is_damaged(&self) -> bool {
         let lost = |which: &usize| {
-            *self.read[*which] == Val::None && self.folder.join("host").join(FILES[*which]).exists()
+            let path = self.folder.join("host").join(FILES[*which]);
+            let none = |why: &std::io::Error| why.kind() == ErrorKind::NotFound;
+            let is_there = || !path.metadata().is_err_and(|why| none(&why));
+            // (The one that works on it is a number.)
+            let bad = |held: &Val| match *which {
+                LIVE => held.number().is_none(),
+                _ => *held == Val::None,
+            };
+            if !bad(&self.read[*which]) || !is_there() {
+                return false;
+            }
+            // (Windows lets nobody open a file that is just being replaced.)
+            if cfg!(windows) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let again = files::json(&path).and_then(|held| needed(*which, held));
+            again.is_ok_and(|held| bad(&held)) && is_there()
         };
-        [RUN, STATUS].iter().any(lost)
+        self.is_closed || [RUN, STATUS, LIVE].iter().any(lost)
     }
 
     // Returns: What host/status.json holds, None where it is none.
@@ -185,13 +207,27 @@ impl Run {
     }
 }
 
-// Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, then by their names. Only of
-//   those is more read than when they were started. Errors: looked's.
+// Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, then by their names, those whose
+//   folder may not be looked into last. Only of those is more read than when they were started. Errors: looked's, but for
+//   such a folder.
 pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
+    let look = |folder: PathBuf, most: usize| {
+        let (read, is_closed) = match looked(&folder, most) {
+            Ok(read) => (read, false),
+            Err(e) if Python::attach(|py| e.is_instance_of::<PyPermissionError>(py)) => {
+                (Some(Read::default()), true)
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(read.map(|read| Run {
+            folder,
+            read,
+            is_closed,
+        }))
+    };
     let mut all = Vec::new();
     for folder in folders(base).unwrap_or_default() {
-        if let Some(read) = looked(&folder, RUN + 1)? {
-            let run = Run { folder, read };
+        if let Some(run) = look(folder, RUN + 1)? {
             all.push((run.started(), run.name(), run));
         }
     }
@@ -202,9 +238,7 @@ pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
     all.truncate(most.unwrap_or(usize::MAX));
     let mut out = Vec::with_capacity(all.len());
     for (_, _, run) in all {
-        if let Some(read) = looked(&run.folder, FILES.len())? {
-            out.push(Run { read, ..run });
-        }
+        out.extend(look(run.folder, FILES.len())?);
     }
     Ok(out)
 }
@@ -290,15 +324,26 @@ pub mod part {
         read.map(|r| told(py, &r, shown, name, alive)).transpose()
     }
 
-    // Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, each as describe has it.
+    // Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, each as describe has it. One
+    //   whose folder may not be looked into is left out, or where that is not ``lenient``, an error: Python's PermissionError.
     #[pyfunction]
     fn listed<'py>(
         py: Python<'py>,
         base: PathBuf,
         most: Option<usize>,
         alive: &Bound<'py, PyAny>,
+        lenient: bool,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-        let all = py.detach(|| newest(&base, most))?;
+        let mut all = py.detach(|| newest(&base, most))?;
+        if let Some(closed) = all.iter().find(|run| run.is_closed && !lenient) {
+            let folder = files::shown(py, &closed.folder)?;
+            return Err(PyPermissionError::new_err((
+                13, // EACCES
+                "Permission denied",
+                folder,
+            )));
+        }
+        all.retain(|run| !run.is_closed);
         all.iter()
             .map(|r| told(py, &r.read, files::shown(py, &r.folder)?, r.name(), alive))
             .collect()

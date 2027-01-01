@@ -58,8 +58,11 @@ def describe(run_dir: Path) -> dict | None:
 
 
 # Returns: Every host run under root (default: harness.host.cli.runs_root()), or the ``most`` started last, newest first
-#   (by run.json's time, then folder name; one with no readable time after all others), each as describe() gives it.
-def list_runs(root: Path | None = None, most: int | None = None) -> list[dict]:
+#   (by run.json's time, then folder name; one with no readable time after all others), each as describe() gives it. One whose
+#   folder may not be looked into is left out (the window's list says it: harness.ui.host_runs.listing), unless who asks
+#   must know of every one that runs (not ``lenient``).
+# Errors: PermissionError for such a folder when not ``lenient``.
+def list_runs(root: Path | None = None, most: int | None = None, *, lenient: bool = True) -> list[dict]:
     from harness.host import cli
 
-    return _native.listed(Path(root) if root is not None else cli.runs_root(), most, _alive)
+    return _native.listed(Path(root) if root is not None else cli.runs_root(), most, _alive, lenient)

@@ -491,7 +491,7 @@ def test_codex_jailed_reads_a_page_through_haskap_and_runs_claude_seos_checks(
     from harness.entries import broker
     from harness.entries import run as entry_run
     from tests.entries.test_entry_fetch import PAGE
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, waiting
 
     out, ws = tmp_path / "out", tmp_path / "ws"
     ws.mkdir()
@@ -514,7 +514,7 @@ def test_codex_jailed_reads_a_page_through_haskap_and_runs_claude_seos_checks(
                   namespace="mcp__haskap_web"),
              call("exec_command", {"cmd": check, "yield_time_ms": 60000}),
              text("Done: report.md.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    stand = Responses(waiting(steps))
     fetched: list = []
     way = _way_out(stand.port, PAGE, fetched)
     monkeypatch.setattr(entry_run, "_search_grant", lambda *a, **kw: ("hx-fetch", "", ""))
@@ -589,7 +589,7 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd,
     from harness.entries import broker
     from harness.entries import run as entry_run
     from harness.runtime import browser_gate
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, waiting
 
     class Site(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -629,7 +629,7 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd,
     ws.mkdir(parents=True)
     steps = [call("exec_command", {"cmd": cmd(out), "yield_time_ms": 170000}),
              text("Done: report.md.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
     task.write_text(f"Review http://{NAME}/.\n", encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir=None if sys.platform == "win32"

@@ -115,13 +115,8 @@ def post(run_dir: Path, text: str, *, by: str = "person", step: str = "") -> dic
 # Returns: The notes of run folder ``run_dir`` in ``state`` (PENDING, TAKEN, DELIVERED),
 #   oldest first.
 def notes(run_dir: Path, state: str = PENDING) -> list[dict]:
-    folder = Path(run_dir) / FOLDER / state
-    try:
-        names = sorted(p for p in folder.iterdir() if p.suffix == ".json"
-                       and p.name.startswith(_NOTE_ID))
-    except OSError:
-        return []
-    got = [d for p in names if (d := _read(p)) is not None]
+    names = damaged.files_in(Path(run_dir) / FOLDER / state)
+    got = [d for p in names if p.name.startswith(_NOTE_ID) and (d := _read(p)) is not None]
     return sorted(got, key=lambda d: str(d.get("posted") or ""))
 
 
@@ -407,9 +402,4 @@ def held(run_dir: Path, step: str) -> dict | None:
 
 # Returns: Every step held now, by step.
 def holds(run_dir: Path) -> dict[str, dict]:
-    folder = Path(run_dir) / HOLDS
-    try:
-        return {p.stem: d for p in sorted(folder.glob("*.json"))
-                if (d := _read(p)) is not None}
-    except OSError:
-        return {}
+    return {p.stem: d for p in damaged.files_in(Path(run_dir) / HOLDS) if (d := _read(p)) is not None}

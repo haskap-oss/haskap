@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -106,8 +107,11 @@ def read_json(path: Path) -> Any:
         # (Read again: it may have been written since. And a file may hold null.)
         got = _native.read_json(path)
         held = damaged.read_file(path) if got is None else None
-        if held is not None and held.strip() != b"null":
-            damaged.left_out(ValueError("no JSON"))
+        if held is not None:
+            try:
+                return json.loads(held.decode("utf-8"))
+            except (ValueError, RecursionError) as why:
+                damaged.left_out(why)
     return got
 
 

@@ -13,6 +13,8 @@ import json
 import logging
 import os
 import stat
+import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -37,8 +39,16 @@ def is_counted() -> bool:
 # Returns: The bytes of file ``path`` of a run; None when there is none, or when it cannot be read, which is counted: it is not
 #   to be opened, or a named pipe or a device is in its place (never waited for).
 def read_file(path: Path) -> bytes | None:
+    how = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+        try:
+            fd = os.open(path, how)
+        except PermissionError:
+            if sys.platform != "win32":
+                raise
+            # (Windows lets nobody open a file that is just being replaced.)
+            time.sleep(0.05)
+            fd = os.open(path, how)
     except FileNotFoundError:
         return None
     except OSError as why:
@@ -56,9 +66,24 @@ def read_file(path: Path) -> bytes | None:
         os.close(fd)
 
 
+# Returns: The JSON files in folder ``folder`` of a run, by name; none when there is no such folder, or when it may not be looked
+#   into, which is counted.
+def files_in(folder: Path) -> list[Path]:
+    try:
+        return sorted(p for p in Path(folder).iterdir() if p.suffix == ".json")
+    except FileNotFoundError:
+        return []
+    except OSError as why:
+        left_out(why)
+        return []
+
+
 # Returns: The JSON object that file ``path`` of a run holds; None when there is none (read_file), or when it holds
-#   something else, which is counted.
-def read_object(path: Path) -> dict | None:
+#   something else, which is counted. ``own``: a link in its place, which something else made, is counted so and not followed.
+def read_object(path: Path, *, own: bool = False) -> dict | None:
+    if own and Path(path).is_symlink():
+        left_out(ValueError("a link"))
+        return None
     data = read_file(path)
     if data is None:
         return None
@@ -93,4 +118,4 @@ def part(read: Callable, other):
         return other
 
 
-__all__ = ("counting", "is_counted", "left_out", "part", "read_file", "read_object")
+__all__ = ("counting", "files_in", "is_counted", "left_out", "part", "read_file", "read_object")

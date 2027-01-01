@@ -70,7 +70,7 @@ def run_rows(state) -> list[dict]:
         rows.append({"run_id": d.name, "source": source,
                      "resumed_from": f.get("resumed_from") or "", "live": False,
                      "running": False, "started": f.get("started") or "", "ended": _ended(d)})
-    for r in runs.list_runs(host_runs.root_of(state)):
+    for r in runs.list_runs(host_runs.root_of(state), lenient=False):
         going = r["state"] in run_dirs.GOING
         rows.append({"run_id": r["run_id"], "source": "host", "resumed_from": "",
                      "live": going, "running": going, "started": r.get("started") or "",

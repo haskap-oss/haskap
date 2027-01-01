@@ -321,11 +321,12 @@ pub mod part {
     }
 
     // Returns: {run id: what the notifications need of it} (harness.ui.notifications_routes._runs) for the newest
-    //   ``most`` runs in folder ``root``.
+    //   ``most`` runs in folder ``root``, but for those whose folder may not be looked into: how they stand is not known.
     #[pyfunction]
     fn noted<'py>(py: Python<'py>, root: PathBuf, most: usize) -> PyResult<Dict<'py>> {
         let out = PyDict::new(py);
-        for (run, own) in recent(py, &root, most)? {
+        let all = recent(py, &root, most)?.into_iter();
+        for (run, own) in all.filter(|(run, _)| !run.is_closed) {
             let d = described(py, &run, &own)?;
             let (state, status) = (d.get_item("state")?, run.status());
             let purpose = own.word("purpose")?;

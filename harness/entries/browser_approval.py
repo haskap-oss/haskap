@@ -45,7 +45,7 @@ def _write(path: Path, doc: dict) -> None:
 
 # Returns: The JSON object at ``path``, or None when it is missing, a link or unreadable.
 def _read(path: Path) -> dict | None:
-    return None if path.is_symlink() else damaged.read_object(path)
+    return damaged.read_object(path, own=True)
 
 
 # Records that the run in ``run_dir`` waits for the person's approval of ``asked`` (the

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 import time
 import types
@@ -15,7 +16,8 @@ import types
 import pytest
 
 from harness.entries import ask_person, steering
-from harness.host import live_driving
+from harness.host import live_driving, runs
+from harness.platform import native
 from harness.ui import host_runs
 from tests.support.browser import CHROME
 from tests.ui.test_run_graph_did import ODD, _with, run  # noqa: F401 - the run is a fixture
@@ -83,7 +85,7 @@ def test_a_file_that_cannot_be_opened_is_said_and_never_waited_for(run):  # noqa
     live_driving.log(d, {"at": "s1-superpowers", "kind": "note", "to": "s2-superpowers", "note": "Mind it."})
     assert _said(d) == (False, False, False)
     held = next((d / steering.HOLDS).glob("*.json"))
-    host = ("run.json", "status.json", "workflow.json")
+    host = ("run.json", "status.json", "workflow.json", "live.json")
     files = [d / "host" / n for n in host] + [d / "questions" / "pending" / f"{asked['id']}.json", held,
                                                 d / "host" / "driving" / "log.jsonl", d / "audit.jsonl"]
     for path in files:
@@ -105,6 +107,52 @@ def test_a_file_that_cannot_be_opened_is_said_and_never_waited_for(run):  # noqa
             path.unlink()
             path.write_bytes(kept)
     assert _said(d) == (False, False, False)
+    # What says which process works on it, by what it holds; a question that is a link; a folder that may not be looked into.
+    live = d / "host" / "live.json"
+    kept = live.read_bytes()
+    for bad in (b"\xff{", b"", b"{", b"[]", b"{}", b'{"pid": "1"}'):
+        live.write_bytes(bad)
+        page, _graph, row = _shown(d)
+        assert page["damaged"] and row["damaged"], bad
+    live.write_bytes(kept)
+    question = d / "questions" / "pending" / f"{asked['id']}.json"
+    question.rename(d / "elsewhere.json")
+    question.symlink_to(d / "elsewhere.json")
+    page, _graph, row = _shown(d)
+    assert page["damaged"] and row["damaged"] and not page["asking"]
+    question.unlink()
+    (d / "elsewhere.json").rename(question)
+    for folder in (d / "questions", d / "questions" / "pending", d / steering.HOLDS):
+        folder.chmod(0)
+        try:
+            page, _graph, row = _shown(d)
+        finally:
+            folder.chmod(0o700)
+        assert page["damaged"] and row["damaged"], folder
+    assert _said(d) == (False, False, False)
+
+
+# A run whose folder may not be looked into says so in the list, and takes none of the others away. Who must know of every run
+# that works is told that it cannot.
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="no such folders here, or root, who may look into all")
+def test_a_run_whose_folder_is_closed_takes_only_itself_from_the_list(run):  # noqa: F811
+    d, _graph = run
+    other = d.parent / "host-20270101-000000-closed"
+    shutil.copytree(d, other)
+    state = types.SimpleNamespace(host_runs_root=d.parent)
+    assert {r["run_id"] for r in host_runs.listing(state)["runs"]} == {d.name, other.name}
+    for closed in (other / "host", other):
+        closed.chmod(0)
+        try:
+            rows = {r["run_id"]: r for r in host_runs.listing(state)["runs"]}
+            assert rows[other.name]["damaged"] and "damaged" not in rows[d.name] and len(rows) == 2
+            assert [r["run_id"] for r in runs.list_runs(d.parent)] == [d.name]
+            assert list(native.part("run_lists").noted(d.parent, 50)) == [d.name]
+            with pytest.raises(PermissionError):
+                runs.list_runs(d.parent, lenient=False)
+        finally:
+            closed.chmod(0o700)
+    assert len(runs.list_runs(d.parent, lenient=False)) == 2
 
 
 # 300 lines of what Haskap said, one of them with a time that is none: only that line is missing.

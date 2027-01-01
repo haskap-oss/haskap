@@ -1492,6 +1492,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
         if code == 200:
             folder = root_of(state) / run_id
             _read(folder / "host" / "status.json")
+            live = folder / "host" / "live.json"
+            # (It is there only while a process works on the run: that one's number, and no more.)
+            if (held := _read(live)) is not None and not (isinstance(held, dict) and isinstance(held.get("pid"), int)):
+                damaged.left_out(ValueError("no process"))
             # (Said by its graph alone: the steps it is held before.)
             damaged.part(lambda: steering.holds(folder), None)
             out["damaged"] = bool(left)

@@ -123,7 +123,7 @@ def _write(path: Path, doc: dict) -> None:
 
 # Returns: The JSON object at ``path``, or None when it is missing, a link or unreadable.
 def _read(path: Path) -> dict | None:
-    return None if path.is_symlink() else damaged.read_object(path)
+    return damaged.read_object(path, own=True)
 
 
 def _qid_ok(qid: str) -> bool:
@@ -177,24 +177,15 @@ def ask(run_dir: Path, question: str, choices=None, other: bool = True, *, entry
 
 # Returns: The questions the run in ``run_dir`` waits for the person to answer, oldest first.
 def pending(run_dir: Path) -> list[dict]:
-    folder = Path(run_dir) / FOLDER / PENDING
-    try:
-        names = sorted(p for p in folder.iterdir() if p.suffix == ".json"
-                       and _qid_ok(p.stem))
-    except OSError:
-        return []
-    got = [d for p in names if (d := _read(p)) is not None]
+    names = damaged.files_in(Path(run_dir) / FOLDER / PENDING)
+    got = [d for p in names if _qid_ok(p.stem) and (d := _read(p)) is not None]
     return sorted(got, key=lambda d: str(d.get("asked_at") or ""))
 
 
 # Returns: The questions of the run in ``run_dir`` that have ended, oldest first.
 def ended(run_dir: Path) -> list[dict]:
-    folder = Path(run_dir) / FOLDER / DONE
-    try:
-        names = sorted(p for p in folder.iterdir() if p.suffix == ".json" and _qid_ok(p.stem))
-    except OSError:
-        return []
-    got = [d for p in names if (d := _read(p)) is not None]
+    names = damaged.files_in(Path(run_dir) / FOLDER / DONE)
+    got = [d for p in names if _qid_ok(p.stem) and (d := _read(p)) is not None]
     return sorted(got, key=lambda d: str(d.get("ended_at") or ""))
 
 
