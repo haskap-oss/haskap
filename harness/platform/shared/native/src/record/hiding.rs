@@ -13,6 +13,7 @@ use base64::Engine;
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use memchr::memmem::Finder;
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::chars;
@@ -305,14 +306,17 @@ fn is_plain(piece: &[u8]) -> bool {
         if !all_chars(w, pyre::is_alpha) {
             return false;
         }
-        let (mut small, mut large, mut title, mut before) = (false, false, true, false);
+        let (mut small, mut large, mut both) = (false, false, false);
+        // (Whether each word in it begins with a large letter and goes on with small ones: str.istitle.)
+        let (mut title, mut before) = (true, false);
         for c in chars::each(w).filter_map(|(_, c)| char::from_u32(c)) {
-            // (A letter that is two, "ǅ", is large to neither.)
+            // (A letter that is two, "ǅ", is neither small nor large, but begins a word.)
             let is_small = c.is_lowercase();
             let is_large = c.is_uppercase();
             let is_both = !is_small && !is_large && c.to_lowercase().next() != Some(c);
             small |= is_small;
-            large |= is_large || is_both;
+            large |= is_large;
+            both |= is_both;
             title &= if is_small {
                 before
             } else {
@@ -320,7 +324,7 @@ fn is_plain(piece: &[u8]) -> bool {
             };
             before = is_small || is_large || is_both;
         }
-        small != large || (small && title)
+        (small || large || both) && (title || (!both && small != large))
     })
 }
 
@@ -478,15 +482,19 @@ fn secrets_of(v: &[u8]) -> Vec<Secret> {
 // Returns: The places in a text where secret ``p``, too ordinary to be known by itself, is known: what is before it is the first
 //   group. ``behind``: "@" for the password of an address, which stands between ":" and "@", or what it is called: that
 //   name before a "=" or ":", with any capitals, and any name of a password for a password.
-fn places(p: &[u8], behind: &[u8]) -> Vec<Regex> {
+// Errors: Why one of them cannot be looked for, without a word of the secret: it would stay in every text.
+fn places(p: &[u8], behind: &[u8]) -> Result<Vec<Regex>, String> {
     let mut ways: Vec<_> = written(p).into_iter().collect();
     ways.sort_by_key(|w| std::cmp::Reverse(chars::len(w)));
-    // (A half of a pair stands in no pattern: a value with one is known as a whole alone.)
+    // (A half of a pair stands in no pattern: a secret with one is known in its value alone.)
     let ways: Vec<_> = ways
         .iter()
         .filter_map(|w| std::str::from_utf8(w).ok())
         .map(escape)
         .collect();
+    if ways.is_empty() {
+        return Ok(Vec::new());
+    }
     let it = format!("(?:{})", ways.join("|"));
     let name = if behind == b"@" || PASSWORD.is_all(behind) {
         "(?:password|passwd|pass|pwd)".to_owned()
@@ -505,7 +513,13 @@ fn places(p: &[u8], behind: &[u8]) -> Vec<Regex> {
     out.push(format!(
         r#"((?i:{name})[\\"']*[ \t]*[=:][ \t]*[\\"']*){it}(?!\w)"#
     ));
-    out.iter().filter_map(|p| Regex::new(p, 0).ok()).collect()
+    let all = out.iter().map(|p| Regex::new(p, 0));
+    all.collect::<Result<_, _>>().map_err(|_| {
+        format!(
+            "a known secret of {} characters cannot be looked for",
+            chars::len(p)
+        )
+    })
 }
 
 // Returns: How many of the first characters of ``v`` say that it is this value and no other of its kind.
@@ -705,7 +719,8 @@ struct Hider {
 }
 
 impl Hider {
-    fn of(values: Vec<Vec<u8>>, ends: bool) -> Self {
+    // Errors: as places() has them.
+    fn of(values: Vec<Vec<u8>>, ends: bool) -> Result<Self, String> {
         let (mut pieces, mut weak): (Vec<Vec<u8>>, BTreeSet<Secret>) = Default::default();
         for (piece, behind) in values.iter().flat_map(|v| secrets_of(v)) {
             let plain = unquoted(&piece);
@@ -748,20 +763,18 @@ impl Hider {
             grams
         });
         let finder = |w: Vec<u8>| Finder::new(&w).into_owned();
-        Hider {
-            placed: weak
-                .iter()
-                .map(|(p, behind)| {
-                    let ways = written(p).into_iter().map(finder).collect();
-                    (ways, places(p, behind))
-                })
-                .collect(),
+        let placed = weak.iter().map(|(p, behind)| {
+            let ways = written(p).into_iter().map(finder).collect();
+            Ok((ways, places(p, behind)?))
+        });
+        Ok(Hider {
+            placed: placed.collect::<Result<_, String>>()?,
             ordinary: weak.into_iter().map(|(p, _)| p).collect(),
             pieces: pieces.into_iter().map(Value::new).collect(),
             known: known.into_iter().map(finder).collect(),
             values,
             grams,
-        }
+        })
     }
 
     // Returns: Whether base64 ``word`` holds a name and a password of which one is known.
@@ -919,10 +932,12 @@ impl Hider {
 
 #[pymethods]
 impl Hider {
+    // Errors: ValueError for a secret that cannot be looked for: no text goes out with one in it unseen.
     #[new]
-    fn new(py: Python<'_>, values: Vec<Text>, ends: bool) -> Self {
+    fn new(py: Python<'_>, values: Vec<Text>, ends: bool) -> PyResult<Self> {
         let values = values.iter().map(|v| v.as_ref().to_vec()).collect();
         py.detach(|| Hider::of(values, ends))
+            .map_err(PyValueError::new_err)
     }
 
     fn __call__<'py>(&self, text: &Any<'py>) -> PyResult<Any<'py>> {
@@ -1000,8 +1015,18 @@ mod tests {
             LazyLock::force(pattern);
         }
         for behind in ["@", "api key", "x.y-z", "Pwd"] {
-            let places = places(b"a+b(c", behind.as_bytes());
+            let places = places(b"a+b(c", behind.as_bytes()).unwrap();
             assert_eq!(places.len(), if behind == "@" { 2 } else { 1 }, "{behind}");
+        }
+    }
+
+    #[test]
+    fn a_letter_that_is_two_is_neither_small_nor_large() {
+        for plain in ["hello", "HELLO", "Hello", "ǅ", "ǅungla", "Hello World", "ß"] {
+            assert!(is_plain(plain.as_bytes()), "{plain}");
+        }
+        for odd in ["ǅǅ", "ǅA", "aǅ", "heLLo", "密码", "a1"] {
+            assert!(!is_plain(odd.as_bytes()), "{odd}");
         }
     }
 
