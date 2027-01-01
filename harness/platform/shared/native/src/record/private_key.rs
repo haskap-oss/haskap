@@ -8,9 +8,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use indexmap::IndexMap;
 use memchr::memmem::Finder;
-use serde_json::Value;
 
 use crate::chars;
 
@@ -519,17 +517,7 @@ pub fn without(text: &[u8]) -> Option<(Vec<u8>, usize)> {
         return None;
     }
     let places = places(text);
-    if places.is_empty() {
-        return None;
-    }
-    let (mut out, mut at) = (Vec::with_capacity(text.len()), 0);
-    for place in &places {
-        out.extend_from_slice(&text[at..place.start]);
-        out.extend_from_slice(MARK.as_bytes());
-        at = place.end;
-    }
-    out.extend_from_slice(&text[at..]);
-    Some((out, places.len()))
+    marked(text, &places).map(|out| (out, places.len()))
 }
 
 // Returns: Of ``pieces``, which follow each other (the lines of an output, what a step said one after the other; each as it is now,
@@ -653,58 +641,144 @@ pub fn lines(text: &[u8]) -> Vec<bool> {
         .collect()
 }
 
-// Takes out of the texts in ``v``, each of them cleaned for itself, what of a private key goes on from one to the next: in a list
-//   of texts, and, in a list of objects, in what each of them has under one name, those of one step for themselves.
-//   ``was``: what ``v`` was before.
-pub fn tie(v: &mut Value, was: &Value) {
-    match (v, was) {
-        (Value::Object(all), Value::Object(was)) => {
-            all.values_mut()
-                .zip(was.values())
-                .for_each(|(v, was)| tie(v, was));
-        }
-        (Value::Array(all), Value::Array(was)) => {
-            all.iter_mut().zip(was).for_each(|(v, was)| tie(v, was));
-            // (Which object, and which of its fields.)
-            let mut rows: IndexMap<(&str, &str), Vec<(usize, usize)>> = IndexMap::new();
-            for (i, x) in was.iter().enumerate() {
-                if x.is_string() {
-                    rows.entry(Default::default()).or_default().push((i, 0));
-                } else if let Value::Object(x) = x {
-                    let step = x.get("step").and_then(Value::as_str).unwrap_or_default();
-                    for (n, (k, _)) in x.iter().enumerate().filter(|(_, (_, v))| v.is_string()) {
-                        rows.entry((k, step)).or_default().push((i, n));
-                    }
-                }
+// Returns: Whether all of ``line``, what stands before it left out, is of a key's letters.
+fn is_alone(line: &[u8], prefix: &[u8]) -> bool {
+    let line = plain(line);
+    let own = without_prefix(&line, prefix).unwrap_or(&line).trim_ascii();
+    own.iter().all(|c| is_key(*c) || is_between(*c))
+}
+
+// A key that began in one text and has not ended: what it goes on with in the next ones from the same place.
+pub struct Open {
+    // What stands before each of its lines.
+    before: Vec<u8>,
+    // How many more characters are looked at.
+    left: usize,
+    // Whether the last line was one of its own.
+    went: bool,
+    // Whether its first line was seen; else one was taken out, and it may have been all there was.
+    sure: bool,
+}
+
+impl Open {
+    // Goes on over the part of ``text`` from ``at`` to ``to``, ``within``: which begins in the middle of a line, and adds to
+    //   ``hide`` where the key's lines are. Returns: Whether the key may still go on.
+    fn goes_on(
+        &mut self,
+        text: &[u8],
+        (mut at, to): (usize, usize),
+        within: bool,
+        hide: &mut Vec<Range<usize>>,
+    ) -> bool {
+        for (n, line) in text[at..to].split_inclusive(|c| *c == b'\n').enumerate() {
+            let from = at;
+            at += line.len();
+            let armour = [&b"-----BEGIN "[..], b"-----END "];
+            let is_other = armour
+                .iter()
+                .any(|a| memchr::memmem::find(line, a).is_some());
+            if is_other || self.left < line.len() {
+                return false;
             }
-            let text = |of: &Value, n: usize| match of {
-                Value::Object(x) => x.values().nth(n).and_then(Value::as_str).map(String::from),
-                x => x.as_str().map(String::from),
+            self.left -= line.len();
+            let is = judged(line, &self.before, self.went);
+            let is_its = match is {
+                Line::Empty => continue,
+                // (After a line that is not the key's, only one that holds nothing else.)
+                Line::Key => self.went || is_alone(line, &self.before),
+                Line::Last => true,
+                // (Its last one, or what it is checked by, where another came between.)
+                Line::Other => {
+                    let (line, mark) = (plain(line), b'=');
+                    let own = without_prefix(&line, &self.before).unwrap_or(&line);
+                    let own = own.trim_ascii();
+                    let is_marked = own.first() == Some(&mark) || own.last() == Some(&mark);
+                    is_marked && own.len() > 2 && own.iter().all(|c| is_key(*c))
+                }
             };
-            for at in rows.values() {
-                let texts = at
-                    .iter()
-                    .map(|(i, n)| (text(&all[*i], *n), text(&was[*i], *n)));
-                let texts: Vec<_> = texts
-                    .map(|(now, was)| (now.unwrap_or_default(), was.unwrap_or_default()))
-                    .collect();
-                let texts: Vec<_> = texts
-                    .iter()
-                    .map(|(now, was)| (now.as_bytes(), was.as_bytes()))
-                    .collect();
-                for (k, new) in over(&texts) {
-                    let new = Value::String(String::from_utf8_lossy(&new).into_owned());
-                    match &mut all[at[k].0] {
-                        Value::Object(x) => {
-                            if let Some(v) = x.values_mut().nth(at[k].1) {
-                                *v = new;
-                            }
-                        }
-                        x => *x = new,
-                    }
+            if is_its {
+                let end = at - usize::from(line.ends_with(b"\n"));
+                match hide.last_mut().filter(|last| last.end + 1 >= from) {
+                    Some(last) => last.end = end,
+                    None => hide.push(from..end),
                 }
+            } else if within && n == 0 {
+                continue;
+            } else if !self.sure {
+                return false;
             }
+            self.went = is == Line::Key;
         }
-        _ => {}
+        true
     }
+}
+
+// Returns: ``text`` with MARK in each of ``places``; None where there are none.
+fn marked(text: &[u8], places: &[Range<usize>]) -> Option<Vec<u8>> {
+    let (mut out, mut at) = (Vec::with_capacity(text.len()), 0);
+    for place in places {
+        out.extend_from_slice(&text[at..place.start]);
+        out.extend_from_slice(MARK.as_bytes());
+        at = place.end;
+    }
+    out.extend_from_slice(&text[at..]);
+    (!places.is_empty()).then_some(out)
+}
+
+// Takes ``text`` as the next one from a place where ``open`` is the key that has begun and not ended, and says there what is so
+//   after it. Returns: ``text`` with MARK in the place of that key's lines, None where it has none; and where the key ends in
+//   it, and all of it before that may be the key's, what stands before that last line: the texts before may hold more of it
+//   (led_up).
+pub fn next(open: &mut Option<Open>, text: &[u8]) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    if open.is_none() && !is_named(text) {
+        return (None, None);
+    }
+    let signs = signs(text);
+    let (mut hide, mut ends) = (Vec::new(), None);
+    let head = signs.first().map_or(text.len(), |s| s.at.start);
+    if let Some(key) = open
+        && !key.goes_on(text, (0, head), false, &mut hide)
+    {
+        *open = None;
+    }
+    if let Some(first) = signs.first().filter(|s| s.kind == Kind::Ends) {
+        let before = prefix(text, first.at.start);
+        let start = ended(text, 0, first.at.start, &before);
+        let rest = plain(&text[..start]);
+        let rest = rest.trim_ascii();
+        let is_all = rest.is_empty() || rest == before.trim_ascii();
+        ends = is_all.then(|| before.into_owned());
+    }
+    if let Some(last) = signs.last() {
+        *open = (last.kind != Kind::Ends).then(|| Open {
+            before: prefix(text, last.at.start).into_owned(),
+            left: MOST,
+            went: true,
+            sure: last.kind == Kind::Begins,
+        });
+        if let Some(key) = open
+            && !key.goes_on(text, (last.at.end, text.len()), true, &mut hide)
+        {
+            *open = None;
+        }
+    }
+    (marked(text, &hide), ends)
+}
+
+// Returns: How much of ``text``, which another from the same place follows, is of the key whose last line is in that one, with
+//   ``prefix`` before it: where it begins, and whether more than a short last line is; None where nothing is. ``last``:
+//   whether no other text came between.
+pub fn led_up(text: &[u8], prefix: &[u8], last: bool) -> Option<(usize, bool)> {
+    let (mut at, mut from) = (text.len(), None);
+    while at > 0 {
+        let line = memchr::memrchr(b'\n', &text[..at - 1]).map_or(0, |i| i + 1);
+        match judged(&text[line..at], prefix, last && from.is_none()) {
+            Line::Key => from = Some((line, true)),
+            Line::Last => from = Some((line, false)),
+            Line::Empty => {}
+            Line::Other => break,
+        }
+        at = line;
+    }
+    from
 }
