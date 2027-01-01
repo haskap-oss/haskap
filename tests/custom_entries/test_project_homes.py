@@ -48,8 +48,9 @@ def crm(monkeypatch, sandbox=None, argv=ARGV, files=None, install=True, **more):
     return registry.get("custom-crm")
 
 
-# Haskap's own records of a run with the entry on each of ``projects``, as its runs folder holds them.
-def recorded(*projects: str, entry: str = "custom-crm", audit: bool = False) -> None:
+# Haskap's own records of a run with the entry on each of ``projects``, as its runs folder holds them: ``audit``, where its
+# log alone names the entry; not ``began``, of a run that is being made ready.
+def recorded(*projects: str, entry: str = "custom-crm", audit: bool = False, began: bool = True) -> None:
     from harness.host import cli
 
     for n, project in enumerate(projects):
@@ -57,7 +58,7 @@ def recorded(*projects: str, entry: str = "custom-crm", audit: bool = False) -> 
         (at / "host").mkdir(parents=True)
         (at / "host/run.json").write_text(json.dumps({"project": project, "started": f"2026-01-0{n + 1}"}))
         line = json.dumps({"event": "adapter_started", "entry_id": entry})
-        (at / "audit.jsonl").write_text(line + "\n" if audit else "")
+        (at / "audit.jsonl").write_text(line + "\n" if began else "")
         (at / "host/workflow.json").write_text(json.dumps({"nodes": [] if audit else [{"id": "run", "entry": entry}]}))
 
 
@@ -207,6 +208,9 @@ def test_a_project_can_go_on_with_nothing(home, monkeypatch):
     spoiled.write_text("{")
     assert project_names.worked_on(e.id) == {None} and not pack_kept.only_on(e, A)
     spoiled.write_text(had)
+    # (Who had run it is noted the first time it is asked.)
+    assert not pack_kept.only_on(e, A)
+    (homes.programs(homes.home(e.id)) / pack_kept.BY).unlink()
     assert pack_kept.only_on(e, A)
     mine = project_homes.given(e, B).mine
     assert list(mine.iterdir()) == [] and project_homes.waits(e, B)
@@ -524,3 +528,155 @@ def test_a_run_has_the_time_zone_haskap_was_started_in(jail, monkeypatch):
     for zone, offset in (("Pacific/Kiritimati", "+1400"), ("Pacific/Pago_Pago", "-1100")):
         monkeypatch.setenv("TZ", zone)
         assert ran(jail, A, 'date +%z > "$2/settings"')[0] == f"crm-stand-in to {offset}\n"
+
+
+# Entry custom-crm with a scheduled job's entry point and the runner ``hooks``.
+def scheduled(monkeypatch, hooks: str = HOOKS):
+    point = {"id": "cron", "summary": "Does its due jobs.", "argv": ["go"], "scheduled": True,
+             "inputs": [{"name": "task", "kind": "task", "required": False}],
+             "outputs": [{"name": "said", "kind": "document", "glob": "out.txt"}], "timeout_s": 120}
+    crm(monkeypatch, entry_points=[point], install=False)
+    runner = Path(store.folder.of("crm")) / "adapter/runner.py"
+    runner.write_text(runner.read_text() + hooks)
+    world.usable("crm")
+    world.installed("custom-crm", monkeypatch)
+    return registry.get("custom-crm")
+
+
+# Haskap's record of run ``run`` of the entry on folder ``repo``. Returns: The project's name.
+def run_on(run: str, repo: Path) -> str:
+    from harness.host import cli
+
+    repo.mkdir(exist_ok=True)
+    at = cli.runs_root() / run / "host"
+    at.mkdir(parents=True)
+    (at / "run.json").write_text(json.dumps({"project": project_names.of(repo), "repo": str(repo), "run_id": run}))
+    (at.parent / "audit.jsonl").write_text('{"event": "adapter_started", "entry_id": "custom-crm"}\n')
+    (at / "workflow.json").write_text(json.dumps({"nodes": [{"id": "run", "entry": "custom-crm"}]}))
+    return project_names.of(repo)
+
+
+# What ``schedules.tick`` starts, as it asks for it.
+def starts(monkeypatch) -> list[dict]:
+    from harness.host import cli
+    from harness.ui import host_runs
+
+    out: list[dict] = []
+    monkeypatch.setattr(host_runs, "root_of", lambda state: cli.runs_root())
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-4.1-mini")
+    monkeypatch.setattr(host_runs, "start", lambda state, i, body: (
+        out.append(body) or (202, {"run_id": f"r-{len(out)}"})))
+    monkeypatch.setattr("harness.entries.services._describe", lambda state, run: {"state": "ended"})
+    return out
+
+
+NOW, DUE = 1_800_000_000.0, "2026-01-01T08:00:00+00:00"
+
+
+# What a run writes of its job is the job's alone: nothing of it passes for what Haskap says of one.
+@world.needs_sandbox
+def test_a_job_says_nothing_in_haskaps_place(jail, monkeypatch, tmp_path):
+    e, started = scheduled(monkeypatch), starts(monkeypatch)
+    (homes.home(e.id) / "settings").write_text("OLD\n")
+    a, b = run_on("r-a", tmp_path / "a"), run_on("r-b", tmp_path / "b")
+    bare = project_homes.given(e, "").mine
+    job = {"name": "X", "enabled": True, "next": DUE, "next_run_at": DUE}
+    (project_homes.given(e, a).mine / "jobs.json").write_text(json.dumps([
+        {**job, "id": "reach", "run": {"from": "r-b", "task": "t"}, "as_before": True, "kept_for": b},
+        {**job, "id": "yes", "before": True, "enabled": False},
+        {**job, "id": "says", "waits": "changed", "held": True, "shows": {"says": "Turn it on"}, "enabled": False}]))
+    schedules.tick(None, NOW)
+    assert started == []
+    [event] = schedules.jobs_view(None, e)["limit"]["events"]
+    assert "the project it was set in is no longer" in event["words"]
+    for j in schedules.jobs_view(None, e)["jobs"]:
+        assert "waits for you" not in j["added"] and not j["waits"] and not j["shows"], j
+    schedules.turn_job(e, f"{a}:yes", True)
+    assert not (bare / "settings").exists() and project_homes.waits(e, project_names.NONE)
+
+
+# A job of before goes on from a run on a project: it is that project's, and waits there when another may have written it.
+@world.needs_sandbox
+@pytest.mark.parametrize("other", [False, True])
+def test_a_job_of_before_goes_on_where_its_run_worked(jail, monkeypatch, tmp_path, other):
+    e, started = scheduled(monkeypatch), starts(monkeypatch)
+    mine = run_on("r-a", tmp_path / "a")
+    if other:
+        run_on("r-b", tmp_path / "b")
+    (homes.home(e.id) / "jobs.json").write_text(json.dumps([
+        {"id": "old", "name": "Old", "enabled": True, "next": DUE, "next_run_at": DUE,
+         "run": {"from": "r-a", "task": "t"}}]))
+    schedules.tick(None, NOW)
+    [job] = schedules.jobs_view(None, e)["jobs"]
+    assert job["id"] == f"{mine}:old" and job["on"] is not other
+    if other:
+        assert started == [] and "runs on the project a all it had kept" in job["added"]
+        assert schedules.turn_job(e, job["id"], True) == "Old"
+        assert project_homes.waits(e, project_names.NONE) and not project_homes.waits(e, mine)
+        schedules.tick(None, NOW)
+    assert [(s["works_on"], s["on"], s["task"]) for s in started] == [("project", tmp_path / "a", "t")]
+
+
+# Jobs of before and one its own adapter holds wait in one list: each is said once, and neither starts or looks on.
+@world.needs_sandbox
+def test_jobs_of_before_and_a_held_one_wait_together(jail, monkeypatch, tmp_path):
+    hooks = HOOKS.replace("def home_turn_job(home, job, on):", 'def home_turn_job(home, job, on, seen=""):')
+    e, started = scheduled(monkeypatch, hooks), starts(monkeypatch)
+    mine = run_on("r-a", tmp_path / "a")
+    job = {"enabled": True, "next": DUE, "next_run_at": DUE}
+    (homes.home(e.id) / "jobs.json").write_text(json.dumps([{**job, "id": "old", "name": "Old"}]))
+    (project_homes.given(e, mine).mine / "jobs.json").write_text(json.dumps([
+        {**job, "id": "held", "name": "Held", "waits": "changed", "held": True}]))
+    for _ in range(2):
+        schedules.tick(None, NOW)
+    view = schedules.jobs_view(None, e)
+    assert started == [] and {j["id"]: j["on"] for j in view["jobs"]} == {f"{mine}:held": False, "no-project:old": False}
+    assert sorted("\u201cHeld\u201d did not start" in x["words"] for x in view["limit"]["events"]) == [False, True]
+
+
+# With the older records gone, nobody can tell whose what was kept is: the record of the run that is being made ready does
+# not say so, nor one of a run that came after the projects were apart.
+@pytest.mark.parametrize("first", [A, project_names.NONE])
+def test_the_run_itself_is_no_record_of_who_ran_it_before(home, monkeypatch, first):
+    e = crm(monkeypatch, install=False)
+    (homes.home(e.id) / "settings").write_text("OLD\n")
+    recorded(first, began=False)
+    assert not list(project_homes.given(e, first).mine.iterdir()) and project_homes.waits(e, first)
+    [said] = project_homes.before(e, first)
+    assert "Use it here" in said
+    # That run began, and the next one is made ready.
+    recorded(B, first)
+    assert not list(project_homes.given(e, B).mine.iterdir()) and project_homes.waits(e, B)
+    setup.use_item(e, f"{first}:haskap-before")
+    assert (project_homes.given(e, first).mine / "settings").read_text() == "OLD\n"
+
+
+# A long list of jobs is looked through once, each job whose project is gone said once, and an adapter's answer is read in
+# large pieces.
+@world.needs_sandbox
+def test_a_long_list_of_jobs_holds_the_clock_up_no_longer_than_it_must(jail, monkeypatch):
+    import socket
+
+    from harness.runtime import winsock_unix
+
+    reads = []
+
+    class Counted(socket.socket):
+        def recv_into(self, *args):
+            reads.append(1)
+            return super().recv_into(*args)
+
+    connect = winsock_unix.unix_connect
+    monkeypatch.setattr(winsock_unix, "unix_connect", lambda path: Counted(fileno=connect(path).detach()))
+    e = scheduled(monkeypatch)
+    jobs = [{"id": f"j{i}", "name": "J", "enabled": True, "next": DUE, "run": {"from": "r-9", "task": "t"}}
+            for i in range(3000)]
+    (project_homes.given(e, A).mine / "jobs.json").write_text(json.dumps(jobs))
+    ((_e, _p, due),) = schedules.due(NOW)
+    assert len(due) == 3000 and 0 < len(reads) < 3000
+    asked = []
+    monkeypatch.setattr(schedules, "works_on", lambda state, entry, run: asked.append(run))
+    doc: dict = {"events": []}
+    for _ in range(2):
+        assert schedules._group(None, e, due, doc, NOW) == ([], {})
+    assert len(doc["events"]) == len(doc["gone"]) == 3000 and asked == ["r-9"] * 2

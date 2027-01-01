@@ -224,32 +224,52 @@ def listing(entry, home: Path | None) -> dict:
 
 
 # Returns: [(a view's name, its listing)] of entry ``entry``'s ``views`` with their ``listings``. A job that was there
-#   before the projects were apart was copied to each of them: it goes on once, where the runs on no project are, as it did
-#   then. While those wait for the person's yes to what was kept before, it is listed there, off ("before": whether it was
-#   on).
+#   before the projects were apart was copied to each of them: it goes on once, where the run it goes on from worked, and
+#   one that goes on from none where the runs on no project are, as it did then (project_names.of_run). While the runs
+#   there wait for the person's yes to what was kept before, it is listed there, off ("before": whether it was on).
 def _jobs_once(entry, views: list, listings: list) -> list[tuple[str, dict]]:
-    from harness.entries import project_homes, project_names
+    from harness.entries import project_homes
 
     rows = [(name, got) for (name, _at), got in zip(views, listings, strict=True)]
-    before = {str(j.get("id") or ""): j.get("run") for name, got in rows if name == project_homes.EARLIER
-              for j in got["schedules"] if isinstance(j, dict)}
-
-    def of(name: str, j) -> list[dict]:
-        if not isinstance(j, dict) or name == project_homes.EARLIER:
-            return []
-        if (jid := str(j.get("id") or "")) not in before:
-            return [j]
-        # ("as_before": what it goes on from is still what it was then, a run on whatever project.)
-        return [{**j, "as_before": j.get("run") == before[jid]}] if name == project_names.NONE else []
-
-    out = [(name, {**got, "schedules": [x for j in got["schedules"] for x in of(name, j)]}) for name, got in rows]
-    if before and project_homes.waits(entry, project_names.NONE):
-        there = {str(j.get("id") or "") for name, got in out if name == project_names.NONE for j in got["schedules"]}
+    old = next((got["schedules"] for name, got in rows if name == project_homes.EARLIER), [])
+    place = _set_on(entry, old)
+    out = [(name, {**got, "schedules": [j for j in got["schedules"] if name != project_homes.EARLIER
+                                        and place.get(str(j.get("id") or ""), name) == name]}) for name, got in rows]
+    for where in sorted(set(place.values())):
+        if not project_homes.waits(entry, where):
+            continue
+        there = {str(j.get("id") or "") for name, got in out if name == where for j in got["schedules"]}
         late = [{**j, "enabled": False, "before": j.get("enabled", True) is not False}
-                for name, got in rows if name == project_homes.EARLIER for j in got["schedules"]
-                if isinstance(j, dict) and str(j.get("id") or "") not in there]
-        out.append((project_names.NONE, {"memory": [], "skills": [], "packages": [], "extras": {}, "schedules": late}))
+                for j in old if place[jid := str(j.get("id") or "")] == where and jid not in there]
+        out.append((where, {"memory": [], "skills": [], "packages": [], "extras": {}, "schedules": late}))
     return out
+
+
+# Returns: {the id of each of ``jobs``, entry ``entry``'s: the name of the project that the run it goes on from worked on}.
+def _set_on(entry, jobs: list) -> dict[str, str]:
+    from harness.entries import project_names
+
+    runs = {str(j.get("id") or ""): str(j["run"].get("from") or "") if isinstance(j.get("run"), dict) else "" for j in jobs}
+    places = {run: project_names.of_run(run, entry.id) for run in set(runs.values())}
+    return {i: places[run] for i, run in runs.items()}
+
+
+# What Haskap itself says of a job, and what is said of one that waits for the person: by an adapter that is told what they
+#   saw of it as they turned it on (its home_turn_job takes "seen"), and by no other.
+_OURS, _WAITING = ("before", "kept_for"), ("waits", "held", "why", "shows", "does", "unknown")
+
+
+# Returns: ``jobs`` as entry ``entry``'s adapter, or the file its runs write, lists them, without what neither may say.
+def plain_jobs(entry, jobs) -> list[dict]:
+    import inspect
+
+    found = [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
+    if not any(k in j for j in found for k in (*_OURS, *_WAITING)):
+        return found
+    fn = getattr(_adapter_module(entry), "home_turn_job", None)
+    told = fn is not None and "seen" in inspect.signature(fn).parameters
+    no = _OURS if told else (*_OURS, *_WAITING)
+    return [{k: v for k, v in j.items() if k not in no} for j in found]
 
 
 # Returns: The listing (as above) of one folder, ``home``.
@@ -269,6 +289,7 @@ def _listing_of(entry, home: Path | None) -> dict:
     for k, default in out.items():
         if isinstance(got.get(k), type(default)):
             out[k] = got[k]
+    out["schedules"] = plain_jobs(entry, out["schedules"])
     return out
 
 

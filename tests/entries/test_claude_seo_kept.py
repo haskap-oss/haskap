@@ -591,6 +591,7 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
     (run / "host").mkdir(parents=True)
     (run / "host/run.json").write_text(json.dumps({"project": "p-1"}))
     (run / "host/workflow.json").write_text(json.dumps({"nodes": [{"entry": entry.id}]}))
+    (run / "audit.jsonl").write_text(json.dumps({"event": "adapter_started", "entry_id": entry.id}) + "\n")
     # (Not to another project: a run on p-1 may have written it.)
     other, said = _before("p-2", entry=entry)
     assert not (other / "notes").exists() and "begins with nothing" in said and str(h.home(entry.id)) in said

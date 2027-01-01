@@ -37,6 +37,8 @@ FOLDER, MAKING, LOCK = "by-project", "-making-", "projects.lock"
 # Haskap's own note in a project's folder, beside what its runs are given: what was copied to it of the folders no
 # adapter has rules for, or that it waits for the person's yes ("waits").
 NOTE = "haskap-kept.json"
+# Haskap's note beside an entry's home of the projects it had run on before they were apart (only_on).
+BY = "haskap-before.json"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
@@ -115,11 +117,19 @@ def _holds(home: Path, rel: str) -> bool:
 
 
 # Returns: Whether what ``entry`` kept for every project can be of project ``name``'s runs alone, and of those on no
-#   project: Haskap's records name its runs, and none on another project; for the runs on no project, none on any. An
-#   entry they do not name cannot be told of.
+#   project: Haskap's records name runs of the entry from before its projects were apart, and none on another project;
+#   for the runs on no project, none on any. Without such a record nobody can tell whose it is. (Who had run it by then is
+#   noted as the first of its projects is made: the run that is being made ready then, and each later one, was given none
+#   of what was kept for every project, so its own record says nothing of that.)
 def only_on(entry, name: str) -> bool:
-    found = project_names.worked_on(entry.id)
-    return bool(found) and found <= {name, project_names.NONE}
+    beside = homes.closed(homes.home(entry.id))
+    try:
+        note = json.loads(anchored.read_bytes(beside, BY) or b"{}")
+        had, began = set(note["had"]), note["began"]
+    except (OSError, ValueError, KeyError, TypeError):
+        had, began = project_names.worked_on(entry.id), bool(project_names.worked_on(entry.id, began=True) - {None})
+        anchored.put_bytes(beside, BY, json.dumps({"had": list(had), "began": began}).encode(), mode=0o600)
+    return bool(began) and had | project_names.worked_on(entry.id) <= {name, project_names.NONE}
 
 
 # Copies what ``entry`` kept for every project in those folders to project ``name`` after all, which began with nothing:

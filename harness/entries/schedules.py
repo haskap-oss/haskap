@@ -103,7 +103,7 @@ def due(now: float | None = None) -> list[tuple]:
         jobs = []
         for j in s["schedules"]:
             next_at = _when(j.get("next"))
-            if j.get("enabled") and next_at is not None and next_at <= now:
+            if j.get("enabled") and not j.get("waits") and next_at is not None and next_at <= now:
                 jobs.append(j)
         if jobs:
             out.append((e, point, jobs))
@@ -111,14 +111,17 @@ def due(now: float | None = None) -> list[tuple]:
 
 
 # Makes what the runs on no project see of a home whose projects are apart now (harness.entries.project_homes), while
-#   there is something from before: the jobs that were set then go on there.
+#   there is something from before, and those on each project a job was set on then: the jobs go on there.
 def _ready(entry) -> None:
-    from harness.entries import project_homes, project_names, setup
+    from harness.entries import project_homes, setup
 
     home = setup.home_path(entry)
     names = [n for n, _at in project_homes.views(entry, home)] if home is not None else []
-    if project_homes.EARLIER in names and project_names.NONE not in names and setup._installed(entry):
-        project_homes.given(entry, "")
+    if project_homes.EARLIER not in names or not setup._installed(entry):
+        return
+    [old] = setup._for_each(entry, [(project_homes.EARLIER, home)], "listing", lambda at: setup._listing_of(entry, at))
+    for name in {project_names.NONE, *setup._set_on(entry, old["schedules"]).values()}.difference(names):
+        project_homes.given(entry, name)
 
 
 # Says once that jobs of ``entry``'s, started by its entry point ``point``, wait with what it kept before each project had its
@@ -145,7 +148,7 @@ def _say_held(entry, point: str, jobs: list, now: float) -> None:
     held = {str(j.get("id") or ""): j for j in jobs if j.get("waits") and j.get("held")}
     with services._LOCK:
         doc = services._load(entry.id, point)
-        had = [i for i in doc.get("held") or () if i in held]
+        had = dict.fromkeys(i for i in doc.get("held") or () if i in held)
         new = [i for i, j in held.items() if i not in had and (at := _when(j.get("next"))) is not None and at <= now]
         for i in new:
             services._event(doc, "skipped", saying(
@@ -269,28 +272,37 @@ def works_on(state, entry_id: str, run_id: str) -> Path | str | None:
 def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     from harness.entries import services
 
-    alone = [j for j in jobs if isinstance(j.get("run"), dict)]
-    rest = [j for j in jobs if j not in alone]
-    first = min(alone, key=_soonest) if alone else None
-    if first is None or (rest and _soonest(min(rest, key=_soonest)) <= _soonest(first)):
-        whose = min(rest, key=_soonest).get("kept_for") if rest else None
-        return [j for j in rest if j.get("kept_for") == whose], _kept_for(whose)
-    whose = first.get("kept_for")
-    where = works_on(state, e.id, str(first["run"].get("from") or ""))
-    if where and whose and project_names.of(where) != whose and not first.get("as_before"):
-        # (It says it goes on from a run on another project than the one it was set in.)
-        where = None
-    if where is not None:
-        return [first], {"task": str(first["run"].get("task") or ""),
-                         **({"works_on": "project", "on": where} if where else _kept_for(whose))}
-    said = doc.setdefault("gone", [])
-    if first.get("id") not in said:
-        doc["gone"] = [*said[-50:], first.get("id")]
-        services._event(doc, "skipped", saying(
-            "{name}'s scheduled job \u201c{job}\u201d did not start: the project it was set in is no "
-            "longer where it was.", name=services.short_name(e),
-            job=str(first.get("name") or first.get("id"))[:120]), "", now)
-    return _group(state, e, [j for j in jobs if j is not first], doc, now)
+    alone = sorted((j for j in jobs if isinstance(j.get("run"), dict)), key=_soonest)
+    rest = [j for j in jobs if not isinstance(j.get("run"), dict)]
+    then = min(rest, key=_soonest) if rest else None
+    due = {j.get("id") for j in alone}
+    said, places = dict.fromkeys(i for i in doc.get("gone") or () if i in due), {}
+    try:
+        for first in alone:
+            if then is not None and _soonest(then) <= _soonest(first):
+                break
+            whose, run = first.get("kept_for"), str(first["run"].get("from") or "")
+            if run not in places:
+                places[run] = works_on(state, e.id, run)
+            where = places[run]
+            if where and whose and project_names.of(where) != whose:
+                # (It says it goes on from a run on another project than the one it was set in.)
+                where = None
+            if where is not None:
+                return [first], {"task": str(first["run"].get("task") or ""),
+                                 **({"works_on": "project", "on": where} if where else _kept_for(whose))}
+            if first.get("id") not in said:
+                said[first.get("id")] = None
+                services._event(doc, "skipped", saying(
+                    "{name}'s scheduled job \u201c{job}\u201d did not start: the project it was set in is no "
+                    "longer where it was.", name=services.short_name(e),
+                    job=str(first.get("name") or first.get("id"))[:120]), "", now)
+    finally:
+        doc["gone"] = list(said)
+    if then is None:
+        return [], {}
+    whose = then.get("kept_for")
+    return [j for j in rest if j.get("kept_for") == whose], _kept_for(whose)
 
 
 # Returns: What a run's start is given to do the jobs kept for project ``whose`` (None or "": nothing).
@@ -391,7 +403,7 @@ def jobs_view(state, entry) -> dict:
     out = []
     for j in rows:
         jid = str(j.get("id") or "")
-        on = j.get("enabled", True) is not False
+        on = j.get("enabled", True) is not False and not j.get("waits")
         made = _when(j.get("created_at"))
         origin = j.get("origin") if isinstance(j.get("origin"), dict) else {}
         where = str(origin.get("platform") or origin.get("source") or "").strip()
@@ -471,9 +483,17 @@ def _shows(j: dict, name: str) -> dict:
 def _with_before(j: dict, name: str) -> str:
     from harness.ui.words import tr
 
+    if "before" not in j:
+        return ""
+    project = str(j["id"]).partition(":")[0]
+    if project == project_names.NONE:
+        return " " + tr("It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on "
+                        "gives {name}\u2019s runs on no project all it had kept until then, its other jobs from then too. A "
+                        "run on any of your projects may have written that.", name=name)
     return " " + tr("It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on "
-                    "gives {name}\u2019s runs on no project all it had kept until then, its other jobs from then too. A run "
-                    "on any of your projects may have written that.", name=name) if "before" in j else ""
+                    "gives {name}\u2019s runs on the project {project} all it had kept until then, its other jobs from then "
+                    "too. A run on any of your projects may have written that.", name=name,
+                    project=project.rpartition("-")[0])
 
 
 # Returns: Entry ``entry``'s jobs in its home ``home``, those of each project it keeps apart together, by the ids
@@ -499,13 +519,13 @@ def _jobs(entry, home) -> list[dict]:
 
     fn = getattr(setup._adapter_module(entry), "home_jobs", None)
     if fn is not None:
-        return [j for j in fn(home) if isinstance(j, dict)]
+        return setup.plain_jobs(entry, fn(home))
     try:
         data = json.loads(plain_file.read_text(home / "cron" / "jobs.json", within=home))
     except (OSError, ValueError):
         return []
     jobs = data.get("jobs") if isinstance(data, dict) else data
-    return [j for j in (jobs if isinstance(jobs, list) else []) if isinstance(j, dict)]
+    return setup.plain_jobs(entry, jobs)
 
 
 def _schedule_words(j: dict) -> str:
@@ -551,6 +571,6 @@ def turn_job(entry, job_id: str, on: bool, seen: str = "") -> str:
     if fn is None:
         raise EntryRefused("it keeps no scheduled jobs here")
     if on and any(j["id"] == job_id and "before" in j for j in _every_job(entry, home)):
-        project_homes.use(entry, project_names.NONE)
+        project_homes.use(entry, job_id.partition(":")[0])
     said = [str(seen or "")] if "seen" in inspect.signature(fn).parameters else []
     return str(fn(*setup._place_of(entry, str(job_id or "")), bool(on), *said))
