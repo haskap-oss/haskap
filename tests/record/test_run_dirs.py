@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
+import threading
 
 from harness.record import library, run_dirs
 
@@ -40,21 +40,26 @@ def test_only_folders_with_an_audit_log_are_runs_and_a_symlink_is_never_followed
     assert run_dirs.find_run([("live", live)], "run-zzz") is None
 
 
-def test_a_log_that_vanishes_while_listing_is_left_out(tmp_path, monkeypatch):
+def test_a_log_that_vanishes_while_listing_is_left_out(tmp_path):
     live = tmp_path / "runs"
     _run(live / "run-a", "run_start")
     _run(live / "run-b", "run_start")
-    real = Path.stat
-    seen = {"n": 0}
+    log, done = live / "run-b" / "audit.jsonl", threading.Event()
 
-    def flaky(self, *args, **kwargs):
-        if self.name == "audit.jsonl" and self.parent.name == "run-b":
-            seen["n"] += 1
-            if seen["n"] > 1:
-                raise OSError("gone")
-        return real(self, *args, **kwargs)
+    def come_and_go():
+        while not done.is_set():
+            log.unlink(missing_ok=True)
+            log.write_text("{}\n", encoding="utf-8")
 
-    monkeypatch.setattr(Path, "stat", flaky)
+    other = threading.Thread(target=come_and_go)
+    other.start()
+    try:
+        found = [{d.name for _, d in run_dirs.run_dirs([("live", live)])} for _ in range(300)]
+    finally:
+        done.set()
+        other.join()
+    assert all(names in ({"run-a"}, {"run-a", "run-b"}) for names in found)
+    log.unlink()
     assert [d.name for _, d in run_dirs.run_dirs([("live", live)])] == ["run-a"]
 
 

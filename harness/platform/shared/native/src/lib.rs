@@ -267,6 +267,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::pyre::part as pyre;
     #[pymodule_export]
+    use crate::record::before_merge::part as before_merge;
+    #[pymodule_export]
     use crate::record::conversations::part as conversations;
     #[pymodule_export]
     use crate::record::disk_line::part as disk_line;
@@ -283,9 +285,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
+    use crate::record::run_dirs::part as run_dirs;
+    #[pymodule_export]
+    use crate::record::same_name::part as same_name;
+    #[pymodule_export]
     use crate::record::saved_workflows::part as saved_workflows;
     #[pymodule_export]
     use crate::record::schedule_times::part as schedule_times;
+    #[pymodule_export]
+    use crate::record::schedules::part as workflow_schedules;
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]

@@ -13,6 +13,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from harness.platform import native
+
+# The folders as they are listed (harness/platform/shared/native/src/record/run_dirs.rs).
+_native = native.part("run_dirs")
+
 
 # Lists (source, path) for every directory under roots that holds an audit.jsonl, newest
 # audit log first. A root that cannot be listed is skipped, symlinked directories are
@@ -20,37 +25,12 @@ from pathlib import Path
 # archived is returned once, as live. A log that disappears while the list is
 # sorted is left out, so one folder removed mid-read does not fail the page.
 def run_dirs(roots: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
-    seen: dict[str, tuple[str, Path]] = {}
-    for source, root in roots:
-        try:
-            entries = sorted(Path(root).iterdir())
-        except OSError:
-            continue
-        for d in entries:
-            # A symlinked run directory is not one the harness made: it could
-            # lead anywhere the user can read.
-            if d.is_symlink() or not d.is_dir() or not (d / "audit.jsonl").is_file():
-                continue
-            # A live directory wins over its archived copy: it is the one still
-            # being appended to.
-            if d.name not in seen or source == "live":
-                seen[d.name] = (source, d)
-    dated: list[tuple[float, tuple[str, Path]]] = []
-    for sp in seen.values():
-        try:
-            dated.append(((sp[1] / "audit.jsonl").stat().st_mtime, sp))
-        except OSError:
-            continue
-    dated.sort(key=lambda item: item[0], reverse=True)
-    return [sp for _, sp in dated]
+    return _native.run_dirs(roots)
 
 
 # Returns run_dirs' entry for run_id, or None.
 def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path] | None:
-    for source, d in run_dirs(roots):
-        if d.name == run_id:
-            return source, d
-    return None
+    return _native.find_run(roots, run_id)
 
 
 # The states of a host run (harness.host.runs.describe) in which it is still going: a process
