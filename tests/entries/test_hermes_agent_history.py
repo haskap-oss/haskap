@@ -679,12 +679,12 @@ def of_rows(db: Path, sessions_: dict, messages: list = ()) -> None:
 
 
 # However a run's rows are made, what Haskap does with each takes no longer because there are many: titles within titles,
-# things asked for, messages shown as one, a session with a long row.
-@pytest.mark.parametrize("what", ["titles", "goal", "shown as one", "long row", "forgotten"])
+# things asked for, messages shown as one, a session with a long row, or with long settings, which are kept whole.
+@pytest.mark.parametrize("what", ["titles", "goal", "shown as one", "long row", "long settings", "forgotten"])
 def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
 
     kept, run, _mine = three
-    base = tmp_path / "base.db"
+    base, settings = tmp_path / "base.db", json.dumps({"x": "y" * 3_000_000})
     one = [{"session_id": "new", "content": "a", "display_identity": b"x", "message_uid": f"u{i}"} for i in range(12_000)]
     if what == "titles":
         of_rows(run, {f"{n}.{i}": {"title": "A" + " #x" * i} for i in range(1600) for n in "ab"})
@@ -695,16 +695,17 @@ def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
                 {"goal": "g", "gates": [{"command": str(i)} for i in range(100_000)]}),))
             con.commit()
     else:
-        of_rows(run, {"new": {"system_prompt": "x" * 5_000_000 if what == "long row" else ""}}, one)
-    if what in ("shown as one", "long row"):
+        of_rows(run, {"new": {"system_prompt": "x" * 5_000_000 if what == "long row" else "",
+                              **({"model_config": settings} if what in ("long settings", "forgotten") else {})}}, one)
+    if what in ("shown as one", "long row", "long settings"):
         sessions.merge_back(run, None, kept)
         run.unlink()
         sessions.start_copy(kept, run, base)
         with contextlib.closing(sqlite3.connect(run)) as con:
             for name, in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall():
                 con.execute(f"DROP TRIGGER {name}")
-            con.execute("UPDATE messages SET active = id % 2, content = 'b' || content WHERE session_id = 'new'" if what ==
-                        "long row" else "UPDATE messages SET active = id % 2 WHERE session_id = 'new'")
+            con.execute("UPDATE messages SET active = id % 2, content = 'b' || content WHERE session_id = 'new'" if what !=
+                        "shown as one" else "UPDATE messages SET active = id % 2 WHERE session_id = 'new'")
             con.commit()
     assert ends(lambda: sessions.merge_back(run, base if base.exists() else None, kept)) == (True, [])
     with contextlib.closing(sqlite3.connect(kept)) as con:
@@ -714,6 +715,9 @@ def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
             # (Each that is seen is in the place of the first that is.)
             assert con.execute("SELECT count(*), count(DISTINCT display_order), min(display_order) - min(id) FROM messages "
                                "WHERE session_id = 'new' AND active = 1").fetchone() == (6000, 1, 0)
+        elif what == "long settings":
+            assert con.execute("SELECT model_config FROM sessions WHERE id = 'new'").fetchone() == (settings,)
+            assert con.execute("SELECT count(*) FROM messages_fts_trigram WHERE messages_fts_trigram MATCH 'quest'").fetchone() == (1,)
     if what == "forgotten":
         assert ends(lambda: sessions.forget(kept, "new")) == (True, [])
         assert hermes._sessions_in(kept) == {"old": "a question"}
@@ -764,10 +768,6 @@ def test_what_is_cut_off_once_is_added_by_the_next_run(three, tmp_path, monkeypa
     assert not list((homes.programs(kept.parent) / homes.WAITING).iterdir())
 
 
-# A home that an earlier version let a run write in can say anything in Haskap's own notes there, and have a session whose
-# id is none: runs start as ever, and get what waits.
-def test_notes_and_ids_of_a_home_that_are_none(three, tmp_path, monkeypatch):
-    kept, run, _mine = three
 # What is a helper's by its long settings stays one: its messages are not among the words that are searched.
 def test_long_settings_still_say_what_is_searched(three, tmp_path):
     kept, run, _mine = three
@@ -817,6 +817,10 @@ def test_what_haskap_is_ended_over_is_put_aside(three, tmp_path, monkeypatch):
     assert sessions.start_copy(kept, copy, base) == "" and hermes._sessions_in(copy) == {"old": "a question"}
 
 
+# A home that an earlier version let a run write in can say anything in Haskap's own notes there, and have a session whose
+# id is none: runs start as ever, and get what waits.
+def test_notes_and_ids_of_a_home_that_are_none(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
     with monkeypatch.context() as m:
         m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
         with pytest.raises(OSError, match="full"):
