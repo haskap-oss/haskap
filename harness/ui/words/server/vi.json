@@ -3229,5 +3229,11 @@
  "Install {name} first: {agent} in your project works with it.": "Hãy cài {name} trước: {agent} trong dự án của bạn làm việc với nó.",
  "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Những gì {name} lưu giữ nằm ở {folder}, hiện không có ở đó: hãy kết nối ổ đĩa của nó trước.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: nhập một số, như 10 hoặc 2.50, hoặc để trống."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: nhập một số, như 10 hoặc 2.50, hoặc để trống.",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "Những gì nó giữ là một thư mục chung cho tất cả dự án của bạn: một lần chạy trên dự án này có thể thay đổi những gì một lần chạy trên dự án khác tìm thấy ở đó",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "Các thư mục sau trong những gì nó giữ được dùng chung cho tất cả dự án của bạn: {folders}. Một lần chạy trên dự án này có thể thay đổi những gì một lần chạy trên dự án khác tìm thấy ở đó",
+ "Each project has its own of what it keeps": "Mỗi dự án có phần riêng trong những gì nó giữ",
+ "Kept before each project had its own": "Được giữ từ trước khi mỗi dự án có phần riêng",
+ "Runs on no project": "Các lần chạy không có dự án",
+ "Project {name}": "Dự án {name}"
 }

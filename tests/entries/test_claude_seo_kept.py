@@ -293,6 +293,25 @@ def test_what_was_taken_out_has_a_bound(home, tmp_path, monkeypatch):
     assert "is gone" in said and "is kept" not in said
 
 
+# What a run makes unreadable, however large, takes the place of no key that was taken out and can be read.
+def test_what_could_not_be_read_goes_first(home):
+    mine, _ = _before("p-1")
+    accounts.save("moz", {"MOZ_API_KEY": "GIVEN"})
+    _settings(mine, {"backlinks-api.json": {"moz_api_key": "THE-PERSONS"}})
+    assert "is kept" in _before("p-1")[1]
+    for n in range(4):
+        (mine / kept.LEDGER).write_text(f"{{{n}" + "x" * ((16 << 20) - 9))
+        said = _before("p-1")[1]
+        assert "too large, is gone" in said and "older ones" not in said, n
+    for n in range(40):
+        (mine / kept.LEDGER).write_text(f"{{{n}" + "x" * 900_000)
+        (mine / kept.CONFIG / "matomo.json").write_text(f"[{n}" + "x" * 900_000)
+        _before("p-1")
+    there = list((mine / kept.ASIDE).iterdir())
+    assert "THE-PERSONS" in "".join(p.read_text() for p in there if kept.UNREAD not in p.name)
+    assert len(there) <= kept.ASIDE_FILES and sum(p.stat().st_size for p in there) <= kept.ASIDE_ALL
+
+
 # What its own script says of project ``project``'s spending, asked as in a run. ``args``: its command.
 def _costs(project: str, *args: str) -> dict:
     env = {**os.environ, "CLAUDE_SEO_CONFIG_DIR": str(pack_kept.folder(pack._entry(), project) / kept.CONFIG)}
@@ -316,7 +335,7 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     _costs("p-2", "log", call, "1")
     _costs("p-1", "log", call, "8.4995")
     assert _costs("p-1", "check", call)["status"] == "blocked" and _costs("p-2", "check", call)["status"] != "blocked"
-    assert _before("p-2")[1] == ""
+    assert "until midnight" in _before("p-2")[1]
     assert _costs("p-2", "check", call)["status"] == "blocked" and _costs("p-2", "today")["total_usd"] == 10.9995
     # Counted anew each time, never what one project was told of the others.
     for p in ("p-1", "p-2", "p-1", "p-2"):
@@ -326,7 +345,7 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     theirs = pack_kept.folder(pack._entry(), "p-1") / kept.LEDGER
     for cost in (0, -5, "-5", None, True, float("nan"), float("-inf"), float("inf")):
         theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": cost}]}))
-        assert _before("p-2")[1] == "" and _costs("p-2", "today")["total_usd"] == 10.9995, cost
+        assert "could not be read" not in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 10.9995, cost
     for make in (lambda: os.mkfifo(theirs), theirs.mkdir, lambda: theirs.symlink_to(tmp_path / "none"),
                  lambda: theirs.write_text("{"), lambda: theirs.write_text('{"entries": 0}'), lambda: None):
         if os.name == "nt" and make != theirs.mkdir:
@@ -351,6 +370,46 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     kept._note(theirs.parents[2], {**note, "spent": {**note["spent"], "day": old[:10]}})
     _before("p-2")
     assert _costs("p-2", "today")["total_usd"] == 2.5
+
+
+# A run that notes too much stops all projects until midnight: its end says so, until when, and that a higher limit in
+# Setup lets work go on; an amount no limit can be set above counts for none.
+def test_a_count_too_high_says_until_when_and_what_helps(home):
+    call = "serp_organic_live_advanced"
+    mine, _ = _before("p-1")
+    after = lambda p: " ".join(pack_kept.after(pack._entry(), p, None))
+    (mine / kept.LEDGER).write_text(json.dumps({"entries": [
+        {"timestamp": datetime.now().isoformat(), "endpoint": call, "cost": cost} for cost in (1e308, 1e9)]}))
+    assert after("p-1") == "" and "2 of the lines" in _before("p-1")[1]
+    assert _costs("p-1", "check", call)["status"] != "blocked"
+    _costs("p-1", "log", call, "500")
+    said = after("p-1")
+    assert "500.00 dollars are counted" in said and "limit is 10," in said and "until midnight" in said
+    assert "raise the limit in Setup" in said and "empty it" not in said
+    _before("p-2")
+    assert _costs("p-2", "check", call)["status"] == "blocked" and "until midnight" in after("p-2")
+    # What it advises helps.
+    accounts.save("dataforseo", {"DATAFORSEO_PASSWORD": "K", "DATAFORSEO_DAILY_LIMIT": "600"})
+    _before("p-2")
+    assert _costs("p-2", "check", call)["status"] != "blocked" and after("p-2") == ""
+    accounts.save("dataforseo", {"DATAFORSEO_DAILY_LIMIT": "400"})
+    _before("p-2")
+    assert "or empty it" in after("p-2")
+
+
+# The day is the one of the time zone Haskap was started in, in a run too.
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no time zone of a process's own")
+def test_a_run_counts_by_haskaps_day(monkeypatch):
+    from harness.entries import broker
+
+    for name in ("Pacific/Kiritimati", ":Europe/Berlin", "<+14>-14"):
+        monkeypatch.setenv("TZ", name)
+        assert broker._time_zone(False) == broker._time_zone(True) == {"TZ": name}
+    for name in ("/home/someone/zone", "a\nb", "x" * 200):
+        monkeypatch.setenv("TZ", name)
+        assert broker._time_zone(False) == {}
+    monkeypatch.delenv("TZ")
+    assert broker._time_zone(False) == {} and "/etc" not in str(broker._time_zone(True))
 
 
 # The daily limit the person set in Setup holds on every project, over what a run wrote; without one, what the project's
@@ -526,8 +585,10 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
 
     (h.home(entry.id) / "notes").mkdir()
     (h.home(entry.id) / "notes" / "a").write_text("A")
-    mine, _said = _before("p-1", entry=entry)
+    mine, said = _before("p-1", entry=entry)
     assert (mine / "notes" / "a").read_text() == "A"
+    # (Said once: runs on any project may have written what was copied, and where it was.)
+    assert "may have written it" in said and str(h.home(entry.id)) in said
     _settings(mine, {"matomo.json": {"matomo_url": THEIR_ADDRESS}})
     assert _before("p-1", entry=entry)[1] == "" and _doc(mine, "matomo.json")
     accounts.save(entry.manifest.accounts[0], {"MATOMO_URL": "https://mine.example.org", "MATOMO_TOKEN": "K"})

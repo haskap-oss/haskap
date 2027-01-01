@@ -5363,5 +5363,5 @@
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap はすべてのコミットでパスワードとキーを探し、リポジトリ、ブランチ、タイトル、本文、変更全体をあなたに示します。「はい」ならブランチを作り、Haskap に接続した GitHub アカウントでプルリクエストを開きます。「いいえ」なら何も送信されず、作業は作業コピーに残ります。",
  "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\" で依頼したとき。",
  "If you asked for a pull request": "プルリクエストを依頼した場合",
- "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself)": "すべてのプロジェクトを合わせた claude-seo の 1 日の上限（米ドル。空の場合は claude-seo 自身の設定）"
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "すべてのプロジェクトを合わせた claude-seo の 1 日の上限（米ドル。空の場合は claude-seo 自身の設定。達すると、上げるか空にしない限り午前 0 時まで有効）"
 }

@@ -3229,5 +3229,11 @@
  "Install {name} first: {agent} in your project works with it.": "请先安装 {name}：你项目中的 {agent} 使用它工作。",
  "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} 保存的内容位于 {folder}，但它现在不存在：请先连接它所在的磁盘。",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}：请输入一个数字，如 10 或 2.50，或者留空。"
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}：请输入一个数字，如 10 或 2.50，或者留空。",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "它保留的内容是你所有项目共用的一个文件夹：在一个项目上的运行可以改动另一个项目的运行在那里看到的内容",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "它保留的内容中，这些文件夹由你的所有项目共用：{folders}。在一个项目上的运行可以改动另一个项目的运行在那里看到的内容",
+ "Each project has its own of what it keeps": "它保留的内容每个项目各有一份",
+ "Kept before each project had its own": "在每个项目各有一份之前保留的",
+ "Runs on no project": "不涉及项目的运行",
+ "Project {name}": "项目 {name}"
 }

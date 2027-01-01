@@ -49,6 +49,7 @@ from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
     pack_kept,
+    project_homes,
     project_names,
     proxy_grant_ttl,
     registry,
@@ -553,6 +554,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from harness.custom_entries import confined
 
         runner = confined.ConfinedRunner(entry, broker_path)
+        # What it sees as the home it keeps, made for this project.
+        if _vm is None:
+            try:
+                kept_said = project_homes.before(entry, project)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -1123,7 +1130,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (And the folders it was given to read, its documents or Library files.)
                 places=tuple(p for p in (
                     workspace, workdir if pack else None, outputs_dir,
-                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p), project=project)
             # What they write there is written on this computer, outside its jail: its jail may
             # read that folder and not change it, so no link of its own leads them elsewhere.
             kept = senders.sealed(scratch / "senders", plan.rw) \

@@ -2605,7 +2605,8 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   each project once; for addresses and keys, each project's first run asks you, and shows you which
   address goes with which service. An account you connected in its Setup is always used before what
   these files say. DataForSEO's daily limit counts what all your projects
-  spent that day; you can set one for all of them in its Setup, with DataForSEO's account.
+  spent that day; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
+  reached it holds until midnight, and raising it there lets work go on the same day.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
 * **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to

@@ -548,6 +548,8 @@ def name_refusal(name: str, others: dict[str, str]) -> str:
 #   model, requests, risk, reasons, confirm, memory_mb, minutes, packages, points
 #   accounts     [{"id", "name", "what", "own", "required", "fields", "hosts"}] it can use
 #   needs        its sandbox's parts (needs, optional_needs), home, preview, gpu,
+#   shared_home  of the home it keeps, the folders every project's runs share, "." for all of it (one
+#                with no account of the person's, or that says so: harness.entries.project_homes)
 #   agents, hosts_of_pack, skills, programs   the coding agents it starts, those that use it, its
 #                skills, and the tools and MCP servers it gives them
 def access(a: Authored, packages: list[tuple[str, str]]) -> dict:
@@ -601,6 +603,7 @@ def access(a: Authored, packages: list[tuple[str, str]]) -> dict:
         "requests": m.limits.requests if m.limits else 0,
         "packages": [f"{n} {v}" for n, v in packages],
         "accounts": accounts, "needs": needs, "agents": list(m.agents),
+        "shared_home": [] if not box.home else list(box.shared_home) if m.accounts else ["."],
         "hosts_of_pack": list(pack.hosts) if pack else [],
         "skills": [s.name for s in pack.skills] if pack else [],
         "programs": sorted({*pack.tools, *pack.mcp, *pack.remote_mcp, *pack.adapter_tools,
@@ -622,7 +625,8 @@ _FILES = ("none", "ro", "rw")
 
 
 # Returns: What of ``now`` (access) goes beyond ``was``, as the names of its fields: more files,
-#   another host, account, way out, part of the sandbox, agent or skill, or a higher risk.
+#   another host, account, way out, part of the sandbox, agent or skill, more of its home shared
+#   by every project, or a higher risk.
 #   A change that only takes something away, or changes only its code, packages or memory, is
 #   not one.
 def grew(was: dict, now: dict) -> list[str]:
@@ -640,6 +644,9 @@ def grew(was: dict, now: dict) -> list[str]:
         return {(r["id"], r["own"], *(("f", f) for f in r["fields"]),
                  *(("h", h) for h in r["hosts"])) for r in rows}
 
+    if "." not in was["shared_home"] and "home" in was["needs"] and \
+            set(now["shared_home"]) - set(was["shared_home"]):
+        out.append("shared_home")
     if uses(now["accounts"]) - uses(was["accounts"]):
         out.append("accounts")
     if now["risk"] > was["risk"]:

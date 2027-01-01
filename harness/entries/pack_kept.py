@@ -6,9 +6,11 @@
 #   kept while every project's was together (``first``), which stays where it is, given to no run any more. Before each
 #   run the adapter looks at it (``before``), with nothing of the run started yet, and once it ended (``after``).
 #   A custom entry goes by the same rules for the same folders, as it may be made of that pack's scripts; with an
-#   account of the person's among its own, every other folder it keeps is apart for each project too.
+#   account of the person's among its own, every other folder it keeps is apart for each project too, but for those its
+#   manifest says are every project's (sandbox.shared_home).
 # Used by: harness.entries.run (before, after), harness.machines.vm_guest (before), harness.entries.broker (folder,
-#   apart), adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
+#   apart), harness.entries.project_homes (the rest of a custom entry's home),
+#   adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
 
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ FOLDER, MAKING, LOCK = "by-project", "-making-", "projects.lock"
 # Haskap's own note in a project's folder, beside what its runs are given: what was copied to it of the folders no
 # adapter has rules for.
 NOTE = "haskap-kept.json"
-_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
 
@@ -59,7 +61,9 @@ def _of(entry) -> tuple[list, tuple[str, ...]]:
             rules.append(one)
             places += mine
     every = bool(getattr(entry, "custom", False) and getattr(m, "accounts", ()))
-    return rules, tuple(k for k in keeps if every or k in places)
+    shared = [parts(x) for x in getattr(m.sandbox, "shared_home", ())] if every else ()
+    return rules, tuple(k for k in keeps if k in places
+                        or every and not any(parts(k)[:len(t)] == t for t in shared))
 
 
 # Returns: The folders pack ``entry`` keeps (manifest pack.keeps) that each project has its own of.
@@ -72,13 +76,13 @@ def apart(entry) -> tuple[str, ...]:
 # Errors: ValueError for what is no project's name; OSError.
 def folder(entry, project: str) -> Path:
     home, name = homes.home(entry.id), project or project_names.NONE
-    if not _NAME.fullmatch(name):
+    if not NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a project's name")
     mine = home / FOLDER / name
     if mine.is_dir() and not mine.is_symlink():
         return mine
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with _alone(home):
+    with alone(home):
         if not mine.is_dir() or mine.is_symlink():
             anchored.folder(home, FOLDER, mode=0o700)
             for old in (f"{FOLDER}/{name}", f"{FOLDER}/{MAKING}{name}"):
@@ -88,9 +92,9 @@ def folder(entry, project: str) -> Path:
             for one in rules:
                 one.first(home, making)
             theirs = {p for one in rules for p in one.BY_PROJECT}
-            left = [x for k in places if not any(PurePosixPath(k).is_relative_to(t) for t in theirs)
-                    for x in copied(home, k, making, k)]
-            anchored.put_bytes(making, NOTE, json.dumps({"left": len(left)}).encode(), mode=0o600)
+            got = [copied(home, k, making, k) for k in places
+                   if not any(PurePosixPath(k).is_relative_to(t) for t in theirs)]
+            noted(making, [x for left, _n in got for x in left], sum(n for _x, n in got))
             file_lock.replace(making, mine)
     return mine
 
@@ -103,12 +107,10 @@ def before(entry, project: str, run_dir: Path | None) -> list[str]:
     if not apart(entry):
         return []
     mine, given, said = folder(entry, project), _given(entry), []
-    with _alone(homes.home(entry.id)):
+    with alone(homes.home(entry.id)):
         for one in _of(entry)[0]:
             said += one.before(mine, run_dir, entry, given)
-        if left := _left(mine):
-            said.append(f"Of what {entry.manifest.name} had kept for every project, {left} files or folders were not "
-                        f"copied to this project (a link, or too large). They are still in {homes.home(entry.id)}.")
+        said += told(entry, mine)
     return said
 
 
@@ -118,19 +120,35 @@ def after(entry, project: str, run_dir: Path | None) -> list[str]:
     if not rules:
         return []
     mine = folder(entry, project)
-    with _alone(homes.home(entry.id)):
+    with alone(homes.home(entry.id)):
         return [x for one in rules for x in one.after(mine, run_dir, entry)]
 
 
-# Returns: How much was left out of the first copy to ``mine``, told once.
-def _left(mine: Path) -> int:
+# Notes in folder ``mine`` what its first copy left out (``left``) and how much it copied.
+def noted(mine: Path, left: list[str], copied: int) -> None:
+    anchored.put_bytes(mine, NOTE, json.dumps({"left": len(left), "copied": copied}).encode(), mode=0o600)
+
+
+# Returns: What the person is told, once, of the first copy to project folder ``mine`` of pack or entry ``entry``: that
+#   runs on any project may have written what was copied, and how much was left out.
+def told(entry, mine: Path) -> list[str]:
     try:
-        left = json.loads(anchored.read_bytes(mine, NOTE) or b"{}").get("left") or 0
-    except (OSError, ValueError, AttributeError):
-        return 0
-    if left:
+        note = json.loads(anchored.read_bytes(mine, NOTE) or b"{}")
+        had, left = int(note.get("copied") or 0), int(note.get("left") or 0)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    if had or left:
         anchored.put_bytes(mine, NOTE, b"{}", mode=0o600)
-    return left
+    name, where = entry.manifest.name, homes.home(entry.id)
+    out = []
+    if had:
+        out.append(f"Each project now has its own of what {name} keeps. What it had kept for every project until now was "
+                   f"copied to this one, and a run on any project may have written it. If {name} ever worked on a "
+                   f"project you do not trust, look at it in {where} before you go on.")
+    if left:
+        out.append(f"Of what {name} had kept for every project, {left} files or folders were not copied to this project "
+                   f"(a link, or too large). They are still in {where}.")
+    return out
 
 
 # Returns: {variable: value} of the person's accounts that a run of pack ``entry`` is given.
@@ -144,7 +162,7 @@ def _given(entry) -> dict[str, str]:
 
 # Holds what the projects have in home ``home`` to itself, across processes.
 @contextlib.contextmanager
-def _alone(home: Path):
+def alone(home: Path):
     held = anchored.lock_file(home, LOCK)
     try:
         file_lock.flock(held, file_lock.LOCK_EX)
@@ -162,39 +180,57 @@ def names(root: Path, rel: str) -> list[str]:
         return []
 
 
-# Copies folder ``rel`` of ``home``, one that any run could write in, to folder ``to`` in ``root``: ordinary files
-#   alone, each opened with no link followed on the way to it, whatever is put in its place meanwhile, and no more than
-#   the limits above.
-# Returns: What was left out, by its place in the home.
-def copied(home: Path, rel: str, root: Path, to: str) -> list[str]:
+# Copies folder ``rel`` of ``home`` ("" for all of it), one that any run could write in, to folder ``to`` in ``root``:
+#   ordinary files alone, each opened with no link followed on the way to it, whatever is put in its place meanwhile,
+#   and no more than the limits above. ``whole`` (for the home a run has to itself: harness.entries.project_homes): a
+#   link is copied as the text it is, and a program stays one that can be started. ``skip``: places left where they are.
+# Returns: (what was left out, by its place in the home; how many files and links were copied).
+def copied(home: Path, rel: str, root: Path, to: str, *, whole: bool = False, skip=()) -> tuple[list[str], int]:
     left, had = [], [0, 0]
+    without = {tuple(x.casefold() for x in PurePosixPath(s).parts) for s in skip}
+
+    def one(d: int, name: str, st: os.stat_result, at: str, out: str) -> bool:
+        if had[0] >= FILES:
+            return False
+        if whole and os.name == "posix" and stat.S_ISLNK(st.st_mode):
+            text = os.readlink(name, dir_fd=d)
+            with anchored.parent_of(root, out, create=True) as (there, mine):
+                anchored.symlink_at(there, mine, text)
+        elif stat.S_ISREG(st.st_mode):
+            most = min(ONE, ALL - had[1])
+            data = anchored.read_bytes(home, at, most + 1)
+            if data is None or len(data) > most:
+                return False
+            anchored.put_bytes(root, out, data, mode=0o700 if whole and st.st_mode & 0o100 else 0o600)
+            had[1] += len(data)
+        else:
+            return False
+        had[0] += 1
+        return True
 
     def tree(place: str, out: str, deep: int) -> None:
+        start = f"{place}/" if place else ""
         try:
-            with anchored.parent_of(home, f"{place}/x") as (d, _):
-                found = sorted((n, anchored.lstat_at(d, n)) for n in anchored.names_at(d))
+            with anchored.parent_of(home, f"{start}x") as (d, _):
+                for name, st in sorted((n, anchored.lstat_at(d, n)) for n in anchored.names_at(d)):
+                    at = f"{start}{name}"
+                    if tuple(x.casefold() for x in PurePosixPath(at).parts) in without:
+                        continue
+                    if stat.S_ISDIR(st.st_mode) and deep < DEEP:
+                        tree(at, f"{out}/{name}", deep + 1)
+                        continue
+                    done = False
+                    with contextlib.suppress(OSError, ValueError):
+                        done = one(d, name, st, at, f"{out}/{name}")
+                    if not done:
+                        left.append(at)
         except FileNotFoundError:
             return
         except (OSError, ValueError):
-            left.append(place)
-            return
-        for name, st in found:
-            at = f"{place}/{name}"
-            if stat.S_ISDIR(st.st_mode) and deep < DEEP:
-                tree(at, f"{out}/{name}", deep + 1)
-                continue
-            data = None
-            if stat.S_ISREG(st.st_mode) and had[0] < FILES:
-                with contextlib.suppress(OSError, ValueError):
-                    data = anchored.read_bytes(home, at, min(ONE, ALL - had[1]) + 1)
-            if data is None or len(data) > min(ONE, ALL - had[1]):
-                left.append(at)
-                continue
-            had[0], had[1] = had[0] + 1, had[1] + len(data)
-            anchored.put_bytes(root, f"{out}/{name}", data, mode=0o600)
+            left.append(place or ".")
 
     tree(rel, to, 0)
-    return left
+    return left, had[0]
 
 
 # Asks the person ``question`` on the page of the run in ``run_dir``, which goes on meanwhile, with ``choices``
@@ -214,7 +250,7 @@ def ask(run_dir: Path, entry_id: str, question: str, choices: list, answered) ->
             if got is None:
                 time.sleep(1)
         if got is not None:
-            with _alone(homes.home(entry_id)):
+            with alone(homes.home(entry_id)):
                 answered(got.get("choice"))
         ask_person.finish(run_dir, q["id"], "answered" if got else "unanswered", got=got,
                           why="" if got else "no answer came in time")

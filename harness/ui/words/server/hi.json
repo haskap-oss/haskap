@@ -3232,5 +3232,11 @@
  "Install {name} first: {agent} in your project works with it.": "पहले {name} इंस्टॉल करें: आपके प्रोजेक्ट का {agent} उसी से काम करता है।",
  "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} जो रखता है वह {folder} में है, जो अभी मौजूद नहीं है: पहले उसकी डिस्क जोड़ें।",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: कोई संख्या डालें, जैसे 10 या 2.50, या इसे खाली छोड़ दें।"
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: कोई संख्या डालें, जैसे 10 या 2.50, या इसे खाली छोड़ दें।",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "यह जो रखता है वह आपके सभी प्रोजेक्ट के लिए एक ही फ़ोल्डर है: एक प्रोजेक्ट पर चला रन बदल सकता है कि दूसरे प्रोजेक्ट का रन वहाँ क्या पाता है",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "यह जो रखता है, उसके ये फ़ोल्डर आपके सभी प्रोजेक्ट में साझा हैं: {folders}। एक प्रोजेक्ट पर चला रन बदल सकता है कि दूसरे प्रोजेक्ट का रन वहाँ क्या पाता है",
+ "Each project has its own of what it keeps": "यह जो रखता है, वह हर प्रोजेक्ट का अपना अलग होता है",
+ "Kept before each project had its own": "हर प्रोजेक्ट का अपना होने से पहले रखा गया",
+ "Runs on no project": "बिना प्रोजेक्ट वाले रन",
+ "Project {name}": "प्रोजेक्ट {name}"
 }

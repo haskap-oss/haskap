@@ -31,6 +31,14 @@ NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
 # The names of a project's runs' working copies are noted since form 2, for every run there was then: a
 # session kept with every project's together is the project's by the working copy it names.
 FORM = 2
+
+
+# The name of the project a run that works on nothing is given the kept things of (a scheduled job that project's run
+#   set: harness.entries.schedules). Only Haskap's own code makes one: what a page sends is plain text.
+class KeptFor(str):
+    __slots__ = ()
+
+
 # How long git may take to say a repository's first commit.
 SECONDS = 30
 

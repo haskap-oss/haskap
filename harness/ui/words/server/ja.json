@@ -3229,5 +3229,11 @@
  "Install {name} first: {agent} in your project works with it.": "先に {name} をインストールしてください。プロジェクトの {agent} がそれを使います。",
  "Agents of your project with a coding agent of their own: {agents}.": "独自のコーディングエージェントを持つプロジェクトのエージェント: {agents}。",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} が保持しているものは {folder} にありますが、今は見つかりません。先にそのディスクを接続してください。",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 や 2.50 のような数値を入力するか、空のままにしてください。"
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 や 2.50 のような数値を入力するか、空のままにしてください。",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "保存するものは、すべてのプロジェクトで 1 つのフォルダーです。あるプロジェクトでの実行が、別のプロジェクトでの実行がそこで見つけるものを変えることがあります",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "保存するもののうち、次のフォルダーはすべてのプロジェクトで共有されます: {folders}。あるプロジェクトでの実行が、別のプロジェクトでの実行がそこで見つけるものを変えることがあります",
+ "Each project has its own of what it keeps": "保存するものはプロジェクトごとに分かれています",
+ "Kept before each project had its own": "プロジェクトごとに分かれる前に保存されたもの",
+ "Runs on no project": "プロジェクトのない実行",
+ "Project {name}": "プロジェクト {name}"
 }

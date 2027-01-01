@@ -3235,5 +3235,11 @@
  "Install {name} first: {agent} in your project works with it.": "Installez d'abord {name} : {agent} dans votre projet travaille avec.",
  "Agents of your project with a coding agent of their own: {agents}.": "Agents de votre projet ayant leur propre agent de code : {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Ce que {name} conserve est dans {folder}, qui n’est pas là en ce moment : branchez d’abord son disque.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field} : saisissez un nombre, comme 10 ou 2.50, ou laissez le champ vide."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field} : saisissez un nombre, comme 10 ou 2.50, ou laissez le champ vide.",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "Ce qu’elle conserve est un seul dossier pour tous vos projets : une exécution sur l’un peut modifier ce qu’une exécution sur un autre y trouve",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "Ces dossiers de ce qu’elle conserve sont communs à tous vos projets : {folders}. Une exécution sur l’un peut modifier ce qu’une exécution sur un autre y trouve",
+ "Each project has its own of what it keeps": "Chaque projet a sa propre part de ce qu’elle conserve",
+ "Kept before each project had its own": "Conservé avant que chaque projet ait le sien",
+ "Runs on no project": "Exécutions sans projet",
+ "Project {name}": "Projet {name}"
 }

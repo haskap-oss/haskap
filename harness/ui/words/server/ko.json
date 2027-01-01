@@ -3229,5 +3229,11 @@
  "Install {name} first: {agent} in your project works with it.": "먼저 {name}을(를) 설치하세요. 프로젝트의 {agent}이(가) 이것으로 작동합니다.",
  "Agents of your project with a coding agent of their own: {agents}.": "자체 코딩 에이전트가 있는 프로젝트의 에이전트: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name}이(가) 보관하는 것은 {folder}에 있는데 지금은 그 폴더가 없습니다. 먼저 디스크를 연결하세요.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 또는 2.50과 같은 숫자를 입력하거나 비워 두세요."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 또는 2.50과 같은 숫자를 입력하거나 비워 두세요.",
+ "What it keeps is one folder for all your projects: a run on one can change what a run on another finds there": "보관하는 것은 모든 프로젝트에 공통인 폴더 하나입니다. 한 프로젝트의 실행이 다른 프로젝트의 실행이 거기서 보게 될 내용을 바꿀 수 있습니다",
+ "These folders of what it keeps are shared by all your projects: {folders}. A run on one can change what a run on another finds there": "보관하는 것 중 다음 폴더는 모든 프로젝트가 함께 씁니다: {folders}. 한 프로젝트의 실행이 다른 프로젝트의 실행이 거기서 보게 될 내용을 바꿀 수 있습니다",
+ "Each project has its own of what it keeps": "보관하는 것은 프로젝트마다 따로 있습니다",
+ "Kept before each project had its own": "프로젝트마다 따로 두기 전에 보관된 것",
+ "Runs on no project": "프로젝트 없는 실행",
+ "Project {name}": "프로젝트 {name}"
 }

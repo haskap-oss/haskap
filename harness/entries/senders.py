@@ -36,12 +36,14 @@ class Context:
 
     def __init__(self, entry: registry.Entry, *, ask: Callable[[str, list], dict],
                  broker_path: str, tmp: Path, folder: Path, emit=None,
-                 record: Path | None = None, places: tuple[Path, ...] = ()) -> None:
+                 record: Path | None = None, places: tuple[Path, ...] = (), project: str = "") -> None:
         self.entry, self._ask, self.broker_path = entry, ask, broker_path
         self.tmp, self.folder, self.record = Path(tmp), Path(folder), record
         self.emit = emit or (lambda _e: None)
         # The run's own folders (its working copy, its outputs), whose files it may be sent.
         self.places = tuple(Path(p) for p in places)
+        # The name of the project the run works on, whose part of what a custom entry keeps its jails see.
+        self.project = project
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
     #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
@@ -104,7 +106,7 @@ class Context:
         gate = (way_out.HostsGate(tuple(hosts), parent=self.tmp, record=self.record,
                                   entry_id=self.entry.id, services=ports)
                 if hosts or ports else None)
-        request = {"op": "launch", "entry": self.entry.id, "sender": True,
+        request = {"op": "launch", "entry": self.entry.id, "sender": True, "project": self.project,
                    "plan": {"argv": list(argv), "env": dict(env), "chdir": str(chdir),
                             "ro": [str(p) for p in ro], "rw": [str(p) for p in rw],
                             "hidden": [], "sealed": []},
@@ -148,7 +150,7 @@ class Context:
 #   scratch, events, way-out record and the run's own folders (``places``); {} when none has any.
 def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             record: Path | None = None,
-            places: tuple[Path, ...] = ()) -> dict[str, Callable]:
+            places: tuple[Path, ...] = (), project: str = "") -> dict[str, Callable]:
     out: dict[str, Callable] = {}
     for entry in entries:
         if entry is None:
@@ -159,7 +161,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
             def context_of(ask, _entry=entry) -> Context:
                 return Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp, folder=folder,
-                               emit=emit, record=record, places=places)
+                               emit=emit, record=record, places=places, project=project)
 
             for name, handler in confined.senders(entry, context_of).items():
                 out.setdefault(name, handler)
@@ -176,7 +178,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             def handler(req: dict, ask, _fn=fn, _entry=entry) -> dict:
                 return _fn(req, Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp,
                                         folder=folder, emit=emit, record=record,
-                                        places=places))
+                                        places=places, project=project))
 
             out.setdefault(str(name), handler)
     return out

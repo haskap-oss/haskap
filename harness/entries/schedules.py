@@ -25,12 +25,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 
+from harness.entries import project_names
 from harness.entries.refusals import EntryRefused
 from harness.ui.words import saying
 
@@ -87,6 +89,7 @@ def due(now: float | None = None) -> list[tuple]:
                      None)
         if point is None or not e.manifest.sandbox.home:
             continue
+        _ready(e)
         s = setup.setup_of(e)
         if s is None or not s.get("installed"):
             continue
@@ -98,6 +101,17 @@ def due(now: float | None = None) -> list[tuple]:
         if jobs:
             out.append((e, point, jobs))
     return out
+
+
+# Makes what the runs on no project see of a home whose projects are apart now (harness.entries.project_homes), while
+#   there is something from before: the jobs that were set then go on there.
+def _ready(entry) -> None:
+    from harness.entries import project_homes, project_names, setup
+
+    home = setup.home_path(entry)
+    names = [n for n, _at in project_homes.views(entry, home)] if home is not None else []
+    if project_homes.EARLIER in names and project_names.NONE not in names and setup._installed(entry):
+        project_homes.given(entry, "")
 
 
 # Returns: The connection reference an unattended run of ``entry_id`` starts on: the first one
@@ -209,7 +223,8 @@ def works_on(state, entry_id: str, run_id: str) -> Path | str | None:
 
 # Returns: (the due jobs one run does, soonest first: those that go on from no run together, one
 #   that does by itself; what that run's start is given for it). A job whose project is gone is
-#   passed over, said once.
+#   passed over, said once. Of an entry that keeps each project's things apart, one run does one
+#   project's jobs, with what it keeps for that project ("kept_for", setup.listing's).
 def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     from harness.entries import services
 
@@ -217,11 +232,16 @@ def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     rest = [j for j in jobs if j not in alone]
     first = min(alone, key=_soonest) if alone else None
     if first is None or (rest and _soonest(min(rest, key=_soonest)) <= _soonest(first)):
-        return rest, {}
+        whose = min(rest, key=_soonest).get("kept_for") if rest else None
+        return [j for j in rest if j.get("kept_for") == whose], _kept_for(whose)
+    whose = first.get("kept_for")
     where = works_on(state, e.id, str(first["run"].get("from") or ""))
+    if where and whose and project_names.of(where) != whose and not first.get("as_before"):
+        # (It says it goes on from a run on another project than the one it was set in.)
+        where = None
     if where is not None:
         return [first], {"task": str(first["run"].get("task") or ""),
-                         **({"works_on": "project", "on": where} if where else {})}
+                         **({"works_on": "project", "on": where} if where else _kept_for(whose))}
     said = doc.setdefault("gone", [])
     if first.get("id") not in said:
         doc["gone"] = [*said[-50:], first.get("id")]
@@ -232,6 +252,11 @@ def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     return _group(state, e, [j for j in jobs if j is not first], doc, now)
 
 
+# Returns: What a run's start is given to do the jobs kept for project ``whose`` (None or "": nothing).
+def _kept_for(whose: str | None) -> dict:
+    return {"kept_for": project_names.KeptFor(whose)} if whose and whose != project_names.NONE else {}
+
+
 # Tells an adapter that keeps its jobs' times with Haskap's help (its runner's home_job_started: a job
 # that no program of its own moves on) that ``jobs`` were started as run ``run``.
 def _say_started(entry, jobs: list, run: str) -> None:
@@ -239,7 +264,7 @@ def _say_started(entry, jobs: list, run: str) -> None:
 
     fn = getattr(setup._adapter_module(entry), "home_job_started", None)
     for j in jobs if fn is not None else ():
-        fn(setup.home_path(entry), str(j.get("id") or ""), run)
+        fn(*setup._place_of(entry, str(j.get("id") or "")), run)
 
 
 # Returns: What sorts ``job`` by its next time.
@@ -283,10 +308,12 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
                 "Skipped at {at}: no connection can run {name}'s scheduled jobs. Connect one in "
                 "Settings, Models.", at=at, name=name), "", now)
         return (e.id, "", "no connection it works on can run it now")
+    asked = f"schedule-{e.id}-{first}" + (f"-{earliest.get('id')}" if given else "")
+    if len(asked) > 128:
+        asked = f"{asked[:87]}-{hashlib.sha256(asked.encode()).hexdigest()[:40]}"
     status, got = host_runs.start(state, e.id, {
         "entry_point": point, "model": model, "works_on": "nothing", "purpose": "scheduled",
-        "max_usd": left, **given, "request_id": (f"schedule-{e.id}-{first}" + (
-            f"-{earliest.get('id')}" if given else ""))[:128]})
+        "max_usd": left, **given, "request_id": asked})
     run = str(got.get("run_id") or "")
     if status in (200, 202) and run and not got.get("repeated"):
         doc["runs"].append(run)
@@ -311,7 +338,7 @@ def jobs_view(state, entry) -> dict:
     from harness.entries import services, setup
 
     home = setup.home_path(entry)
-    rows = _jobs(entry, home) if home is not None else []
+    rows = _every_job(entry, home) if home is not None else []
     point = next((p for p in entry.manifest.entry_points if getattr(p, "scheduled", False)),
                  None)
     name = services.short_name(entry)
@@ -344,6 +371,19 @@ def jobs_view(state, entry) -> dict:
                  "spent_usd": services._spent(doc),
                  "events": list(reversed(doc["events"][-5:]))}
     return {"jobs": out, "limit": limit}
+
+
+# Returns: Entry ``entry``'s jobs in its home ``home``, those of each project it keeps apart together, by the ids
+#   setup.listing gives them.
+def _every_job(entry, home) -> list[dict]:
+    from harness.entries import setup
+
+    views = setup._views(entry, home)
+    if len(views) == 1 and not views[0][0]:
+        return _jobs(entry, home)
+    got = setup._for_each(entry, views, "jobs", lambda at: {"schedules": _jobs(entry, at)})
+    return [{**j, "id": f"{name}:{j.get('id') or ''}"}
+            for name, one in setup._jobs_once(views, got) for j in one["schedules"]]
 
 
 # Returns: Entry ``entry``'s jobs in its home: its adapter's own list (home_jobs), else the jobs file
@@ -405,4 +445,4 @@ def turn_job(entry, job_id: str, on: bool) -> str:
     fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
     if fn is None:
         raise EntryRefused("it keeps no scheduled jobs here")
-    return str(fn(home, str(job_id or ""), bool(on)))
+    return str(fn(*setup._place_of(entry, str(job_id or "")), bool(on)))
