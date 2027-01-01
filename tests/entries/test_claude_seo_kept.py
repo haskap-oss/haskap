@@ -270,7 +270,7 @@ def test_a_file_nested_too_deep_stops_no_run(home, tmp_path, going):
         for name in (*kept.SETTINGS, kept.COSTS, "dataforseo-ledger.json"):
             (mine / kept.CONFIG / name).write_text(text)
             now = _before(f"old-{deep}")[1]
-            assert name in now or "began again" in now, name
+            assert name in now or "cost on this project could not be read" in now, name
             assert not (mine / kept.CONFIG / name).exists() or _doc(mine, name) is not None
         assert _before(f"old-{deep}")[1] == ""
 
@@ -322,23 +322,87 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     for p in ("p-1", "p-2", "p-1", "p-2"):
         _before(p)
         assert _costs(p, "today")["total_usd"] == 10.9995
-    # What a run on the other project writes there.
+    # Whatever a run on the other project writes there, what it was seen to have spent stays counted.
     theirs = pack_kept.folder(pack._entry(), "p-1") / kept.LEDGER
     for cost in (0, -5, "-5", None, True, float("nan"), float("-inf"), float("inf")):
         theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": cost}]}))
-        assert _before("p-2")[1] == "" and _costs("p-2", "today")["total_usd"] == 2.5, cost
+        assert _before("p-2")[1] == "" and _costs("p-2", "today")["total_usd"] == 10.9995, cost
     for make in (lambda: os.mkfifo(theirs), theirs.mkdir, lambda: theirs.symlink_to(tmp_path / "none"),
-                 lambda: theirs.write_text("{"), lambda: theirs.write_text('{"entries": 0}')):
+                 lambda: theirs.write_text("{"), lambda: theirs.write_text('{"entries": 0}'), lambda: None):
         if os.name == "nt" and make != theirs.mkdir:
             continue
-        theirs.rmdir() if theirs.is_dir() else theirs.unlink()
+        if os.path.lexists(theirs):
+            theirs.rmdir() if theirs.is_dir() else theirs.unlink()
         make()
         said = _before("p-2")[1]
-        assert "p-1" in said and "could not be read" in said and _costs("p-2", "today")["total_usd"] == 2.5
-    # And in its own: a line that lowers the count is taken out, and a file that cannot be read is said.
-    assert "began again" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 2.5
+        assert ("p-1" in said and "could not be read" in said) == os.path.lexists(theirs), said
+        assert _costs("p-2", "today")["total_usd"] == 10.9995
+    # Nor does it lower its own: what is missing is counted and said.
+    assert "no longer says 8.4995" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 10.9995
     theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": -99}]}))
-    assert "1 of the lines" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 2.5
+    assert "1 of the lines" in _before("p-1")[1] and _costs("p-1", "today")["total_usd"] == 10.9995
+    # Once a run ended it is seen too, and another day begins anew.
+    theirs.write_text(json.dumps({"entries": [{"timestamp": now, "endpoint": call, "cost": 20}]}))
+    pack_kept.after(pack._entry(), "p-1", None)
+    theirs.unlink()
+    _before("p-2")
+    assert _costs("p-2", "today")["total_usd"] == 22.5
+    note = kept._note(theirs.parents[2])
+    kept._note(theirs.parents[2], {**note, "spent": {**note["spent"], "day": old[:10]}})
+    _before("p-2")
+    assert _costs("p-2", "today")["total_usd"] == 2.5
+
+
+# The daily limit the person set in Setup holds on every project, over what a run wrote; without one, what the project's
+# own settings say, or claude-seo's own.
+def test_the_limit_set_in_setup_holds(home, tmp_path, going):
+    call, account = "dataforseo_labs_google_keyword_ideas", {"DATAFORSEO_PASSWORD": "K"}
+    _before("p-1")
+    _costs("p-2", "config", "--daily-limit", "7")
+    accounts.save("dataforseo", {**account, "DATAFORSEO_DAILY_LIMIT": "0.5"})
+    for p in ("p-1", "p-2"):
+        assert ("not the 7.0 dollars" in _before(p)[1]) == (p == "p-2")
+        assert _costs(p, "today")["daily_limit_usd"] == 0.5
+    _costs("p-1", "config", "--daily-limit", "1000")
+    _costs("p-1", "log", call, "0.49")
+    assert _costs("p-1", "check", call)["status"] != "blocked"
+    assert "not the 1000.0 dollars" in _before("p-1")[1] and _costs("p-1", "check", call)["status"] == "blocked"
+    assert _before("p-1")[1] == ""
+    _before("p-2")
+    assert _costs("p-2", "check", call)["status"] == "blocked"
+    (pack_kept.folder(pack._entry(), "p-1") / kept.CONFIG / kept.COSTS).write_text('{"daily_limit": "much", "mode": "none"}')
+    assert "not what its own settings said" in _before("p-1")[1] and _costs("p-1", "today")["daily_limit_usd"] == 0.5
+    # A word is no limit, and the one that was set stays.
+    for wrong in ("five", "-1", "1,000", "nan", "1e9"):
+        with pytest.raises(accounts.NotAnAmount):
+            accounts.save("dataforseo", {"DATAFORSEO_DAILY_LIMIT": wrong})
+    accounts.save("dataforseo", {"DATAFORSEO_DAILY_LIMIT": ""})
+    for p, own in (("p-1", 10), ("p-2", 7)):
+        assert _before(p)[1] == "" and _costs(p, "today")["daily_limit_usd"] == own
+
+
+# Of the limits stored for every project, those as strict as claude-seo's own hold at once; what would let a run spend
+# more is asked of the person, who reads where one limit for all is set.
+def test_a_stored_limit_that_allows_more_is_asked(home, tmp_path, going):
+    names = sorted(kept.ALWAYS_ASKED)
+    source = (pack._entry().source_dir / "scripts" / "dataforseo_costs.py").read_text()
+    assert all(f'"{n}"' in source[source.index("WARN_ENDPOINTS = {"):source.index("DEFAULT_CONFIG")] for n in names)
+    for n, (doc, asked) in enumerate((({"daily_limit": 10.0, "mode": "threshold", "warn_endpoints": names}, ""),
+                                      ({"daily_limit": 2, "mode": "always"}, ""),
+                                      ({"daily_limit": 25, "threshold": 0.1}, "up to 25 dollars a day"),
+                                      ({"mode": "none", "warn_endpoints": []}, "any call without asking you"))):
+        _settings(home, {kept.COSTS: doc})
+        run = tmp_path / f"run-{n}"
+        going.add(run)
+        mine, said = _before(f"p-{n}", run)
+        found = ask_person.pending(run)
+        assert ("2 dollars" in said and "in Setup" in said) == (n == 1) and bool(found) == bool(asked), (n, said)
+        assert _doc(mine, kept.COSTS) == (doc if not asked else {k: v for k, v in doc.items() if k == "threshold"})
+        for q in found:
+            assert asked in q["question"] and "set in Setup" in q["question"]
+            ask_person.answer(run, q["id"], choice=0)
+            _before(f"p-{n}", run)
+            assert _doc(mine, kept.COSTS) == doc
 
 
 # The one copy: ordinary files alone and no more than the limits, one copy when two runs start at once, and what was left

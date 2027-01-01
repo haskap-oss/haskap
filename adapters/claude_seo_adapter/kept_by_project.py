@@ -9,8 +9,8 @@
 #     the run's page which address goes with which service and what is stored for it, never a key, and a run is given it
 #     once they said yes. What cannot be shown whole is not offered. The stored pages (CACHE), and settings that hold
 #     neither an address nor a key, are copied at once;
-#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere): its daily limit is the
-#     person's money.
+#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere), and a daily limit the person
+#     set in Setup, with its account, holds on each (_limited): it is their money.
 #   The scripts read these files and no others that stay after a run (google_auth.py, backlinks_auth.py,
 #   matomo_auth.py, keyword_planner.py, dataforseo_costs.py; drift_baseline.py, commoncrawl_graph.py, moz_api.py). A
 #   custom entry that keeps the same folders goes by these rules too.
@@ -86,8 +86,13 @@ _ACCOUNT_WHERE = ("auth_uri", "token_uri", "auth_provider_x509_cert_url", "clien
 _ACCOUNT_FILE = {"type", "project_id", "private_key_id", "private_key", "client_email", "client_id", "universe_domain",
                  *_ACCOUNT_WHERE}
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\]")
-# How DataForSEO's spending is held (dataforseo_costs.py).
-COSTS = "dataforseo-costs.json"
+# How DataForSEO's spending is held (dataforseo_costs.py), and what its script goes by where the file says nothing.
+COSTS, LIMITS = "dataforseo-costs.json", "DataForSEO's spending limits"
+DAILY, WITHOUT_ASKING = 10.0, 0.5
+# The daily limit the person set for every project, in Setup.
+SET = "DATAFORSEO_DAILY_LIMIT"
+ALWAYS_ASKED = frozenset(("backlinks_backlinks", "backlinks_domain_intersection", "ai_optimization_chat_gpt_scraper",
+                          "ai_opt_llm_ment_search", "merchant_amazon_products_search"))
 # What DataForSEO cost, as large as it may be, and its lock; the endpoint Haskap's own line in it has, what the other
 # projects spent today; and how long its lock is waited for.
 LEDGER, LEDGER_LOCK, LEDGER_MOST = f"{CONFIG}/dataforseo-ledger.json", f"{CONFIG}/dataforseo-ledger.lock", 16 << 20
@@ -120,8 +125,12 @@ def first(home: Path, making: Path) -> None:
         others += sum(k not in known and k not in PLAIN for k in doc)
         if plain := {k: v for k, v in doc.items() if k in PLAIN}:
             _write(making, f"{CONFIG}/{name}", plain)
-    if docs[COSTS]:
-        _write(making, f"{CONFIG}/{COSTS}", docs[COSTS])
+    strict, loose, more = _limits(docs[COSTS] or {})
+    others += more
+    if strict:
+        _write(making, f"{CONFIG}/{COSTS}", strict)
+    if loose:
+        offered[LIMITS] = {"fields": loose, "files": {}, "words": _limit_words(loose)}
     # (What was spent today counts for every project from where it lies: _spent_elsewhere.)
     ledger = _ledger(home, LEDGER)
     if ledger:
@@ -133,7 +142,8 @@ def first(home: Path, making: Path) -> None:
     if offered:
         _write(making, OFFERED, offered)
     _note(making, {"offer": "new" if offered else "", "left": left, "unread": unread, "refused": refused,
-                   "others": others, "drift": bool(pack_kept.names(making, f"{CACHE}/drift"))})
+                   "others": others, "drift": bool(pack_kept.names(making, f"{CACHE}/drift")),
+                   "daily": None if strict.get("daily_limit") == DAILY else strict.get("daily_limit")})
 
 
 # Returns: (what of service ``s`` is offered to the person: its "fields" and "files" as they are stored, and "words",
@@ -183,6 +193,30 @@ def _where(url) -> str | None:
     return f"{at.scheme}://{host}" + (f":{port}" if port else "")
 
 
+# Returns: Of DataForSEO's limits ``doc``: (what holds at once, as it is as strict as its script's own or stricter, what
+#   is offered, how many others there are).
+def _limits(doc: dict) -> tuple[dict, dict, int]:
+    strict, loose, others = {}, {}, 0
+    for k, v in doc.items():
+        number = type(v) in (int, float) and 0 <= v <= 1e9
+        if k in ("daily_limit", "threshold") and number:
+            (strict if v <= (DAILY if k == "daily_limit" else WITHOUT_ASKING) else loose)[k] = v
+        elif k == "mode" and v in ("always", "threshold", "none"):
+            (loose if v == "none" else strict)[k] = v
+        elif k == "warn_endpoints" and isinstance(v, list) and len(v) < 500 and all(isinstance(x, str) for x in v):
+            (strict if ALWAYS_ASKED <= set(v) else loose)[k] = v
+        else:
+            others += 1
+    return strict, loose, others
+
+
+def _limit_words(loose: dict) -> str:
+    said = {"daily_limit": "up to {} dollars a day", "threshold": "up to {} dollars a call without asking you",
+            "mode": "any call without asking you", "warn_endpoints": "calls it would always ask you before, without asking"}
+    return (f"lets a run spend {', '.join(said[k].format(loose[k]) for k in said if k in loose)}. (One daily limit for "
+            "every project is set in Setup, with DataForSEO's account.)")
+
+
 # ---- Before and after a run
 
 # Makes the settings of the project's folder ``mine`` ready for a run (harness.entries.pack_kept.before).
@@ -196,8 +230,11 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
         if got is not None:
             _answered(mine, got)
             note = _note(mine)
-    offered = _offers(mine)
-    ask = {n: item for n, item in offered.items() if n not in ours} if note.get("offer") == "new" else {}
+    ask = {n: item for n, item in _offers(mine).items() if n not in ours} if note.get("offer") == "new" else {}
+    if LIMITS in ask and given.get(SET):
+        # (The one in Setup holds.)
+        rest = {k: v for k, v in ask.pop(LIMITS)["fields"].items() if k != "daily_limit"}
+        ask |= {LIMITS: {"words": _limit_words(rest)}} if rest else {}
     if ask and run_dir is not None:
         qid = pack_kept.ask(run_dir, entry.id, _question(ask, name), [
             ("Use them on this project", "From its next run on"),
@@ -209,7 +246,8 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
         said.append(f"{name} had stored addresses and keys for every project ({', '.join(ask)}). Nobody could be asked "
                     f"whether this project uses them, so this run went without. They are still in {mine.parents[1]}. "
                     f"Connect the accounts you want in {name}'s Setup.")
-    said += [*_set_aside(mine, name, ours, given), *_spent_elsewhere(mine)]
+    said += [*_set_aside(mine, name, ours, given), *_limited(mine, given),
+             *_spent_elsewhere(mine)]
     if dropped := _trimmed(mine):
         said.append(f"{dropped} older ones of the settings Haskap took out were deleted: it keeps the newest "
                     f"{ASIDE_FILES} of a project, {ASIDE_ALL >> 20} MB at most.")
@@ -219,6 +257,7 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
 # Looks at the project's folder ``mine`` once a run on it, the one in ``run_dir``, ended.
 # Returns: What the person is told of the question it asked.
 def after(mine: Path, run_dir: Path | None, entry) -> list[str]:
+    _seen_spent(mine)
     note = _note(mine)
     if run_dir is None or note.get("run_dir") != str(run_dir):
         return []
@@ -248,6 +287,9 @@ def _told_once(mine: Path, note: dict, name: str, ours: set[str]) -> list[str]:
     if note.get("drift"):
         said.append(f"The pages {name} compares with (seo-drift), stored by runs on any of your projects until now, were "
                     "copied to this project. If one looks wrong, make its baseline anew.")
+    if note.get("daily") is not None:
+        said.append(f"DataForSEO's daily limit of {note['daily']} dollars that {name} had stored for every project holds "
+                    "on this project. Set one for every project in Setup, with DataForSEO's account.")
     lost = [*([f"{note['left']} stored pages or folders (a link, or too large)"] if note.get("left") else []),
             *(f"{n} (it could not be read)" for n in note.get("unread") or ()),
             *(f"what is stored for {n} ({why})" for n, why in note.get("refused") or () if n not in ours),
@@ -262,13 +304,13 @@ def _told_once(mine: Path, note: dict, name: str, ours: set[str]) -> list[str]:
                     "you connected in Haskap instead. If you worked on a project you do not trust, replace such a stored "
                     "key at its service.")
     if said:
-        _note(mine, {**note, "drift": False, "left": 0, "unread": [], "others": 0, "told": True,
+        _note(mine, {**note, "drift": False, "daily": None, "left": 0, "unread": [], "others": 0, "told": True,
                      "refused": [x for x in note.get("refused") or () if x[0] in ours]})
         note.update(_note(mine))
     return said
 
 
-# Returns: What is offered to the project, {service: what _offer gives of it}.
+# Returns: What is offered to the project, {service or LIMITS: what _offer gives of it}.
 def _offers(mine: Path) -> dict:
     return _read(mine, OFFERED, 16 * MOST) or {}
 
@@ -302,12 +344,17 @@ def _answered(mine: Path, choice) -> None:
 
 
 def _give(mine: Path, name: str, item: dict) -> None:
-    file = next(s.file for s in SERVICES if s.name == name)
+    file = next((s.file for s in SERVICES if s.name == name), COSTS)
     there = _read(mine, f"{CONFIG}/{file}")
     if there is None and _is_there(mine / CONFIG / file):
         return
     there, fields = there or {}, item["fields"]
-    if any(there.get(f) for f in fields) or any(_is_there(mine / CONFIG / f) for f in item["files"]):
+    if name == LIMITS:
+        note = _note(mine)
+        if "daily_limit" in fields and note.get("limited"):
+            _note(mine, {**note, "limited": {**note["limited"], "own": fields["daily_limit"]}})
+        fields = {k: v for k, v in fields.items() if k not in there}
+    elif any(there.get(f) for f in fields) or any(_is_there(mine / CONFIG / f) for f in item["files"]):
         return
     for f, doc in item["files"].items():
         _write(mine, f"{CONFIG}/{f}", doc)
@@ -378,41 +425,83 @@ def _trimmed(mine: Path) -> int:
 
 # ---- What DataForSEO cost
 
+# Writes the daily limit the person set in Setup (``given``) in the project's own settings, over what a run left there;
+#   once they took it out, what the project's own said before.
+# Returns: What the person is told when it said another.
+def _limited(mine: Path, given: dict) -> list[str]:
+    doc, note, said = _read(mine, f"{CONFIG}/{COSTS}") or {}, _note(mine), []
+    before, now = note.get("limited"), doc.get("daily_limit")
+    limit = float(given[SET]) if given.get(SET) else None
+    if limit is None and not before:
+        return said
+    own = before["own"] if before else now
+    if limit is not None and now is not None and now != (before["usd"] if before else limit):
+        its = f"the {now} dollars" if type(now) in (int, float) else "what"
+        said.append(f"DataForSEO: this run's daily limit was the {limit:g} dollars you set in Setup, not {its} its own "
+                    "settings said.")
+    new = {**doc, "daily_limit": own if limit is None else limit}
+    if new["daily_limit"] is None:
+        del new["daily_limit"]
+    if new != doc:
+        _write(mine, f"{CONFIG}/{COSTS}", new)
+    _note(mine, {**note, "limited": None if limit is None else {"usd": limit, "own": own}})
+    return said
+
+
+# Notes the most that the project in ``root`` was seen to have spent today, where no run reaches it: a run that takes
+#   lines out of its ledger lowers no count after it. Returns: (it, whether its ledger could be read).
+def _seen_spent(root: Path) -> tuple[float, bool]:
+    ledger, note, day = _ledger(root, LEDGER), _note(root), datetime.now().strftime("%Y-%m-%d")
+    spent = sum(_today(e) or 0 for e in (ledger or {}).get("entries", ()))
+    seen = note.get("spent") or {}
+    most = max(spent, seen.get("usd") or 0 if seen.get("day") == day else 0)
+    if most and {"day": day, "usd": most} != seen:
+        _note(root, {**note, "spent": {"day": day, "usd": most}})
+    return most, ledger is not None
+
+
 # Puts what the other projects' runs spent on DataForSEO today in the project's own ledger, as one line of Haskap's, so
 #   that its script counts from the sum: the daily limit holds over all projects together. Each project's runs write
-#   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count
-#   themselves: only what is a finite number of zero or more counts, and a line that is not is taken out.
-#   (Two runs on different projects at the same moment do not see what the other spends meanwhile.)
-# Returns: What the person is told: a ledger that could not be read, and what was taken out of the project's own.
+#   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count:
+#   only what is a finite number of zero or more counts, a line that is not is taken out, and the most that was seen
+#   of each project counts (_seen_spent), its own too.
+#   What is left: a run can change its own ledger and its own file of limits while it runs, and two runs on different
+#   projects at the same moment do not see what the other spends meanwhile.
+# Returns: What the person is told: a ledger that could not be read, and what was missing in the project's own.
 def _spent_elsewhere(mine: Path) -> list[str]:
-    spent, unread, said = 0.0, [], []
-    home = mine.parents[1]
+    unread, said, home = [], [], mine.parents[1]
     others = sorted(p for p in mine.parent.iterdir() if p != mine and not p.name.startswith(pack_kept.MAKING))
-    for root in (home, *others):
-        ledger = _ledger(root, LEDGER)
-        if ledger is None:
-            # (Of the old one, no run writes it any more: told once, with what else could not be read.)
-            unread += [root.name] if root != home else []
-            continue
-        spent += sum(_today(e) or 0 for e in ledger.get("entries", ()))
+    # (The old one of every project: no run writes it any more, and it was told once when it could not be read.)
+    spent = sum(_today(e) or 0 for e in (_ledger(home, LEDGER) or {}).get("entries", ()))
+    for root in others:
+        most, read = _seen_spent(root)
+        spent += most
+        unread += [] if read else [root.name]
     if unread:
-        said.append("What DataForSEO cost today on these projects could not be read, so this run's daily limit did not "
-                    f"count it: {', '.join(unread)} (dataforseo-ledger.json in {mine.parent}).")
+        said.append("What DataForSEO cost today on these projects could not be read, so this run's daily limit counted "
+                    f"what Haskap last saw of it: {', '.join(unread)} (dataforseo-ledger.json in {mine.parent}).")
     with _ledger_held(mine):
+        most, read = _seen_spent(mine)
         ledger = _ledger(mine, LEDGER)
         if ledger is None:
-            said.append("What DataForSEO cost on this project could not be read, so its count began again: the file was "
-                        f"taken out{_aside(mine, [Path(LEDGER).name])}.")
+            said.append("What DataForSEO cost on this project could not be read: the file was taken out"
+                        f"{_aside(mine, [Path(LEDGER).name])}.")
             ledger = {}
         had = ledger.get("entries", [])
         entries = [e for e in had if not _elsewhere(e) and _cost(e) is not None]
         if bad := sum(not _elsewhere(e) for e in had) - len(entries):
             said.append(f"{bad} of the lines on what DataForSEO cost on this project named no amount it can have cost, "
                         "and were taken out.")
+        missing = most - sum(_today(e) or 0 for e in entries)
+        if missing > 1e-9:
+            said.append(f"The ledger of this project no longer says {missing:.4f} of the dollars that DataForSEO cost on "
+                        "it today. Haskap had seen them, and counted them.")
+            spent += missing
         if spent:
             entries.append({"timestamp": datetime.now().isoformat(), "endpoint": ELSEWHERE,
                             "cost": min(spent, sys.float_info.max),
-                            "note": "What your other projects spent today. The daily limit counts all together."})
+                            "note": "What your other projects spent today, and what this one did that its ledger no "
+                                    "longer says. The daily limit counts all together."})
         if entries != had:
             _write(mine, LEDGER, {**ledger, "entries": entries})
     return said
