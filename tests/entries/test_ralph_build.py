@@ -54,6 +54,11 @@ def test_the_build_entry_point_and_its_settings():
                    "hats": "builtin:debug", "config": "", "resume": True, "must": True, "questions": "web",
                    "options": ["--exclusive", "--", "--fast"], "command": ""}
     assert r.settings_of("agent: codex\nBuild it.")["task"] == "Build it."
+    # (Each is in Ralph's program, or is given to it as its source has it.)
+    presets = e.source_dir / "crates" / "ralph-cli" / "presets"
+    if presets.is_dir():
+        assert {f"builtin:{n}" for n in r.BUILD_HATS if not (presets / f"{n}.yml").is_file()} == {r.FILED}
+        assert (e.source_dir / "presets" / f"{r.FILED.removeprefix('builtin:')}.yml").is_file()
     # A collection of the project's own, one folder of presets, or none.
     for name in (".ralph/hats/mine.yml", "mine.yaml", "presets/x", "none"):
         assert r.settings_of(f"hats: {name}\nx")["hats"] == name
@@ -208,10 +213,13 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path, monkeypatch):
     assert all(r["authorized"] for r in stand.responses())
 
 
-# A loop that ends on the project's own word is told as complete, and where its agents did nothing but say it, there is no work.
+# A loop that ends on the project's own word, or on that of its hats, is told as complete, and where its agents did nothing but
+#   say it, there is no work. Ralph's wave-review hats, which its program does not know, are there.
+@pytest.mark.parametrize(("hats", "word", "told"), [("none", "ALL_DONE", "See if all is done."),
+                                                    ("wave-review", "review.complete", "## COORDINATOR MODE")])
 @pytest.mark.skipif(not _jailed_ready("codex") or PWSH,
                     reason="Ralph or Codex is not installed here, or no sandbox")
-def test_a_loop_ends_on_the_projects_own_word(tmp_path, monkeypatch):
+def test_a_loop_ends_on_its_own_word(tmp_path, monkeypatch, hats, word, told):
     from adapters.ralph_orchestrator_adapter import kept_by_project
     from harness.entries import homes
     from tests.support.standin_responses import Responses, call, text
@@ -219,13 +227,15 @@ def test_a_loop_ends_on_the_projects_own_word(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, task = tmp_path / "ws", tmp_path / "task.md"
     ws.mkdir()
-    (ws / "ralph.yml").write_text("completion_promise: ALL_DONE\nevent_loop: {completion_promise: NOT_YET}\n", encoding="utf-8")
+    (ws / "ralph.yml").write_text("event_loop: {completion_promise: NOT_YET}\n"
+                                  + (f"completion_promise: {word}\n" if hats == "none" else ""), encoding="utf-8")
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "init", "-q"], cwd=ws, check=True)
-    task.write_text("iterations: 2\nhats: none\nSee if all is done.\n", encoding="utf-8")
+    task.write_text(f"iterations: 2\nhats: {hats}\nSee if all is done.\n", encoding="utf-8")
 
     def model(body: dict, n: int) -> dict:
         done = any(isinstance(i, dict) and i.get("type") == "function_call_output" for i in body.get("input") or [])
-        return text("Done.") if done else call("exec_command", {"cmd": "ralph emit ALL_DONE done"})
+        return text("Done.") if done else call("exec_command", {
+            "cmd": f"cat {_task_file(json.dumps(body)) or '/dev/null'}; ralph emit {word} done"})
 
     stand = Responses(model)
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
@@ -242,6 +252,7 @@ def test_a_loop_ends_on_the_projects_own_word(tmp_path, monkeypatch):
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     assert json.loads((tmp_path / "out" / "loop.json").read_text(encoding="utf-8"))["complete"] is True
+    assert any(told.encode() in json.dumps(r["body"]).encode() for r in stand.responses())
     [state] = (tmp_path / "home").rglob("loops/*/ralph")
     assert not kept_by_project.work(state.parent), list(state.rglob("*"))
 

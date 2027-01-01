@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
 from harness.entries import ask_person, broker, homes
 from harness.entries import run as entry_run
@@ -179,8 +180,10 @@ def test_a_web_address_on_its_command_line_is_read_by_haskap(tmp_path, monkeypat
 
 @linux
 def test_its_configuration_cannot_be_changed_once_given():
-    where = shim("haskap_ralph").sealed({"a": 1})
-    assert json.loads(Path(where).read_text(encoding="utf-8")) == {"a": 1}
+    # (Hats have an emoji in their names: what JSON writes for one is refused as YAML.)
+    config = {"a": "\U0001f50d \xfc \\ud83d \x85\x7f\ufeff\n"}
+    where = shim("haskap_ralph").sealed(config)
+    assert yaml.safe_load(Path(where).read_text(encoding="utf-8")) == config
     with pytest.raises(OSError):
         fd = os.open(where, os.O_WRONLY)
         os.write(fd, b"{}")
