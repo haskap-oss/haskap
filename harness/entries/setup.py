@@ -46,6 +46,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
@@ -368,9 +369,60 @@ def _stat(p: Path) -> tuple[int, float]:
         return 0, 0.0
 
 
+# One Markdown file each that a home keeps, though it may lie there more than once: what a project has of its own
+#   (adapters/_shared/own_sessions.py) is there still under the names it had in earlier versions, or where every
+#   project's was together.
+# Returns: {the file: (its project's name, "" for none, and the files it lies in, it first)}.
+def _once(home: Path, rels: list[str]) -> dict[str, tuple[str, list[str]]]:
+    from adapters._shared import own_sessions
+    from harness.entries import project_names
+
+    def spelled(name: str) -> str:
+        return re.sub(r"[^a-z0-9]", "-", name.lower())
+
+    had = {n: {spelled(x) for x in names} for n, names in project_names.noted().items()}
+    things: dict[tuple, list[str]] = {}
+    rest = []
+    for rel in sorted(rels, key=lambda r: not r.startswith(own_sessions.APART + "/")):
+        parts, name = rel.split("/"), ""
+        if parts[0] == own_sessions.APART and len(parts) > 2:
+            name, parts = parts[1], parts[2:]
+        if name.startswith(own_sessions.MAKING):
+            continue
+        if not name and not any(spelled(p) in names for names in had.values() for p in parts):
+            name = next(filter(None, map(project_names.spelled_in, parts)), "")
+        if not name:
+            rest.append(rel)
+            continue
+        things.setdefault((name, *("" if spelled(p) == spelled(name) or spelled(p) in had.get(name, ()) else p
+                                   for p in parts)), []).append(rel)
+    for rel in rest:
+        parts = rel.split("/")
+        whose = [n for n, names in had.items() if any(spelled(p) in names for p in parts)]
+        keys = [(n, *("" if spelled(p) in had[n] else p for p in parts)) for n in whose]
+        same = [k for k in keys if k in things]
+        if not whose:
+            # (Not said to be a project's: it is one's when it is what that project has in the same place.)
+            same = [k for k, files in things.items() if k[0] and list(k[1:]) == parts and _same(home, files[0], rel)]
+        for k in same:
+            things[k].append(rel)
+        if not same:
+            things.setdefault(keys[0] if keys else ("", rel), []).append(rel)
+    return {files[0]: (k[0], files) for k, files in things.items()}
+
+
+def _same(home: Path, one: str, other: str) -> bool:
+    try:
+        return plain_file.read_bytes(home / one, home, MAX_FILE) == plain_file.read_bytes(home / other, home, MAX_FILE)
+    except OSError:
+        return False
+
+
 # Returns: The items of a home whose adapter gives none of its own (home_items): its memory
 #   and skill files (from its listing) and its scheduled jobs.
 def _plain_items(entry, home: Path) -> list[dict]:
+    from harness.entries import project_names
+
     got = listing(entry, home)
     out = []
     for rel in got["skills"]:
@@ -383,10 +435,10 @@ def _plain_items(entry, home: Path) -> list[dict]:
         out.append({"kind": "skills", "id": "file:" + rel, "detail": "",
                     "name": readable_skill_name(text, p.parent.name), "size": size,
                     "changed": at})
-    for rel in got["memory"]:
+    for rel, (project, _files) in _once(home, got["memory"]).items():
         size, at = _stat(home / rel)
         out.append({"kind": "memory", "id": "file:" + rel, "name": Path(rel).stem,
-                    "detail": "", "size": size, "changed": at})
+                    "detail": project_names.shown(project) if project else "", "size": size, "changed": at})
     for j in got["schedules"]:
         out.append({"kind": "jobs", "id": "", "name": j.get("name") or j.get("id"),
                     "detail": j.get("schedule") or "", "size": 0, "changed": 0.0})
@@ -448,7 +500,7 @@ def item_text(entry, item: str) -> tuple[str, str]:
         raise SetupRefused("It keeps no such thing now.")
     home = home_path(entry)
     if item.startswith("file:"):
-        return found["name"], home_file(entry, item[5:])
+        return found["name"], _markdown(home, item[5:])
     fn = getattr(_adapter_module(entry), "home_item_text", None)
     if fn is None:
         raise SetupRefused("This cannot be shown.")
@@ -468,11 +520,15 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
     home = home_path(entry)
     if item.startswith("file:"):
         rel = item[5:]
-        home_file(entry, rel)          # (checks it is one of its shown Markdown files)
+        _markdown(home, rel)
+        # (Everywhere it lies, but where another project's is kept there too: else it would be listed again.)
+        things = _once(home, listing(entry, home)["memory"])
+        others = {f for of, (_p, files) in things.items() if of != rel for f in files}
         # (Its memory folder may be a link into the home: the file is deleted where it is, through no other link.)
         real = home.resolve()
         try:
-            anchored.unlink(real, (home / rel).resolve().relative_to(real).as_posix())
+            for file in (rel, *(f for f in things.get(rel, ("", ()))[1] if f != rel and f not in others)):
+                anchored.unlink(real, (home / file).resolve().relative_to(real).as_posix())
         except (OSError, ValueError):
             raise SetupRefused("There is no such file.") from None
     else:
@@ -554,7 +610,13 @@ def home_file(entry, rel: str) -> str:
     if p.is_absolute() or ".." in p.parts or not p.parts or p.parts[0] not in SHOWN_FOLDERS \
             or p.suffix.lower() != ".md":
         raise SetupRefused("Only its memory and skill files can be shown.")
-    f = home / p
+    return _markdown(home, rel)
+
+
+# Returns: The text of file ``rel`` of ``home``, one of its memory and skill files as they are listed.
+# Errors: ValueError for a link, one that is not there or too big.
+def _markdown(home: Path, rel: str) -> str:
+    f = home / rel
     # Its memory folders may be links into the home itself; never a file outside it.
     real = f.resolve()
     if home.resolve() not in real.parents or f.is_symlink() or not real.is_file():

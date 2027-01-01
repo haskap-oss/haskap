@@ -257,3 +257,42 @@ def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, mo
     assert i == "hermes-agent" and body["entry_point"] == "extras"
     assert body["task"] == "hermes-agent[silk]" and body["works_on"] == "nothing"
     assert body["purpose"] == "setup"
+
+
+# What a project has of its own and still lies where earlier versions kept it, under the project's earlier names or
+# with every project's, is one thing, said to be that project's, and can be opened; Forget forgets it there too, but
+# not what another project still has. What only lies in the same place is another thing.
+def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.entries import project_names
+
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    e = registry.get("claude-code")
+    h = homes.home(e.id)
+    one, two = "one-" + "a" * 20, "two-" + "b" * 20
+    old, copy = "git-" + "c" * 40, "workspace-" + "d" * 20
+    (h.parent / project_names.NOTE).write_text(json.dumps(
+        {"form": project_names.FORM, "names": {one: [copy, old], two: [old]}, "unread": {}}))
+    own = "by-project/{0}/config/projects/{0}/memory/{1}.md"
+    for rel, text in ((own.format(one, "MEMORY"), "one's, changed since"), (own.format(two, "MEMORY"), "as it was"),
+                      (f"config/projects/{old}/memory/MEMORY.md", "as it was"),
+                      (f"config/projects/{copy}/memory/only.md", "one's alone"), (own.format(one, "only"), "one's alone"),
+                      (f"by-project/{one}/config/plans/p.md", "a plan"), ("config/plans/p.md", "a plan"),
+                      (f"by-project/{one}/config/agent-memory/x.md", "the project's"), ("config/agent-memory/x.md", "the person's"),
+                      (f"by-project/-making-{one}/config/plans/p.md", "a pl")):
+        (h / rel).parent.mkdir(parents=True, exist_ok=True)
+        (h / rel).write_text(text)
+
+    def items() -> dict[tuple[str, str], str]:
+        return {(i["name"], i["detail"]): i["id"] for g in setup.kept(e)["groups"] for i in g["items"]}
+
+    got = items()
+    assert sorted(got) == [("MEMORY", "one"), ("MEMORY", "two"), ("only", "one"), ("p", "one"), ("x", ""), ("x", "one")]
+    assert setup.item_text(e, got["MEMORY", "one"]) == ("MEMORY", "one's, changed since")
+    setup.forget_item(e, got["MEMORY", "one"])
+    assert (h / f"config/projects/{old}/memory/MEMORY.md").exists() and ("MEMORY", "one") not in items()
+    for name in (("MEMORY", "two"), ("only", "one"), ("p", "one"), ("x", "one")):
+        setup.forget_item(e, got[name])
+    assert list(items()) == [("x", "")] and setup.item_text(e, got["x", ""])[1] == "the person's"
+    with pytest.raises(ValueError):
+        setup.item_text(e, "file:config/../../outside.md")

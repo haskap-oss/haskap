@@ -11,6 +11,7 @@
 #   jail writes (``before``): what was kept under them is found under the project's name, and a
 #   folder that comes later is given none of it.
 # Used by: harness.host.cli (a run's project), harness.entries.run (what its adapter is told),
+#   harness.entries.setup and adapters/hermes_agent_adapter/kept.py (whose a kept thing is),
 #   adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
 
 from __future__ import annotations
@@ -79,6 +80,21 @@ def before(name: str) -> tuple[str, ...]:
                         doc["names"].setdefault(name, []).append(f"git-{first}")
                     _write(note, doc)
     return tuple(doc["names"].get(name, ()))
+
+
+# Returns: {project: the names it had in earlier versions}, as they are noted; nothing is looked for.
+def noted() -> dict[str, list[str]]:
+    return (_read(_homes() / NOTE) or {"names": {}})["names"]
+
+
+# Returns: The project in ``words``, a part of a path of what is kept, as an agent spells it ("" for none).
+def spelled_in(words: str) -> str:
+    return words if words == NONE or re.fullmatch(r".{1,30}-[0-9a-f]{20}", words) else ""
+
+
+# Returns: The project of the name ``name`` as a person knows it: its folder's name.
+def shown(name: str) -> str:
+    return "runs without a project" if name == NONE else name.rpartition("-")[0] or name
 
 
 # Returns: Whether what earlier versions kept of every project together can only be project ``name``'s: by
