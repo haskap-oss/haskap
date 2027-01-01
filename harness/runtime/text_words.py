@@ -16,7 +16,7 @@
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
 #   harness.haskap_agents.standing, harness.haskap_agents.recall, harness.memory,
 #   harness.entries.brought_home, harness.entries.entry_cache, harness.host.routes,
-#   harness.record.reclaim, harness.runtime.rust_tests, adapters.strix_adapter.runner.
+#   harness.record.reclaim, harness.runtime.rust_tests, harness.entries.setup, adapters.strix_adapter.runner.
 
 from __future__ import annotations
 

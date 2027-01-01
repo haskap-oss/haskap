@@ -49,6 +49,7 @@ import copy
 import os
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -62,6 +63,8 @@ SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
 # How many names are shown of what an entry kept before each project had its own.
 SHOWN_NAMES = 300
+# The signs that turn the writing direction of what follows.
+_BIDI = frozenset("\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 # The entry point that installs one Python extra into an entry's home (its task: the request).
 EXTRAS_POINT = "extras"
 
@@ -194,10 +197,7 @@ def _view_words(name: str, names: list[str]) -> str:
         return tr("Kept before each project had its own")
     if name == project_names.NONE:
         return tr("Runs on no project")
-    short, _, mark = name.rpartition("-")
-    # (Two projects whose folders have one name are told apart by the start of their mark.)
-    same = sum(n.rpartition("-")[0] == short for n in names) > 1
-    return tr("Project {name}", name=f"{short} ({mark[:6]})" if same else short)
+    return tr("Project {name}", name=project_names.shown({name, *names} - {project_homes.EARLIER})[name])
 
 
 # Returns: The adapter's home listing of ``home`` (home_listing, see the header), each key there.
@@ -286,12 +286,41 @@ def _listing_of(entry, home: Path | None) -> dict:
         got = None
     if got is None:
         got = {"memory": sorted(p.relative_to(home).as_posix() for p in home.rglob("*.md")
-                                if p.is_file() and not p.is_symlink())[:200]}
+                                if p.is_file() and not p.is_symlink())}
     for k, default in out.items():
         if isinstance(got.get(k), type(default)):
             out[k] = got[k]
     out["schedules"] = plain_jobs(entry, out["schedules"])
+    files = [rel for rel in out["memory"] if isinstance(rel, str)]
+    out["memory"] = _listed(home, files)
+    out["memory_more"] = len(files) - len(out["memory"])
     return out
+
+
+# So many of a home's memory files are listed.
+MEMORY_FILES = 200
+
+
+# Returns: Those of ``rels``, files of ``home``, that are listed, in their order: all, or where there are more the first few
+#   of each folder, its longest unchanged and its last changed ones, and folders further up before those further in.
+#   (A run can write thousands of them: those do not hide one that was there before, or was changed since.)
+def _listed(home: Path, rels: list[str]) -> list[str]:
+    if len(rels) <= MEMORY_FILES:
+        return rels
+
+    def changed(rel: str) -> int:
+        try:
+            return (home / rel).lstat().st_ctime_ns
+        except OSError:
+            return 0
+
+    folders: dict[str, list[tuple[int, str]]] = {}
+    for rel in rels:
+        folders.setdefault(rel.rpartition("/")[0], []).append((changed(rel), rel))
+    order = sorted((min(n, len(files) - 1 - n), rel.count("/"), rel)
+                   for files in folders.values() for n, (_at, rel) in enumerate(sorted(files)))
+    first = {rel for _turn, _deep, rel in order[:MEMORY_FILES]}
+    return [rel for rel in rels if rel in first]
 
 
 # Returns: Whether entry can be upgraded on this computer (harness.entries.local_pins).
@@ -559,6 +588,23 @@ def _once(home: Path, rels: list[str]) -> dict[str, tuple[str, list[str]]]:
     return {files[0]: (k[0], files) for k, files in things.items()}
 
 
+# Returns: Whether ``rel`` of a home is in the folder of one project. What is not is every project's, and what its path says
+#   is no more than a name: a run on any of them may have written it there.
+def _apart(rel: str) -> bool:
+    from adapters._shared import own_sessions
+
+    return rel.startswith(own_sessions.APART + "/")
+
+
+# Returns: What the person is told of whose the ``files`` of one thing are (_once) that is said to be of ``project``.
+def _whose(project: str, files: list[str]) -> str:
+    if not _apart(files[0]):
+        from harness.runtime import text_words
+
+        return f"every project's, under the name {text_words.named(project)}"
+    return project if all(map(_apart, files)) else f"{project}, also every project's"
+
+
 def _same(home: Path, one: str, other: str) -> bool:
     try:
         return plain_file.read_bytes(home / one, home, MAX_FILE) == plain_file.read_bytes(home / other, home, MAX_FILE)
@@ -583,10 +629,15 @@ def _plain_items(entry, home: Path) -> list[dict]:
         out.append({"kind": "skills", "id": "file:" + rel, "detail": "",
                     "name": readable_skill_name(text, p.parent.name), "size": size,
                     "changed": at})
-    for rel, (project, _files) in _once(home, got["memory"]).items():
+    things = _once(home, got["memory"])
+    words = project_names.shown({project for project, _files in things.values() if project})
+    for rel, (project, files) in things.items():
         size, at = _stat(home / rel)
         out.append({"kind": "memory", "id": "file:" + rel, "name": Path(rel).stem,
-                    "detail": project_names.shown(project) if project else "", "size": size, "changed": at})
+                    "detail": _whose(words[project], files) if project else "", "size": size, "changed": at})
+    if more := got["memory_more"]:
+        out.append({"kind": "memory", "id": "", "name": f"{more:,} more {'file' if more == 1 else 'files'}", "more": more,
+                    "detail": "not listed here: there are too many", "size": 0, "changed": 0.0})
     for j in got["schedules"]:
         out.append({"kind": "jobs", "id": "", "name": j.get("name") or j.get("id"),
                     "detail": j.get("schedule") or "", "size": 0, "changed": 0.0})
@@ -629,13 +680,16 @@ def kept(entry) -> dict:
             items.append({"kind": "other", "id": f"{name}:{BEFORE}", "detail": whose, "size": size, "changed": at,
                           "name": tr("What it kept before each project had its own"), "use": tr("Use it here"),
                           "needs_idle": True})
+    # (A run may have chosen it.)
+    items = [{**i, "name": _plain(str(i.get("name") or "")), "detail": _plain(str(i.get("detail") or ""))}
+             for i in items if isinstance(i, dict)]
     # (With what Haskap put beside it: harness.entries.homes.programs.)
     sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None and p.is_dir()] or [(0, 0.0)]
     out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
         if mine:
-            out["groups"].append({"kind": kind, "name": name, "count": len(mine),
+            out["groups"].append({"kind": kind, "name": name, "count": sum(i.get("more") or 1 for i in mine),
                                   "size": sum(int(i.get("size") or 0) for i in mine),
                                   "items": mine})
     out["summary"] = ", ".join(f"{g['count']} {_KIND_WORDS[g['kind']][g['count'] != 1]}"
@@ -651,6 +705,11 @@ def _items_of(entry, home: Path) -> list[dict]:
     except Exception:  # noqa: BLE001 - a listing that fails shows the plain files
         items = None
     return items if items is not None else _plain_items(entry, home)
+
+
+# Returns: ``text`` on one line, with a sign in place of each character that only changes how the ones around it are shown.
+def _plain(text: str) -> str:
+    return "".join("\ufffd" if unicodedata.category(c) in ("Cc", "Cs") or c in _BIDI else c for c in " ".join(text.split()))
 
 
 def _item(entry, item: str) -> dict | None:
@@ -670,7 +729,14 @@ def item_text(entry, item: str) -> tuple[str, str]:
     if own == BEFORE:
         return found["name"], _before_words(entry)
     if own.startswith("file:"):
-        return found["name"], _markdown(home, own[5:])
+        text = _markdown(home, own[5:])
+        # (What lies elsewhere too, and says something else, is not passed over: an agent may read that one.)
+        files = _once(home, _listing_of(entry, home)["memory"]).get(own[5:], ("", []))[1][1:]
+        for file in files:
+            other = _markdown(home, file)
+            if other != text:
+                text += f"\n\n---\n\nAlso kept in `{_plain(file).replace('`', '')}`:\n\n{other}"
+        return found["name"], text
     fn = getattr(_adapter_module(entry), "home_item_text", None)
     if fn is None:
         raise SetupRefused("This cannot be shown.")

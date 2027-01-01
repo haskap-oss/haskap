@@ -247,24 +247,19 @@ def _projects(home: Path) -> list[Path]:
     return sorted(p for p in top.iterdir() if PROJECT.fullmatch(p.name)) if top.is_dir() else []
 
 
-# Returns: The project of the name ``name`` (harness.entries.project_names), as a person knows it.
-def _project(name: str) -> str:
-    from harness.entries import project_names
-
-    return project_names.shown(name)
-
-
 # Returns: The rest it keeps: its packages and its Python extras (Forget only while idle).
 def others(home: Path) -> list[dict]:
-    out = []
+    from harness.entries import project_names
+
+    out, projects = [], project_names.shown(p.name for p in _projects(home))
     for ref, name, what in (("packages", "Packages it installed",
                                 ("What it installed on first use, each checked against its "
                                 "sha256")),
                                ("python-extras", "Python extras",
                                 "Python packages added from its own lock"),
-                               *((f"{added.PROJECTS}/{p.name}", f"Python packages of {_project(p.name)}",
+                               *((f"{added.PROJECTS}/{name}", f"Python packages of {word}",
                                   ("What its agent installed with pip in this project's runs, for the "
-                                   "commands and code it runs there")) for p in _projects(home)),
+                                   "commands and code it runs there")) for name, word in projects.items()),
                                (added.ASIDE, "Programs of an earlier version",
                                 ("Put aside when each run's programs became its own: not used any more, "
                                  "what was installed there is installed again"))):

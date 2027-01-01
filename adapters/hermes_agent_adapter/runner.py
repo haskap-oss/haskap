@@ -1140,7 +1140,7 @@ def home_listing(home: Path) -> dict:
         if not folder.is_dir():
             return []
         return sorted(p.relative_to(home).as_posix() for p in folder.rglob(pattern)
-                      if p.is_file() and not p.is_symlink())[:200]
+                      if p.is_file() and not p.is_symlink())
 
     from adapters.hermes_agent_adapter import extras
     from harness.entries import registry
@@ -1149,7 +1149,7 @@ def home_listing(home: Path) -> dict:
     lock = lock_path(entry) if entry is not None else None
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
-                       if not p.startswith("skills/.")],
+                       if not p.startswith("skills/.")][:200],
             "schedules": schedules(home), "packages": packages(home),
             "extras": extras.listing(added.programs(home), lock,
                                      added.waiting(home, entry.source_dir) if lock is not None and lock.is_file()

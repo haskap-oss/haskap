@@ -538,6 +538,10 @@ def test_what_entries_keep_and_their_jobs_go_with_a_moved_project(earlier, monke
     assert works_on("r3") == new
     project_names.moved(one, new)
     assert works_on("r1") == new and works_on("r2") == two
+    # (Called as its folder is now, and told from another of that name by where each is.)
+    assert project_names.shown([name, second]) == {name: "elsewhere", second: "two"}
+    alike = f"elsewhere-{'a' * 20}"
+    assert project_names.shown([name, alike]) == {name: f"elsewhere ({new})", alike: "elsewhere (aaaaaa)"}
     # (What was the folder's own until then waits with its name.)
     assert works_on("r3") is None and was not in (name, second)
     assert (pack_kept.folder(entry, project_names.named(new)) / "things" / "x").read_text() == name
