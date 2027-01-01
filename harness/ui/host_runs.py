@@ -644,14 +644,16 @@ def _where(kind: str) -> dict:
     return how
 
 
-# Has what a run needs loaded before one is started (POST /api/entry-runs/ahead, when the page shows that one may be:
+# Has what a run needs loaded, and its agent's program checked where that is due, before one is started (POST /api/entry-runs/ahead, when the page shows that one may be:
 #   page/run_ahead.js), so that its start does not wait for it.
 # Returns: (200, {"ok"}), whether or not there is anything to do.
 def ahead(state) -> tuple[int, dict]:
-    from harness.host import forker
+    from harness.host import check_ahead, forker
 
     if getattr(state, "host_spawn", None) is None:
         forker.ahead(**_where("start"))
+        # (It waits until that has loaded.)
+        check_ahead.begin()
     return 200, {"ok": True}
 
 

@@ -20,8 +20,8 @@
 #     new one is started.
 #   * This window ends: the runs go on, as before; the process ends after the last of them.
 #
-# The socket (SOCK_SEQPACKET): {"args", "cwd"} with the run's output file and a socket for it alone;
-# on that one {"pid"} with its pidfd, then {"code"} when it ended; or {"no": why} and nothing starts.
+# The socket (SOCK_SEQPACKET): {} from the process once it has loaded Haskap; to it {"args", "cwd"} with the run's
+# output file and a socket for it alone; on that one {"pid"} with its pidfd, then {"code"} when it ended; or {"no": why} and nothing starts.
 
 from __future__ import annotations
 
@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 IDLE_SECONDS = 300
@@ -105,6 +106,8 @@ ITSELF = [sys.executable, *(["-P"] if sys.flags.safe_path else []), "-m", "harne
 _LOCK = threading.Lock()
 # The process runs are forked from now: {"key", "proc", "sock"}, or {}.
 _NOW: dict = {}
+# The runs this window has started and still watches.
+_RUNS: weakref.WeakSet[Forked] = weakref.WeakSet()
 
 
 # ------------------------------------------------------------------ this window's side
@@ -115,6 +118,7 @@ class Forked:
     def __init__(self, args: list[str], pid: int, pidfd: int, sock: socket.socket) -> None:
         self.args, self.pid, self.returncode = args, pid, None
         self._pidfd, self._sock, self._lock = pidfd, sock, threading.Lock()
+        _RUNS.add(self)
 
     def __del__(self) -> None:
         with contextlib.suppress(OSError):
@@ -200,6 +204,22 @@ def ahead(*, cwd: str, env: dict[str, str]) -> bool:
         return False
     finally:
         _LOCK.release()
+
+
+# Waits up to ``seconds`` until the process runs are forked from has loaded what they need, or is gone.
+def loaded(seconds: float) -> None:
+    sock = _NOW.get("sock")
+    if sock is None:
+        return
+    with contextlib.suppress(OSError, ValueError):       # (closed meanwhile)
+        p = select.poll()
+        p.register(sock, select.POLLIN)
+        p.poll(int(seconds * 1000))
+
+
+# Returns: Whether a run this window started so is still going.
+def at_work() -> bool:
+    return any(run.poll() is None for run in list(_RUNS))
 
 
 # Asks the process for a run (spawn). Returns: it, or {"again": whether a new process may do it}.
@@ -332,6 +352,9 @@ def _serve(sock: socket.socket) -> list[str] | None:
     gc.collect()
     gc.disable()
     gc.freeze()
+    # (The window hears that all is loaded: loaded.)
+    with contextlib.suppress(OSError):
+        sock.send(b"{}")
     runs: dict[int, tuple[int, socket.socket]] = {}       # {pidfd: (pid, the run's socket)}
     wait = select.poll()
     wait.register(sock, select.POLLIN)
@@ -350,7 +373,10 @@ def _serve(sock: socket.socket) -> list[str] | None:
                     said.send(json.dumps({"code": code_}).encode())
                 idle = time.monotonic()
                 continue
-            raw, fds, _flags, _addr = socket.recv_fds(sock, _MESSAGE, 2)
+            raw, fds = b"", []
+            # (Reset: the window went without having read that all is loaded.)
+            with contextlib.suppress(ConnectionResetError):
+                raw, fds, _flags, _addr = socket.recv_fds(sock, _MESSAGE, 2)
             if not raw:
                 asked = False
                 wait.unregister(sock)
