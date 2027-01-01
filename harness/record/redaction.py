@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import base64
+import bisect
 import contextlib
 import html
 import json
@@ -113,8 +114,25 @@ _SERVICE, SAID = re.compile(r"(?:[a-z][a-z0-9]{1,7}[-_]){1,3}"), 4
 MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # An address without its scheme: a name, its password (the group) and the host.
 _SIGNED_IN = re.compile(r"[^\s:/@]+:(\S+)@[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:/\S*)?")
-# A word of a name (project, MyProject, app2024, 2024): none has more than 20 letters in a row.
-_NAMING = re.compile(r"(?:[A-Z][a-z]{2,19})+\d{0,4}|[a-z]{1,20}\d{0,4}|[A-Z]{1,20}\d{0,4}|\d{1,8}")
+# The parts of a name in code (getUserById: get, User, By, Id; x509, oauth2callback), and which of one or two letters, or of
+#   capitals alone beside others, are words there.
+_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+_WORDS = """
+    a ai an as at be by ca cd ci cn db de do e en es eu fr gb go h id if in io ip is it js k kb ki mb md me ml ms my nl no
+    of ok on or os p pk pr py qa qr s sk so st t to ts tx tz ui uk up us ux v vm we ws x abc always argv aws btn cfg chk
+    cjs cmd cpu css csv ctx cwd dns fmt ftp gcp git gpu hmac html http https iam img jpeg jpg json jwt localhost lts mfa
+    mjs mkdir msg mysql nginx npm oidc pdf php pkg png proxy pwd ram rpc sdk sha sms smtp sql src ssh ssl sso stmt svg tcp
+    tls tmp tsv tsx txt udp uid uri url usb utc utf uuid vpc vpn www xml yaml yml zip"""
+_SHORT = frozenset(_WORDS.split())
+# Which letters follow each in a word ("qu", but no other after q): in a row of letters by chance some other pair soon stands.
+_ROWS = """
+    aabcdefghijklmnopqrstuvwxyz babcdehijlmnoprstuy cacehiklmnopqrstuvy dabcdefghijlmnoprstuvwxy
+    eabcdefghijklmnopqrstuvwxyz fadefilmnoprstuy gabeghilmnoprstuwy habcdefhilmnoprstuwy iabcdefghiklmnopqrstuvwxz jaeiosu
+    kabdefghiklmnoprstuwy labcdefghiklmnoprstuvwy mabcdefilmnoprstuwy nabcdefghijklmnopqrstuvwxyz
+    oabcdefghijklmnopqrstuvwxyz pabcdefghiklmnoprstuwy qu rabcdefghijklmnopqrstuvwy sabcdefghiklmnopqrstuvwy
+    tabcdefghilmnoprstuvwxyz uabcdefgiklmnoprstvxz vaceimouy wabcdefhiklmnoprstu xacefhioptuvy yabcdefghilmnoprstuwz
+    zaeiloyz"""
+_PAIRS = frozenset(row[0] + after for row in _ROWS.split() for after in row[1:])
 # What an address calls a part of it that is a secret (?api_key=, &sig=).
 _SECRETS_NAME = re.compile(r"(?i).*(?:key|token|secret|password|passwd|pass|pwd|sig|signature|auth|credentials?|sas|code|key[-_]?id)")
 # A private key as a file holds it, and how the lines of every such key begin: the same words for all of its kind.
@@ -122,6 +140,8 @@ _PEM = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(.*?)(?:-----EN
 _KEY_BEGINS = re.compile(r"MI[IGH]|M[CF][0-9A-Za-z+/]CAQ|MHcCAQ|MHQCAQ|b3BlbnNzaC1r")
 # How much of a value is read as JSON, how far in, and how many of its fields.
 JSON_CHARS, JSON_DEPTH, JSON_FIELDS = 65536, 8, 2000
+# What a name of a password ends with, whatever is before it (PGPASSWORD, db.passwd, Pwd).
+_PASSWORD = re.compile(r"(?i).*(?:password|passwd|pass|pwd)")
 # One setting of a line of them (Server=db;Password=x, host=db password=x).
 _PAIR = re.compile(r"(?:^|[;\s])([A-Za-z][\w ]{0,40}?) ?= ?([^;\s]+)")
 # A sign-in as curl and browsers write it: the name and the password together, in base64.
@@ -154,18 +174,17 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
         return lambda text: text
     pieces, weak = [], set()
     for v in values:
-        for piece, before, after in _secrets_of(v):
+        for piece, behind in _secrets_of(v):
             for p in dict.fromkeys((piece, urllib.parse.unquote(piece))):
-                if not before + after or _worth(p):
+                if not behind or behind == "@" and _worth(p):
                     pieces.append(p)
                 elif p:
-                    weak.add((before, p, after))
-    known = {w for v in (*values, *pieces) for w in _written(v)}
-    find = re.compile("|".join(re.escape(v) for v in sorted(known, key=lambda v: (-len(v), v))))
-    signed = []
-    for before, p, after in weak:
-        any_way = "|".join(re.escape(w) for w in sorted(_written(p), key=len, reverse=True))
-        signed.append((before, after, re.compile(f"{re.escape(before)}(?:{any_way})" + (re.escape(after) or r"(?!\w)"))))
+                    weak.add((p, behind))
+    known = sorted({w for v in (*values, *pieces) for w in _written(v)}, key=lambda v: (-len(v), v))
+    pieces = list(dict.fromkeys(pieces))
+    # (What a line can begin or end with to be looked at for a piece of a value: any few characters of one.)
+    grams = {v[i:i + LEAST_PIECE] for v in pieces for i in range(len(v) - LEAST_PIECE + 1)} if ends else set()
+    placed = [(_written(p), place) for p, behind in sorted(weak) for place in _places(p, behind)]
     parts = [(v, _head(v), _head(v[::-1])) for v in pieces]
 
     def sign_in(m: re.Match) -> str:
@@ -175,22 +194,25 @@ def hiding(*, ends: bool = False) -> Callable[[str], str]:
         except ValueError:
             return m[0]
         # (A password too ordinary to be known by itself is one after a name, as in its address.)
-        known_there = any(v in said for v in (*values, *pieces)) or (":", said.partition(":")[2], "@") in weak
+        password = said.partition(":")[2]
+        known_there = any(v in said for v in (*values, *pieces)) or any(p == password for p, _behind in weak)
         return m[1] + KNOWN if known_there else m[0]
 
     def hide(text: str) -> str:
         if not text:
             return text
         was = text
-        text = _BASIC.sub(sign_in, find.sub(KNOWN, text))
-        for before, after, it in signed:
-            if before in text:
-                text = it.sub(before + KNOWN + after, text)
+        # (Looking for each is quicker than looking for any of them, by far in a long text.)
+        there = [w for w in known if w in text]
+        text = _BASIC.sub(sign_in, re.sub("|".join(map(re.escape, there)), KNOWN, text) if there else text)
+        for ways, place in placed:
+            if any(w in text for w in ways):
+                text = place.sub(rf"\g<1>{KNOWN}", text)
         for v, first, last in parts:
             if v[:first] in text or v[-last:] in text:
                 text = _without_parts(text, v, first, last)
         if ends:
-            text = "\n".join(_without_pieces(line, pieces) for line in text.split("\n"))
+            text = "\n".join(_without_pieces(line, pieces, grams) for line in text.split("\n"))
         if text != was:
             if len(_TOLD) > 5000:
                 _TOLD.clear()
@@ -222,16 +244,16 @@ def stands_for_a_value(text: str) -> bool:
                                  and there[1].startswith(told[1]) for there in _around(text) for told in tuple(_TOLD))
 
 
-# Returns: The parts of value ``v`` that are the secret, each with the signs it is known between where it is too ordinary to be
-#   known by itself ("letmein" in ":letmein@"): all of ``v`` with none, but of an address its password, its name to sign in
-#   with, what it calls a key or a token, and each part of its path that is made of no words. Nothing for one that is known
-#   only as a whole (a mail address, an address without any). Of a line of settings (AccountName=a;AccountKey=x) it is what
-#   is called a key or a password there.
+# Returns: The parts of value ``v`` that are the secret, each with where alone it is known when it is too ordinary to be known
+#   by itself (_places; "": everywhere): all of ``v``, but of an address its password, its name to sign in with and what it
+#   calls a key or a token; of one that has none, each part of its path that is made of no words, as is a long one of any.
+#   Nothing for one that is known only as a whole (a mail address, an address without any). Of a line of settings
+#   (AccountName=a;AccountKey=x) it is what is called a key or a password there.
 #   Of a JSON object it is the same, by the names of its fields; of a private key, each line of it.
-def _secrets_of(v: str) -> list[tuple[str, str, str]]:
+def _secrets_of(v: str) -> list[tuple[str, str]]:
     if MAIL.fullmatch(v):
         return []
-    within = _of_json(v) or [(line, "", "") for line in _key_lines(v)]
+    within = _of_json(v) or [(line, "") for line in _key_lines(v)]
     if within:
         return within
     pairs = _PAIR.findall(v) if _PAIR.match(v) else []
@@ -242,17 +264,17 @@ def _secrets_of(v: str) -> list[tuple[str, str, str]]:
     if not sep:
         # (An address without its scheme: name:password@host. Any other "@" is one of the value's own signs.)
         plain = _SIGNED_IN.fullmatch(v)
-        return [(v, "", "")] if plain is None else [(plain[1], ":", "@")]
+        return [(v, "")] if plain is None else [(plain[1], "@")]
     host = re.split(r"[/?#]", rest, maxsplit=1)[0]
     # (A password with a "/" in it as it is ends the host too early.)
     who, at, _after = (rest if "@" not in host and re.search(r":\D", host) else host).rpartition("@")
     rest, out = rest[len(who) + len(at):] if at else rest, []
     if at:
-        name, colon, password = who.partition(":")
+        name, _colon, password = who.partition(":")
         if password:
-            out.append((password, ":", "@"))
-        if _odd(name) and (not password or len(name) >= PREFIX) or not colon and _worth(name):
-            out.append((name, "", ""))
+            out.append((password, "@"))
+        if _odd(name) and (not password or len(name) >= PREFIX):
+            out.append((name, ""))
     places = []
     for part in re.split(r"[/?&#;]", rest)[1:]:
         name, equals, value = part.partition("=")
@@ -260,14 +282,11 @@ def _secrets_of(v: str) -> list[tuple[str, str, str]]:
             out += filter(None, [_said_secret(name, value)])
         else:
             places.append(value if equals else part)
-    odd = [p for p in places if _odd(p)]
-    if not odd and not out:
-        odd = sorted((p for p in places if _worth(p) and not _named(p)), key=len)[-1:]
-    return out + [(p, "", "") for p in odd]
+    return out + [(p, "") for p in places if _odd(p) and (not out or len(p) >= PREFIX)]
 
 
 # Returns: What _secrets_of says of JSON object ``v`` (a cloud's key file); [] for what is none, or names no secret.
-def _of_json(v: str) -> list[tuple[str, str, str]]:
+def _of_json(v: str) -> list[tuple[str, str]]:
     if not v.lstrip().startswith("{") or len(v) > JSON_CHARS:
         return []
     try:
@@ -282,14 +301,12 @@ def _of_json(v: str) -> list[tuple[str, str, str]]:
         elif isinstance(it, str):
             lines = _key_lines(it)
             if lines:
-                out += [(line, "", "") for line in lines]
+                out += [(line, "") for line in lines]
             elif not _SECRETS_NAME.fullmatch(name):
                 # (An address stays, but not the password in it.)
-                out += [s for s in _secrets_of(it) if s[1] == ":"] if "://" in it else []
-            elif (said := _said_secret(name, it)) and said[1]:
-                out += [(it, f'"{name}":{space}"', '"') for space in ("", " ")]
-            elif said:
-                out.append(said)
+                out += [s for s in _secrets_of(it) if s[1] == "@"] if "://" in it else []
+            else:
+                out += filter(None, [_said_secret(name, it)])
     return out
 
 
@@ -304,22 +321,53 @@ def _key_lines(v: str) -> list[str]:
 
 
 # Returns: ``value``, which an address or a list of settings calls ``name``, a secret's, as _secrets_of says it; None for one
-#   of a few characters. (Letters alone may be a secret there: a long one is known by itself, as a whole.)
-def _said_secret(name: str, value: str) -> tuple[str, str, str] | None:
-    if len(value) >= LEAST_WORD or _worth(value):
-        return value, "", ""
-    return (value, f"{name}=", "") if len(value) >= SAID else None
+#   of a few characters. (Letters alone may be a secret there: a long one is known by itself, but a name only behind its own.)
+def _said_secret(name: str, value: str) -> tuple[str, str] | None:
+    if _odd(value):
+        return value, ""
+    return (value, name) if len(value) >= SAID else None
 
 
-# Returns: Whether part ``s`` of an address is words, or words and numbers, joined as in a name (my-project, app_2024).
-def _named(s: str) -> bool:
-    words = re.split(r"[-_.+~ ]+", s)
-    return len(words) > 1 and all(not w or _NAMING.fullmatch(w) for w in words)
+# Returns: The places in a text where secret ``p``, too ordinary to be known by itself, is known: what is before it is the
+#   first group. ``behind``: "@" for the password of an address, which stands between ":" and "@", or what it is called:
+#   that name before a "=" or ":", with any capitals, and any name of a password for a password.
+def _places(p: str, behind: str) -> list[re.Pattern]:
+    it = "(?:" + "|".join(re.escape(w) for w in sorted(_written(p), key=len, reverse=True)) + ")"
+    out = [re.compile(f"(:){it}(?=@)")] if behind == "@" else []
+    name = "(?:password|passwd|pass|pwd)" if behind == "@" or _PASSWORD.fullmatch(behind) else (
+        "(?<![A-Za-z0-9])" + "[-_ ]?".join(map(re.escape, re.split(r"[-_ ]+", behind))))
+    return [*out, re.compile(rf"""((?i:{name})[\\"']*[ \t]*[=:][ \t]*[\\"']*){it}(?!\w)""")]
 
 
-# Returns: Whether part ``s`` of an address is made of no words: letters and digits mixed, or letters no word has.
+# Returns: Whether ``w``, letters and digits alone, reads as a name in code: words, each begun with a capital or the first of
+#   them, with a few numbers. (Of a key that came by chance hardly one does: its capitals stand anywhere.)
+def _word(w: str) -> bool:
+    if not w.isascii():
+        return w.isalpha()
+    parts = _PARTS.findall(w)
+    if "".join(parts) != w:
+        return False
+    if w.isdigit():
+        return len(w) <= 8
+    numbers = [x for x in parts if x.isdigit()]
+    words = [x for x in parts if not x.isdigit()]
+    # (Ten signs or more of a to f and numbers are no word but a number.)
+    if len(numbers) > 2 or any(len(x) > 4 for x in numbers) or numbers and re.fullmatch(r"[0-9a-f]{10,}", w):
+        return False
+    for x in words:
+        small = x.lower()
+        if small in _SHORT:
+            continue
+        # (Capitals alone are a word by themselves: STAGING, TENANT2.)
+        if not 2 < len(x) <= 20 or len(words) > 1 and x.isupper() or any(small[i:i + 2] not in _PAIRS for i in range(len(x) - 1)):
+            return False
+    return True
+
+
+# Returns: Whether part ``s`` of an address is more than words, or words and numbers, joined as a name is (my-project, app_2024,
+#   getUserById): letters and digits mixed, or letters no word has.
 def _odd(s: str) -> bool:
-    odd = [w for w in re.split(r"[-_.+~ ]+", urllib.parse.unquote(s)) if w and not _NAMING.fullmatch(w)]
+    odd = [w for w in re.split(r"[-_.+~ ]+", urllib.parse.unquote(s)) if w and not _word(w)]
     return len(s) >= MIN_KNOWN and (len(odd) > 1 or any(len(w) >= LEAST_PIECE for w in odd))
 
 
@@ -334,9 +382,8 @@ def _head(v: str) -> int:
         return len(v)
     signs = [i + 1 for i, c in enumerate(v[:PREFIX]) if not c.isalnum()]
     n = min(max(signs, default=0) + AFTER, max(LEAST_WORD, round(len(v) * MOST)), len(v))
-    while n < len(v) and _plain(v[:n]):
-        n += 1
-    return n
+    # (Once it is no ordinary words any more, no further character makes it so again.)
+    return n if n == len(v) or not _plain(v[:n]) else bisect.bisect_left(range(len(v)), True, n, key=lambda i: not _plain(v[:i]))
 
 
 # Returns: Whether ``piece`` is ordinary words alone.
@@ -373,13 +420,15 @@ def _telling(piece: str, first: bool = False) -> bool:
 
 
 # Returns: ``line`` without the end of one of ``values`` that it begins with, or the start of one that it ends with.
-def _without_pieces(line: str, values: list[str]) -> str:
+#   ``grams``: every LEAST_PIECE characters of them.
+def _without_pieces(line: str, values: list[str], grams: set[str]) -> str:
     n = LEAST_PIECE
     body = line.rstrip(" .\u2026\r")
-    if len(body) < n:
+    if body[:n] not in grams and body[-n:] not in grams:
         return line
     for v in values:
-        at = v.find(body[:n], 1)
+        # (No longer piece than the line is.)
+        at = v.find(body[:n], max(1, len(v) - len(body)))
         while at > 0:
             if body.startswith(v[at:]) and _telling(v[at:]):
                 line = KNOWN + line[len(v) - at:]
@@ -387,7 +436,7 @@ def _without_pieces(line: str, values: list[str]) -> str:
             at = v.find(body[:n], at + 1)
         body = line.rstrip(" .\u2026\r")
         at = v.find(body[-n:]) if len(body) >= n else -1
-        while at >= 0:
+        while 0 <= at <= len(body) - n:
             if body.endswith(v[:at + n]) and _telling(v[:at + n], True):
                 line = body[:len(body) - at - n] + KNOWN + line[len(body):]
                 break
