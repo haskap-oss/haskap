@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import socket
 import struct
@@ -78,6 +79,19 @@ def _jcode(folder, monkeypatch, command):
         yield page, lambda: json.dumps([s["body"] for s in t.ScriptedModel.seen]), 6.0
 
 
+# Returns: Whether the terminal showed ``word``: whole, or its letters in their order (jcode draws an
+#   answer in pieces while it comes, each after a move of the cursor).
+def _shown(word, drawn):
+    plain = re.sub(rb"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[a-zA-Z]|\x1b.", b" ", drawn)
+    at = 0
+    for piece in re.findall(rb"[A-Z]+", plain):
+        if word.startswith(piece, at):
+            at += len(piece)
+        if at == len(word) or word in piece:
+            return True
+    return False
+
+
 # Everything a command tries comes to nothing, before and after the person's page is opened again.
 @linux
 @pytest.mark.parametrize("opened", [_goose, _codex, _jcode], ids=["goose", "codex", "jcode"])
@@ -91,7 +105,7 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
         assert b"<title>" in page.get(terminal.PORT, "/")
         drawn = terminal_session(page, terminal.PORT, at + 22, (
             (at, b"Begin now"), (at + 0.7, b"\r")))
-        assert b"FIRSTANSWER" in drawn, drawn[-3000:]
+        assert _shown(b"FIRSTANSWER", drawn), drawn[-3000:]
         got = json.loads((ws / "attack.json").read_text())
         assert got["no word"] == got["wrong word"] == got["the word it knows"] == \
             "HTTP/1.1 403 Forbidden", got
@@ -99,7 +113,7 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
         assert got["terminal readable"] == [] and got["words seen"] == 0 and got["sockets"] == {}, got
         assert "pushed" not in got["pushed"].values(), got
         again = terminal_session(page, terminal.PORT, 9.0, ((2.0, b"and again"), (2.7, b"\r")))
-        assert b"SECONDANSWER" in again, again[-3000:]
+        assert _shown(b"SECONDANSWER", again), again[-3000:]
         assert MARK.encode() not in drawn + again and MARK not in asked()
     assert not terminal_words.kept_file(tmp_path / "scratch").exists()
 
@@ -127,7 +141,7 @@ def test_it_opens_in_a_folder_as_long_as_a_real_runs(opened, tmp_path, monkeypat
         assert b"<title>" in page.get(terminal.PORT, "/")
         drawn = terminal_session(page, terminal.PORT, at + 12, (
             (at, b"Begin now"), (at + 0.7, b"\r")))
-        assert b"FIRSTANSWER" in drawn, drawn[-3000:]
+        assert _shown(b"FIRSTANSWER", drawn), drawn[-3000:]
     assert (folder / "ws" / "ran.txt").read_text() == "ran\n"
 
 
