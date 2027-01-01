@@ -1,11 +1,11 @@
 // harness/platform/shared/native/src/entries/places.rs
 // Purpose: The files of a run on another machine, on this side: the digest a tree is kept there by, whether a file to be
-//   sent holds an account key, and what came back: judged (no link that leads out of its place, no folder moved from
-//   under a place the jail could not change) and put back on the person's own files.
+//   sent holds an account key, and what came back: judged (which links lead out of their place, whether a folder was moved
+//   from under a place the jail could not change) and put back on the person's own files, through no link.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/remote.py.
 
-use std::collections::{BTreeSet, HashMap};
-use std::ffi::OsString;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ use pyo3::sync::MutexExt;
 use crate::data::Any;
 use crate::disk::{bytes_of, joined, normal, path_of, python_name, refused_at};
 use crate::hash;
+use crate::walk::{Folder, Kind, is_gone, python};
 
 // The folders neither sent nor counted in a tree's digest (harness.entries.remote_agent.SKIP).
 const SKIP: &[u8] = b"__pycache__";
@@ -563,115 +564,160 @@ impl Links<'_> {
     }
 }
 
-// Returns: The parts (from the tree's top) that ``target`` leads to from folder ``at``, the links on the way followed; None
-//   when it leaves the tree on the way, goes through an absolute link, through too many links, or into one of the
-//   ``kept`` places.
-fn resolved(
+// How many links the system follows to one place.
+const FOLLOWED: usize = 40;
+
+// Returns: Whether the link to ``target`` in folder ``at`` leads out of the tree, the links on the way followed as the system
+//   follows them: one of them is absolute, or goes up out of the tree, or it is more than the system follows, or it leads to
+//   a place that ``is_shut``.
+fn leads_out(
     links: &Links<'_>,
     at: &[Vec<u8>],
     target: &[u8],
-    depth: usize,
-    kept: &[Parts],
+    is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
     windows: bool,
-) -> PyResult<Option<Parts>> {
-    if depth > 40 {
-        return Ok(None);
+) -> PyResult<bool> {
+    let steps = |target: &[u8]| -> Vec<Vec<u8>> {
+        let all = target.split(|b| *b == b'/' || (windows && *b == b'\\'));
+        all.rev().map(<[u8]>::to_vec).collect()
+    };
+    if is_absolute(target, windows) {
+        return Ok(true);
     }
-    let mut parts = at.to_vec();
-    for step in target.split(|b| *b == b'/' || (windows && *b == b'\\')) {
-        match step {
+    let (mut parts, mut todo, mut followed) = (at.to_vec(), steps(target), 1);
+    while let Some(step) = todo.pop() {
+        match &step[..] {
             b"" | b"." => continue,
             b".." => {
                 if parts.pop().is_none() {
-                    return Ok(None);
+                    return Ok(true);
                 }
                 continue;
             }
-            _ => parts.push(step.to_vec()),
+            _ => parts.push(step),
         }
-        if kept
-            .iter()
-            .any(|place| !place.is_empty() && parts.starts_with(place))
-        {
-            return Ok(None);
+        if is_shut(&parts) {
+            return Ok(true);
         }
         if let Some(to) = links.at(&parts)? {
             parts.pop();
-            if is_absolute(&to, windows) {
-                return Ok(None);
+            followed += 1;
+            if followed > FOLLOWED || is_absolute(&to, windows) {
+                return Ok(true);
             }
-            let Some(led) = resolved(links, &parts, &to, depth + 1, kept, windows)? else {
-                return Ok(None);
-            };
-            parts = led;
+            todo.extend(steps(&to));
         }
     }
-    Ok(Some(parts))
+    Ok(false)
 }
 
-// Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the place: it is itself a link (the
-//   place would become one), or a link in it is absolute or leads out of it, followed the way the system will follow it
-//   once it is the place, or leads into one of the ``kept`` places (left out of the copy: what they hold here was never
-//   judged). Errors: OSError.
+// Returns: Whether ``parts`` is one of ``places`` or in one of them (none of them is the whole tree).
+fn is_in(parts: &[Vec<u8>], places: &[Parts]) -> bool {
+    let mut places = places.iter().filter(|place| !place.is_empty());
+    places.any(|place| parts.starts_with(place))
+}
+
+// Returns: The links in tree ``root`` (an unpacked copy of a place, no link itself) that lead out of it once it is the place,
+//   or to a place that ``is_shut``, each with what it leads to.
+fn led_out_of(
+    root: &Path,
+    is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
+    windows: bool,
+) -> PyResult<Vec<(Parts, Vec<u8>)>> {
+    let mut out = Vec::new();
+    let mut waiting: Vec<Parts> = vec![Vec::new()];
+    while let Some(folder) = waiting.pop() {
+        let mut all = names(&at_parts(root, &folder)).unwrap_or_default();
+        all.sort();
+        for (name, is_folder) in all {
+            let place = [&folder[..], &[name]].concat();
+            let path = at_parts(root, &place);
+            if is_link(&path) {
+                let to = link_of(&path)?;
+                if leads_out(&Links::In(root), &folder, &to, is_shut, windows)? {
+                    out.push((place, to));
+                }
+            } else if is_folder {
+                waiting.push(place);
+            }
+        }
+    }
+    Ok(out)
+}
+
+// A link, by its name in its place, and what it leads to.
+type Led = (Told, Told);
+
+const ITSELF: &[u8] = b"the place itself came back as a link (to ";
+
+// Returns: ("" or why tree ``root`` (an unpacked copy of a place) may not be put back at all: it is itself a link, and the
+//   place would become one; the links in it that may not be put back: absolute, or leading out of it, followed the way the
+//   system will follow them once it is the place, or into one of the ``kept`` places, left out of the copy: what they hold
+//   here was never judged). Errors: OSError.
 #[pyfunction]
-fn link_problem(
+fn led_out(
     py: Python<'_>,
     root: PathBuf,
     kept: Vec<PathBuf>,
     windows: bool,
-) -> PyResult<Told> {
+) -> PyResult<(Told, Vec<Led>)> {
     py.detach(|| {
         if is_link(&root) {
-            let to = link_of(&root)?;
-            return Ok(told(&[
-                b"the place itself came back as a link (to ",
-                &to,
-                b")",
-            ]));
+            return Ok((told(&[ITSELF, &link_of(&root)?, b")"]), Vec::new()));
         }
         if !root.is_dir() {
-            return Ok(Told::default());
+            return Ok(Default::default());
         }
         let kept: Vec<Parts> = kept.iter().map(|rel| parts_of(rel, windows)).collect();
-        let mut waiting: Vec<Parts> = vec![Vec::new()];
-        while let Some(folder) = waiting.pop() {
-            let mut all = names(&at_parts(&root, &folder)).unwrap_or_default();
-            // (Folders first, each kind as the system lists them.)
-            all.sort_by_key(|(_, is_folder)| !is_folder);
-            let mut inside = Vec::new();
-            for (name, is_folder) in all {
-                let place = [&folder[..], &[name]].concat();
-                let path = at_parts(&root, &place);
-                if !is_link(&path) {
-                    if is_folder {
-                        inside.push(place);
-                    }
-                    continue;
-                }
-                let to = link_of(&path)?;
-                let links = Links::In(&root);
-                if is_absolute(&to, windows)
-                    || resolved(&links, &folder, &to, 0, &kept, windows)?.is_none()
-                {
-                    let leads = b" is a link that leads out of the place (";
-                    return Ok(told(&[&shown(&place), leads, &to, b")"]));
-                }
-            }
-            waiting.extend(inside.into_iter().rev());
-        }
-        Ok(Told::default())
+        let all = led_out_of(&root, &|parts| is_in(parts, &kept), windows)?;
+        let all = all
+            .into_iter()
+            .map(|(rel, to)| (Told(shown(&rel)), Told(to)));
+        Ok((Told::default(), all.collect()))
     })
 }
 
-// Returns: "" or why an archive of what came back (each path's copy "<index>/...") may not be unpacked, judged from its
-//   ``members`` (tarfile's) as way_problem and link_problem judge the unpacked copy. ``covered``: the places of each path
-//   the jail could not change; a link inside one is left out.
+// Returns: Which of a place's ``links`` (their names, and what each leads to) lead out of it.
 #[pyfunction]
-fn archived_problem(
+fn leading_out(links: Vec<(PathBuf, OsString)>, windows: bool) -> PyResult<Vec<Told>> {
+    let links: IndexMap<Parts, Vec<u8>> = links
+        .iter()
+        .map(|(rel, to)| (parts_of(rel, windows), bytes_of(to)))
+        .filter(|(rel, _)| !rel.is_empty())
+        .collect();
+    let mut out = Vec::new();
+    for (rel, to) in &links {
+        let at = &rel[..rel.len() - 1];
+        if leads_out(&Links::Of(&links), at, to, &|_| false, windows)? {
+            out.push(Told(shown(rel)));
+        }
+    }
+    Ok(out)
+}
+
+// What an archive of what came back says of itself.
+#[derive(Default)]
+struct Archive {
+    // Each path's links, by its index, and which member each is.
+    links: IndexMap<Vec<u8>, IndexMap<Parts, Vec<u8>>>,
+    which: HashMap<(Vec<u8>, Parts), usize>,
+    // Every name in it, and whether that is a plain file.
+    names: HashMap<Parts, bool>,
+}
+
+// Returns: ("" or why an archive of what came back (each path's copy "<index>/...") may not be unpacked at all, judged from its
+//   ``members`` (tarfile's): one names what is outside, or is twice in it, or a hard link names no file before it, which none
+//   that Haskap packs does; or as way_problem and led_out judge the unpacked copy. Which members are links that led_out
+//   names: (its number, its path's index, its name there, what it leads to)). ``covered``: the places of each path the jail
+//   could not change; a link inside one is not judged.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn archived(
     members: &Any<'_>,
     covered: HashMap<usize, Vec<PathBuf>>,
     windows: bool,
-) -> PyResult<Told> {
+) -> PyResult<(Told, Vec<(usize, usize, Told, Told)>)> {
+    let refused = |pieces: &[&[u8]]| Ok((told(pieces), Vec::new()));
     let places: HashMap<usize, Vec<Parts>> = covered
         .iter()
         .map(|(n, all)| (*n, all.iter().map(|rel| parts_of(rel, windows)).collect()))
@@ -683,43 +729,51 @@ fn archived_problem(
             .then(|| name.parse::<usize>().ok())?
     };
     let kept_of = |name: &[u8]| index(name).and_then(|n| places.get(&n));
-    let mut links: IndexMap<Vec<u8>, IndexMap<Parts, Vec<u8>>> = IndexMap::new();
-    for member in members.try_iter()? {
+    let split = |name: &[u8]| -> Parts {
+        let parts = name.split(|b| *b == b'/');
+        let parts = parts.filter(|part| !matches!(*part, b"" | b"."));
+        parts.map(<[u8]>::to_vec).collect()
+    };
+    let is_outside =
+        |name: &[u8]| name.starts_with(b"/") || name.split(|b| *b == b'/').any(|p| p == b"..");
+    let mut all = Archive::default();
+    for (number, member) in members.try_iter()?.enumerate() {
         let member = member?;
-        let name: OsString = member.getattr("name")?.extract()?;
-        let name = bytes_of(&name);
-        let mut parts = name
-            .split(|b| *b == b'/')
-            .filter(|part| !matches!(*part, b"" | b"."));
-        let Some(first) = parts.next() else {
-            continue;
+        let is = |call: &str| member.call_method0(call)?.is_truthy();
+        let text = |name: &str| -> PyResult<Vec<u8>> {
+            Ok(bytes_of(&member.getattr(name)?.extract::<OsString>()?))
         };
-        let rel: Parts = parts.map(<[u8]>::to_vec).collect();
-        let to = match member.call_method0("issym")?.is_truthy()? {
-            true => Some(member.getattr("linkname")?.extract::<OsString>()?),
-            false => None,
-        };
-        let is_covered = |place: &Parts| !place.is_empty() && rel.starts_with(place);
-        if to.is_some() && kept_of(first).is_some_and(|all| all.iter().any(is_covered)) {
-            continue;
+        let name = text("name")?;
+        if is_outside(&name) {
+            return refused(&[&name, b" is a name outside the place"]);
         }
-        let of = links.entry(first.into()).or_default();
-        match to {
-            Some(to) => {
-                of.insert(rel, bytes_of(&to));
-            }
-            None => {
-                of.shift_remove(&rel);
+        let parts = split(&name);
+        if is("islnk")? {
+            let to = text("linkname")?;
+            if is_outside(&to) || all.names.get(&split(&to)) != Some(&true) {
+                let why = b" is a hard link that leads to no file before it (";
+                return refused(&[&name, why, &to, b")"]);
             }
         }
+        let is_file = is("isreg")? || is("islnk")?;
+        if all.names.insert(parts.clone(), is_file).is_some() {
+            return refused(&[&name, b" is in it twice"]);
+        }
+        if !is("issym")? || parts.is_empty() {
+            continue;
+        }
+        let (first, rel) = (parts[0].clone(), parts[1..].to_vec());
+        if kept_of(&first).is_some_and(|all| is_in(&rel, all)) {
+            continue;
+        }
+        let of = all.links.entry(first.clone()).or_default();
+        of.insert(rel.clone(), text("linkname")?);
+        all.which.insert((first, rel), number);
     }
-    for (first, all) in &links {
-        if let Some(to) = all.get(&Vec::new()) {
-            return Ok(told(&[
-                b"the place itself came back as a link (to ",
-                to,
-                b")",
-            ]));
+    let mut out = Vec::new();
+    for (first, links) in &all.links {
+        if let Some(to) = links.get(&Vec::new()) {
+            return refused(&[ITSELF, to, b")"]);
         }
         let none = Vec::new();
         let kept = kept_of(first).unwrap_or(&none);
@@ -729,25 +783,25 @@ fn archived_problem(
             .flatten();
         for (place, said) in kept.iter().zip(said) {
             for n in 1..place.len() {
-                if all.contains_key(&place[..n]) {
+                if links.contains_key(&place[..n]) {
                     let why = b", a place the entry could not change) came back as a link";
-                    let name = shown(&place[..n]);
                     let said = bytes_of(said.as_os_str());
-                    return Ok(told(&[&name, b" (which holds ", &said, why]));
+                    return refused(&[&shown(&place[..n]), b" (which holds ", &said, why]);
                 }
             }
         }
-        for (rel, to) in all {
-            let at = &rel[..rel.len().saturating_sub(1)];
-            if is_absolute(to, windows)
-                || resolved(&Links::Of(all), at, to, 0, kept, windows)?.is_none()
+        for (rel, to) in links {
+            let at = &rel[..rel.len() - 1];
+            let is_shut = |parts: &[Vec<u8>]| is_in(parts, kept);
+            if leads_out(&Links::Of(links), at, to, &is_shut, windows)?
+                && let Some(n) = index(first)
+                && let Some(number) = all.which.get(&(first.clone(), rel.clone()))
             {
-                let leads = b" is a link that leads out of the place (";
-                return Ok(told(&[&shown(rel), leads, to, b")"]));
+                out.push((*number, n, Told(shown(rel)), Told(to.clone())));
             }
         }
     }
-    Ok(Told::default())
+    Ok((Told::default(), out))
 }
 
 // Removes what is at ``path``, a folder with all in it. Errors: OSError.
@@ -774,56 +828,167 @@ fn remove_there(py: Python<'_>, path: PathBuf) -> PyResult<()> {
     }
 }
 
-// Returns: Whether files ``a`` and ``b`` hold the same.
-fn is_same(a: &Path, b: &Path) -> PyResult<bool> {
-    let read = |path: &Path, file: &mut fs::File, into: &mut Vec<u8>| {
-        into.clear();
-        let read = file.take(1 << 20).read_to_end(into);
-        read.map_err(|e| refused_at(&e, path))
-    };
-    let size = |path: &Path| fs::metadata(path).map_err(|e| refused_at(&e, path));
-    let (one, two) = (size(a)?, size(b)?);
-    if !one.is_file() || !two.is_file() || one.len() != two.len() {
+// Returns: Whether files ``a`` and ``b`` hold the same. Errors: The system's.
+fn is_same(a: &mut fs::File, b: &mut fs::File) -> io::Result<bool> {
+    if a.metadata()?.len() != b.metadata()?.len() {
         return Ok(false);
     }
-    let mut from = fs::File::open(a).map_err(|e| refused_at(&e, a))?;
-    let mut other = fs::File::open(b).map_err(|e| refused_at(&e, b))?;
+    let read = |file: &mut fs::File, into: &mut Vec<u8>| {
+        into.clear();
+        file.take(1 << 20).read_to_end(into)
+    };
     let (mut x, mut y) = (Vec::new(), Vec::new());
     loop {
-        let n = read(a, &mut from, &mut x)?;
-        read(b, &mut other, &mut y)?;
+        let n = read(a, &mut x)?;
+        read(b, &mut y)?;
         if x != y || n == 0 {
             return Ok(x == y);
         }
     }
 }
 
-// A copy of a place being put back on it.
-struct Back {
-    // The places in it the jail could not change: left as they are here.
-    kept: BTreeSet<Vec<u8>>,
-}
+// What is done in a folder held open: each by its name in that one, never through a link that is there.
+#[cfg(unix)]
+mod within {
+    use super::*;
+    use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, symlinkat, unlinkat};
+    use std::os::fd::{AsFd, AsRawFd};
+    use std::os::unix::ffi::OsStrExt;
 
-impl Back {
-    // Returns: Whether folder ``rel`` ("" for the place itself) holds one of the kept places.
-    fn holds_kept(&self, rel: &[u8]) -> bool {
-        let start = [rel, b"/"].concat();
-        self.kept
-            .iter()
-            .any(|place| rel.is_empty() || place.starts_with(&start))
+    pub fn make_folder(at: &Folder, name: &OsStr) -> io::Result<()> {
+        Ok(mkdirat(at, name, Mode::from_raw_mode(0o700))?)
     }
 
+    pub fn make_link(at: &Folder, name: &OsStr, to: &[u8]) -> PyResult<()> {
+        let made = symlinkat(OsStr::from_bytes(to), at, name);
+        made.map_err(|e| python(&e.into(), &at.path.join(name)))
+    }
+
+    // Copies file ``from`` to the new file ``name``, with its mode and times.
+    pub fn make_file(at: &Folder, name: &OsStr, from: &Path) -> PyResult<()> {
+        let copy = || -> io::Result<()> {
+            let mut from = fs::File::open(from)?;
+            let how = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL;
+            let how = how | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            let to = openat(at, name, how, Mode::from_raw_mode(0o600))?;
+            let (mut to, about) = (fs::File::from(to), from.metadata()?);
+            io::copy(&mut from, &mut to)?;
+            to.set_permissions(about.permissions())?;
+            let times = fs::FileTimes::new().set_accessed(about.accessed()?);
+            to.set_times(times.set_modified(about.modified()?))
+        };
+        copy().map_err(|e| python(&e, &at.path.join(name)))
+    }
+
+    // Removes ``name``, a folder with all in it.
+    pub fn remove(at: &Folder, name: &OsStr, kind: Kind) -> PyResult<()> {
+        if kind == Kind::Folder {
+            return Python::attach(|py| {
+                let (from, fd) = ("harness.runtime.file_lock", at.as_fd().as_raw_fd());
+                crate::data::call(py, from, "rmtree_at", (name, fd)).map(drop)
+            });
+        }
+        let gone = unlinkat(at, name, AtFlags::empty());
+        gone.map_err(|e| python(&e.into(), &at.path.join(name)))
+    }
+
+    pub fn set_mode(at: &Folder, mode: u32) -> PyResult<()> {
+        let set = rustix::fs::fchmod(at, Mode::from_raw_mode(mode as _));
+        set.map_err(|e| python(&e.into(), &at.path))
+    }
+}
+
+// (Windows opens nothing from an open folder here: each by its whole path, its folder just looked at.)
+#[cfg(not(unix))]
+mod within {
+    use super::*;
+
+    pub fn make_folder(at: &Folder, name: &OsStr) -> io::Result<()> {
+        fs::create_dir(at.path.join(name))
+    }
+
+    pub fn make_link(at: &Folder, name: &OsStr, to: &[u8]) -> PyResult<()> {
+        Python::attach(|py| {
+            let (to, path) = (python_name(py, to)?, at.path.join(name));
+            crate::data::call(py, "os", "symlink", (to, path)).map(drop)
+        })
+    }
+
+    pub fn make_file(at: &Folder, name: &OsStr, from: &Path) -> PyResult<()> {
+        Python::attach(|py| {
+            let to = at.path.join(name);
+            crate::data::call(py, "shutil", "copy2", (from, to)).map(drop)
+        })
+    }
+
+    pub fn remove(at: &Folder, name: &OsStr, _: Kind) -> PyResult<()> {
+        super::remove(&at.path.join(name))
+    }
+
+    pub fn set_mode(at: &Folder, mode: u32) -> PyResult<()> {
+        super::set_mode(&at.path, mode)
+    }
+}
+
+// Returns: The links in folder ``root`` but those in the ``kept`` places. Errors: Python's OSError.
+fn links_in(root: &Folder, kept: &[Parts]) -> PyResult<IndexMap<Parts, Vec<u8>>> {
+    let mut out = IndexMap::new();
+    let mut waiting: Vec<Parts> = vec![Vec::new()];
+    while let Some(folder) = waiting.pop() {
+        let at = root.at(&path_of(&shown(&folder)));
+        let Ok((at, all)) = at.and_then(|at| at.list().map(|all| (at, all))) else {
+            // (Gone, or not ours to look into: nothing in it is put back either.)
+            continue;
+        };
+        for (name, kind) in all {
+            let place = [&folder[..], &[bytes_of(&name)]].concat();
+            if is_in(&place, kept) {
+                continue;
+            }
+            if kind == Kind::Link {
+                match at.link(&name) {
+                    Ok(to) => drop(out.insert(place, bytes_of(to.as_os_str()))),
+                    Err(e) if is_gone(&e) => {}
+                    Err(e) => return Err(python(&e, &at.path.join(&name))),
+                }
+            } else if kind == Kind::Folder {
+                waiting.push(place);
+            }
+        }
+    }
+    Ok(out)
+}
+
+// A copy of a place being put back on it.
+struct Back<'a> {
+    src: &'a Path,
+    // The places in it the jail could not change: left as they are here.
+    kept: BTreeSet<Vec<u8>>,
+    // The links here that lead out of it, which are the person's own, and where each leads: left as they are too.
+    own: BTreeMap<Vec<u8>, Vec<u8>>,
+    // By folder, the names of the links that came back and may not be put back: what is there here stays.
+    left: HashMap<Vec<u8>, Vec<Vec<u8>>>,
+    // Where what came back in the place of one of those links is kept.
+    apart: &'a Path,
+    said: Vec<Said>,
+}
+
+// What the person should know of what came back: what it is ("link": a link that leads out was left out; "gone": a link here
+// that leads out is not there any more, and stays; "changed": another link is in its place there; "apart": files are), its
+// name in the place, and what it leads to.
+type Said = (&'static str, Told, Told);
+
+// Returns: Whether folder ``rel`` ("" for the place itself) holds one of ``places``.
+fn has_one_in<'a>(mut places: impl Iterator<Item = &'a Vec<u8>>, rel: &[u8]) -> bool {
+    let start = [rel, b"/"].concat();
+    places.any(|place| rel.is_empty() || place.starts_with(&start))
+}
+
+impl Back<'_> {
     fn refuse(rel: &[u8]) -> PyErr {
         let name = if rel.is_empty() { b"the place" } else { rel };
         let start = b"what the entry wrote was not put back: ";
-        let why = Told(
-            [
-                &start[..],
-                name,
-                b" holds a place the entry could not change",
-            ]
-            .concat(),
-        );
+        let why = told(&[start, name, b" holds a place the entry could not change"]);
         Python::attach(|py| {
             let class = py
                 .import("harness.entries.remote")
@@ -834,99 +999,265 @@ impl Back {
         })
     }
 
-    fn put(&self, src: &Path, dst: &Path, rel: &[u8], depth: usize) -> PyResult<()> {
-        let depth = crate::data::below(depth)?;
-        let is = fs::symlink_metadata(src).map_err(|e| refused_at(&e, src))?;
-        let had = fs::symlink_metadata(dst).ok();
-        let is_folder = had.as_ref().is_some_and(fs::Metadata::is_dir);
-        if had.is_some() && self.holds_kept(rel) && !(is.is_dir() && is_folder) {
-            // (Never reached after link_problem's and way_problem's checks; a folder here holding a kept place is never
+    // Makes ``name`` in ``at`` what ``from`` is (of a folder, only the folder). Returns: Whether that is a folder.
+    fn one(&self, at: &Folder, name: &OsStr, from: &Path, rel: &[u8]) -> PyResult<bool> {
+        let is = fs::symlink_metadata(from).map_err(|e| refused_at(&e, from))?;
+        let failed = |e: io::Error| python(&e, &at.path.join(name));
+        let had = match at.about(name) {
+            Ok(had) => Some(had.kind),
+            Err(e) if is_gone(&e) => None,
+            Err(e) => return Err(failed(e)),
+        };
+        if had.is_some()
+            && !(is.is_dir() && had == Some(Kind::Folder))
+            && has_one_in(self.kept.iter(), rel)
+        {
+            // (Never reached after led_out's and way_problem's checks; a folder here holding a kept place is never
             // removed or replaced.)
             return Err(Self::refuse(rel));
         }
-        if is.is_dir() {
-            if had.is_some() && !is_folder {
-                remove(dst)?;
-            }
-            if !is_folder {
-                let mut how = fs::DirBuilder::new();
-                how.recursive(false);
-                #[cfg(unix)]
-                std::os::unix::fs::DirBuilderExt::mode(&mut how, 0o700);
-                how.create(dst).map_err(|e| refused_at(&e, dst))?;
-            }
-            let all = |folder: &Path| -> PyResult<BTreeSet<Vec<u8>>> {
-                let all = names(folder).map_err(|e| refused_at(&e, folder))?;
-                Ok(all.into_iter().map(|(name, _)| name).collect())
-            };
-            let new = all(src)?;
-            for name in all(dst)? {
-                let place = after(rel, &name);
-                if new.contains(&name) || name == SKIP || self.kept.contains(&place) {
-                    continue;
-                }
-                if self.holds_kept(&place) {
-                    return Err(Self::refuse(&place));
-                }
-                let path = under(dst, &name);
-                let was = fs::symlink_metadata(&path).map_err(|e| refused_at(&e, &path))?;
-                if was.is_file() || was.is_dir() || was.is_symlink() {
-                    remove(&path)?;
-                }
-            }
-            for name in new {
-                let place = after(rel, &name);
-                if !self.kept.contains(&place) {
-                    self.put(&under(src, &name), &under(dst, &name), &place, depth)?;
-                }
-            }
-            return set_mode(dst, mode_of(&is) | 0o700);
+        if is.is_dir() && had == Some(Kind::Folder) {
+            return Ok(true);
         }
         if is.is_symlink() {
-            let to = link_of(src)?;
-            let is_link = had.as_ref().is_some_and(fs::Metadata::is_symlink);
-            if is_link && link_of(dst)? == to {
-                return Ok(());
+            let to = link_of(from)?;
+            let is_there = had == Some(Kind::Link)
+                && at
+                    .link(name)
+                    .is_ok_and(|had| bytes_of(had.as_os_str()) == to);
+            if is_there {
+                return Ok(false);
             }
-            if had.is_some() {
-                remove(dst)?;
-            }
-            return Python::attach(|py| {
-                crate::data::call(py, "os", "symlink", (python_name(py, &to)?, dst)).map(drop)
-            });
+            had.map_or(Ok(()), |had| within::remove(at, name, had))?;
+            return within::make_link(at, name, &to).map(|()| false);
         }
-        if had.as_ref().is_some_and(fs::Metadata::is_file) && is_same(src, dst)? {
+        if !is.is_dir()
+            && had == Some(Kind::File)
+            && let Ok(mut mine) = at.file(name)
+        {
+            let mut new = fs::File::open(from).map_err(|e| refused_at(&e, from))?;
+            if is_same(&mut new, &mut mine).map_err(failed)? {
+                return Ok(false);
+            }
+        }
+        had.map_or(Ok(()), |had| within::remove(at, name, had))?;
+        if is.is_dir() {
+            within::make_folder(at, name).map_err(failed)?;
+        } else {
+            within::make_file(at, name, from)?;
+        }
+        Ok(is.is_dir())
+    }
+
+    // Keeps what came back as ``from`` where the person finds it, since ``place`` stays as it is here.
+    fn aside(&mut self, from: &Path, place: &[u8]) -> PyResult<()> {
+        let to = under(self.apart, place);
+        if is_link(from) {
+            self.said
+                .push(("changed", Told(place.into()), Told(link_of(from)?)));
             return Ok(());
         }
-        if had.is_some() {
-            remove(dst)?;
+        let moved = to.parent().map_or(Ok(()), |above| {
+            let mut how = fs::DirBuilder::new();
+            how.recursive(true);
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut how, 0o700);
+            how.create(above)
+        });
+        let moved = moved.and_then(|()| fs::rename(from, &to));
+        moved.map_err(|e| refused_at(&e, &to))?;
+        self.said
+            .push(("apart", Told(place.into()), Told(bytes_of(to.as_os_str()))));
+        Ok(())
+    }
+
+    // Makes folder ``at``, called ``rel`` here, what folder ``from`` of the copy is, but for the folders in it (None: nothing
+    // of it came back). Returns: Those: (its name in the copy, None for none; its name here).
+    #[allow(clippy::type_complexity)]
+    fn folder(
+        &mut self,
+        at: &Folder,
+        from: Option<&[u8]>,
+        rel: &[u8],
+    ) -> PyResult<Vec<(Option<Vec<u8>>, Vec<u8>)>> {
+        let listed = at.list().map_err(|e| python(&e, &at.path))?;
+        let here: BTreeMap<Vec<u8>, Kind> = listed
+            .into_iter()
+            .map(|(name, kind)| (bytes_of(&name), kind))
+            .collect();
+        // (Where the system takes two names for one, "A" and "a", that is the one here.)
+        let real = |name: &Vec<u8>| -> Vec<u8> {
+            if here.contains_key(name) {
+                return name.clone();
+            }
+            let Ok(is) = at.about(path_of(name).as_os_str()) else {
+                return name.clone();
+            };
+            let is_it = |other: &&Vec<u8>| {
+                let other = at.about(path_of(other).as_os_str());
+                other.is_ok_and(|other| other.ino == is.ino && other.kind == is.kind)
+            };
+            here.keys().find(is_it).unwrap_or(name).clone()
+        };
+        let mut new = BTreeMap::new();
+        let mut stays = BTreeSet::new();
+        if let Some(from) = from {
+            let path = under(self.src, from);
+            let all = names(&path).map_err(|e| refused_at(&e, &path))?;
+            new.extend(all.into_iter().map(|(name, _)| (real(&name), name)));
+            let left = self.left.get(from).into_iter().flatten();
+            stays.extend(left.map(real));
         }
-        Python::attach(|py| {
-            let how = pyo3::types::PyDict::new(py);
-            how.set_item("follow_symlinks", false)?;
-            py.import("shutil")?
-                .call_method("copy2", (src, dst), Some(&how))
-                .map(drop)
-        })
+        let mut inside = Vec::new();
+        for (name, kind) in &here {
+            let place = after(rel, name);
+            if new.contains_key(name)
+                || stays.contains(name)
+                || name == SKIP
+                || *kind == Kind::Other
+                || self.kept.contains(&place)
+            {
+                continue;
+            }
+            if let Some(to) = self.own.get(&place) {
+                let to = Told(to.clone());
+                self.said.push(("gone", Told(place), to));
+            } else if has_one_in(self.kept.iter(), &place) {
+                return Err(Self::refuse(&place));
+            } else if has_one_in(self.own.keys(), &place) {
+                inside.push((None, place));
+            } else {
+                within::remove(at, path_of(name).as_os_str(), *kind)?;
+            }
+        }
+        for (name, theirs) in new {
+            let place = after(rel, &name);
+            if self.kept.contains(&place) {
+                continue;
+            }
+            let of = after(from.unwrap_or_default(), &theirs);
+            let path = under(self.src, &of);
+            let is_folder = !is_link(&path) && path.is_dir();
+            if self.own.contains_key(&place) || !is_folder && has_one_in(self.own.keys(), &place) {
+                self.aside(&path, &place)?;
+            } else if self.one(at, path_of(&name).as_os_str(), &path, &place)? {
+                inside.push((Some(of), place));
+            }
+        }
+        if let Some(from) = from {
+            let path = under(self.src, from);
+            let is = fs::symlink_metadata(&path).map_err(|e| refused_at(&e, &path))?;
+            within::set_mode(at, mode_of(&is) | 0o700)?;
+        }
+        Ok(inside)
+    }
+
+    // Makes ``dst`` what the copy is.
+    fn all(&mut self, dst: &Path) -> PyResult<()> {
+        let failed = |e: io::Error| python(&e, dst);
+        let name = dst.file_name().ok_or(io::ErrorKind::InvalidInput.into());
+        let name = name.map_err(failed)?;
+        let above = Folder::open(dst.parent().unwrap_or(Path::new("."))).map_err(failed)?;
+        if !self.one(&above, name, self.src, b"")? {
+            return Ok(());
+        }
+        let root = above.folder(name).map_err(failed)?;
+        let mut waiting = vec![(Some(Vec::new()), Vec::new())];
+        while let Some((from, rel)) = waiting.pop() {
+            let path = path_of(&rel);
+            let at = root.at(&path).map_err(|e| python(&e, &dst.join(path)))?;
+            waiting.extend(self.folder(&at, from.as_deref(), &rel)?);
+        }
+        Ok(())
     }
 }
 
-// Makes ``dst`` (here) what ``src`` (a copy already judged) is: files written, links made, what is no longer there removed
-//   (byte-code caches and what was never shipped kept, and the ``kept`` places); links in ``dst`` are never followed.
+// Returns: Which file the system takes ``rel`` in ``root`` for, no link on the way to it followed; None for none.
+fn file_at(root: &Folder, rel: &[u8]) -> Option<u64> {
+    let rel = path_of(rel);
+    let (at, name) = root.way(&rel).ok()?;
+    at.about(name).ok().map(|is| is.ino)
+}
+
+// Makes ``dst`` (here) what ``src`` (a copy, judged by led_out) is: files written, links made, what is no longer there removed
+//   (byte-code caches and what was never shipped kept, and the ``kept`` places); links in ``dst`` are never followed. A link
+//   here that leads out of ``dst`` stays as it is, whatever came back in its place: what is no link is moved to ``apart``, a
+//   folder made for that. ``left``: the links that led_out took out of ``src``, whatever is there here stays too; so are links
+//   that lead out here, through one that stays.
+// Returns: (what the person should know of it, the links here that lead out of ``dst``).
 // Errors: RemoteRefused for a kept place in the way; OSError.
 #[pyfunction]
+#[allow(clippy::type_complexity)]
 fn put_back(
     py: Python<'_>,
     src: PathBuf,
     dst: PathBuf,
     kept: Vec<PathBuf>,
+    left: Vec<(OsString, OsString)>,
+    apart: PathBuf,
     windows: bool,
-) -> PyResult<()> {
-    let kept = kept
-        .iter()
-        .map(|rel| shown(&parts_of(rel, windows)))
-        .collect();
-    py.detach(|| Back { kept }.put(&src, &dst, b"", 0))
+) -> PyResult<(Vec<Said>, Vec<Led>)> {
+    py.detach(|| {
+        let kept: Vec<Parts> = kept.iter().map(|rel| parts_of(rel, windows)).collect();
+        let is_shut = |parts: &[Vec<u8>]| is_in(parts, &kept);
+        let is_folder = |path: &Path| fs::symlink_metadata(path).is_ok_and(|is| is.is_dir());
+        let mut own = BTreeMap::new();
+        let mut left: Vec<(Vec<u8>, Vec<u8>)> = left
+            .iter()
+            .map(|(rel, to)| (bytes_of(rel), bytes_of(to)))
+            .collect();
+        if is_folder(&dst) {
+            let root = Folder::open(&dst).map_err(|e| python(&e, &dst))?;
+            let links = links_in(&root, &kept)?;
+            for (rel, to) in &links {
+                let at = &rel[..rel.len() - 1];
+                if leads_out(&Links::Of(&links), at, to, &is_shut, windows)? {
+                    own.insert(shown(rel), to.clone());
+                }
+            }
+            if is_folder(&src) {
+                let stay = own.keys().cloned().chain(kept.iter().map(|rel| shown(rel)));
+                let stay: Vec<Vec<u8>> = stay.filter(|rel| !rel.is_empty()).collect();
+                let which: HashSet<u64> =
+                    stay.iter().filter_map(|rel| file_at(&root, rel)).collect();
+                let stay: HashSet<Vec<u8>> = stay.into_iter().collect();
+                let is_shut = |parts: &[Vec<u8>]| {
+                    let rel = shown(parts);
+                    !stay.is_empty()
+                        && (is_in(parts, &kept)
+                            || stay.contains(&rel)
+                            || file_at(&root, &rel).is_some_and(|is| which.contains(&is)))
+                };
+                for (rel, to) in led_out_of(&src, &is_shut, windows)? {
+                    remove(&at_parts(&src, &rel))?;
+                    left.push((shown(&rel), to));
+                }
+            }
+        }
+        let news = left.iter().filter(|(rel, to)| own.get(rel) != Some(to));
+        let said = news.map(|(rel, to)| ("link", Told(rel.clone()), Told(to.clone())));
+        let said = said.collect();
+        let mut by_folder: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
+        for (rel, _) in &left {
+            let cut = rel.iter().rposition(|b| *b == b'/');
+            let (at, name) = cut.map_or((&b""[..], &rel[..]), |n| (&rel[..n], &rel[n + 1..]));
+            by_folder.entry(at.into()).or_default().push(name.into());
+        }
+        let mut back = Back {
+            src: &src,
+            kept: kept.iter().map(|rel| shown(rel)).collect(),
+            own,
+            left: by_folder,
+            apart: &apart,
+            said,
+        };
+        back.all(&dst)?;
+        let own = back.own.into_iter();
+        Ok((
+            back.said,
+            own.map(|(rel, to)| (Told(rel), Told(to))).collect(),
+        ))
+    })
 }
 
 // What harness/entries/remote.py calls.
@@ -934,7 +1265,7 @@ fn put_back(
 pub mod part {
     #[pymodule_export]
     use super::{
-        Digests, archived_problem, holds_key, link_problem, mark, put_back, put_keys_back,
+        Digests, archived, holds_key, leading_out, led_out, mark, put_back, put_keys_back,
         remove_there, seen, take_keys_out, way_problem,
     };
 }

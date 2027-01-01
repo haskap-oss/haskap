@@ -1,6 +1,6 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.{broker,brought_home,homes,packs,rendered_skills,run,run_links,vendor_signins},
+# Used by: harness.checks.efficacy, harness.entries.{broker,brought_home,homes,packs,remote,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
 #   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
 #   the adapters that write in a home kept between runs, or keep or

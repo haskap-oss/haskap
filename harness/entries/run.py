@@ -1410,7 +1410,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 keyed = list(getattr(_vm, "key_events", list)())
                 for ev in keyed:
                     emit({**ev, "grant_id": grant_id})
-                if left := [str(r["problem"]) for r in keyed if r.get("problem")]:
+                # (And what was left out of what came back.)
+                if left := [*(str(r["problem"]) for r in keyed if r.get("problem")), *(getattr(_vm, "told", None) or ())]:
                     exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
                 if lost and exited.get("event") != "refused":
                     exited = {**exited, "returncode": -1,

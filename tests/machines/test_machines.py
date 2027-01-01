@@ -339,7 +339,7 @@ def test_pulled_outputs_that_changed_are_refused_whole(tmp_path, how):
         prints["files"]["0/missing.md"] = "0" * 64
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="none of it was kept"):
+    with pytest.raises(remote.RemoteRefused, match="none of it was put back"):
         placement.check_pulled(tar_path, prints, into)
     assert list(into.iterdir()) == []
 
@@ -737,7 +737,7 @@ def test_pulled_outputs_with_a_link_on_the_way_to_a_covered_place_are_refused(tm
     into.mkdir()
     with pytest.raises(remote.RemoteRefused, match="came back as a link"):
         m.fetch(["/nowhere/a"], into, {0: ["a/b"]})
-    assert (into / "0" / "a2" / "b" / "keep.txt").exists()
+    assert list(into.iterdir()) == []
 
 
 def test_ansible_install_keeps_uv_cache_out_of_the_persons_cache(tmp_path, monkeypatch):

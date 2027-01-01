@@ -402,12 +402,12 @@ class IncusMachine(remote.Machine):
 
     # Brings back each path there (as "0", "1", ...) into ``into`` here: packed there, pulled,
     # its archive's sha256 and then each file's checked against what the instance said.
+    # Returns: What was left out of each path's copy (remote.unpack).
     # Errors: RemoteRefused when it could not be packed or pulled, a fingerprint differs, or
-    #   the archive is unsafe (tarfile's "data" filter), or a folder on the way to a covered
-    #   place came back as a link or not as a folder (remote.drop_covered).
+    #   the archive is refused (remote.unpack, remote.judge); what is in one that was pulled is kept (remote.kept_by).
     #   ``covered`` as in remote.Machine.fetch: places the jail bound read-only, left out.
     def fetch(self, paths: list[str], into: Path,
-              covered: dict[int, list[str]] | None = None) -> None:
+              covered: dict[int, list[str]] | None = None) -> dict[int, list[tuple[str, str]]]:
         there = f"{self.root}/back-{uuid.uuid4().hex[:8]}.tar"
         p = self._agent("packto", there, *paths)
         try:
@@ -422,28 +422,34 @@ class IncusMachine(remote.Machine):
             except (incus.IncusError, OSError) as exc:
                 raise remote.RemoteRefused(f"what the step wrote could not be pulled: {exc}") \
                     from None
-            check_pulled(got, prints, into, covered)
-        # (Refused, before anything is removed, when a folder on the way to a covered place
-        # came back as a link or not as a folder: removing would follow it.)
-        remote.drop_covered(into, covered)
+            try:
+                left = check_pulled(got, prints, into, covered)
+                remote.judge(into, covered, left)
+            except remote.BROKEN as exc:
+                with open(got, "rb") as fh:
+                    kept = remote.kept_by(fh)
+                raise remote.RemoteRefused("what the step wrote was refused when brought back: "
+                                           f"{remote.why_not(exc)}{kept}") from None
+        return left
 
 
 # Extracts the pulled archive ``tar_path`` into ``into`` once its sha256 is ``prints``'s, then
 # checks every regular file against ``prints["files"]`` (none missing, none extra, none other).
+# Returns: What was left out of it (remote.unpack).
 # Errors: remote.RemoteRefused naming the first difference; nothing is left in ``into`` then.
 def check_pulled(tar_path: Path, prints: dict, into: Path,
-                 covered: dict[int, list[str]] | None = None) -> None:
+                 covered: dict[int, list[str]] | None = None) -> dict[int, list[tuple[str, str]]]:
     if _sha(tar_path) != prints.get("sha256"):
         raise remote.RemoteRefused("what the step wrote changed on its way back (its "
-                                   "archive's fingerprint differs), so none of it was kept")
+                                   "archive's fingerprint differs), so none of it was put back")
     want = dict(prints.get("files") or {})
     work = Path(tempfile.mkdtemp(prefix="hx-check-", dir=into))
     try:
         try:
-            with tarfile.open(tar_path, mode="r:") as tar:
-                tar.extractall(work, filter=remote.covered_filter(covered))
+            with open(tar_path, "rb") as fh:
+                left = remote.unpack(fh, work, covered)
         except (tarfile.TarError, OSError) as exc:
-            raise remote.RemoteRefused(f"what the step wrote was refused: {exc}") from None
+            raise remote.RemoteRefused(str(exc)) from None
         seen = {}
         for d, _dirs, names in os.walk(work):
             for n in names:
@@ -453,9 +459,10 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
         for name in sorted(set(want) | set(seen)):
             if want.get(name) != seen.get(name):
                 raise remote.RemoteRefused(f"{name} of what the step wrote is not the file the "
-                                           "instance fingerprinted, so none of it was kept")
+                                           "instance fingerprinted, so none of it was put back")
         for child in work.iterdir():
             file_lock.replace(child, into / child.name)
+        return left
     finally:
 
         file_lock.rmtree(work, ignore_errors=True)

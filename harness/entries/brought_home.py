@@ -181,32 +181,82 @@ def _put_by(fh: IO[bytes], sent: Sent) -> None:
 # ---- And back
 
 # Returns: (what the run there made or changed of ``sent``, what it took away), by the names in the home; ``got`` is what
-#   came back, without what is in its places ``covered``, which it could not change.
-def changed(got: Path, sent: Sent, covered: Iterable[str] = ()) -> tuple[list[str], list[str]]:
+#   came back, without what is in its places ``covered``, which it could not change, and without the links ``left`` out of
+#   it (harness.entries.remote.unpack), which it did not take away.
+def changed(got: Path, sent: Sent, covered: Iterable[str] = (), left: Iterable[tuple[str, str]] = ()
+            ) -> tuple[list[str], list[str]]:
     now = {_joined(sent.at, r): v for r, v in _PLACES.seen(got)[1].items()}
-    shut = [_joined(sent.at, c) for c in covered]
+    shut = [_joined(sent.at, c) for c in [*covered, *(rel for rel, _ in left)]]
     gone = [r for r in sent.was if r not in now and not any(r == c or r.startswith(c + "/") for c in shut)]
     return [r for r, v in now.items() if v != sent.was.get(r)], gone
 
 
-# Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back.
-# Returns: What the person should know of it, "" for nothing.
+# Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back but for
+#   the links ``left`` out of it (harness.entries.remote.unpack). A link that was sent and leads out of its place stays here as
+#   it is, whatever came back in its stead.
+# Returns: What the person should know of it, a sentence each.
 # Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
-def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str) -> str:
-    if not made and not gone:
-        return ""
-    held = anchored.lock_file(sent.lock, LOCK)
-    try:
-        file_lock.flock(held, file_lock.LOCK_EX)
-        back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
-        back.all(made, gone)
-    finally:
-        os.close(held)
-    if not back.beside:
-        return ""
-    what = ", ".join(named(rel) for rel in back.beside[:3]) + (f" and {len(back.beside) - 3} more" if len(back.beside) > 3 else "")
-    return (f"While this run was on the machine, another run changed {what} of what {name} keeps too. What is here stays as "
-            f"it is; what came from the machine is in {sent.home / back.apart}.")
+def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str, left: Iterable[tuple[str, str]] = ()
+             ) -> list[str]:
+    said = [("link" if to else "other", _joined(sent.at, rel), to) for rel, to in left
+            if sent.was.get(_joined(sent.at, rel)) != ("link", 0, to)]
+    back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
+    if made or gone:
+        own = _own_links(sent)
+        kept = {r: any(r == o or r.startswith(o + "/") for o in own) for r in (*made, *gone)}
+        held = anchored.lock_file(sent.lock, LOCK)
+        try:
+            file_lock.flock(held, file_lock.LOCK_EX)
+            back.all([r for r in made if not kept[r]], [r for r in gone if not kept[r]])
+            beside, back.beside = back.beside, []
+            for rel in (r for r in made if kept[r]):
+                is_link = (_thing(*back._there(rel)) or OTHER)[0] == "link"
+                if is_link:
+                    said.append(("changed", rel, ""))
+                else:
+                    back._apart(rel)
+            said += [("apart", rel, "") for rel in back.beside] + [("gone", rel, "") for rel in gone if kept[rel]]
+        finally:
+            os.close(held)
+    else:
+        beside = []
+    apart = sent.home / back.apart
+    out = told(f"{name}'s own folder", said, apart)
+    if beside:
+        out.append(f"While this run was on the machine, another run changed {some(beside)} of what {name} keeps too. What is here "
+                   f"stays as it is; what came from the machine is in {apart}.")
+    return out
+
+
+# Returns: The links of ``sent`` as they were here that lead out of the place, by their names in the home.
+def _own_links(sent: Sent) -> list[str]:
+    start = f"{sent.at}/" if sent.at else ""
+    links = [(rel.removeprefix(start), is_[2]) for rel, is_ in sent.own.items() if is_[0] == "link" and rel != sent.at]
+    return [start + rel for rel in _PLACES.leading_out(links, os.name == "nt")]
+
+
+# Returns: ``names`` for a sentence, the first few of them.
+def some(names: Iterable[str]) -> str:
+    names = [named(n) for n in dict.fromkeys(names)]
+    if len(names) > 6:
+        return ", ".join(names[:5]) + f" and {len(names) - 5} more"
+    return " and ".join(p for p in (", ".join(names[:-1]), *names[-1:]) if p)
+
+
+# Returns: What is ``said`` of what came back to the place that the person knows as ``at``, a sentence for each kind: (what it
+#   is, its name there, what it leads to); ``apart``: where what could not be put in place is.
+def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str]:
+    by: dict[str, list[str]] = {}
+    for kind, rel, _ in said:
+        by.setdefault(kind, []).append(rel)
+    stays = f"lead out of {at}, were there before and stay as they were"
+    what = {
+        "link": f"Left out of what came back from the machine, since they are links that lead out of {at}: {{names}}.",
+        "gone": f"These links {stays}, though the run took them away on the machine: {{names}}.",
+        "changed": f"These links {stays}, though the run made them lead elsewhere on the machine: {{names}}.",
+        "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}.",
+        "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
+    return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
 
 # Errors: ``exc`` when it is that the disk takes nothing more, which is no fault of what a run left.

@@ -1301,24 +1301,38 @@ class _Packs(remote.LocalTransport):
         return subprocess.CompletedProcess([], 0, b"", b"")
 
 
-@pytest.mark.parametrize("member", ["hardlink", "abs-symlink", "escape"])
+# An archive that Haskap did not pack so is refused whole, before anything of it is unpacked, and kept as it is: the machine's
+# copy goes when the run ends.
+@pytest.mark.parametrize("member", ["hardlink", "hardlink-to-link", "twice", "absolute", "escape", "back"])
 def test_an_unsafe_archive_from_the_machine_is_refused(tmp_path, member):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         info = tarfile.TarInfo("0/x")
         if member == "hardlink":
             info.type, info.linkname = tarfile.LNKTYPE, "/etc/passwd"
-        elif member == "abs-symlink":
-            info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        elif member == "hardlink-to-link":
+            first = tarfile.TarInfo("0/l")
+            first.type, first.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            tar.addfile(first)
+            info.type, info.linkname = tarfile.LNKTYPE, "0/l"
+        elif member == "twice":
+            tar.addfile(info, io.BytesIO(b""))
+        elif member == "absolute":
+            info.name = "/0/x"
+        elif member == "back":
+            info.name = "0/../1/x"
         else:
             info.name = "../../escape"
         tar.addfile(info, io.BytesIO(b""))
     m = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="refused when brought back"):
+    with pytest.raises(remote.RemoteRefused, match="refused when brought back") as said:
         m.fetch(["/nowhere/a"], into)
-    assert not (tmp_path / "escape").exists()
+    assert not (tmp_path / "escape").exists() and list(into.iterdir()) == []
+    kept = Path(str(said.value).partition("came back is in ")[2].partition(",")[0])
+    assert kept.read_bytes() == buf.getvalue()
+    shutil.rmtree(kept.parent)
 
 
 def test_mirror_makes_the_place_what_the_copy_is(tmp_path):
@@ -1332,22 +1346,23 @@ def test_mirror_makes_the_place_what_the_copy_is(tmp_path):
     (dst / "__pycache__").mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    os.symlink(outside, dst / "l")
+    os.symlink(outside, dst / "gone-link")
+    os.symlink("gone", dst / "l")
     remote.mirror(src, dst)
     assert (dst / "a" / "f").read_text(encoding="utf-8") == "new"
     assert not (dst / "gone").exists()
     assert (dst / "__pycache__").is_dir()
-    assert os.readlink(dst / "l") == "a/f"
+    assert os.readlink(dst / "l") == "a/f" and os.readlink(dst / "gone-link") == str(outside)
     assert outside.is_dir() and list(outside.iterdir()) == []
 
 
 # A place brought back is put back only when its links stay inside it, followed as they
 # will be once it is the place (the "data" filter checks them only against the folder all
 # places come back in): never a link out of it, through a link to "." and up, nor the place
-# itself made a link (the next run here would bind its target, the person's home).
+# itself made a link (the next run here would bind its target, the person's home). The rest comes back, and the
+# link is named.
 @pytest.mark.parametrize("links", [
     {"notes": "../.ssh/id_ed25519"},
-    {"": "."},
     {"r": ".", "e": "r/../.ssh/id_ed25519"},
     {"a": "/etc/passwd"},
     {"sub/l": "../../x"},
@@ -1363,18 +1378,26 @@ def test_a_link_out_of_the_place_is_not_put_back(tmp_path, links):
     (got / "sub").mkdir(parents=True)
     (got / "work.txt").write_text("changed", encoding="utf-8")
     for name, target in links.items():
-        if name:
-            os.symlink(target, got / name)
-        else:
-            shutil.rmtree(got)
-            os.symlink(target, got)
-    with pytest.raises(remote.RemoteRefused, match="link"):
+        os.symlink(target, got / name)
+    said, = remote.mirror(got, here)
+    bad = list(links)[-1]
+    assert bad in said and "lead out of project" in said
+    assert not os.path.lexists(here / bad) and (here / "r").is_symlink() == ("r" in links)
+    assert (here / "work.txt").read_text(encoding="utf-8") == "changed"
+
+
+def test_a_place_that_is_a_link_itself_is_not_put_back(tmp_path):
+    here, got = tmp_path / "project", tmp_path / "got"
+    here.mkdir()
+    (here / "work.txt").write_text("mine", encoding="utf-8")
+    os.symlink(".", got)
+    with pytest.raises(remote.RemoteRefused, match="the place itself came back as a link"):
         remote.mirror(got, here)
     assert here.is_dir() and not here.is_symlink()
     assert sorted(os.listdir(here)) == ["work.txt"] and (here / "work.txt").read_text(encoding="utf-8") == "mine"
 
 
-def test_a_link_out_of_its_own_place_is_refused_when_brought_back(tmp_path):
+def test_a_link_out_of_its_own_place_is_left_out_when_brought_back(tmp_path):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         for name in ("0", "0/sub", "1"):
@@ -1390,8 +1413,8 @@ def test_a_link_out_of_its_own_place_is_refused_when_brought_back(tmp_path):
     m = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
-        m.fetch(["/nowhere/a", "/nowhere/b"], into)
+    assert m.fetch(["/nowhere/a", "/nowhere/b"], into) == {0: [("x", "../1/y")]}
+    assert os.readlink(into / "0" / "sub" / "ok") == "../f" and not os.path.lexists(into / "0" / "x")
 
 
 def test_a_link_inside_the_place_is_put_back(tmp_path):
@@ -2522,8 +2545,7 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     mach = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="leads out of the place"):
-        mach.fetch(["/nowhere/a"], into)
+    assert mach.fetch(["/nowhere/a"], into) == {0: [("conf/plugins", "/proc/self/cwd/x")]}
     shutil.rmtree(into)
     into.mkdir()
     mach.fetch(["/nowhere/a"], into, plan.covered)
@@ -2551,11 +2573,11 @@ def _archive(members) -> bytes:
     return buf.getvalue()
 
 
-# A link the jail made into a place it binds read-only is refused: the place is left out of the
+# A link the jail made into a place it binds read-only is left out: the place is left out of the
 # copy (so the link seems to lead nowhere there), but here it holds a link to /proc/self/cwd,
 # and the link put back would lead out of the place through it.
 @pytest.mark.parametrize("target", ["conf/plugins", "conf", "sub/../conf/plugins/x"])
-def test_a_link_into_a_place_the_jail_binds_read_only_is_refused(tmp_path, target):
+def test_a_link_into_a_place_the_jail_binds_read_only_is_left_out(tmp_path, target):
     here = tmp_path / "scratch"
     (here / "conf").mkdir(parents=True)
     os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
@@ -2566,15 +2588,15 @@ def test_a_link_into_a_place_the_jail_binds_read_only_is_refused(tmp_path, targe
     mach = remote.Machine(_Packs(archive), root="/nowhere")
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
-        mach.fetch(["/nowhere/a"], into, {0: ["conf"]})
-    # And mirror refuses it on its own (what IncusMachine.fetch brings back).
+    assert mach.fetch(["/nowhere/a"], into, {0: ["conf"]}) == {0: [("x", target)]}
+    assert sorted(os.listdir(into / "0")) == ["sub"]
+    # And mirror leaves it out on its own.
     got = tmp_path / "got"
     (got / "sub").mkdir(parents=True)
     os.symlink(target, got / "x")
-    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
-        remote.mirror(got, here, ("conf",))
-    assert not os.path.lexists(here / "x")
+    said, = remote.mirror(got, here, ("conf",))
+    assert said.endswith(": x.") and not os.path.lexists(here / "x") and (here / "sub").is_dir()
+    assert os.readlink(here / "conf" / "plugins") == "/proc/self/cwd/.opencode/plugins"
 
 
 # The jail moves the folder holding a place it binds read-only and leaves a link in its stead
@@ -2611,39 +2633,27 @@ def test_a_folder_holding_a_read_only_place_swapped_for_a_link_is_refused(tmp_pa
 # What comes back from a machine has its links judged from the archive, before anything of it
 # is unpacked: Windows, without the right to make links, unpacks a link as a copy of what it
 # names or drops it, so the unpacked copy would not show the link to judge.
-@pytest.mark.parametrize(("members", "said"), [
-    ([("0", tarfile.DIRTYPE, ""), ("0/f", tarfile.REGTYPE, "x"),
-      ("0/x", tarfile.SYMTYPE, "../1/y"), ("1", tarfile.DIRTYPE, "")],
-     "x is a link that leads out of the place"),
-    ([("0", tarfile.SYMTYPE, "."), ("0/f", tarfile.REGTYPE, "x")],
-     "the place itself came back as a link"),
-    ([("0", tarfile.DIRTYPE, ""), ("0/f", tarfile.REGTYPE, "x"),
-      ("0/s", tarfile.DIRTYPE, ""), ("0/s/r", tarfile.SYMTYPE, "."),
-      ("0/s/e", tarfile.SYMTYPE, "r/../../.ssh")],
-     "s/e is a link that leads out of the place"),
-])
-def test_an_archives_links_are_judged_before_anything_is_unpacked(tmp_path, members, said):
-    mach = remote.Machine(_Packs(_archive(members)), root="/nowhere")
-    into = tmp_path / "into"
-    into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match=said):
-        mach.fetch(["/nowhere/a"], into)
-    assert list(into.iterdir()) == []
+def test_an_archives_links_are_judged_before_anything_is_unpacked():
+    def judged(*members):
+        with tarfile.open(fileobj=io.BytesIO(_archive(members))) as tar:
+            return remote._archived(tar.getmembers(), None)
+
+    folder, file, link = tarfile.DIRTYPE, tarfile.REGTYPE, tarfile.SYMTYPE
+    assert judged(("0", folder, ""), ("0/f", file, "x"), ("0/x", link, "../1/y"), ("1", folder, "")) == (
+        "", [(2, 0, "x", "../1/y")])
+    assert judged(("0", link, "."), ("0/f", file, "x"))[0].startswith("the place itself came back as a link")
+    assert judged(("0", folder, ""), ("0/s", folder, ""), ("0/s/r", link, "."), ("0/s/e", link, "r/../../.ssh")) == (
+        "", [(3, 0, "s/e", "r/../../.ssh")])
 
 
-# A link the archive names with "\" is followed on Windows as the system there follows it
-# (each "\" a separator), so one that leads out by them is refused there; elsewhere "\" is part
+# A link the archive names with "\\" is followed on Windows as the system there follows it
+# (each "\\" a separator), so one that leads out by them is left out there; elsewhere "\\" is part
 # of a name, and the link leads nowhere out.
-def test_a_link_out_by_backslashes_is_refused_on_windows():
+@pytest.mark.parametrize("to", ["..\\..\\secret", "C:\\Users"])
+def test_a_link_out_by_backslashes_is_left_out_on_windows(to):
     import sys
 
     tar = [tarfile.TarInfo("0"), tarfile.TarInfo("0/x")]
     tar[0].type = tarfile.DIRTYPE
-    tar[1].type, tar[1].linkname = tarfile.SYMTYPE, "..\\..\\secret"
-    said = remote._archived_link_problem(tar, None)
-    if sys.platform == "win32":
-        assert said == "x is a link that leads out of the place (..\\..\\secret)"
-    else:
-        assert said == ""
-    tar[1].linkname = "C:\\Users"
-    assert (remote._archived_link_problem(tar, None) != "") == (sys.platform == "win32")
+    tar[1].type, tar[1].linkname = tarfile.SYMTYPE, to
+    assert remote._archived(tar, None) == ("", [(1, 0, "x", to)] if sys.platform == "win32" else [])
