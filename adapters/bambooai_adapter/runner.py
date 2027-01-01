@@ -246,7 +246,8 @@ class _Runner:
 
         # Its memory, kept across runs in the home Haskap keeps for it: the one its web app
         # (the app entry point) builds, which its analyst recalls here as there.
-        memory = anchored.folder(homes.home(ctx.entry.id), "bambooai") / MEMORY
+        memory = anchored.folder(homes.home(ctx.entry.id),
+                                 f"bambooai/{MEMORY.parent.as_posix()}") / MEMORY.name
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / "LLM_CONFIG.json").write_text(

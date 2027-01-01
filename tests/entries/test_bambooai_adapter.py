@@ -840,6 +840,7 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
     memory = Path(argv[argv.index("--memory") + 1])
     assert memory == tmp_path / "home" / "bambooai" / "bambooai" / "memory" / "local" / \
         "memory_pack.yaml"
+    assert memory.parent.is_dir()    # (Its jail binds this folder: it is there before the first run.)
     with pytest.raises(ValueError, match="not a file of the working copy"):
         plan("prompts: ../task.md\nMean of y?")
 
