@@ -1029,7 +1029,8 @@ def _brought(ctx) -> str:
 
 # Returns: What the person is to know of the project's files after the run whose record is ``rec``, after a space: the links
 #   to Gas City's skills that an earlier run left there, which lead nowhere now (Haskap deletes none of theirs), what
-#   could not come back (a repository within the project), and that a city does not work with beads of their own.
+#   could not come back (a repository within the project, what an agent made where Gas City has git hide it), and that a city
+#   does not work with beads of their own, nor the state of a Gas City of their own.
 def _of_the_files(ctx, rec: dict) -> str:
     def named(key: str) -> list[str]:
         got = rec.get(key)
@@ -1046,8 +1047,20 @@ def _of_the_files(ctx, rec: dict) -> str:
     if got := named("repositories"):
         said += (" Not put in your working copy, as each is a git repository of its own: "
                  f"{', '.join(got[:8])}{' and more' if len(got) > 8 else ''}.")
+    failed = rec.get("failed") if isinstance(rec.get("failed"), dict) else {}
+    if failed:
+        said += (f" Could not be put in your project, which has there what it had: "
+                 f"{', '.join(f'{f} ({why})' for f, why in list(failed.items())[:8])}{' and more' if len(failed) > 8 else ''}. "
+                 "New and changed ones are in left-by-agents/merged of the run's outputs.")
     if (ws / ".beads").is_dir():
         said += " The city keeps beads of its own: it was not given those in your project's .beads folder, which is as it was."
+    if (ws / ".gc").is_dir():
+        said += " Nor was it given your project's .gc folder, which is as it was." if (ws / ".beads").is_dir() else (
+            " The city was not given your project's .gc folder, which is as it was.")
+    if got := named("hidden"):
+        said += (" Not in your project, as Gas City has git leave out new files in a coding agent's folder (.claude and the like) "
+                 f"and its own (.gc): {', '.join(got[:12])}{' and more' if len(got) > 12 else ''}. They are in the folder "
+                 "left-by-agents of the run's outputs.")
     return said
 
 

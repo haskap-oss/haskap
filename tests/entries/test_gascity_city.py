@@ -485,6 +485,7 @@ def test_a_city_leaves_the_project_as_it_was(tmp_path, monkeypatch):
     assert page.outcome.status == "completed", page.outcome
     left = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=ws, capture_output=True, text=True, check=True).stdout
     assert left == "" and "0 files changed" in page.outcome.detail, (left, page.outcome)
+    assert "left-by-agents" not in page.outcome.detail and not (tmp_path / "out/left-by-agents").exists(), page.outcome
     assert "An earlier city left 1 link to" in page.outcome.detail and ".claude/skills/core.gc-work." in page.outcome.detail
 
 
@@ -500,7 +501,7 @@ def test_a_polecats_commit_brings_its_own_work_alone(tmp_path, monkeypatch):
     what = """git add {name}.txt\""""
     assert CITY_STANDIN.count(what) == 1
     monkeypatch.setitem(globals(), "CITY_STANDIN", CITY_STANDIN.replace(
-        what, """mkdir -p sub && printf 'made' > sub/made.md && printf 'dist/\\n' >> .gitignore"
+        what, """mkdir -p sub .claude/commands && printf 'made' > sub/made.md && printf 'made' > .claude/commands/new.md && printf 'made' > .gc/noted.md && printf 'dist/\\n' >> .gitignore"
                   f" && git add -A\"""").replace("git checkout -q -B temp", "git checkout -q -f -B temp"))
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, log, far = tmp_path / "ws", tmp_path / "log", "/home/person/mycity/packs/foo/skills/foo"
@@ -541,3 +542,6 @@ def test_a_polecats_commit_brings_its_own_work_alone(tmp_path, monkeypatch):
     assert sorted(left.splitlines()) == sorted([" M .gitignore", "?? sub/made.md", f"?? {made}"]), page.outcome
     assert (ws / ".gitignore").read_text(encoding="utf-8") == ".beads/dolt/\ndist/\n"
     assert "it was not given those in your project's .beads folder" in page.outcome.detail
+    # (Gas City has git hide what an agent makes in .claude of its worktree.)
+    assert "(.gc): merged/.gc/noted.md, polecats/gastown.furiosa/.claude/commands/new.md. They are in" in page.outcome.detail
+    assert (tmp_path / "out/left-by-agents/polecats/gastown.furiosa/.claude/commands/new.md").read_text(encoding="utf-8") == "made"

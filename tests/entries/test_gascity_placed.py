@@ -77,6 +77,17 @@ class Run:
         record = {"changed": [], "final": self.base, "base": self.base}
         return sorted(self.s.in_the_rig(self.rig, self.before, after, self.bare, record, self.ws, self.placed))
 
+    # The Refinery merges the files ``now`` ({path: text, None for one that goes}), which come into the project.
+    def merges(self, merges, now: dict[str, str | None]) -> None:
+        for path, text in now.items():
+            if text is None:
+                (self.rig / path).unlink()
+            else:
+                put(self.rig / path, text)
+        for words in (("add", "-A", "-f", "--", *now), ("commit", "-qm", "w"), ("push", "-q", "origin", "HEAD:main")):
+            subprocess.run(["git", "-C", str(self.rig), *words], check=True, capture_output=True)
+        assert merges.bring()
+
     # Returns: Each file and link of the project, by its path.
     def project(self) -> dict[str, str]:
         return {p.relative_to(self.ws).as_posix(): os.readlink(p) if p.is_symlink() else p.read_text(encoding="utf-8")
@@ -351,3 +362,138 @@ def test_many_files_take_few_programs(tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", Counted)
     got = run.ends()
     assert len(got) == 340 and len(started) < 20, len(started)
+
+
+# What an agent made in its worktree where git does not show it, and in Gas City's folder, is kept and named; not what Gas City
+# put there, what the agent took away again, what the project hides itself, what Haskap covers, nor what the project got.
+def test_what_git_hides_in_a_worktree_is_kept_and_named(tmp_path, monkeypatch):
+    from adapters.gascity_adapter import runner
+
+    def project(ws: Path) -> None:
+        put(ws / ".gitignore", "*.log\n")
+        put(ws / ".gc/mine", "mine")
+
+    run = Run(tmp_path, monkeypatch, project)
+    trees, out = run.work / "city/.gc/worktrees/work", tmp_path / "out"
+    tree = trees / "polecats/gastown.furiosa"
+    subprocess.run(["git", "-C", str(run.rig), "worktree", "add", "-q", "-b", "x", str(tree)], check=True)
+    with (run.rig / ".git/info/exclude").open("a") as f:
+        f.write(".claude/\n.opencode/\n.codex/\n.github/hooks/\n")
+    hidden = run.s._hidden().Hidden(trees, run.rig, run.placed, [".codex"], out)
+    run.skills(tree / ".claude/skills")
+    put(tree / ".opencode/plugins/gascity.js", "// gas city\n")
+    put(tree / ".gc/settings.json", "gas city's")
+    for path in (".claude/skills/new/SKILL.md", ".claude/gone.md", ".claude/x.log", ".codex/config.toml", "sub/.claude/got.md",
+                 ".github/hooks/mine.json"):
+        put(tree / path, "an agent's")
+    link(tree / ".claude/commands", "skills/new")
+    subprocess.run(["git", "init", "-q", str(tree / ".opencode/own")], check=True)
+    put(tree / ".opencode/own/of.ts", "an agent's")
+    put(tree / "a.txt", "a")
+    put(run.rig / ".gc/tmp/skill-catalog-x.b64", "gas city's")
+    put(run.rig / ".gc/noted.md", "an agent's")
+    hidden.look()
+    (tree / ".claude/gone.md").unlink()
+    put(tree / ".claude/skills/new/SKILL.md", "an agent's, changed")
+    put(tree / ".gc/merged.md", "an agent's")
+    for words in (("add", "-A"), ("commit", "-qm", "w"), ("push", "-q", "origin", "HEAD:main")):
+        subprocess.run(["git", "-C", str(tree), *words], check=True, capture_output=True)
+    hidden.look()
+    subprocess.run(["git", "-C", str(run.rig), "worktree", "remove", "--force", str(tree)], check=True)
+    hidden.look()
+    # A later agent of the same name.
+    subprocess.run(["git", "-C", str(run.rig), "worktree", "add", "-q", "-b", "y", str(tree)], check=True)
+    hidden.look()
+    put(tree / ".claude/two.md", "the second's")
+    hidden.look()
+    merges = run.s.Merges(run.bare, run.base, run.ws, run.placed)
+    assert merges.bring() and merges.changed == {"a.txt"}
+    put(run.ws / "sub/.claude/got.md", "an agent's")
+    names = ["merged/.gc/merged.md", "polecats/gastown.furiosa/.claude/commands", "polecats/gastown.furiosa/.claude/skills/new/SKILL.md",
+             "polecats/gastown.furiosa/.github/hooks/mine.json", "polecats/gastown.furiosa/.opencode/own/of.ts",
+             "polecats/gastown.furiosa-2/.claude/two.md", "rig/.gc/noted.md"]
+    assert hidden.ended(run.ws) == names
+    kept = out / "left-by-agents"
+    assert sorted(p.relative_to(kept).as_posix() for p in kept.rglob("*") if (p.is_symlink() or p.is_file()) and ".git" not in p.parts) == sorted(names)
+    assert (kept / names[2]).read_text() == "an agent's, changed" and os.readlink(kept / names[1]) == "skills/new"
+    said = runner._of_the_files(SimpleNamespace(workspace=run.ws), {"hidden": names})
+    assert "The city was not given your project's .gc folder" in said and "rig/.gc/noted.md. They are in the folder" in said
+
+
+# A file of MCP servers that Gas City itself deleted, as the pack has none any more, stays in the project, and so does a skill
+# as an older Gas City wrote it; one that an agent deleted goes.
+@pytest.mark.parametrize("its_own", [True, False])
+def test_what_gas_city_itself_deletes_stays(tmp_path, monkeypatch, its_own):
+    stub = "---\nname: gc-work\ndescription: Finding — beads\n---\n!`gc skills work`\n"
+
+    def project(ws: Path) -> None:
+        put(ws / ".mcp.json", {"mcpServers": {"own": {"command": "o"}}})
+        put(ws / ".gemini/settings.json", {"theme": "x", "mcpServers": {"own": {"command": "o"}}})
+        put(ws / ".claude/skills/gc-work/SKILL.md", stub if its_own else "mine")
+
+    run = Run(tmp_path, monkeypatch, project)
+    was = run.project()
+    hidden = run.s._hidden().Hidden(run.work / "none", run.rig, run.placed, [], tmp_path / "out")
+    if its_own:
+        for name in ("claude", "gemini"):
+            put(run.rig / ".gc/mcp-adopted" / name / "20270101T000000Z.json", "{}")
+    (run.rig / ".mcp.json").unlink()
+    (run.rig / ".claude/skills/gc-work/SKILL.md").unlink()
+    put(run.rig / ".gemini/settings.json", {"theme": "x"})
+    hidden.look()
+    changed = run.ends()
+    assert changed == ([] if its_own else [".claude/skills/gc-work/SKILL.md", ".gemini/settings.json", ".mcp.json"])
+    assert run.project() == (was if its_own else {".gemini/settings.json": json.dumps({"theme": "x"})})
+
+
+# What a second merge takes back of a first is no longer in the project, also in a file Gas City wrote in.
+def test_what_a_later_merge_takes_back_goes(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        put(ws / ".gitignore", "a\n")
+        put(ws / ".gemini/settings.json", {"theme": "x"})
+        put(ws / "with/gone.txt", "mine")
+
+    run = Run(tmp_path, monkeypatch, project)
+    was, merges = run.project(), run.s.Merges(run.bare, run.base, run.ws, run.placed)
+    lines = "\n# Gas City\n.mcp.json\n"
+    run.placed.places.add("with")
+    run.merges(merges, {".gitignore": f"a\ndist/\n{lines}", ".gemini/settings.json": json.dumps({**HOOKS, "theme": "x", "own": 1}),
+                        "with/.gitignore": f"b\n{lines}", "with/gone.txt": None, ".opencode/plugins/gascity.js": "// changed\n"})
+    assert run.project() == {".gitignore": "a\ndist/\n", "with/.gitignore": "b\n", ".opencode/plugins/gascity.js": "// changed\n",
+                             ".gemini/settings.json": json.dumps({"theme": "x", "own": 1}, indent=2) + "\n"}
+    run.merges(merges, {".gitignore": f"a\n{lines}", ".gemini/settings.json": json.dumps({**HOOKS, "theme": "x"}),
+                        "with/.gitignore": lines, "with/gone.txt": "mine", ".opencode/plugins/gascity.js": "// gas city\n"})
+    assert run.project() == was and not run.placed.failed
+
+
+# What cannot be put in the project, as it has something of its own there that the city was not given, is kept aside and named;
+# the rest comes back.
+def test_one_file_that_cannot_come_back_keeps_no_other_out(tmp_path, monkeypatch):
+    from adapters.gascity_adapter import runner
+
+    far = tmp_path / "far"
+    far.mkdir()
+
+    def project(ws: Path) -> None:
+        subprocess.run(["git", "init", "-q", str(ws)], check=True)
+        put(ws / ".gitignore", "*.key\nlinked\n")
+        put(ws / "t/my.key", "secret")
+        put(ws / "b.key", "secret")
+        link(ws / "linked", far)
+        put(ws / "was.txt", "was")
+
+    run = Run(tmp_path, monkeypatch, project)
+    was = {k: v for k, v in run.project().items() if not k.startswith(".git/")}
+    merges = run.s.Merges(run.bare, run.base, run.ws, run.placed)
+    made = {"a.txt": "a", "t": "a file", "b.key": "an agent's", "linked/x/y.txt": "y", "was.txt": None, "z/z.txt": "z"}
+    run.merges(merges, made)
+    del was["was.txt"]
+    assert {k: v for k, v in run.project().items() if not k.startswith(".git/")} == {**was, "a.txt": "a", "z/z.txt": "z"}
+    assert merges.changed == {"a.txt", "was.txt", "z/z.txt"} and not list(far.iterdir())
+    names = ["b.key", "linked/x/y.txt", "t"]
+    assert sorted(run.placed.failed) == names
+    hidden = run.s._hidden().Hidden(run.work / "none", run.rig, run.placed, [], tmp_path / "out")
+    assert hidden.ended(run.ws) == []
+    assert [(tmp_path / "out/left-by-agents/merged" / n).read_text(encoding="utf-8") for n in names] == [made[n] for n in names]
+    said = runner._of_the_files(SimpleNamespace(workspace=run.ws), {"failed": {k: why for k, (why, _) in run.placed.failed.items()}})
+    assert "t (your project has a folder there, with t/my.key)" in said and "left-by-agents/merged" in said

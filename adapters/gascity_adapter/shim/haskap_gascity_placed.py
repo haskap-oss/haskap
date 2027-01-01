@@ -11,8 +11,9 @@
 #   3. the MCP servers of the project's pack, in place of those that are there (internal/materialize/mcp_project.go);
 #   4. its lines in .gitignore (cmd/gc/gitignore.go), in place of older ones for the same;
 #   5. its own state, and that of its beads (STATE), the project's .mcp.json as it was among it.
-#   Each only in such a folder itself (Placed.places): a file alike elsewhere is the project's. Gas City deletes no plain
-#   file there, so each one that is gone is an agent's doing, or the person's.
+#   Each only in such a folder itself (Placed.places): a file alike elsewhere is the project's. Of plain files Gas City
+#   deletes two kinds there (Placed.gone): one of 3. once the project's pack has no such server any more, and a skill as
+#   its version 0.15.0 wrote it. Each other one that is gone is an agent's doing, or the person's.
 #   Where the project has something of its own at such a path, it stays as it was. What an agent or the person changed in
 #   the same file comes back without Gas City's part.
 #   A city is not given the project's own STATE, nor its lists of links: it would take them for its own (own_state, left_over).
@@ -26,6 +27,7 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 OWNERSHIP = ".gc-skill-ownership.json"
 # The folders Gas City, and bd for its beads, keep their state in; and what there is in one that is not a city's (a rig's).
@@ -39,6 +41,11 @@ _OLDER = re.compile(r"/?\.beads/?|!(?:/|\*\*/)?\.beads/(?:config\.yaml|metadata\
 # Where a file holds MCP servers, by its path (BuildMCPProjection).
 MCP_FILES = {".mcp.json": "mcpServers", ".gemini/settings.json": "mcpServers", "opencode.json": "mcp",
              "mimocode.json": "mcp", ".cursor/mcp.json": "mcpServers"}
+# Whose file of servers it is, by its path: the name of what Gas City keeps of it below .gc (MCPProjection).
+_SERVED = {".mcp.json": "claude", ".codex/config.toml": "codex", ".gemini/settings.json": "gemini", "opencode.json": "opencode",
+           "mimocode.json": "mimocode", ".cursor/mcp.json": "cursor"}
+# A skill as Gas City's version 0.15.0 wrote it (legacyStubBodies).
+_STUB = re.compile(rb"---\nname: gc-([a-z]+)\ndescription: [^\n]+\n---\n!`gc skills \1`\n")
 # Where a link to a skill of Gas City's leads: into the store of packs of some Gas City, or into the project's own pack as a
 # run's city had it, from the project (an earlier run made its links relative) or by its whole path.
 _SKILL = re.compile(r"(?:(?:^\.\./gc-home/|^/.*/)cache/repos/[0-9a-f]{40,64}/|(?:^\.\./|/gascity/)city/packs/own/)"
@@ -138,6 +145,12 @@ def _own_lines(now: bytes, was: bytes | None) -> bytes:
         "utf-8", "surrogateescape")
 
 
+# What a run left at a path of the project (None: nothing), and what was there before, with git's mode of it.
+class Wrote(NamedTuple):
+    left: bytes | None
+    first: tuple[bytes | None, str]
+
+
 # What Gas City puts among the files of the city whose work folder is ``work``.
 class Placed:
 
@@ -153,11 +166,31 @@ class Placed:
         self.places = {""}
         # Folders of the project that are repositories of their own, by their paths: none of their files came back.
         self.repositories: list[str] = []
+        # What agents, and not Gas City, wrote in its folder .gc, by its path: it did not come back either.
+        self.apart: dict[str, bytes] = {}
+        # What could not be put in the project, by its path: why, and what it is (a link's target as text; None: a deletion).
+        self.failed: dict[str, tuple[str, bytes | str | None]] = {}
+        # What this run itself put in the project, by its path.
+        self.wrote: dict[str, Wrote] = {}
+        # The files of 3. that Gas City took its servers out of again, as they are in a folder an agent opens in.
+        self._taken_back: set[str] = set()
 
     # Takes note of the folders agents open in by ``paths``, files of the project: each has a list OWNERSHIP of the skills put
     #   there.
     def look(self, paths) -> None:
         self.places |= {"/".join(p.split("/")[:-3]) for p in paths if p.endswith("/" + OWNERSHIP)}
+
+    # Takes note of what Gas City took its servers out of in the folder ``at`` an agent opens in: what was there first is
+    #   still kept, and the mark that it is Gas City's is gone.
+    def look_in(self, at: Path) -> None:
+        self._taken_back |= {path for path, name in _SERVED.items() if (at / ".gc/mcp-adopted" / name).is_dir()
+                             and not (at / ".gc" / MANAGED / f"{name}.json").exists()}
+
+    # Returns: Whether Gas City itself deleted ``path`` of the project, which held ``data``.
+    def gone(self, path: str, data: bytes) -> bool:
+        ends = self._within(path)
+        return bool(self._taken_back.intersection(ends)) or _STUB.fullmatch(data) is not None and any(
+            re.search(r"(^|/)skills/gc-[a-z]+/SKILL\.md$", end) for end in ends)
 
     # Returns: ``path`` of the project as it is in each folder an agent opens in that holds it.
     def _within(self, path: str) -> list[str]:
@@ -173,7 +206,9 @@ class Placed:
     def _read(self) -> dict[str, list[bytes]]:
         if self._files is not None:
             return self._files
-        self._files = {}
+        # (Several threads ask: what is known is all there is.)
+        out: dict[str, list[bytes]] = {}
+        servers: set[str] = set()
         city = os.path.join(self.work, "city")
         for top in dict.fromkeys((city, *(os.path.join(h, "cache", "repos") for h in self.homes))):
             for folder, dirs, files in os.walk(top):
@@ -183,16 +218,17 @@ class Placed:
                     for name in files:
                         if name.endswith(".toml"):
                             said = re.search(rb'(?m)^\s*name\s*=\s*["\']([^"\']+)', self._bytes(folder, name))
-                            self._servers.add(said.group(1).decode("utf-8", "replace") if said else
-                                              name.removesuffix(".toml").removesuffix(".template"))
+                            servers.add(said.group(1).decode("utf-8", "replace") if said else
+                                        name.removesuffix(".toml").removesuffix(".template"))
                 if "overlay" not in parts:
                     continue
                 at = parts[parts.index("overlay") + 1:]
                 if at[:1] == ["per-provider"]:
                     at = at[2:]
                 for name in files:
-                    self._files.setdefault("/".join((*at, name)), []).append(self._bytes(folder, name))
-        return self._files
+                    out.setdefault("/".join((*at, name)), []).append(self._bytes(folder, name))
+        self._servers, self._files = servers, out
+        return out
 
     @staticmethod
     def _bytes(folder: str, name: str) -> bytes:
@@ -252,6 +288,8 @@ class Placed:
                 now[key] = had[key]
             else:
                 del now[key]
+        elif key in had and key not in now and self._taken_back.intersection(ends):
+            now[key] = had[key]
         if json.dumps(now) == before:
             return data
         if now == had:
