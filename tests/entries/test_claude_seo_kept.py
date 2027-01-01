@@ -372,6 +372,56 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     assert _costs("p-2", "today")["total_usd"] == 2.5
 
 
+# A run in the Linux VM, or on a saved machine from Windows, keeps its own ledger there: the daily limit holds over all
+# computers together, each counted once, whoever ran last; and a run there that could not say what it cost is told of.
+def test_the_daily_limit_holds_over_all_computers(tmp_path, monkeypatch):
+    from harness.machines import vm_guest
+
+    call, entry = "serp_organic_live_advanced", pack._entry()
+    monkeypatch.setattr(vm_guest, "_entry", lambda _i: entry)
+    accounts.save("dataforseo", {"DATAFORSEO_LOGIN": "L", "DATAFORSEO_PASSWORD": "K"})
+
+    def at(computer: str) -> None:
+        agent_runs.homes_in(tmp_path / (computer or "homes"), monkeypatch)
+
+    # A run on ``computer`` that spends ``cost`` there, as run_entry and the guest have it. Returns: what it began with.
+    def run(computer: str, cost: str, *, lost: bool = False) -> float:
+        at("")
+        _before("p-1")
+        here = pack_kept.there(entry, "p-1", computer)
+        pack_kept.starts(entry, computer)
+        at(computer)
+        pack_kept.given_there(entry, "p-1", json.loads(json.dumps(here)))
+        _before("p-1")
+        began = _costs("p-1", "today")["total_usd"]
+        _costs("p-1", "log", call, cost)
+        now = {} if lost else json.loads(json.dumps(vm_guest._pack_over(entry.id, "p-1")))
+        at("")
+        pack_kept.brought(entry, "p-1", here, now.get("here") or {}, computer)
+        return began
+
+    _before("p-2")
+    _costs("p-2", "log", call, "1")
+    assert [run("the Linux VM", "2"), run("big-pc", "4"), run("the Linux VM", "0.5"), run("big-pc", "0.25")] == [1, 3, 7, 7.5]
+    for p in ("p-1", "p-2"):
+        assert "not known to the end" not in _before(p)[1] and _costs(p, "today")["total_usd"] == 7.75
+    assert run("big-pc", "3", lost=True) == 7.75
+    assert "big-pc is not known to the end" in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 7.75
+    # The next run there says all of it, and here nothing may be spent any more.
+    assert run("big-pc", "0") == 10.75
+    assert "not known to the end" not in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 10.75
+    assert _costs("p-2", "check", call)["status"] == "blocked"
+    # Nothing a computer says lowers it or is no amount; and another day begins anew.
+    for said in ({"usd": 0}, {"usd": -1}, {"usd": "9"}, {"usd": float("nan")}, {"usd": 1e12}, {"usd": True}, {}, None, 5):
+        kept.count_of(homes.home(entry.id), "big-pc", said)
+        _before("p-2")
+        assert _costs("p-2", "today")["total_usd"] == 10.75, said
+    store = homes.closed(homes.home(entry.id)) / kept.COMPUTERS
+    store.write_text(json.dumps({**json.loads(store.read_text()), "day": "2020-01-01"}))
+    _before("p-2")
+    assert _costs("p-2", "today")["total_usd"] == 1
+
+
 # A run that notes too much stops all projects until midnight: its end says so, until when, and that a higher limit in
 # Setup lets work go on; an amount no limit can be set above counts for none.
 def test_a_count_too_high_says_until_when_and_what_helps(home):

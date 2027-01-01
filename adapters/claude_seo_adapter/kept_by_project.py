@@ -9,7 +9,8 @@
 #     the run's page which address goes with which service and what is stored for it, never a key, and a run is given it
 #     once they said yes. What cannot be shown whole is not offered. The stored pages (CACHE), and settings that hold
 #     neither an address nor a key, are copied at once;
-#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere), and a daily limit the person
+#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere), also those that ran in the Linux
+#     VM or on a saved machine from Windows, which keep their own (counted, count_of), and a daily limit the person
 #     set in Setup, with its account, holds on each (_limited): it is their money.
 #   The scripts read these files and no others that stay after a run (google_auth.py, backlinks_auth.py,
 #   matomo_auth.py, keyword_planner.py, dataforseo_costs.py; drift_baseline.py, commoncrawl_graph.py, moz_api.py). A
@@ -29,7 +30,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from harness.entries import accounts, pack_kept
+from harness.entries import accounts, homes, pack_kept
 from harness.runtime import anchored, file_lock
 
 CACHE, CONFIG = ".cache/claude-seo", ".config/claude-seo"
@@ -91,13 +92,16 @@ _HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\]
 COSTS, LIMITS = "dataforseo-costs.json", "DataForSEO's spending limits"
 DAILY, WITHOUT_ASKING = 10.0, 0.5
 # The daily limit the person set for every project, in Setup.
-SET = "DATAFORSEO_DAILY_LIMIT"
+SET, LOGIN = "DATAFORSEO_DAILY_LIMIT", "DATAFORSEO_LOGIN"
 ALWAYS_ASKED = frozenset(("backlinks_backlinks", "backlinks_domain_intersection", "ai_optimization_chat_gpt_scraper",
                           "ai_opt_llm_ment_search", "merchant_amazon_products_search"))
 # What DataForSEO cost, as large as it may be, and its lock; the endpoint Haskap's own line in it has, what the other
 # projects spent today; and how long its lock is waited for.
 LEDGER, LEDGER_LOCK, LEDGER_MOST = f"{CONFIG}/dataforseo-ledger.json", f"{CONFIG}/dataforseo-ledger.lock", 16 << 20
 ELSEWHERE, LOCK_S = "haskap_other_projects", 5
+# Beside the home, where no run comes: {another computer: what it cost today there, and whether a run there is not known to
+# have ended} ("": in the Linux VM or on a saved machine, what the person's computer said of all others).
+COMPUTERS = "haskap-dataforseo.json"
 # The largest daily limit Setup takes (harness.entries.accounts): a line that says more is no call's cost. What it costs
 # at least to ask DataForSEO anything (dataforseo_costs.py COST_TABLE).
 MOST_USD, LEAST_USD = 1e9, 0.001
@@ -251,7 +255,7 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
                     f"whether this project uses them, so this run went without. They are still in {mine.parents[1]}. "
                     f"Connect the accounts you want in {name}'s Setup.")
     said += [*_set_aside(mine, name, ours, given), *_limited(mine, given),
-             *_spent_elsewhere(mine)]
+             *_spent_elsewhere(mine, bool(given.get(LOGIN)))]
     if dropped := _trimmed(mine):
         said.append(f"{dropped} older ones of the settings Haskap took out were deleted: it keeps the newest "
                     f"{ASIDE_FILES} of a project, {ASIDE_ALL >> 20} MB at most.")
@@ -494,6 +498,51 @@ def _seen_spent(root: Path) -> tuple[float, bool]:
     return most, ledger is not None
 
 
+# Returns: {"usd": what DataForSEO cost today on every project here, and as far as is known on every other computer but
+#   ``machine``}, for a run that is about to start there ("": for the computer the person is at, once one ended here).
+def counted(home: Path, machine: str) -> dict:
+    top = home / pack_kept.FOLDER
+    spent = _spent_before(home) + sum(_seen_spent(p)[0] for p in _projects(top))
+    return {"usd": spent + sum(x["usd"] for name, x in _computers(home).items() if name != machine)}
+
+
+# Notes that a run is about to start on ``machine``: until it said what it cost (count_of) that is not known.
+def starts(home: Path, machine: str) -> None:
+    there = _computers(home)
+    _computers(home, {**there, machine: {"usd": 0, **there.get(machine, {}), "going": True}})
+
+
+# Takes note of what ``machine`` said of itself so. The largest it said today counts, as of a project.
+def count_of(home: Path, machine: str, said) -> None:
+    usd = said.get("usd") if isinstance(said, dict) else None
+    if type(usd) not in (int, float) or not 0 <= usd < MOST_USD:
+        return
+    there = _computers(home)
+    _computers(home, {**there, machine: {"usd": max(usd, there.get(machine, {}).get("usd", 0))}})
+
+
+# Returns: What other computers said today. ``now``: what is to be kept of it. (Each computer has its own day: what was
+#   said counts for the one it was heard on here.)
+def _computers(home: Path, now: dict | None = None) -> dict[str, dict]:
+    day = datetime.now().strftime("%Y-%m-%d")
+    if now is not None:
+        anchored.put_bytes(homes.closed(home), COMPUTERS, json.dumps({"day": day, "said": now}).encode(), mode=0o600)
+        return now
+    got = _read(homes.programs(home), COMPUTERS) or {}
+    return got.get("said") or {} if got.get("day") == day else {}
+
+
+# Returns: The folders of the projects in ``top``.
+def _projects(top: Path) -> list[Path]:
+    return sorted(p for p in top.iterdir() if not p.name.startswith(pack_kept.MAKING)) if top.is_dir() else []
+
+
+# Returns: What was spent today by the old ledger of every project. (No run writes it any more, and it was told once when it
+#   could not be read.)
+def _spent_before(home: Path) -> float:
+    return sum(_today(e) or 0 for e in (_ledger(home, LEDGER) or {}).get("entries", ()))
+
+
 # Puts what the other projects' runs spent on DataForSEO today in the project's own ledger, as one line of Haskap's, so
 #   that its script counts from the sum: the daily limit holds over all projects together. Each project's runs write
 #   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count:
@@ -501,13 +550,16 @@ def _seen_spent(root: Path) -> tuple[float, bool]:
 #   most that was seen of each project counts (_seen_spent), its own too.
 #   What is left: a run can change its own ledger and its own file of limits while it runs, and two runs on different
 #   projects at the same moment do not see what the other spends meanwhile.
+#   ``used``: whether this run is given DataForSEO's account.
 # Returns: What the person is told: a ledger that could not be read, and what was missing in the project's own.
-def _spent_elsewhere(mine: Path) -> list[str]:
+def _spent_elsewhere(mine: Path, used: bool = True) -> list[str]:
     unread, said, home = [], [], mine.parents[1]
-    others = sorted(p for p in mine.parent.iterdir() if p != mine and not p.name.startswith(pack_kept.MAKING))
-    # (The old one of every project: no run writes it any more, and it was told once when it could not be read.)
-    spent = sum(_today(e) or 0 for e in (_ledger(home, LEDGER) or {}).get("entries", ()))
-    for root in others:
+    there = _computers(home)
+    spent = _spent_before(home) + sum(x["usd"] for x in there.values())
+    if used and (going := [name for name, x in there.items() if x.get("going")]):
+        said.append(f"What DataForSEO cost today in {', '.join(going)} is not known to the end: a run there is still going on, "
+                    "or the connection broke before it could say. This run's daily limit counted what Haskap last saw of it.")
+    for root in (p for p in _projects(mine.parent) if p != mine):
         most, read = _seen_spent(root)
         spent += most
         unread += [] if read else [root.name]

@@ -456,7 +456,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 _pack_first_use(pack, checker, emit, machine, _vm)
                 # (What of it Haskap itself reads is here.)
                 kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None), ours=True)
-                kept_here = pack_kept.there(pack, project)
+                kept_here = pack_kept.there(pack, project, getattr(_vm, "where", ""))
                 brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
                                           checkout=not machine, said=emit, project=project,
                                           kept=kept_said, here=kept_here)
@@ -1376,6 +1376,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # Haskap's broker in the VM, its service sockets forwarded home.
                 try:
                     broker_path = _vm.broker(request, tmp)
+                    if pack is not None:
+                        pack_kept.starts(pack, getattr(_vm, "where", ""))
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
@@ -1531,7 +1533,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             try:
                 if _vm is not None:
                     kept_said += [str(s) for s in (kept_there or {}).get("kept") or ()]
-                    pack_kept.brought(pack, project, kept_here, (kept_there or {}).get("here") or {})
+                    pack_kept.brought(pack, project, kept_here, (kept_there or {}).get("here") or {}, getattr(_vm, "where", ""))
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None), ours=_vm is not None)
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")

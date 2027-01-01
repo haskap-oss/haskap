@@ -299,9 +299,10 @@ def test_its_outcome_says_what_is_kept_there():
 
 
 # A skill pack's run there: of what its scripts keep, the file that Haskap itself reads goes there as it is here, what the
-# run made of it comes back, its adapter looks at it here before and after, and what was said there is in the outcome.
+# run made of it comes back, its adapter looks at it here before and after, and what was said there is in the outcome. So
+# does a count that holds over all computers, which is not known from when the run starts there until it came back.
 def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, monkeypatch):
-    looked = []
+    looked, counted = [], []
 
     def look(mine, *_a):
         looked.append(json.loads((mine / ".cache/kp/table.json").read_text()))
@@ -309,7 +310,10 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
 
     monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
         BY_PROJECT=(".cache/kp",), HERE=(".cache/kp/table.json",), first=lambda _home, _making: None,
-        before=look, after=look),))
+        __name__="adapters.key_pack_adapter.kept_by_project", before=look, after=look,
+        counted=lambda _home, machine: counted.append(("sent to", machine)) or 5,
+        starts=lambda _home, machine: counted.append(("starts on", machine)),
+        count_of=lambda _home, machine, said: counted.append((said, machine))),))
     monkeypatch.setattr(remote_world, "KEY_CHECK",
                         "import os, pathlib\npathlib.Path(os.environ['OUT'], 'report.md').write_text('done')\n")
     w, close = remote_world._world(tmp_path, monkeypatch, stand_in=False)
@@ -327,7 +331,7 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
 
     # (The guest is this computer.)
     class Guest:
-        backend = None
+        backend, where = None, "my-machine"
         there = staticmethod(str)
 
         def pack_installed(self, _pack, _said=None):
@@ -355,7 +359,8 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
             return ""
 
         def over(self, _returncode):
-            return {"kept": ["Said as it ended there."], "here": {".cache/kp/table.json": {"old": 1, "new": 1}}}
+            return {"kept": ["Said as it ended there."], "here": {
+                ".cache/kp/table.json": {"old": 1, "new": 1}, "/counts": {"key_pack_adapter": 7}}}
 
     try:
         outcome = run.run_entry(
@@ -366,7 +371,8 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
     finally:
         close()
     assert outcome.status == "completed", outcome
-    assert given == [("app-1", {".cache/kp/table.json": {"old": 1, "gone": 1}})]
+    assert given == [("app-1", {".cache/kp/table.json": {"old": 1, "gone": 1}, "/counts": {"key_pack_adapter": 5}})]
+    assert counted == [("sent to", "my-machine"), ("starts on", "my-machine"), (7, "my-machine")]
     assert looked == [{"old": 1, "gone": 1}, {"old": 1, "new": 1, "meanwhile": 1}]
     for said in ("Looked 1.", "Said as it was made ready there.", "Said as it ended there.", "Looked 2."):
         assert said in outcome.detail

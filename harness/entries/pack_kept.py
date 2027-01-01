@@ -18,7 +18,8 @@
 #   every project goes by that same rule; it may say how it is copied (``take``: promptfoo's database, row by row).
 #   In the Linux VM, and on a saved machine from Windows, a pack keeps its folders there. Of a file in them that Haskap
 #   itself reads (the adapter's HERE, each of JSON: PM Claude Skills' schedules, which Haskap starts), each run there is
-#   given what it says here, and what the run changed in it comes back (given_there, there, back_there, brought).
+#   given what it says here, and what the run changed in it comes back (given_there, there, back_there, brought). So does
+#   a count that holds over all computers (the adapter's ``counted``, ``count_of``: what DataForSEO cost today), each way.
 # Used by: harness.entries.run (before, after), harness.machines.vm_guest (before, after), harness.entries.broker (folder,
 #   apart), harness.entries.project_homes (the rest of a custom entry's home),
 #   adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
@@ -53,6 +54,8 @@ BY = "haskap-before.json"
 # In a project's folder in the guest: what the files of HERE said when they were last the same here and there. And the
 # longest such file, in bytes.
 SAME, MOST = "haskap-here.json", 8 << 20
+# Beside what those files say, between the computers: the counts. No such file has a name like it.
+COUNTS = "/counts"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
@@ -255,8 +258,43 @@ def here(entry) -> tuple[str, ...]:
     return tuple(f for one in _rules(entry) for f in getattr(one, "HERE", ()))
 
 
-# Returns: {each of those files: what it says for ``project``}, where there is one that can be read. Errors: as ``folder``'s.
-def there(entry, project: str) -> dict:
+# Returns: {each of those files: what it says for ``project``}, where there is one that can be read; with the counts for
+#   computer ``machine``, where a run is about to start, when one is named. Errors: as ``folder``'s.
+def there(entry, project: str, machine: str = "") -> dict:
+    counts = _counted(entry, machine) if machine else {}
+    return {**_say(entry, project), **({COUNTS: counts} if counts else {})}
+
+
+# Returns: {adapter: what it counted here and on other computers but ``machine``}; "": the one the person is at.
+def _counted(entry, machine: str) -> dict:
+    home = homes.home(entry.id)
+    rules = [r for r in _rules(entry) if hasattr(r, "counted")]
+    with alone(home) if rules else contextlib.nullcontext():
+        return {r.__name__.split(".")[1]: r.counted(home, machine) for r in rules}
+
+
+# Notes that a run starts on computer ``machine`` now, whose counts are known once it ended (brought). Errors: ValueError.
+def starts(entry, machine: str) -> None:
+    home = homes.home(entry.id)
+    for r in _rules(entry) if machine else ():
+        if hasattr(r, "starts"):
+            try:
+                with alone(home):
+                    r.starts(home, machine)
+            except OSError as exc:
+                raise ValueError(f"what {entry.manifest.name} keeps cannot be written: {exc}") from exc
+
+
+# Takes note of the ``counts`` that computer ``machine`` gave.
+def _count_of(entry, machine: str, counts) -> None:
+    home = homes.home(entry.id)
+    for r in _rules(entry):
+        if hasattr(r, "count_of") and isinstance(counts, dict) and (name := r.__name__.split(".")[1]) in counts:
+            with alone(home):
+                r.count_of(home, machine, counts[name])
+
+
+def _say(entry, project: str) -> dict:
     out, mine = {}, folder(entry, project) if here(entry) else None
     for rel in here(entry):
         with contextlib.suppress(OSError, ValueError, RecursionError):
@@ -267,8 +305,10 @@ def there(entry, project: str) -> dict:
 
 
 # Puts in ``project``'s files what was changed in them since they said ``was`` and until they said ``now``; what was changed
-#   here meanwhile stays. Errors: as ``folder``'s.
-def brought(entry, project: str, was: dict, now: dict) -> None:
+#   here meanwhile stays. ``machine``: the computer that said it. Errors: as ``folder``'s.
+def brought(entry, project: str, was: dict, now: dict, machine: str = "") -> None:
+    if machine:
+        _count_of(entry, machine, now.get(COUNTS))
     with alone(homes.home(entry.id)):
         _merged(entry, project, was, now)
 
@@ -276,7 +316,7 @@ def brought(entry, project: str, was: dict, now: dict) -> None:
 def _merged(entry, project: str, was: dict, now: dict) -> None:
     from adapters._shared import own_sessions
 
-    had = there(entry, project)
+    had = _say(entry, project)
     for rel in here(entry):
         if rel in now and (new := own_sessions.merged(was.get(rel), now[rel], had.get(rel, now[rel]))) != had.get(rel):
             anchored.put_bytes(folder(entry, project), rel, json.dumps(new, indent=1).encode(), mode=0o600)
@@ -285,6 +325,7 @@ def _merged(entry, project: str, was: dict, now: dict) -> None:
 # In the guest, before a run on ``project``: the files there say what they say on the person's computer (``theirs``), with
 #   what a run there has changed since. Errors: as ``folder``'s.
 def given_there(entry, project: str, theirs: dict) -> None:
+    _count_of(entry, "", theirs.pop(COUNTS, None))
     if not here(entry):
         return
     mine = folder(entry, project)
@@ -300,12 +341,13 @@ def given_there(entry, project: str, theirs: dict) -> None:
 
 # In the guest, once such a run ended. Returns: as ``there``, for the person's computer (brought).
 def back_there(entry, project: str) -> dict:
+    counts = {COUNTS: got} if (got := _counted(entry, "")) else {}
     if not here(entry):
-        return {}
+        return counts
     with alone(homes.home(entry.id)):
-        now = there(entry, project)
+        now = _say(entry, project)
         anchored.put_bytes(folder(entry, project), SAME, json.dumps(now).encode(), mode=0o600)
-    return now
+    return {**now, **counts}
 
 
 # Looks at what the next run on ``project`` is given, before anything of it starts. ``run_dir``: the run's folder,
