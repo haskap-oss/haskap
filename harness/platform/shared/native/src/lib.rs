@@ -113,6 +113,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::crews::copies::part as crew_copies;
     #[pymodule_export]
+    use crate::crews::mirror::part as crew_mirror;
+    #[pymodule_export]
+    use crate::crews::wire::part as crew_wire;
+    #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
     use crate::custom_entries::manifest::part as custom_entry_manifest;
