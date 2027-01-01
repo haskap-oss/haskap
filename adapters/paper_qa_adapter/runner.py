@@ -480,6 +480,17 @@ def looks_up(details: bool, settings: list[str]) -> bool:
 SEARCH = "search"
 
 
+# Returns: The folder of what it keeps for the person's project the run is on, apart from every other's: an index and a
+#   local Qdrant collection hold pickles, which run as they are read, and the answers runs gave. (Earlier versions kept
+#   them for every project together: they are not used.)
+def kept_of(ctx) -> Path:
+    from harness.entries import homes, project_names
+    from harness.runtime import anchored
+
+    whose = getattr(ctx, "project", "") or project_names.of(ctx.workspace)
+    return anchored.folder(homes.home(ctx.entry.id), f"projects/{whose}")
+
+
 class _Runner:
 
     # Returns: The launch of the ask program for the task's question over its papers.
@@ -510,14 +521,7 @@ class _Runner:
                                  f"{ctx.search_refusal}") from None
             raise
         papers = web_papers_dir(ctx, given) if web or given is None else given
-        from harness.entries import homes, project_names
-        from harness.runtime import anchored
-
-        # What it keeps for the person's project the run is on, apart from every other's: an index and a local
-        # Qdrant collection hold pickles, which run as they are read, and the answers runs gave. (Earlier
-        # versions kept them for every project together: they are not used.)
-        whose = getattr(ctx, "project", "") or project_names.of(ctx.workspace)
-        kept = anchored.folder(homes.home(ctx.entry.id), f"projects/{whose}")
+        kept = kept_of(ctx)
         # Its index: kept in its home for a folder of papers of the person's own (PaperQA
         # brings it up to date with the folder, as its own does), so a later question or
         # search reads it again; in the run's scratch when the run's web pages are among its

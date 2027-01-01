@@ -237,6 +237,35 @@ def test_a_machine_is_given_the_projects_own_and_what_is_shared(jail, machine, m
     assert there(A, ":") == "THEIRS\n"
 
 
+# One made of CrewAI's or PaperQA's scripts, whose own code names the project's folder in the home: it is told the
+# project there too, with an account of the person's or none (then one home is every project's), and a run that says no
+# project has a folder of its own in there, never the one above them all.
+@world.needs_sandbox
+@pytest.mark.parametrize("own", [[OWN], []], ids=["account", "no-account"])
+@pytest.mark.parametrize("kept", ['crewai_adapter.runner", fromlist=["x"]).storage_of(ctx, "app")',
+                                  'paper_qa_adapter.runner", fromlist=["x"]).kept_of(ctx)'], ids=["crewai", "paper-qa"])
+def test_one_made_of_an_entry_that_keeps_projects_apart_keeps_them_apart_too(jail, monkeypatch, own, kept):
+    world.write("copy", {"accounts": own, "sandbox": {"home": True}},
+                f'["/bin/sh", ctx.entry.source_dir / "go.sh", ctx.outputs_dir / "out.txt", '
+                f'__import__("adapters.{kept}, ctx.inputs["task"]]', {"tool/go.sh": GO.replace("$CRM_TOKEN", "$2")})
+    world.usable("copy")
+    world.installed("custom-copy", monkeypatch)
+    at = jail.dir / "task.md"
+
+    def seen(project: str, task: str = ":") -> tuple[str, str]:
+        at.write_text(task + "\n")
+        got = jail.run("custom-copy", "go", inputs={"task": at}, project=project)
+        assert got.status == "completed", got
+        place, _, said = (jail.dir / "out" / "out.txt").read_text().partition(" to ")
+        return place.split("/projects/", 1)[1].split("/")[0], said
+
+    assert seen(A, 'echo THEIRS > "$2/settings"') == (A, "THEIRS\n")
+    for project in (B, project_names.NONE, ""):
+        whose, said = seen(project)
+        assert whose and whose == (project or whose) != A and "THEIRS" not in said, (whose, said)
+    assert seen(A) == (A, "THEIRS\n")
+
+
 def test_a_database_it_keeps_is_found_where_its_project_has_it(home, monkeypatch):
     e = crm(monkeypatch, {"shared_home": ["cache"]}, install=False)
     at, mine, other = homes.home(e.id), project_homes.given(e, A), project_homes.given(e, B)
