@@ -11,6 +11,9 @@
 #   What runs in those jails writes in that folder, and it is kept for the next run, so no link in
 #   it is ever followed on the way to a folder Haskap gives a jail (inside), and the sign-in, which
 #   is typed a password, has a home of its own (signin_home) and none of the programs kept there.
+#   Those programs, and whatever else they start with (manifest pack.account programs), are each
+#   project's own (programs_home): a run on one project can leave nothing there that a run on another
+#   starts, while the account itself is every run's.
 # Used by: harness.entries.broker (the folder and its settings in the host's jail),
 #   harness.ui.entries_routes (the entry's card), harness.ui.plan_runs and harness.ui.host_runs
 #   (a required sign-in's blocker), harness.entries.vendor_signin_session (launch),
@@ -20,15 +23,22 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import stat
 import sys
+import uuid
 from pathlib import Path
 
 from harness import paths
+from harness.entries import file_lock, project_names
 from harness.runtime import anchored, once
 
 FOLDER = "entry-accounts"
+# Beside an entry's account folder: its projects' own programs, and the last sign-in's mark (a new one each
+# time), which a project that was given the sign-in's programs since keeps in GIVEN, where its runs see nothing.
+PROJECTS, LAST, GIVEN = "projects", "signin-last", "given"
+_PROJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 # Returns: The folder every entry's own account is kept under (not created).
@@ -76,24 +86,58 @@ def signin_home(entry_id: str) -> Path:
     return d
 
 
-# Gives the runs of entry ``entry_id`` the programs its sign-in has in its home (SteamCMD, which
-#   updates itself as it signs in; on Windows its first update is that one alone), where theirs lack a
-#   file or folder those have. Never the other way.
-def give_programs(entry_id: str, account) -> None:
-    where, home = folder(entry_id), signin_home(entry_id)
-    for rel in account.programs:
-        if rel not in homes_of(account) or not (home / rel).is_dir():
-            continue
-        own = {Path(o).parts[0] for o in account.programs[rel]}
-        mine = [p for p in (home / rel).iterdir() if p.name not in own and not p.is_symlink()]
-        if all(os.path.lexists(where / "home" / rel / p.name) for p in mine):
-            continue
-        for p in mine:
-            to = f"home/{rel}/{p.name}"
-            if p.is_dir():
-                anchored.put_tree(p, where, to)
-            elif p.is_file():
-                anchored.put_file(home, f"{rel}/{p.name}", where, to)
+# Notes that the sign-in or sign-out of entry ``entry_id`` ended: what it has in its home is given to
+#   each project before its next run (programs_home).
+def signin_ended(entry_id: str) -> None:
+    anchored.put_bytes(root(), f"{entry_id}.{LAST}", uuid.uuid4().hex.encode())
+
+
+# Returns: The home that holds ``account``'s programs for the runs of entry ``entry_id`` on project
+#   ``project`` (its name: harness.entries.project_names; "" for the runs on none), its folders made, with
+#   nothing of another project's. They are given those the sign-in has in its home (SteamCMD, which updates
+#   itself as it signs in; on Windows its first update is that one alone) when it ended since the last time,
+#   or where theirs lack a file or folder those have. Never the other way. What earlier versions kept for
+#   every project together, in the account folder, is given to none.
+# Errors: ValueError for what is no project's name; OSError.
+def programs_home(entry_id: str, account, project: str = "") -> Path:
+    name = project or project_names.NONE
+    if not _PROJECT.fullmatch(name):
+        raise ValueError(f"{name!r} is not a project's name")
+    top = anchored.folder(ensure(entry_id).parent, f"{entry_id}.{PROJECTS}/{name}", mode=0o700)
+    rels = [rel for rel in account.programs if rel in homes_of(account)]
+    with file_lock.held(top / ".lock"):
+        for rel in rels:
+            # (A link an earlier run left there is taken away alone: nothing in there is the person's.)
+            inside(top, f"home/{rel}", repair=True)
+        home, last = signin_home(entry_id), anchored.read_bytes(root(), f"{entry_id}.{LAST}", 100) or b""
+        new = last != (anchored.read_bytes(top, GIVEN, 100) or b"")
+        for rel in rels:
+            _give(account, rel, home, top, new)
+        if new:
+            anchored.put_bytes(top, GIVEN, last)
+        if sys.platform != "win32":     # (there link_home puts a junction in the account's place)
+            for rel in rels:
+                for own in account.programs[rel]:
+                    inside(top, f"home/{rel}/{own}", repair=True)
+    return top / "home"
+
+
+# Copies what the sign-in's ``home`` has in ``rel`` beside the account itself to project folder ``top``, when
+#   that lacks some of it or it is ``new``.
+def _give(account, rel: str, home: Path, top: Path, new: bool) -> None:
+    if not (home / rel).is_dir():
+        return
+    own = {Path(o).parts[0] for o in account.programs[rel]}
+    theirs = [p for p in (home / rel).iterdir() if p.name not in own and not p.is_symlink()]
+    if not new and all(os.path.lexists(top / "home" / rel / p.name) for p in theirs):
+        return
+    for p in theirs:
+        to = f"home/{rel}/{p.name}"
+        anchored.remove(top, to)
+        if p.is_dir():
+            anchored.put_tree(p, top, to)
+        elif p.is_file():
+            anchored.put_file(home, f"{rel}/{p.name}", top, to)
 
 
 # Returns: What a run whose home is ``home`` sets so ``account``'s programs find those of its
@@ -142,10 +186,12 @@ def inside(where: Path, rel: str, *, repair: bool = False) -> Path:
 # Returns: (each folder of ``account``'s ``home`` in account folder ``where``, made when
 #   missing, the path it is bound at under ``home``) for its host's jail, one inside another
 #   after it: the account's own folders among its programs too (shared), so no run can put a link in
-#   the place of one for the sign-in.
+#   the place of one for the sign-in. Its programs' folders are those in ``mine`` (programs_home).
 # Errors: ValueError (inside).
-def home_binds(account, where: Path, home: Path) -> list[tuple[Path, Path]]:
-    return [(inside(where, f"home/{rel}"), home / rel)
+def home_binds(account, where: Path, home: Path, mine: Path | None = None) -> list[tuple[Path, Path]]:
+    if mine is None and account.programs:
+        raise ValueError("its programs are kept for each project apart, and no project was said")
+    return [(mine / rel if rel in account.programs else inside(where, f"home/{rel}"), home / rel)
             for rel in sorted({*homes_of(account), *shared(account)},
                               key=lambda r: (len(Path(r).parts), r))]
 

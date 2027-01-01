@@ -316,7 +316,7 @@ def _read(s: _Session) -> None:
         from harness.entries import vendor_signins
 
         with contextlib.suppress(OSError):
-            vendor_signins.give_programs(s.entry_id, s.account)
+            vendor_signins.signin_ended(s.entry_id)
         signed = vendor_signins.signed_in(s.account, vendor_signins.folder(s.entry_id))
         with _LOCK:
             s.returncode, s.ended, s.signed_in_at_end = code, time.time(), signed

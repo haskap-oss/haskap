@@ -3386,7 +3386,8 @@ offering them freely would break a rule:
     with their editors folder, and the Unreal Engine entry (Epic's EULA, accepted in its Setup)
     with their engine folder, each bound read-only at its own path (pack.own_programs). SteamCMD
     (Valve's Steam Subscriber Agreement) gives steam-publish, and its Steam sign-in is given to
-    Game Dev Skills' and Claude Code Game Studios' runs too. Its Roblox and Defold skills are
+    Game Dev Skills' and Claude Code Game Studios' runs too; SteamCMD's own program files, and the
+    packages and settings Unity starts with, are kept for each project apart. Its Roblox and Defold skills are
     offered. Unity's sign-in, in its Setup: in your browser (on any
     device), then Unity Personal if you accept its terms, or a service account or a licence
     serial.

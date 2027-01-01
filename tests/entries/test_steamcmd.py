@@ -208,9 +208,12 @@ def test_its_host_runs_steamcmd_from_its_installation_with_its_steam_folder(
     # Steam's own folders under the jail's home are kept in the account folder, which the jail is
     # not given itself: nothing in it could put a link in the place of one of them.
     assert str(where) not in cmd
-    for rel in ("Steam", ".steam"):
-        j = cmd.index(str(where / "home" / rel))
+    # Its programs are those of the runs on its project (here none), its login token every run's.
+    mine = accounts.root().resolve() / f"{ID}.projects" / "no-project" / "home"
+    for kept, rel in ((mine, "Steam"), (mine, ".steam"), (where / "home", "Steam/config")):
+        j = cmd.index(str(kept / rel))
         assert cmd[j - 1] == "--bind" and cmd[j + 1] == str(run / "home" / rel)
+    assert str(where / "home" / "Steam") not in cmd
     k = cmd.index(f"{packs.TOOLS_INSIDE}/steamcmd")
     assert cmd[k - 2] == "--symlink" and cmd[k - 1] == str((inst / "bin" / "steamcmd").resolve())
     accepted(False)
@@ -242,7 +245,7 @@ def test_game_dev_skills_and_game_studios_use_it_where_it_is_installed(tmp_path,
 
 
 # A companion's own account (SteamCMD's Steam folder) is given in the pack's run as in its own:
-# ~/Steam and ~/.steam read-write from Haskap's folder for it, only where it is installed
+# ~/Steam and ~/.steam read-write, its project's own but for the login token in them, only where it is installed
 # and accepted, and never on a machine (no home given).
 @LINUX_ONLY
 def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accepted):
@@ -253,11 +256,12 @@ def test_a_companion_run_is_given_its_steam_folder(tmp_path, monkeypatch, accept
     monkeypatch.setattr(install, "installed", lambda e: inst if e.id == ID else None)
     home = tmp_path / "home"
     where = accounts.folder(ID).resolve()
+    mine = accounts.root().resolve() / f"{ID}.projects" / "lab-1" / "home"
     for pid in ("gamedev-skills", "claude-code-game-studios"):
-        mounts, _env = broker._companions(_e(pid), None, [], home=home)
+        mounts, _env = broker._companions(_e(pid), None, [], home=home, project="lab-1")
         assert not any(str(where) in m for m in mounts)
-        for rel in ("Steam", ".steam"):
-            assert ("--bind", str(where / "home" / rel), str(home / rel)) in mounts
+        for kept, rel in ((mine, "Steam"), (mine, ".steam"), (where / "home", "Steam/config")):
+            assert ("--bind", str(kept / rel), str(home / rel)) in mounts
         # No home (a machine's run): its tools, signed out.
         mounts, _env = broker._companions(_e(pid), None, [])
         assert not any(m[0] == "--bind" for m in mounts)

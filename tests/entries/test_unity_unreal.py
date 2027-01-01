@@ -458,12 +458,14 @@ def test_the_broker_gives_a_companions_own_programs(tmp_path, monkeypatch, accep
         assert path == [str(eng / "Engine/Binaries/Linux"), str(eng / "Engine/Build/BatchFiles")]
         assert ("--symlink", str((inst / "bin" / "unity").resolve()),
                 f"{packs.TOOLS_INSIDE}/unity") in mounts
-        # Unity's sign-in folders, from Haskap's folder for the Unity CLI.
+        # Unity's folders, those of the runs on its project (here none), with the person's licence
+        # from Haskap's folder for the Unity CLI in them.
         from harness.entries import vendor_signins
 
-        where = vendor_signins.folder(UNITY).resolve()
-        assert ("--bind", str(where / "home" / ".config/unity3d"),
-                str(home / ".config/unity3d")) in mounts
+        top = vendor_signins.root().resolve()
+        for kept, rel in ((f"{UNITY}.projects/no-project", ".config/unity3d"),
+                          (UNITY, ".local/share/unity3d/Unity")):
+            assert ("--bind", str(top / kept / "home" / rel), str(home / rel)) in mounts
         # On a machine (no home): neither the person's programs nor their sign-in.
         mounts, env = broker._companions(_e(pid), None, [])
         assert not any(str(eng) in m or str(eds) in m for m in mounts)
