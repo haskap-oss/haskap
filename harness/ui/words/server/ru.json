@@ -3550,5 +3550,8 @@
  "This is not all of it: {n} more characters are not shown here.": "Это не всё: здесь не показано ещё символов: {n}.",
  "{name} does only what stands under “recipe:” in it.": "{name} выполняет только то, что стоит в ней под «recipe:».",
  "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap не может определить всё, что она запускает, поэтому прочитайте её целиком.",
- "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Файлы указаны так, что Haskap не может это прочитать ({what}), поэтому Haskap не видит, когда запуск их меняет."
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Файлы указаны так, что Haskap не может это прочитать ({what}), поэтому Haskap не видит, когда запуск их меняет.",
+ "when it runs or what it is given": "когда оно запускается или что ему передаётся",
+ "Changed: {what}.": "Изменено: {what}.",
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Его собственный запуск записал {files}. Задание продолжает работать само, только если записанный файл назван лишь в его инструкциях и ни одна команда его не запускает и не загружает, а здесь Haskap не уверен."
 }

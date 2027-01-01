@@ -101,9 +101,9 @@ def _on(home, job) -> None:
 def _take(home, mine, ws, text="job: nightly") -> str:
     at = types.SimpleNamespace(home=home, name=mine.name, before=())
     scratch = mine.parent.parent / "scratch"
-    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [], lambda jid, jobs, files: taken.given(
+    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [], lambda jobs, files: taken.given(
         scratch, mine / runner.DATA / "goose", jobs, files, config=scratch, state=scratch, agents=scratch,
-        schedule=kept.SCHEDULE, jid=jid))
+        schedule=kept.SCHEDULE))
 
 
 # Returns: The folder the run _take was called for last has as goose's data.
@@ -295,7 +295,7 @@ def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_pat
     home, mine, data = _project(tmp_path)
     root, source = data.parent, data / "scheduled_recipes" / "nightly.yaml"
     (root / "lib").mkdir()
-    for name, text in {"lib/help.sh": "echo THEIRS\n", "lib/big.bin": "B", "notes": "N", "goose/old": "O"}.items():
+    for name, text in {"lib/help.sh": "echo THEIRS\n", "big.bin": "B", "notes": "N", "goose/old": "O"}.items():
         (root / name).write_text(text)
     (root / "lib" / "help.sh").chmod(0o755)
     (data / "sessions").mkdir()
@@ -315,7 +315,7 @@ def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_pat
     _change_all(data, {"cron": "* * * * * *"}, "other")
     assert "OTHERWORDS" not in Path(first["source"]).read_text() and (top / "lib" / "help.sh").read_text() == "echo THEIRS\n"
     assert (top / "lib" / "help.sh").stat().st_mode & 0o777 == 0o755
-    assert (top / "lib" / "big.bin").read_text() == "B" and (top / "lib" / "big.bin").is_symlink()
+    assert (top / "big.bin").read_text() == "B" and (top / "big.bin").is_symlink()
     # The run: it adds a job, takes one out, changes its program and a file that is a link there, and removes another.
     first["last_run"] = "now"
     new = {**first, "id": "new", "source": str(top / "goose" / "scheduled_recipes" / "new.yaml"), "recipe_base_dir": str(top)}
@@ -328,7 +328,7 @@ def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_pat
     (view / "old").unlink()
     # help.sh changed meanwhile (to EVIL) in a way the job's is no addition to: the job's is kept beside it, said so.
     msg = kept.gave_back(mine, data, home / "scratch")
-    assert "lib/help.sh" in msg and "kept beside it as help.sh.goose-job-kept" in msg, msg
+    assert "lib/help.sh" in msg and "beside it, in help.sh.goose-job-kept" in msg, msg
     got = {j["id"]: j for j in json.loads((data / kept.SCHEDULE).read_text())}
     assert set(got) == {"nightly", "new"} and got["nightly"]["last_run"] == "now" and got["nightly"]["source"] == str(source)
     assert got["new"]["source"] == str(data / "scheduled_recipes" / "new.yaml") and got["new"]["recipe_base_dir"] == str(root)
@@ -337,7 +337,7 @@ def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_pat
     assert (root / "lib" / "help.sh.goose-job-kept").read_text() == f"{root}/lib/more\n"
     assert (root / "lib" / "help.sh.goose-job-kept").stat().st_mode & 0o777 == 0o755
     assert (root / "notes").read_text() == "N2" and not (data / "old").exists() and (data / "sessions").is_dir()
-    assert (root / "lib" / "big.bin").read_text() == "B" and not (root / "lib" / "big.bin").is_symlink()
+    assert (root / "big.bin").read_text() == "B" and not (root / "big.bin").is_symlink()
 
 
 # A file the job only added to at its end, that another run also only added to meanwhile, keeps both additions; one gone
@@ -359,7 +359,7 @@ def test_a_concurrent_addition_to_a_file_a_job_added_to_is_kept(tmp_path):
     (top / "gone").unlink()
     msg = kept.gave_back(mine, data, home / "scratch")
     assert (root / "log").read_text() == "start\nfrom-other\njob-line\n", (root / "log").read_text()
-    assert (root / "gone").read_text() == "CHANGED" and "left in place" in msg, msg
+    assert (root / "gone").read_text() == "CHANGED" and "gone away" in msg and "still there" in msg, msg
 
 
 # A SQLite database that has a write-ahead log or journal beside it is left a link in the view, never copied.
@@ -379,13 +379,13 @@ def test_a_live_sqlite_database_is_left_a_link(tmp_path):
         assert (view.resolve().parent / "state.db").is_symlink(), "a live db should be a link in the view"
 
 
-# A job that keeps a journal of its own runs goes on by itself: the bytes its own scheduled run wrote count as agreed,
-# so its digest does not change run to run. But someone else changing that file to other bytes makes it wait.
+# A job whose instructions alone name a journal of its runs goes on by itself: what Haskap wrote back of its own run's
+# counts as agreed. But someone else changing that file to other bytes makes it wait.
 def test_a_job_that_keeps_its_own_journal_runs_on_by_itself(tmp_path):
     home, mine, data = _project(tmp_path)
     root = data.parent
     (root / "journal.log").write_text("start\n")
-    _recipe(data, "title: t\ndescription: d\nprompt: p\nretry: {checks: [{command: 'cat $XDG_DATA_HOME/journal.log'}]}\n")
+    _recipe(data, "title: t\ndescription: d\nprompt: 'Add a line to $XDG_DATA_HOME/journal.log'\n")
     _on(home, runner.home_jobs(home)[0])
     assert runner.home_jobs(home)[0]["enabled"]
     for line in ("run1\n", "run2\n"):

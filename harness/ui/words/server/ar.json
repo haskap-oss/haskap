@@ -3232,5 +3232,8 @@
  "This is not all of it: {n} more characters are not shown here.": "هذا ليس كل شيء: هناك {n} حرفًا آخر غير معروض هنا.",
  "{name} does only what stands under “recipe:” in it.": "لا ينفّذ {name} إلا ما يرد فيها تحت “recipe:”.",
  "Haskap cannot tell all that it starts, so read the whole of it.": "لا يستطيع Haskap تحديد كل ما تشغّله، لذا اقرأها كاملة.",
- "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "تحدد هذه المهمة ملفات بطريقة لا يستطيع Haskap قراءتها ({what})، لذلك لا يرى Haskap متى يغيّرها تشغيل ما."
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "تحدد هذه المهمة ملفات بطريقة لا يستطيع Haskap قراءتها ({what})، لذلك لا يرى Haskap متى يغيّرها تشغيل ما.",
+ "when it runs or what it is given": "وقت تشغيلها أو ما يُعطى لها",
+ "Changed: {what}.": "تغيّر: {what}.",
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "كتب تشغيلها نفسه {files}. لا تستمر المهمة من تلقاء نفسها إلا إذا كان الملف الذي كتبته مذكورًا في تعليماتها وحدها ولا يشغّله أو يحمّله أي أمر، وHaskap غير متأكد هنا."
 }

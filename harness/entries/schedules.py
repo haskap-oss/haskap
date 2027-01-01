@@ -12,8 +12,8 @@
 #   file, which its run advances under its own lock), so a job fires once. Its Setup lists each
 #   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
-#   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it;
-#   "project", nobody noted which it was made in) says so with what it does as it is ("shows"), and starts
+#   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it, "why" what of
+#   it; "project", nobody noted which it was made in) says so with what it does as it is ("shows"), and starts
 #   once they turned it on, which names just what they were shown ("does", a digest of it).
 #   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
@@ -362,7 +362,16 @@ def _waits(j: dict) -> str:
 
     why = j.get("waits")
     if why == "changed":
-        return tr("This job was changed since you last saw it, so it starts only once you turn it on.")
+        out = tr("This job was changed since you last saw it, so it starts only once you turn it on.")
+        rows = [r for r in j.get("why") or () if isinstance(r, dict)]
+        files = [str(r.get("file") or "") or tr("when it runs or what it is given") for r in rows]
+        if files:
+            out += " " + tr("Changed: {what}.", what=", ".join(files))
+        if own := [str(r.get("file") or "") for r in rows if r.get("own")]:
+            out += " " + tr("Its own run wrote {files}. A job goes on by itself only after writing a file that just its "
+                            "instructions name and that no command starts or loads, and Haskap is not sure of this one.",
+                            files=", ".join(own))
+        return out
     if why == "project":
         return tr("Haskap does not know which project this job was set in, so it starts only once you turn it on, and "
                   "then on no project.")

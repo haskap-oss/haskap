@@ -3226,5 +3226,8 @@
  "This is not all of it: {n} more characters are not shown here.": "זה לא הכול: עוד {n} תווים לא מוצגים כאן.",
  "{name} does only what stands under “recipe:” in it.": "{name} עושה רק את מה שכתוב בה תחת \"recipe:\".",
  "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap לא יכול לדעת את כל מה שהיא מפעילה, לכן כדאי לקרוא את כולה.",
- "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "היא מציינת קבצים בצורה ש-Haskap לא יכול לקרוא ({what}), ולכן Haskap לא רואה כשהרצה משנה אותם."
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "היא מציינת קבצים בצורה ש-Haskap לא יכול לקרוא ({what}), ולכן Haskap לא רואה כשהרצה משנה אותם.",
+ "when it runs or what it is given": "מתי היא רצה או מה ניתן לה",
+ "Changed: {what}.": "השתנה: {what}.",
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "ההרצה שלה עצמה כתבה את {files}. משימה ממשיכה מעצמה רק אם הקובץ שכתבה נזכר בהוראות שלה בלבד ואף פקודה אינה מפעילה או טוענת אותו, וכאן Haskap אינו בטוח."
 }

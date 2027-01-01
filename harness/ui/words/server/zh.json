@@ -3220,5 +3220,8 @@
  "This is not all of it: {n} more characters are not shown here.": "这不是全部内容：还有 {n} 个字符未在此显示。",
  "{name} does only what stands under “recipe:” in it.": "{name} 只执行其中“recipe:”下面的内容。",
  "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap 无法判断它会启动的所有内容，因此请阅读全文。",
- "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "它指定文件的方式 Haskap 无法读取（{what}），因此当某次运行更改这些文件时，Haskap 看不到。"
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "它指定文件的方式 Haskap 无法读取（{what}），因此当某次运行更改这些文件时，Haskap 看不到。",
+ "when it runs or what it is given": "它何时运行或给它什么",
+ "Changed: {what}.": "已更改：{what}。",
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "它自己的运行写入了 {files}。只有当写入的文件仅在它的说明中被提到，并且没有任何命令启动或加载该文件时，任务才会自行继续，而这里 Haskap 无法确定。"
 }

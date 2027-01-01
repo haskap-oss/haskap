@@ -726,7 +726,9 @@ run on every connection, the plans re-hosted:
     into `goose configure` is not kept: models are connected in Haskap.
   * **Schedules:** `goose schedule add`, or its own schedule tool in a chat, keeps a recipe with its
     times. Haskap starts each one as a run of its own on that project, also when goose is closed;
-    its Setup lists them, each with Turn off.
+    its Setup lists them, each with Turn off. A job waits until you turn it on again when a run
+    changed it or a file it names; its page says which. A file only its instructions name, such as
+    a journal it keeps, its own runs may write without that.
   * **Its server** (its `serve` entry point, Linux) gives goose to an editor or to goose's own app
     on this computer. The run's page shows the address and the key to enter there. It closes with
     the run.

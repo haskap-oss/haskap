@@ -4,8 +4,11 @@
 #   times, its recipe's parameters, the folder its recipe finds files in) and every file it names that lies where a
 #   later run of the project can write: its recipe, wherever in the project's own data folder it is, and the files
 #   that names there, each byte of them. A recipe is a template goose fills in, so what it starts is named as far as its
-#   text tells, and the text is shown as it is; a path Haskap cannot fill in is said to be one (Look.unknown).
-# Used by: adapters/goose_adapter/kept.py, taken.py; tests/entries/test_goose_own_runs.py.
+#   text tells, and the text is shown as it is; a path Haskap cannot fill in is said to be one (Look.unknown). A folder
+#   it names is read whole, and so is the folder of a program it starts that loads what is beside it. Which of the files
+#   it may start or load (Look.starts) is told from how each is named, never from its name alone: whatever is not
+#   plainly told to its model alone may be.
+# Used by: adapters/goose_adapter/kept.py, taken.py; tests/entries/test_goose_own_runs.py, test_goose_job_files.py.
 
 from __future__ import annotations
 
@@ -32,18 +35,23 @@ SHOWN, FILES, MOST, LONGEST = 20_000, 200, 16 << 20, 1 << 20
 # A folder a job names is read whole into its digest, so any change in it is seen, up to this many files and bytes;
 # a bigger one is said to be one Haskap cannot tell (Look.unknown).
 FOLDER_FILES, FOLDER_BYTES = 256, 4 << 20
-# The extensions of a program that loads what is beside it (its own folder goes into the digest, not the file alone).
+# The extensions of a program that loads what is beside it (its folder is read whole, not the file alone).
 _LOADS = (".py", ".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", ".rb", ".pl", ".lua", ".ps1", ".r")
-# Stands in a digest for a data file the job's own scheduled run wrote, in the place of its bytes, so its own writing
-# is no change (point: a job that keeps a journal of its own runs on by itself).
-_AGREED = "=the job's own="
-# What names a file only goose can fill in, and what spells a glob: a folder Haskap reads whole stands for it.
-_GLOB = re.compile(r"[*?\[\]]")
-# goose's and Haskap's own files in the data folder, left out of a folder's digest: they change on their own (a run's
-# schedules, Haskap's notes, goose's sessions and keys), not by a change the person should see.
-_CONTROL = re.compile(r"(?:^|/)(?:haskap[^/]*|schedule\.json|secrets\.yaml)$|(?:^|/)sessions(?:/|$)")
-# Where a path a job names ends in a text: at a space, a quote, or a shell or list mark.
-_ENDS = re.compile(r"[^\s\"'`:;|&<>\n\r]*")
+# What names a file only goose or a shell can fill in, and what spells a glob: a folder Haskap reads whole stands for it.
+_GLOB = re.compile(r"[*?\[\]]|\{\{|\$")
+# What goose itself writes in its data folder as it goes, at its exact places there, which is no change of a job's: its
+# list of jobs (each job's own part of it is looked at by itself) and its sessions' database.
+_CONTROL = ("schedule.json", *(f"sessions/sessions.db{x}" for x in ("", "-wal", "-shm", "-journal")))
+# What of a recipe its model alone is told. Every other part may start or load what it names.
+_TOLD = ("prompt", "instructions", "title", "description", "activities", "author", "version", "parameters")
+# In such a text, what may be a command all the same: a block or a piece marked as code (of more than one word), and a
+# line with a shell's marks, or with a program that starts or loads what stands behind it.
+_FENCED = re.compile(r"^[ \t]*(```|~~~)[^\n]*\n(.*?)(?:^[ \t]*\1|\Z)", re.DOTALL | re.MULTILINE)
+_CODE = re.compile(r"`([^`\n]*[^\s`][ \t]+[^\s`][^`\n]*)`")
+_STARTER = (r"(?<![\w./-])(?:sudo|env|sh|bash|dash|zsh|ksh|fish|source|\.|exec|eval|xargs|nohup|python[\d.]*|pypy\d*|uv run|uvx|node|"
+            r"deno|bun|npx|tsx|ts-node|perl|ruby|php|lua|Rscript|pwsh|powershell|osascript|make|just)[ \t]+(?:-\S*[ \t]+)*[\"'`]?")
+_SHELL = re.compile(r"&&|\|\||\s\|\s|>>|\s>\s|\$\(|^\s*\$\s|" + _STARTER + r"(?:\$\{?XDG_DATA_HOME|[/~])")
+_BEFORE = re.compile(_STARTER + r"\Z")
 # What may stand around a file's name in a recipe, and a letter written by its number.
 _AROUND = re.compile(r"[\s\"'`,;:=()\[\]{}<>|&]+")
 _NUMBERED = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U000([0-9a-fA-F]{5})|/)")
@@ -58,42 +66,46 @@ _RECIPES, _SAID, _LONG = (".yaml", ".yml", ".json", ".j2", ".jinja", ".jinja2"),
 # What the jobs of one name do: ``digest``, "" when it could not all be read; ``shown``, which gives what is shown of just
 #   that: {"says" (each job's values and files), "starts" (what it starts itself, a line each), "more" (how many letters
 #   of the two are left out), "whole" (whether "starts" may lack something), "nested" (whether goose does only what is
-#   under "recipe:")}; ``files``, their text by where they are in the project's own data folder; ``unknown``, the paths
-#   they name that only goose can fill in: a change of what is there is not seen.
+#   under "recipe:")}; ``files``, their text by where they are in the project's own data folder, None for one that is not
+#   there; ``unknown``, the paths they name that only goose can fill in, or that lead elsewhere: a change of what is there
+#   is not seen; ``parts``, what the digest is of: {the job's own values: "", or where what it names is: a digest of it};
+#   ``starts``, which of its files it starts or loads, or may; ``unread``, which could not be read.
 class Look(NamedTuple):
     digest: str
     shown: Callable[[], dict]
-    files: dict[str, str]
+    files: dict[str, str | None]
     unknown: list[str]
-    # {where it is: a digest of it} for each plain data file the job names that nothing loads as a program or recipe:
-    # what the person agrees to when they turn the job on, so the job's own later writing of it is no change (``agreed``).
-    data_hashes: dict[str, str]
+    parts: dict[str, str]
+    starts: frozenset[str]
+    unread: list[str]
+
+
+# Returns: The digest of ``parts`` (Look).
+def digest(parts: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
 # Returns: What the jobs ``them`` (of one name) of data folder ``data`` do. ``places``: the working copies their folder can
 #   be in.
-def look(them: list[dict], data: Path, places, agreed: dict[str, str] | None = None) -> Look:
-    agreed = agreed or {}
-    does, found, data_hashes = [], [(j, *_files(j, Path(data))) for j in them], {}
-    for j, files, _read, _unknown, fold in found:
+def look(them: list[dict], data: Path, places) -> Look:
+    does, found, parts = [], [(j, _Found(j, Path(data))) for j in them], {}
+    for j, f in found:
         base = str(j.get("recipe_base_dir") or "")
-        rel, src = inside(base, places), where(str(j.get("source") or ""), Path(data))
-        hashes = []
-        for name, text in files:
-            h = hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
-            # A plain data file the job's own scheduled run wrote (agreed) and nothing loads as a program or recipe does
-            # not change the digest: its bytes count as agreed from the bringing-back, so its schedule runs on by itself.
-            data_file = name != src and not name.endswith((*_RECIPES, *_LOADS))
-            if data_file:
-                data_hashes[name] = h
-            hashes.append((name, _AGREED if data_file and agreed.get(name) == h else h))
-        does.append([[j.get(k) or [] for k in _DOES], base if rel is None else rel, hashes, fold])
-    read = all(r for _j, _files, r, _u, _f in found)
-    digest = hashlib.sha256(json.dumps(does, sort_keys=True).encode()).hexdigest() if read else ""
-    return Look(digest, lambda: _shown([(j, files) for j, files, _r, _u, _f in found], read),
-                {name: text for _j, files, _r, _u, _f in found for name, text in files if text},
-                list(dict.fromkeys(u for _j, _files, _r, unknown, _f in found for u in unknown))[:_SAID],
-                data_hashes)
+        rel = inside(base, places)
+        does.append([[j.get(k) or [] for k in _DOES], base if rel is None else rel, f.source or str(j.get("source") or "")])
+        parts |= {name: "none" if text is None else ("x" if runs else "") + part(text)
+                  for name, (text, runs) in f.files.items()} | f.others
+    parts[""] = hashlib.sha256(json.dumps(does, sort_keys=True).encode()).hexdigest()
+    unread = list(dict.fromkeys(u for _j, f in found for u in f.unread))
+    return Look("" if unread else digest(parts), lambda: _shown([(j, f.shown()) for j, f in found], not unread),
+                {name: text for _j, f in found for name, (text, _runs) in f.files.items()},
+                list(dict.fromkeys(u for _j, f in found for u in f.unknown))[:_SAID], parts,
+                frozenset(x for _j, f in found for x in f.starts), unread)
+
+
+# Returns: What stands in Look.parts for a file with ``text`` that is no program.
+def part(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
 
 
 # Returns: What is shown of the jobs ``found``, each with its files (look).
@@ -116,54 +128,156 @@ def inside(base: str, places) -> str | None:
     return next((base[len(p):] for p in places if p and (base + "/").startswith(p + "/")), None)
 
 
-# Returns: (the files job ``j`` names in what the project's runs can write, its recipe first: [(name, text)]; whether
-#   each could be read; the paths it names that only goose can fill in). One that is a link, is no plain file or is too
-#   large could not be read.
-def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool, list[str], list[tuple[str, str]]]:
-    source, base = str(j.get("source") or ""), str(j.get("recipe_base_dir") or "")
-    there, out, seen, read, left, unknown, folders = _There(data), [], set(), True, MOST, [], {}
-    given = [p for p in j.get("parameters") or [] if isinstance(p, list) and len(p) == 2] \
-        if isinstance(j.get("parameters"), list) else []
-    values = {str(k): str(v) for k, v in given}
+# What one job names of what its project's runs can write, looked for until nothing new is found.
+class _Found:
+    def __init__(self, j: dict, data: Path) -> None:
+        self._job = j
+        source, self.base = str(j.get("source") or ""), str(j.get("recipe_base_dir") or "")
+        self.there, self.goose = _There(data), Path(data).name
+        # {where a file is: (its text, None for none there; whether it may be started)}, its recipe first; what stands
+        # there that is no file ({where: what it is}); what cannot be read; what only goose can fill in.
+        self.files: dict[str, tuple[str | None, bool]] = {}
+        self.others: dict[str, str] = {}
+        self.unread: list[str] = []
+        self.unknown: list[str] = []
+        # Which of them it starts or loads, or may (``meet``), which of those with what is in their folder, and the folders
+        # read whole, by whether what is in them is started.
+        self.starts: set[str] = set()
+        self._loads: set[str] = set()
+        self._folders: dict[str, bool] = {}
+        self._scanned: dict[str, bool] = {}
+        self._left = MOST
+        given = [p for p in j.get("parameters") or [] if isinstance(p, list) and len(p) == 2] \
+            if isinstance(j.get("parameters"), list) else []
+        self._values = {str(k): str(v) for k, v in given}
+        self.source = self.there.where(source)
+        if self.source is not None:
+            self._meet(source, True)
+            text = (self.files.get(self.source) or ("", False))[0] or ""
+            self._values = {**_defaults(text), **self._values}
+        # (A value is where the recipe puts it: as a command, its text says so there.)
+        self._refer("\n".join(self._values.values()), False, (self.base,))
+        while again := [r for r in self.files if self._scanned.get(r) != (r in self.starts)]:
+            for rel in again:
+                self._scan(rel)
 
-    # The files and folders ``text`` names by a data-folder spelling, added to what is looked at (folder_refs).
-    def also(text: str, *froms: str) -> list[str]:
-        more, these, said = _folder_refs(text, there, values, *froms)
-        folders.update(these)
-        unknown.extend(said)
-        return more
+    # Takes the file ``name`` in, ``starts``: as one the job starts or loads, or may.
+    def _meet(self, name: str, starts: bool) -> None:
+        rel = self.there.where(name)
+        if rel is None:
+            return
+        if rel not in self.files and rel not in self.others and rel not in self.unread:
+            kind = _kind(self.there, rel)
+            if kind == "dir":
+                return
+            text, mode = _read(self.there.data, rel, self._left) if kind and len(self.files) < FILES else (None, 0)
+            if kind and text is None:
+                self.unread.append(rel)
+                return
+            self._left -= len(text or "")
+            self.files[rel] = (text, bool(mode & 0o111) and os.name != "nt")
+            starts = starts or _program(rel, *self.files[rel])
+        if starts:
+            self.starts.add(rel)
 
-    params = json.dumps(j.get("parameters") or [], ensure_ascii=False)
-    names = [source, *_named(params, there, {}, base), *also(params, base)]
-    while names:
-        name = names.pop(0)
-        rel = there.where(name)
-        if rel is None or rel in seen:
-            continue
-        seen.add(rel)
-        text = _text(name, rel, data, left) if len(out) < FILES else None
-        left -= len(text or "")
-        if text is None:
-            read = False
-        elif text or rel == there.where(source):
-            out.append((rel, text))
-            if name == source:
-                values = {**_defaults(text), **values}
-            # (goose gives a recipe its folder: the job's, and a sub-recipe its own.)
-            froms = (base or os.path.dirname(name), os.path.dirname(name))
-            names += [*_named(text, there, values, *froms), *also(text, *froms)]
-            if name == source or rel.endswith(_RECIPES):
-                unknown += _unfilled(_filled(text, {**values, "recipe_dir": froms[0]}))
-    if there.where(source) is None:
-        out.insert(0, (source, ""))
-    fold = []
-    for rel in sorted(folders):
-        digest = _folder_digest(there, rel)
-        if digest is None:
-            unknown.append((rel + "/" if rel else "") + "\u2026")
-        else:
-            fold.append((rel, digest))
-    return out, read, unknown, fold
+    # Takes in what folder ``rel`` holds, all of it.
+    def _fold(self, rel: str, starts: bool) -> None:
+        if self._folders.get(rel) or rel in self._folders and not starts:
+            return
+        self._folders[rel] = starts
+        got = _below(self.there, rel, self.goose, min(FOLDER_FILES, FILES - len(self.files)), min(FOLDER_BYTES, self._left))
+        if got is None:
+            self.unknown.append((rel + "/" if rel else "") + "\u2026")
+            return
+        for at, what in got.items():
+            if what == "file":
+                self._meet(self._path(at), starts)
+            elif what != "dir" or starts:
+                self.others[at] = what
+                if what != "dir":
+                    self.unknown.append(f"{at} {what}")
+
+    def _path(self, rel: str) -> str:
+        return os.path.join(str(self.there.data.parent), *rel.split("/"))
+
+    # Takes in what ``text`` names, looked for from ``froms``. Returns: Where the files are.
+    def _refer(self, text: str, starts: bool, froms: tuple, known: set | None = None) -> set[str]:
+        files, folders, unknown, loads = _folder_refs(text, self.there, self._values, *froms)
+        found = {*(self.there.where(n) for n in files), *folders}
+        for name in dict.fromkeys((*files, *_named(text, self.there, self._values, *froms))):
+            rel = self.there.where(name)
+            found.add(rel)
+            may = starts if known is None else rel not in known
+            if rel and may and _kind(self.there, rel) == "dir":
+                self._fold(rel, True)
+            self._meet(name, may)
+        for rel in folders:
+            self._fold(rel, starts if known is None else rel not in known)
+        self._loads |= {self.there.where(n) for n in loads} if starts else set()
+        self.unknown += unknown
+        return found
+
+    # Looks at what file ``rel`` names, and takes in the folder of one that loads what is beside it.
+    def _scan(self, rel: str) -> None:
+        text, runs = self.files[rel]
+        starts = self._scanned[rel] = rel in self.starts
+        here = os.path.dirname(self._path(rel))
+        recipe = rel == self.source or rel.endswith(_RECIPES)
+        # (goose gives a recipe its folder: the job's, and a sub-recipe its own.)
+        froms = (self.base or here, here)
+        if text:
+            if recipe or not starts:
+                known: set = set()
+                for piece, started in _pieces(text, {**self._values, "recipe_dir": here}) if recipe else _told(text):
+                    known |= self._refer(piece, started, froms)
+                # (What its text has beside that, in a remark or a part that is no text: as if it were started.)
+                self._refer(text, recipe, froms, known if recipe else None)
+            else:
+                self._refer(text, True, froms)
+            if recipe:
+                self.unknown += _unfilled(_filled(text, {**self._values, "recipe_dir": froms[0]}))
+        if starts and not recipe and (rel in self._loads or _program(rel, text, runs)):
+            self._fold(rel.rpartition("/")[0], True)
+
+    # Returns: The files as they are shown, its recipe first: [(name, text)].
+    def shown(self) -> list[tuple[str, str]]:
+        first = [] if self.source is not None else [(str(self._job.get("source") or ""), "")]
+        return [*first, *((rel, text or "") for rel, (text, _runs) in self.files.items() if text or rel == self.source)]
+
+
+# Returns: Whether file ``rel`` with ``text`` is a program by itself: by its ending, its first bytes, or that it may be
+#   started (``runs``).
+def _program(rel: str, text: str | None, runs: bool) -> bool:
+    return runs or rel.endswith(_LOADS) or bool(text) and text.startswith(("#!", "\x7fELF", "MZ"))
+
+
+# Returns: The parts of recipe ``text``: [(a text in it, whether what that names may be started or loaded)]. ``values``:
+#   what goose fills in. One that Haskap cannot take apart, or that goose fills in otherwise, is one such part.
+def _pieces(text: str, values: dict[str, str]) -> list[tuple[str, bool]]:
+    doc = _doc(text)
+    if not isinstance(doc, dict) or re.search(r"\{%|\{#", text) or "{{" in _VALUE.sub(
+            lambda m: "" if m[1] in values else m[0], text):
+        return [(text, True)]
+
+    def leaves(v) -> list[str]:
+        if isinstance(v, dict):
+            return [x for k, y in v.items() for x in (str(k), *leaves(y))]
+        return [x for y in v for x in leaves(y)] if isinstance(v, list) else [str(v)]
+
+    out = []
+    for part_of in (doc, doc.get("recipe")):
+        for key, v in part_of.items() if isinstance(part_of, dict) else ():
+            if key in _TOLD:
+                out += [x for said in leaves(v) for x in _told(said)]
+            elif part_of is not doc or key != "recipe" or not isinstance(v, dict):
+                out.append(("\n".join(leaves(v)), True))
+    return out
+
+
+# Returns: As _pieces, of a ``text`` somebody or a model reads: what in it may be a command, and it as a whole.
+def _told(text: str) -> list[tuple[str, bool]]:
+    return [(text, False), *((m[2], True) for m in _FENCED.finditer(text)), *((m[1], True) for m in _CODE.finditer(text)),
+            *((line, True) for line in text.splitlines() if _SHELL.search(line))]
 
 
 # The project's own data folder (``data`` is goose's in it) while one job is looked at: its folders are listed once.
@@ -262,105 +376,104 @@ def _kind(there: _There, rel: str) -> str:
     return "dir" if stat.S_ISDIR(st.st_mode) else ("file" if stat.S_ISREG(st.st_mode) else "other")
 
 
-# Returns: The deepest folder of the project's own data that is a prefix of ``rel`` ("" for the data folder itself).
-def _existing_dir(there: _There, rel: str) -> str:
-    parts = [p for p in rel.split("/") if p not in ("", ".")]
-    while parts:
-        at = "/".join(parts)
-        if _kind(there, at) == "dir":
-            return at
-        parts.pop()
-    return ""
+# Returns: The places a path that begins at ``said[at]``, behind a spelling of the data folder, may name there: what stands
+#   in its quotes, up to the next space, and with the words behind it where that is there, a mark at its end left out.
+def _spans(there: _There, said: str, first: int, at: int) -> list[str]:
+    line = said[at:at + 4096].split("\n", 1)[0]
+    if line[:1] not in ("/", "") and re.match(r"[\w.-]", line):
+        return []
+    quote = said[first - 1] if first and said[first - 1] in "\"'`" else ""
+    if quote and quote in line:
+        line = line[:line.index(quote)]
+        whole = [line.replace("\\ ", " ")]
+    else:
+        # (A letter that is a mark in a text as JSON writes it, "\n" or "\"", ends a name; a space behind "\" does not.)
+        whole = [re.match(r"(?:\\ |[^\s\"'`:;|&<>()\\])*", line)[0].replace("\\ ", " ")]
+    words = re.split(r"([ \t]+)", re.match(r"[^\"'`|&<>\\]*", line)[0])[:60]
+    whole += [x for n in range(3, len(words) + 1, 2) if _there_is(there, x := "".join(words[:n]))]
+    out = []
+    for x in whole:
+        plainer = re.sub(r"[^\w/})\]*?]+\Z", "", x)
+        out += [x] if x == plainer or _there_is(there, x) else [plainer]
+    return [x.strip("/") for x in dict.fromkeys(out)]
 
 
-# Returns: How the path ``seg`` (what stands after a data-folder mark) names something in the data: ("file", where) for
-#   a plain file (read as one of the job's); ("folder", where) for a folder read whole into the digest (a folder it
-#   names, a glob, a not-yet file, or a program that loads what is beside it); ("unknown", text) for one outside or a
-#   link; None for nothing to note.
-def _classify(there: _There, seg: str) -> tuple[str, str] | None:
-    rel0 = seg.strip().lstrip("/")
-    if not rel0:
-        return None
-    if _GLOB.search(rel0):
-        before = rel0[:_GLOB.search(rel0).start()]
-        folder = before.rsplit("/", 1)[0] if "/" in before else ""
-        return ("folder", folder) if _kind(there, folder) == "dir" else ("unknown", seg.strip())
-    rel = there.where(os.path.join(str(there.data.parent), rel0))
-    if rel is None:
-        return ("unknown", seg.strip())
-    kind = _kind(there, rel)
-    if kind == "dir":
-        return ("folder", rel)
-    if kind == "file":
-        return ("folder", rel.rsplit("/", 1)[0]) if rel.endswith(_LOADS) and "/" in rel \
-            else ("file", os.path.join(str(there.data.parent), *rel.split("/")))
-    if kind in ("link", "other"):
-        return ("unknown", seg.strip())
-    # Nothing is there yet: its folder is read whole, so making the file it names is seen.
-    return ("folder", _existing_dir(there, rel.rsplit("/", 1)[0] if "/" in rel else ""))
+def _there_is(there: _There, rel: str) -> bool:
+    rel = rel.strip("/")
+    return bool(rel) and ".." not in rel.split("/") and "\0" not in rel and bool(_kind(there, rel))
 
 
-# Returns: (the files ``text`` names by a data-folder spelling, decoded; the folders it names to read whole; the
-#   references Haskap cannot tell), looked for filled in from the folders ``froms``. The spelling of the data folder is
-#   put by a mark before the text is taken apart, so a name is found however a list, a command or a template wrote it.
-def _folder_refs(text: str, there: _There, values: dict[str, str], *froms: str) -> tuple[list[str], dict, list[str]]:
+# Returns: (the files ``text`` names by a spelling of the data folder, also one that is not there; the folders it names;
+#   what it names so that Haskap cannot tell; which of the files a program that loads what is beside them is given),
+#   looked for filled in from the folders ``froms``. The spelling is found before the text is taken apart, so a name is
+#   found however a list, a command or a template wrote it.
+def _folder_refs(text: str, there: _There, values: dict[str, str], *froms: str) -> tuple[list, list, list, list]:
     text = re.sub(r"\$\{?XDG_DATA_HOME\}?", lambda _m: str(there.data.parent), _demark(text))
-    roots_re = re.compile("|".join(re.escape(r) for r in sorted(there._roots, key=len, reverse=True)))
-    files, folders, unknown = {}, {}, []
+    ways = re.compile("|".join(re.escape(r) for r in sorted(there._roots, key=len, reverse=True)))
+    files, folders, unknown, loads = {}, {}, {}, {}
     for said in dict.fromkeys(_filled(text, {**values, "recipe_dir": f}) for f in dict.fromkeys(froms or ("",))):
-        for m in roots_re.finditer(said):
-            got = _classify(there, _ENDS.match(said, m.end()).group())
-            if got is None:
-                continue
-            kind, val = got
-            if kind == "file":
-                files[val] = None
-            elif kind == "folder":
-                folders[val] = None
-            else:
-                unknown.append(plain(val)[:_LONG])
-    return list(files), folders, unknown
+        for m in ways.finditer(said):
+            for seg in _spans(there, said, m.start(), m.end()):
+                rel = os.path.normpath(seg) if seg else ""
+                if not rel or rel == ".":
+                    continue
+                if rel.startswith("..") or "\0" in rel:
+                    unknown[plain(seg)[:_LONG]] = None
+                elif sign := _GLOB.search(rel):
+                    folder = rel[:sign.start()].rpartition("/")[0]
+                    if _kind(there, folder) != "dir" or not folder and rel[sign.start()] in "{$":
+                        unknown[plain(seg)[:_LONG]] = None
+                    else:
+                        folders[folder] = None
+                elif (kind := _kind(there, rel)) == "dir":
+                    folders[rel] = None
+                elif kind == "other":
+                    unknown[plain(seg)[:_LONG]] = None
+                else:
+                    name = os.path.join(str(there.data.parent), *rel.split("/"))
+                    files[name] = None
+                    if _BEFORE.search(said[max(0, m.start() - _LONG):m.start()]):
+                        loads[name] = None
+    return list(files), list(folders), list(unknown), list(loads)
 
 
-# Returns: A digest of every byte of folder ``rel`` of the project's own data, so any change in it is seen; None when
-#   it holds more than the bound (FOLDER_FILES, FOLDER_BYTES) or a link is in the way: then it is said to be one
-#   Haskap cannot tell.
-def _folder_digest(there: _There, rel: str) -> str | None:
-    root, h, count, total = there.data.parent, hashlib.sha256(), [0], [0]
+# Returns: What folder ``rel`` of the project's own data holds, however deep: {where: "file", "dir", "-> " and where a
+#   link leads, or what else it is}; None for more than ``files`` files or ``most`` bytes, or one that cannot be read. Of
+#   goose's own folder ``goose`` in it only what goose itself writes as it goes is left out (_CONTROL), and, of the
+#   folder that is in, that whole folder, where a job names what it means by its name.
+def _below(there: _There, rel: str, goose: str, files: int, most: int) -> dict[str, str] | None:
+    root, out, left = there.data.parent, {}, [files, most]
+    control = {f"{goose}/{x}" for x in _CONTROL} if rel else {goose}
 
     def walk(r: str) -> bool:
         try:
             with anchored.parent_of(root, f"{r}/x" if r else "x") as (held, _):
-                found = {n: anchored.lstat_at(held, n).st_mode for n in anchored.names_at(held)}
+                for name, st in sorted((n, anchored.lstat_at(held, n)) for n in anchored.names_at(held)):
+                    at = f"{r}/{name}" if r else name
+                    if at in control:
+                        continue
+                    if stat.S_ISDIR(st.st_mode):
+                        out[at] = "dir"
+                        if not walk(at):
+                            return False
+                    elif stat.S_ISREG(st.st_mode):
+                        out[at], left[0], left[1] = "file", left[0] - 1, left[1] - st.st_size
+                    elif stat.S_ISLNK(st.st_mode):
+                        out[at] = "-> " + plain(_leads(held, name, root / at))[:_LONG]
+                    else:
+                        out[at] = "(no file)"
+                    if min(left) < 0:
+                        return False
         except (OSError, ValueError):
             return False
-        for name, mode in sorted(found.items()):
-            at = f"{r}/{name}" if r else name
-            if _CONTROL.search(at):
-                continue
-            if stat.S_ISLNK(mode):
-                h.update(b"l\0" + at.encode("utf-8", "surrogateescape") + b"\0")
-            elif stat.S_ISDIR(mode):
-                h.update(b"d\0" + at.encode("utf-8", "surrogateescape") + b"\0")
-                if not walk(at):
-                    return False
-            elif stat.S_ISREG(mode):
-                count[0] += 1
-                if count[0] > FOLDER_FILES:
-                    return False
-                try:
-                    got = anchored.read_bytes(root, at, FOLDER_BYTES - total[0] + 1) or b""
-                except (OSError, ValueError):
-                    return False
-                total[0] += len(got)
-                if total[0] > FOLDER_BYTES:
-                    return False
-                h.update(b"f\0" + at.encode("utf-8", "surrogateescape") + b"\0" + hashlib.sha256(got).digest())
-            else:
-                h.update(b"o\0" + at.encode("utf-8", "surrogateescape") + b"\0")
         return True
 
-    return h.hexdigest() if walk(rel) else None
+    return out if walk(rel) else None
+
+
+# Returns: Where the link ``name`` in the open folder ``held`` leads, ``path`` by its name.
+def _leads(held: int, name: str, path: Path) -> str:
+    return os.readlink(name, dir_fd=held) if os.readlink in os.supports_dir_fd else os.readlink(path)
 
 
 # The first bytes of a SQLite database file.
@@ -398,15 +511,22 @@ def _where(name: str, ways: tuple[str, ...]) -> str | None:
     return next((Path(at[len(r) + 1:]).as_posix() for r in ways if at.startswith(r + os.sep)), None)
 
 
-# Returns: The text of file ``rel`` of the project's own data folder, "" for none there or a folder, None for one that
-#   is there and cannot be read, or has more than ``most`` bytes.
-def _text(name: str, rel: str, data: Path, most: int = MOST) -> str | None:
+# Returns: The text of file ``rel`` of the project's own data folder (``data`` is goose's in it), None for none that can be
+#   read.
+def text_of(data: Path, rel: str) -> str | None:
+    return _read(data, rel)[0]
+
+
+# Returns: (the text of file ``rel`` of the project's own data folder, None for one that cannot be read, is no plain file or
+#   has more than ``most`` bytes; its mode).
+def _read(data: Path, rel: str, most: int = MOST) -> tuple[str | None, int]:
     try:
-        got = anchored.read_bytes(Path(data).parent, rel, max(most, 0) + 1)
+        with anchored.parent_of(Path(data).parent, rel) as (held, name):
+            mode = anchored.lstat_at(held, name).st_mode
+        got = anchored.read_bytes(Path(data).parent, rel, max(most, 0) + 1) if stat.S_ISREG(mode) else None
     except (OSError, ValueError):
-        return "" if os.path.isdir(name) and os.path.realpath(name) == os.path.join(
-            os.path.realpath(Path(data).parent), *rel.split("/")) else None
-    return None if got is not None and len(got) > most else (got or b"").decode("utf-8", "surrogateescape")
+        return None, 0
+    return None if got is None or len(got) > most else got.decode("utf-8", "surrogateescape"), stat.S_IMODE(mode)
 
 
 # Returns: Recipe ``text``, that of file ``rel``, without the model it names: a run's model is the one chosen in Haskap, as

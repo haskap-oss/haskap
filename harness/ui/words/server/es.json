@@ -3226,5 +3226,8 @@
  "This is not all of it: {n} more characters are not shown here.": "Esto no es todo: aquí no se muestran {n} caracteres más.",
  "{name} does only what stands under “recipe:” in it.": "{name} solo hace lo que está bajo «recipe:» en ella.",
  "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap no puede saber todo lo que inicia, así que léela entera.",
- "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Nombra archivos de una forma que Haskap no puede leer ({what}), así que Haskap no ve cuándo una ejecución los cambia."
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Nombra archivos de una forma que Haskap no puede leer ({what}), así que Haskap no ve cuándo una ejecución los cambia.",
+ "when it runs or what it is given": "cuándo se ejecuta o qué se le da",
+ "Changed: {what}.": "Cambiado: {what}.",
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Su propia ejecución escribió {files}. Una tarea sigue por sí sola únicamente si el archivo que escribe solo lo nombran sus instrucciones y ningún comando lo inicia ni lo carga, y aquí Haskap no está seguro."
 }

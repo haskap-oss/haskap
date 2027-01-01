@@ -597,9 +597,9 @@ class _Runner:
             data, state = kept.data(mine, data_root(ctx)), ctx.scratch / "state" / "goose"
             state.mkdir(parents=True, exist_ok=True)
             anchored.folder(data, "sessions", mode=0o700)
-            job = kept.take(at, mine, "/".join(_data()), text, ctx.workspace, told, lambda jid, jobs, files: taken.given(
+            job = kept.take(at, mine, "/".join(_data()), text, ctx.workspace, told, lambda jobs, files: taken.given(
                 ctx.scratch, data, jobs, files, config=config / "goose", state=state,
-                agents=ctx.scratch / ".agents", schedule=kept.SCHEDULE, jid=jid))
+                agents=ctx.scratch / ".agents", schedule=kept.SCHEDULE))
             env["GOOSE_PATH_ROOT"] = str(ctx.scratch / taken.VIEW)
             (ctx.scratch / TOLD).write_text(json.dumps(told), encoding="utf-8")
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],

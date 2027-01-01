@@ -18,12 +18,16 @@
 #     that list as it likes: a job one changed (its time, its recipe, or one that was off turned
 #     on), or took out and put back, waits until the person turned it on (``waits``), having been
 #     shown what it does (recipes.py), and so does one of an earlier version whose project nobody
-#     noted. A scheduled run has copies of its own of the list and of what its jobs name (taken.py).
-# Used by: adapters/goose_adapter/runner.py; tests/entries/test_goose_own_runs.py.
+#     noted. A scheduled run has copies of its own of the list and of what its jobs name (taken.py). Of
+#     those, one that no job starts or loads, its model alone being told of it by its name (a journal the
+#     job keeps), is its own to write: once Haskap itself brought back what such a run wrote, that is no
+#     change (gave_back). One that Haskap cannot be sure of waits, and the page names it.
+# Used by: adapters/goose_adapter/runner.py; tests/entries/test_goose_own_runs.py, test_goose_job_files.py.
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -42,13 +46,18 @@ CONFIG, AGENTS = "config", "agents"
 SCHEDULE, SECRETS = "schedule.json", "secrets.yaml"
 # Haskap's notes on its schedules: {job: {"from" (the Haskap run it was made in), "workspace"
 # (that run's working copy), "was" (the one its folder was in before), "since" (when Haskap first saw it), "tried"
-# (its last start), "does" (a digest of what it does), "off" (whether it was off), "changed" ({"runs", "at"}: the runs
-# that were going on when it was changed, until the person turned it on), "agreed" (the person turned it on
+# (its last start), "does" (a digest of what it does), "parts" (what that is of: recipes.Look), "off" (whether it was
+# off), "changed" ({"runs", "at", "files", "own"}: the runs that were going on when it was changed, which of its parts
+# were, and which of those its own scheduled run wrote, until the person turned it on), "agreed" (the person turned it on
 # themself), "gone" (since when goose's list lacks it: one that comes back under its name is a changed one)}}.
 NOTES = "haskap-schedules.json"
 # The runs going on on a project ([{"run", "workspace"}], the one that began last at the end), in the project's
 # folder: whatever Haskap finds there while a run is still going is of a run on that project.
 LATEST, GOING = "haskap-latest-run.json", 50
+# What each scheduled run was given of the project's data, in a folder of the project's that no run is given (take).
+GIVEN = "haskap-given"
+# How many changed files are named of a job.
+NAMED = 20
 # The addresses of the remote MCP servers the person's tasks named (Haskap's own file: no run may
 # write it).
 SERVERS = "haskap-servers.json"
@@ -352,9 +361,10 @@ def noted(home: Path, data: Path, run: str = "", workspace: str = "") -> dict:
         return {str(j["id"]): notes[str(j["id"])] for j in _named(found)}
 
 
-# (Called while the notes are held.) Returns: (goose's list as it is now, the notes, also on jobs that are gone, and of
-#   each job in the list what recipes.look tells).
-def _noted(home: Path, data: Path, run: str = "", workspace: str = "") -> tuple[list, dict, dict]:
+# (Called while the notes are held.) ``own``: the files a scheduled run wrote that count as changed all the same.
+# Returns: (goose's list as it is now, the notes, also on jobs that are gone, and of each job in the list what recipes.look
+#   tells).
+def _noted(home: Path, data: Path, run: str = "", workspace: str = "", own=()) -> tuple[list, dict, dict]:
     path, looks = Path(home) / NOTES, {}
     notes = {i: n for i, n in _json(path, dict).items() if isinstance(n, dict)}
     try:
@@ -371,18 +381,22 @@ def _noted(home: Path, data: Path, run: str = "", workspace: str = "") -> tuple[
     for i in dict.fromkeys(str(j["id"]) for j in _named(found)):
         them = [j for j in _named(found) if str(j["id"]) == i]
         n = notes[i] if i in notes else {**_maker(them, going), "since": time.time()}
-        looks[i] = recipes.look(them, Path(data), (n.get("workspace"), n.get("was")),
-                                n.get("wrote") if isinstance(n.get("wrote"), dict) else None)
-        does, off = looks[i].digest, all(j.get("paused") for j in them)
+        looks[i] = recipes.look(them, Path(data), (n.get("workspace"), n.get("was")))
+        does, parts, off = looks[i].digest, looks[i].parts, all(j.get("paused") for j in them)
         # (The one run that goes on may go on working on what it made, until the person had a say in it.)
         its_own = len(going) == 1 and any(going[0].values()) and not n.get("agreed") and (
             going[0] == {"run": n.get("from"), "workspace": n.get("workspace")})
-        if not does and n.get("changed"):
+        had = n["parts"] if isinstance(n.get("parts"), dict) else parts
+        files = [*looks[i].unread, *(p for p in sorted({*had, *parts}) if had.get(p) != parts.get(p))]
+        before = n["changed"] if isinstance(n.get("changed"), dict) else {}
+        if before and not does and not files:
             pass
         elif not does or (n.get("off") and not off) or (
                 ("gone" in n or n.get("does", does) != does) and not its_own):
-            n = {**n, "changed": {"runs": [r["run"] for r in going], "at": time.time()}}
-        new[i] = {**{k: v for k, v in n.items() if k != "gone"}, "does": does, "off": off}
+            n = {**n, "changed": {"runs": [r["run"] for r in going], "at": time.time(),
+                                  "files": list(dict.fromkeys((*before.get("files", ()), *files)))[:NAMED],
+                                  "own": list(dict.fromkeys((*before.get("own", ()), *(f for f in files if f in own))))[:NAMED]}}
+        new[i] = {**{k: v for k, v in n.items() if k != "gone"}, "does": does, "parts": parts, "off": off}
     if new != notes:
         _write(path, json.dumps(new, indent=1))
     return found, new, looks
@@ -451,8 +465,9 @@ def _when(text) -> float:
 #   on its cron line, read in this computer's time zone as goose reads it (one with seconds to
 #   the minute). "run": the run each goes on from, whose project it works on, and its task;
 #   "does": what it does, as a digest the person's turning it on names (turn); "waits": why one waits
-#   for the person (waits), and "shows" what they are shown of it then; "unknown": the paths it names that
-#   Haskap cannot tell (recipes.Look).
+#   for the person (waits), "why": what of it changed ([{"file" ("" for its own values: its times, its parameters, its
+#   folder), "own" (whether its own run wrote it)}]), and "shows" what they are shown of it then; "unknown": the paths it
+#   names that Haskap cannot tell (recipes.Look).
 def jobs(home: Path, data: Path) -> list[dict]:
     from harness.record import schedule_times
 
@@ -474,12 +489,19 @@ def jobs(home: Path, data: Path) -> list[dict]:
         why = waits(n)
         out.append({"id": jid, "name": jid, "schedule": " ".join(line),
                     "next": iso, "next_run_at": iso, "enabled": not j.get("paused") and not why,
-                    "does": n["does"], "unknown": looks[jid].unknown, **({"waits": why, "shows": looks[jid].shown()} if why else {}),
+                    "does": n["does"], "unknown": looks[jid].unknown,
+                    **({"waits": why, "why": _why(n), "shows": looks[jid].shown()} if why else {}),
                     "created_at": datetime.fromtimestamp(float(n.get("since") or 0),
                                                          UTC).isoformat(),
                     "last_run_at": j.get("last_run") or "",
                     "run": {"from": str(n.get("from") or ""), "task": f"job: {_line(jid)}"}})
     return out
+
+
+# Returns: What of the job noted as ``n`` changed since the person saw it, as ``jobs`` says it.
+def _why(n: dict) -> list[dict]:
+    got = n.get("changed") if isinstance(n.get("changed"), dict) else {}
+    return [{"file": recipes.plain(str(f)), "own": f in got.get("own", ())} for f in got.get("files", ())]
 
 
 # Returns: The name ``jid`` of a job as a line of a run's task says it: one a line would not show as it is, in quotes.
@@ -511,13 +533,9 @@ def turn(home: Path, data: Path, jid: str, on: bool, seen: str = "") -> str:
         if not on:
             notes[jid] = {**n, "off": not on}
         else:
-            # What the person now agrees to: the data files the job names as they stand, so its own later writing of
-            # them is no change (recipes.look); the baseline digest is the one with those counted as agreed.
-            them = [j for j in _named(found) if str(j["id"]) == jid]
-            seeded = {**(n.get("wrote") or {}), **looks[jid].data_hashes}
-            does = recipes.look(them, data, (n.get("workspace"), n.get("was")), seeded).digest
+            # (What the person agrees to is what was read above, its "does" and "parts": nothing is read again.)
             notes[jid] = {**{k: v for k, v in n.items() if k != "changed"}, "since": time.time(),
-                          "off": False, "agreed": True, "wrote": seeded, "does": does}
+                          "off": False, "agreed": True}
         # (Stopped between the two, a job is off, or waits: it never goes on unasked.)
         _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
         _write(Path(home) / NOTES, json.dumps(notes, indent=1))
@@ -554,7 +572,7 @@ def _projects(home: Path) -> list[Path]:
 #   its recipe's folder, where it finds the files it names, is given as this copy's; what the run is to
 #   be told is added to ``said``. ``home``: the project's folder, its data in ``rel`` of it (own).
 #   ``view``: what makes the run's own view of that data, as it was read here, of (the list of jobs, the
-#   files they name).
+#   files they name), and tells what it put there (taken.given), which is kept here for gave_back.
 # Returns: The job's id.  Errors: ValueError for none, one it does not have, one that is off or waits.
 def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Path, said: list[str], view) -> str:
     data = Path(home) / rel
@@ -592,7 +610,8 @@ def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Pat
                                 "Haskap did not read it: goose runs the job as its list says.")
         # (Another job that is due meanwhile goose starts itself: as it was read here too.)
         try:
-            view(jid, found, {name: text for look in (*looks.values(), looks[jid]) for name, text in look.files.items()})
+            put = view(found, {name: text for look in (*looks.values(), looks[jid]) for name, text in look.files.items()})
+            _keep_given(home, jid, put)
         except OSError as exc:
             raise ValueError(f"goose's folder was changed while Haskap read it ({exc}): start the job again") from None
         # (The notes first, with both working copies: its folder is known in either when Haskap is stopped between.)
@@ -602,26 +621,64 @@ def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Pat
     return jid
 
 
-# Gives back to the project's data ``data`` what a scheduled run wrote in its own view of it in ``scratch`` (take).
+# Returns: Where what the run with ``scratch`` was given is noted, in the project's folder ``home``.
+def _given_at(home: Path, scratch: Path | str) -> str:
+    return f"{GIVEN}/{hashlib.sha256(str(scratch).encode('utf-8', 'surrogateescape')).hexdigest()[:32]}.json"
+
+
+# Notes what a scheduled run for job ``jid`` was given, ``put`` (taken.given), and forgets what runs were that were cut off
+#   and whose own folder is gone.
+def _keep_given(home: Path, jid: str, put: dict) -> None:
+    for old in anchored.names_in(home, GIVEN):
+        if not os.path.isdir(str(_json(Path(home) / GIVEN / old, dict).get("scratch") or "")):
+            anchored.remove(home, f"{GIVEN}/{old}")
+    anchored.folder(home, GIVEN, mode=0o700)
+    anchored.put_bytes(home, _given_at(home, put["scratch"]), json.dumps({**put, "jid": jid}).encode(), mode=0o600)
+
+
+# Gives back to the project's data ``data`` what a scheduled run wrote in its own view of it in ``scratch`` (take). What of
+#   it is its job's own to write (_agreed) is from then on what the person agreed to.
 # Returns: What the person is told of it, "" for nothing.
 def gave_back(home: Path, data: Path, scratch: Path) -> str:
-    said: list[str] = []
-    wrote: dict[str, str] = {}
     with _alone(home):
+        put = _json(Path(home) / _given_at(home, scratch), dict)
+        if not put:
+            return ""
+        # (What changed before is seen first, for what it is.)
+        _noted(home, data)
         try:
-            new = taken.back(scratch, data, SCHEDULE, _json(Path(data) / SCHEDULE, list), said, wrote)
-            if new is not None:
-                _write(Path(data) / SCHEDULE, json.dumps(new, indent=2))
-        except (OSError, ValueError, RecursionError) as exc:
+            got = taken.back(scratch, data, SCHEDULE, _json(Path(data) / SCHEDULE, list), put)
+            if got.jobs is not None:
+                _write(Path(data) / SCHEDULE, json.dumps(got.jobs, indent=2))
+        except (OSError, ValueError, RecursionError, KeyError, TypeError) as exc:
             return f" Some of what it changed in goose's own folder was not kept ({exc})."
-        # The files the job's own scheduled run wrote count as agreed from here (recipes.look): a journal of its own
-        # runs then changes the digest no more, so its schedule goes on by itself.
-        jid = taken.job_of(scratch)
-        notes = {i: n for i, n in _json(Path(home) / NOTES, dict).items() if isinstance(n, dict)}
-        if jid and wrote and jid in notes:
-            notes[jid] = {**notes[jid], "wrote": {**(notes[jid].get("wrote") or {}), **wrote}}
-            _write(Path(home) / NOTES, json.dumps(notes, indent=1))
-    return "".join(said)
+        _agreed(home, data, str(put.get("jid") or ""), got.wrote)
+        _noted(home, data, own={*got.wrote, *got.joined})
+        anchored.remove(home, _given_at(home, scratch))
+    return "".join(got.said)
+
+
+# Notes of ``wrote``, the files that a scheduled run of job ``jid`` wrote and Haskap brought back ({where: their text}), as
+#   agreed to what that job names and no job starts or loads, or may: in each job that names it, and that waits for nobody.
+def _agreed(home: Path, data: Path, jid: str, wrote: dict[str, str | None]) -> None:
+    notes = {i: n for i, n in _json(Path(home) / NOTES, dict).items() if isinstance(n, dict)}
+    jobs, looks = _jobs(data), {}
+    for i in dict.fromkeys(str(j["id"]) for j in jobs):
+        n = notes.get(i) or {}
+        looks[i] = recipes.look([j for j in jobs if str(j["id"]) == i], Path(data), (n.get("workspace"), n.get("was")))
+    started = {x for look in looks.values() for x in look.starts}
+    its = {at: "none" if text is None else recipes.part(text) for at, text in wrote.items()
+           if jid in looks and at in looks[jid].files and at not in started}
+    for i, look in looks.items():
+        n = notes.get(i) or {}
+        if n.get("changed") or not isinstance(n.get("parts"), dict):
+            continue
+        # (As it stands there now: bytes another wrote meanwhile are not what the run did.)
+        new = {at: what for at, what in its.items() if look.parts.get(at) == what}
+        if new.items() - n["parts"].items():
+            parts = {**n["parts"], **new}
+            notes[i] = {**n, "parts": parts, "does": recipes.digest(parts)}
+    _write(Path(home) / NOTES, json.dumps(notes, indent=1))
 
 
 # Returns: The folder goose keeps its data in in a kept data folder ``root``, no link in the way.
