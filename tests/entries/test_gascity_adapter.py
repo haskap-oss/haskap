@@ -2481,3 +2481,33 @@ def test_a_link_out_of_its_own_place_is_taken_out_when_the_city_stops(tmp_path):
     assert os.readlink(inside) == "../../own.txt"
     # Outside every place but the work folder's own: kept, relative.
     assert os.readlink(beside) == "../gc-home/cache/core/skills/gc-rigs"
+
+
+# A link of the project's own by a whole path, which the city's work folder cannot be brought back with, is taken out there
+# only: the project keeps it, and what was done in the rig comes back beside it.
+def test_the_projects_own_absolute_links_outlive_a_city(tmp_path, monkeypatch):
+    s, ws, work, far = _shim(), tmp_path / "ws", tmp_path / "gascity", tmp_path / "far"
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+    for name in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{name}_NAME", "t")
+        monkeypatch.setenv(f"GIT_{name}_EMAIL", "t@localhost")
+    for d in (ws, work, far):
+        d.mkdir()
+    (ws / "a.txt").write_text("a", encoding="utf-8")
+    mine = {"data": str(far), "whole": str(ws / "a.txt"), "beside": "../far", "nowhere": "/none/there", "gone": str(far)}
+    for name, target in mine.items():
+        (ws / name).symlink_to(target)
+    rig, bare = work / "rig", work / "upstream.git"
+    base = s.snapshot(ws, work / "snapshot", bare, rig)
+    before = s.tree_of(rig)
+    (rig / "gone").unlink()
+    (rig / "sub").mkdir()
+    (rig / "sub" / "new").symlink_to(rig / "a.txt")
+    (rig / "other").symlink_to("/etc/hostname")
+    after = s.teardown(work / "city", None, rig=rig)
+    assert not (rig / "data").is_symlink()
+    got = s.in_the_rig(rig, before, after, bare, {"changed": [], "final": base}, ws)
+    assert sorted(got) == ["gone", "other", "sub/new"]
+    del mine["gone"]
+    assert {n: os.readlink(ws / n) for n in mine} == mine and not (ws / "gone").is_symlink()
+    assert os.readlink(ws / "sub/new") == "../a.txt" and os.readlink(ws / "other") == "/etc/hostname"
