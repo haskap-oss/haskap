@@ -269,8 +269,11 @@ def configured(doc: dict, workspace: Path, terminal: bool, image_model: str, bas
 def small_model(doc: dict, bare: str, limits: dict) -> None:
     name = next(iter(doc["providers"]))
     provider = doc["providers"][name]
+    # (The run's own model stays the first: a terminal that is asked before it has read its settings takes
+    # that one.)
+    models = provider["models"]
     doc["providers"] = {name: {**provider, "models": {
-        bare: {"name": bare, **({"limit": limits} if limits else {})}, **provider["models"]}}}
+        **models, bare: models.get(bare) or {"name": bare, **({"limit": limits} if limits else {})}}}}
     agents = dict(doc.get("agents") or {})
     agents["title"] = {**(agents.get("title") or {}), "model": f"{name}/{bare}"}
     doc["agents"] = agents

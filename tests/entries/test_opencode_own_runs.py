@@ -175,6 +175,19 @@ def test_it_makes_a_picture(tmp_path, monkeypatch):
     assert made and made[0].read_bytes() == agent_runs.PNG, stand.said()[-1500:]
 
 
+# OpenCode's terminal takes the first model of the list when it is asked before it has read its settings: the
+# run's own stays there, whatever small model names the sessions.
+@pytest.mark.parametrize("small", ["gpt-4.1-nano", "gpt-4.1-mini"])
+def test_the_runs_own_model_stays_the_first(small):
+    own = {"name": "gpt-4.1-mini", "limit": {"context": 1000, "output": 100}}
+    doc = {"providers": {"haskap": {"models": {"gpt-4.1-mini": own}}}}
+    own_runs.small_model(doc, small, {})
+    models = doc["providers"]["haskap"]["models"]
+    assert next(iter(models)) == "gpt-4.1-mini"
+    assert models["gpt-4.1-mini"] == own
+    assert small in models and doc["agents"]["title"]["model"] == f"haskap/{small}"
+
+
 # Its terminals: what it does and what the person's "!" lines run is checked, and its session is
 # there for the next run.
 @jailed
