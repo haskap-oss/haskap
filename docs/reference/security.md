@@ -390,7 +390,8 @@ is started only once that is settled (`harness/runtime/jail_tie.py`). Stop ends 
 (new requests wait unsent), then stops the jail's whole process tree; a pause
 is capped at one hour, and past it the entry is ended. A confined process, and
 any process that carries its token, is killed when its command ends or when the
-process that started it is gone (`confine.py --parent`).
+process that started it is gone (`confine.py --parent`). The containers of a
+service stack end with Haskap as well, also while the stack still starts.
 
 A run outlives the page that started it. **Stop** sends the run's process
 SIGTERM, so it can write its record, and kills its whole tree 10 seconds later.
