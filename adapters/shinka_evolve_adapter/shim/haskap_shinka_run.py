@@ -47,6 +47,38 @@ PREFIX = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \S+ - [A-Z]+ - ")
 WIDTH = "200"
 
 
+# What ShinkaEvolve keeps in its results of how well each of its models did (shinka/core/async_runner.py), a pickle: it
+# loads it when it goes on from them. And what such a file names when it holds names, numbers and arrays of them alone.
+BANDIT = "bandit_state.pkl"
+ARRAYS = {(f"numpy.{core}.multiarray", name) for core in ("core", "_core") for name in ("_reconstruct", "scalar")} \
+    | {("numpy", "ndarray"), ("numpy", "dtype"), ("numpy.core.numeric", "_frombuffer"), ("numpy._core.numeric", "_frombuffer")}
+
+
+# Takes away the one in ``results`` when it is anything else: a pickle can name any function, called as it is loaded, and the
+#   programs an earlier run evaluated could write there. ShinkaEvolve then begins to choose among its models anew.
+def plain_numbers(results: Path) -> None:
+    import pickle
+
+    class Reader(pickle.Unpickler):
+        def find_class(self, module: str, name: str):
+            if (module, name) not in ARRAYS:
+                raise pickle.UnpicklingError(f"it names {module}.{name}")
+            return super().find_class(module, name)
+
+    path = results / BANDIT
+    if not os.path.lexists(path):
+        return
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise pickle.UnpicklingError("it is no file")
+        with open(path, "rb") as f:
+            if not isinstance(Reader(f).load(), dict):
+                raise pickle.UnpicklingError("it holds no record")
+    except Exception as exc:    # noqa: BLE001 (whatever it is, ShinkaEvolve does not load it)
+        print(f"Not loaded: how well each model did in the earlier run ({exc})", flush=True)
+        shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+
+
 # Runs ``cmd`` for at most ``timeout`` seconds, its output kept in ``log`` and its steps' lines
 #   (BEGINS) printed as they come.
 # Returns: Its exit status, or "timeout".
@@ -158,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     initial = initial_of(task_dir)
     results = args.results or work / "results"
     results.mkdir(parents=True, exist_ok=True)
+    plain_numbers(results)
     # Every model it asks for is the run's: its proposals', its meta recommendations' (on, as
     # upstream has them: every 10 generations), its novelty judge's and its prompt evolution's.
     # One model, or (a task's "models:" line) an ensemble, each its own local/<model>@<url>

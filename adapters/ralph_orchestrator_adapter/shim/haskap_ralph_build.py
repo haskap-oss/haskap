@@ -131,28 +131,37 @@ def _put(a: Path, b: Path) -> None:
 
 
 # The working copy's .ralph folder (``own``) while Ralph works in it, and the state kept of it
-# in ``kept`` (the folder Haskap keeps for this project) between runs.
+# in ``kept`` (this run's folder of those Haskap keeps for the project) between runs.
 class State:
+
+    # Its note of what of .ralph is the project's own, in there while Ralph works: a run on this working copy that was
+    # stopped left it. (Another run's working copy has its own.)
+    NOTE = "haskap-project-files.json"
 
     def __init__(self, workspace: Path, kept: Path) -> None:
         self.own, self.kept = workspace / ".ralph", kept / "ralph"
-        # What of .ralph is the project's own, noted while Ralph works in it.
-        self.note = kept / "project-files.json"
+        self.note = self.own / self.NOTE
 
     # Makes .ralph ready for Ralph: a run that was stopped is put away first; the kept state is
     # laid beside the project's own files when ``resume``. Returns: whether there was any.
     def open(self, resume: bool) -> bool:
-        if self.note.is_file():
-            self.close()
         if self.own.is_symlink():
             raise ValueError("the working copy's .ralph is a link; Ralph's state is not kept "
                              "through one")
+        if self.note.is_file():
+            self.close()
         mine = _files(self.own) if self.own.is_dir() else []
+        self.own.mkdir(exist_ok=True)
         self.note.write_text(json.dumps([p.as_posix() for p in mine]), encoding="utf-8")
         found = self.kept.is_dir()
         if resume and found:
             for rel in set(_files(self.kept)) - set(mine):
                 _put(self.kept / rel, self.own / rel)
+            # (`ralph run --continue` refuses to start without its scratchpad, which hats need not have written.)
+            pad = self.own / "agent" / "scratchpad.md"
+            if not os.path.lexists(pad):
+                pad.parent.mkdir(parents=True, exist_ok=True)
+                pad.touch()
         return resume and found
 
     # Moves Ralph's state out of the working copy and leaves the project's own files there.
@@ -161,6 +170,8 @@ class State:
             mine = [Path(p) for p in json.loads(self.note.read_text(encoding="utf-8"))]
         except (OSError, ValueError):
             mine = []
+        if not self.own.is_symlink():
+            self.note.unlink(missing_ok=True)
         if self.own.is_symlink():
             self.own.unlink()
         elif self.own.is_dir():
@@ -169,7 +180,6 @@ class State:
             for rel in mine:
                 if os.path.lexists(self.kept / rel):
                     _put(self.kept / rel, self.own / rel)
-        self.note.unlink(missing_ok=True)
 
 
 # Returns: What Ralph's question ``doc`` (its robot-question.json) asks, and the choices it gives.

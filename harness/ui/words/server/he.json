@@ -3378,5 +3378,7 @@
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "כשהמשימה הזו נקבעה פעלו הרצות בכמה פרויקטים, ולכן היא מתחילה רק אחרי שמפעילים אותה.",
  "Changed {when}. Before: {before}. Now: {now}.": "השתנתה {when}. לפני: {before}. עכשיו: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "המשימה ”{job}“ הוסרה {when}. היא הייתה: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "גרסה קודמת שמרה את זה עבור עותק העבודה של הרצה אחת. אף הרצה לא משתמשת בזה יותר, וייתכן שיש בזה עבודה שלך. זה נמצא ב-{folder}: כדאי להסתכל שם לפני ששוכחים את זה.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "הרצות מאוחרות יותר על הפרויקט הזה יכולות להמשיך מכאן. הרצות קודמות עליו כתבו את זה. זה נמצא ב-{folder}."
 }

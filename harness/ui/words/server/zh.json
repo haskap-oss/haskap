@@ -3372,5 +3372,7 @@
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "设置这个任务时，有多个项目的运行正在进行，因此只有在你开启后它才会启动。",
  "Changed {when}. Before: {before}. Now: {now}.": "已更改：{when}。之前：{before}。现在：{now}。",
  "The job “{job}” was taken away {when}. It was: {before}.": "任务“{job}”已被移除：{when}。原内容：{before}。",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "此评估使用的模型（{what}）可能是此项目之前的某次运行下载的。那次运行的代码可能更改了该模型，从而也改变了此结果。"
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "此评估使用的模型（{what}）可能是此项目之前的某次运行下载的。那次运行的代码可能更改了该模型，从而也改变了此结果。",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "较早的版本为某一次运行的工作副本保留了这些内容。现在没有任何运行再使用它，其中可能有您的工作成果。它在 {folder}：请先去那里看看，再将其忘记。",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "此项目以后的运行可以从这里继续。它由此项目之前的运行写入。它在 {folder}。"
 }

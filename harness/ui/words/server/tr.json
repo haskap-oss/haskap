@@ -3372,5 +3372,7 @@
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Bu iş ayarlanırken birden çok projede çalıştırmalar sürüyordu, bu yüzden ancak siz açtığınızda başlar.",
  "Changed {when}. Before: {before}. Now: {now}.": "Değiştirildi: {when}. Önce: {before}. Şimdi: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "“{job}” işi kaldırıldı: {when}. Şuydu: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Bu değerlendirmenin kullandığı model ({what}), bu projenin önceki bir çalıştırmasında indirilmiş olabilir. O çalıştırmanın kodu modeli ve onunla birlikte bu sonucu değiştirmiş olabilir."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Bu değerlendirmenin kullandığı model ({what}), bu projenin önceki bir çalıştırmasında indirilmiş olabilir. O çalıştırmanın kodu modeli ve onunla birlikte bu sonucu değiştirmiş olabilir.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Önceki bir sürüm bunu tek bir çalıştırmanın çalışma kopyası için sakladı. Artık hiçbir çalıştırma bunu kullanmıyor ve içinde sizin çalışmanız olabilir. Yeri: {folder}. Unutturmadan önce oraya bakın.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Bu projedeki sonraki çalıştırmalar buradan devam edebilir. Bunu bu projedeki önceki çalıştırmalar yazdı. Yeri: {folder}."
 }

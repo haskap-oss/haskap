@@ -88,18 +88,21 @@ def _refresh(workspace: Path, project: Path) -> None:
 #   they are put here (.codex/skills); None for its other agents, which find them where they are.
 # Returns: The commit its work starts from.
 def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None) -> str:
-    if not (resume and (project / ".git").is_dir()):
+    again = resume and (project / ".git").is_dir()
+    if not again:
         shutil.rmtree(project, ignore_errors=True)
         project.mkdir(parents=True)
         compete._git("init", "-q", "-b", "main", cwd=project)
         compete._git("commit", "-q", "--allow-empty", "-m", "start", cwd=project)
         compete._git("checkout", "-q", "-b", BRANCH, cwd=project)
-        for key, value in (("user.name", "Haskap"), ("user.email", "haskap@localhost"),
-                           ("commit.gpgsign", "false")):
-            compete._git("config", key, value, cwd=project)
-        with open(project / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
-            f.write("".join(f"/{p}\n" for p in OWN))
-    else:
+    # (Of the last run's, git's history alone is left: ../kept_by_project.py.)
+    for key, value in (("user.name", "Haskap"), ("user.email", "haskap@localhost"),
+                       ("commit.gpgsign", "false")):
+        compete._git("config", key, value, cwd=project)
+    (project / ".git" / "info").mkdir(exist_ok=True)
+    with open(project / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+        f.write("".join(f"/{p}\n" for p in OWN))
+    if again:
         compete._git("checkout", "-q", "-f", BRANCH, cwd=project)
     _refresh(workspace, project)
     # (Verified work is merged, not sent as a pull request to a remote the copy has not.)

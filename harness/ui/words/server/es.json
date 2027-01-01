@@ -3378,5 +3378,7 @@
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Había ejecuciones en varios proyectos en marcha cuando se creó esta tarea, así que solo empieza cuando la actives.",
  "Changed {when}. Before: {before}. Now: {now}.": "Cambiada: {when}. Antes: {before}. Ahora: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "La tarea «{job}» se quitó: {when}. Era: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Es posible que el modelo que usa esta evaluación ({what}) lo descargara una ejecución anterior de este proyecto. El código de esa ejecución pudo cambiar el modelo y, con él, este resultado."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Es posible que el modelo que usa esta evaluación ({what}) lo descargara una ejecución anterior de este proyecto. El código de esa ejecución pudo cambiar el modelo y, con él, este resultado.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Una versión anterior guardó esto para la copia de trabajo de una sola ejecución. Ninguna ejecución lo usa ya, y puede contener trabajo suyo. Está en {folder}: mire allí antes de olvidarlo.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Las ejecuciones posteriores en este proyecto pueden continuar desde aquí. Lo escribieron ejecuciones anteriores en él. Está en {folder}."
 }

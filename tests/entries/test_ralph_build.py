@@ -51,7 +51,7 @@ def test_the_build_entry_point_and_its_settings():
     got = r.settings_of("iterations: 99\nhats: debug\nresume: on\nquestions: on\n"
                         "options: --exclusive -- --fast\nBuild it.\nhats: said in the task\n")
     assert got == {"task": "Build it.\nhats: said in the task", "iterations": 99,
-                   "hats": "builtin:debug", "config": "", "resume": True, "questions": "web",
+                   "hats": "builtin:debug", "config": "", "resume": True, "must": True, "questions": "web",
                    "options": ["--exclusive", "--", "--fast"], "command": ""}
     assert r.settings_of("agent: codex\nBuild it.")["task"] == "Build it."
     # A collection of the project's own, one folder of presets, or none.
@@ -203,6 +203,6 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path, monkeypatch):
     assert {"planner", "builder", "critic", "finalizer"} <= set(hats), hats
     loop = json.loads((tmp_path / "out" / "loop.json").read_text(encoding="utf-8"))
     assert loop["hats"] == "builtin:code-assist" and loop["ralph_exit"] == 0
-    assert list((tmp_path / "home" / "ralph-orchestrator" / "projects").glob("*/ralph/agent"))
+    assert list((tmp_path / "home" / "ralph-orchestrator" / "by-project").glob("*/loops/*/ralph/agent"))
     assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Build in milestones")
     assert all(r["authorized"] for r in stand.responses())

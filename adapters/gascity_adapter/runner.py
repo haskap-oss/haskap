@@ -100,7 +100,7 @@ from pathlib import Path
 from adapters._shared import host_agents, project_home, terminal
 from adapters._shared.injail import confine, helper_bin
 from adapters._shared.project_copy import copy_files
-from adapters.gascity_adapter import own_pack, pack_folders
+from adapters.gascity_adapter import kept_by_project, own_pack, pack_folders
 from adapters.gascity_adapter.shim.haskap_gascity_collaborate import (
     POLECATS,
     STANDALONE,
@@ -818,6 +818,10 @@ def own_agents(task: str, project: Path) -> list[tuple[str, str, str]]:
             for a in pack_folders.agents(Path(project) / named, Path(project)) if a.get("provider")]
 
 
+# The beads each city now open was given, by its run's private folder.
+_HAD: dict[str, dict] = {}
+
+
 class _Runner:
 
     # Returns: The launch of the collaborate program, with the agent wrapper (interactive
@@ -875,7 +879,11 @@ class _Runner:
         # Its agents' sessions have their host's own home: the commits they make there need
         # the same git identity as the program's.
         agent_home = _identity(ctx, hosted)
-        kept = project_home.folder(ctx) if opened else None
+        # (Copies of what the project's last city left, this one's own: what it leaves is put back as it ends.)
+        kept = ctx.scratch / "kept" if opened else None
+        if kept is not None:
+            kept.mkdir(exist_ok=True)
+            _HAD[str(ctx.scratch)] = kept_by_project.given(project_home.folder(ctx, kept_by_project.CITY), kept)
         work = city_dir(ctx).parent
         tests = ctx.inputs.get("tests")
         provider = PROVIDERS[host]
@@ -941,7 +949,7 @@ class _Runner:
         hook_ro = ((ctx.entry.source_dir / KIMI_OVERLAY).parent,) if host == "kimi-cli" else ()
         ro = [Path(task), *((Path(tests),) if tests is not None else ()), ctx.install_dir,
               HERE / "shim", SHARED, *tool_ro, *hosted.ro, *hook_ro]
-        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch, *([kept] if kept else []),
+        rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch,
               *(p for p in hosted.rw if p not in (ctx.workspace, ctx.outputs_dir))]
         # Codex's terminal: Haskap's checked shell as the jail's login shell.
         login = hosted.login_shell if host == "codex" else None
@@ -1002,6 +1010,12 @@ class _Runner:
         why = rec.get("why") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Gas City ({said}): {why}.{left}")
+
+    # (A city that was stopped, or never opened, left what it was given as it was.)
+    def ended(self, ctx):
+        had = _HAD.pop(str(ctx.scratch), None)
+        if had is not None:
+            kept_by_project.brought(ctx.scratch / "kept", project_home.folder(ctx, kept_by_project.CITY), had)
 
 
 # Returns: The outcome of a city the person had open (the entry point "city"): completed once
@@ -1101,3 +1115,7 @@ def _record(path: Path) -> dict:
 
 
 RUNNER = _Runner()
+
+# What its Setup shows of what it keeps, by project.
+_SHOWN = project_home.Shown(kept_by_project.CITY, "projects")
+home_listing, home_items, home_item_text, home_forget = _SHOWN.listing, _SHOWN.items, _SHOWN.text, _SHOWN.forget

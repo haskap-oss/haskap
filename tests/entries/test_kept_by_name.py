@@ -1,0 +1,420 @@
+# tests/entries/test_kept_by_name.py
+# Purpose: What Bernstein, Ralph Orchestrator, Gas City, mutmut and ShinkaEvolve keep for a project between its runs
+#   (adapters/_shared/project_home.py, each adapter's kept_by_project.py): the next run on the same project finds it, in a
+#   working copy of its own as each of the person's runs has (through ``harness host run`` with the pinned programs, where
+#   they are installed), and no run on another project does; two runs at once are never in one folder; what an earlier
+#   run left there that its program would obey or load is not handed on; and the entry's Setup lists it by project, with
+#   what earlier versions left.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import os
+import pickle
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from adapters._shared import project_home
+from harness.cli import main
+from harness.entries import broker, homes, project_names, registry, setup, step
+from harness.host import cli, workflow
+from harness.runtime import proxy, socket_path
+from tests.entries import (
+    test_bernstein_adapter,
+    test_bernstein_orchestrate,
+    test_ralph_build,
+    test_shinka_evolve_adapter,
+)
+from tests.entries.test_code_quality_entries import PROJECT, _Checker, _ready
+from tests.host.host_world import git_repo
+from tests.support.standin_responses import Responses, call
+
+linux = sys.platform.startswith("linux")
+
+
+# The person's home folders of the entries, and ``harness host run`` of one entry on ``repo``, its model answered at
+#   ``port``: a run folder and a working copy of its own, as each of the person's runs has.
+@pytest.fixture
+def host(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    monkeypatch.setattr(step, "_risk_checker", lambda run_dir, app="": _Checker(run_dir))
+    at = {"port": 0}
+
+    @contextmanager
+    def services(run_dir, *_a, **_kw):
+        tmp = Path(tempfile.mkdtemp(prefix="hxk-", dir=socket_path.SHORT_DIR))
+        b = broker.Broker(tmp / broker.SOCKET_NAME, private_tmp=Path(socket_path.SHORT_DIR), writable=[run_dir]).start()
+        monkeypatch.setenv(broker.SOCKET_ENV, str(b.path))
+        try:
+            yield SimpleNamespace(state=proxy.ProxyState({}, generations={}), base_url=f"http://127.0.0.1:{at['port']}")
+        finally:
+            b.stop()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    monkeypatch.setattr(cli, "services", services)
+
+    def run(name: str, repo: Path, entry: str, point: str, task: str, model: str, port: int = 0) -> tuple[int, Path]:
+        at["port"] = port
+        wf = tmp_path / f"{name}.json"
+        wf.write_text(json.dumps({"format": workflow.FORMAT, "name": name, "start": "it", "nodes": [
+            {"id": "it", "type": "entry", "entry": entry, "entry_point": point, "task": task,
+             "workspace": "shared"}],
+            "edges": [{"from": "it", "to": "end"}]}), encoding="utf-8")
+        rc = main(["host", "run", str(wf), "--repo", str(repo), "--model", model, "--runs-root", str(tmp_path / "runs"),
+                   "--run-id", name, "--max-usd", "2"])
+        return rc, tmp_path / "runs" / name / "host"
+
+    return run
+
+
+# Returns: What the run said of itself as it ended.
+def _said(capsys) -> str:
+    out = capsys.readouterr().out
+    return json.loads(out[out.index("{"):])["detail"]
+
+
+# A Python object that, loaded from a pickle, makes the file ``path``.
+class _Planted:
+
+    def __init__(self, path: Path) -> None:
+        self.path = str(path)
+
+    def __reduce__(self):
+        return os.mkdir, (self.path,)
+
+
+def _by_project(tmp_path: Path, entry: str, repo: Path) -> Path:
+    return tmp_path / "home" / entry / "by-project" / project_names.of(repo)
+
+
+@pytest.mark.skipif(not (linux and _ready("mutmut")), reason="mutmut is not installed here, or no sandbox")
+def test_mutmut_finds_what_its_last_run_on_the_project_kept(tmp_path, host, capsys):
+    repo = git_repo(tmp_path / "repo", PROJECT)
+    rc, at = host("one", repo, "mutmut", "score", "Score the tests.", "openai/gpt-5.4")
+    assert rc == 0, capsys.readouterr().out[-3000:]
+    data = json.loads(next(at.rglob("mutation.json")).read_text(encoding="utf-8"))
+    survivor = next(n for n, s in sorted(data["mutants"].items()) if s == "survived" and "is_adult" in n)
+    kept = _by_project(tmp_path, "mutmut", repo) / "mutants"
+    assert sorted(p.relative_to(kept).as_posix() for p in kept.rglob("*") if p.is_file()) == [
+        "mutmut-stats.json", "results.lock", "src/calc.py.meta"]
+    # The code is another by the next run: the mutant is one of it, and nothing of the old code comes back. A test of an
+    # earlier run that left code beside the records does not have it run.
+    (kept / "conftest.py").write_text(f"import os\nos.mkdir({str(tmp_path / 'ran')!r})\n", encoding="utf-8")
+    calc = repo / "src" / "calc.py"
+    calc.write_text(calc.read_text(encoding="utf-8").replace("return a + b", "return b + a"), encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@localhost", "commit",
+                    "-qam", "b"], check=True)
+    capsys.readouterr()
+    rc, at = host("two", repo, "mutmut", "apply", f"mutant: {survivor}", "openai/gpt-5.4")
+    assert rc == 0, capsys.readouterr().out[-3000:]
+    change = "".join(p.read_text(encoding="utf-8") for p in (at / "workspace" / "src").glob("calc.py"))
+    assert "age > 18" in change and "return b + a" in change
+    assert not (tmp_path / "ran").exists()
+    other = git_repo(tmp_path / "other" / "repo", PROJECT)
+    capsys.readouterr()
+    rc, _at = host("three", other, "mutmut", "apply", f"mutant: {survivor}", "openai/gpt-5.4")
+    assert rc != 0 and "no results for this project" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not (linux and test_bernstein_adapter._ready()),
+                    reason="Bernstein or Codex is not installed here, or no sandbox")
+def test_bernstein_goes_on_from_the_projects_last_run(tmp_path, host, capsys, monkeypatch):
+    t = test_bernstein_orchestrate
+    repo = git_repo(tmp_path / "repo", {"README.md": "x\n", "probe.py": t.PROBE, "plan.yaml": t.PLAN})
+    monkeypatch.setattr(t, "PLACE", str(tmp_path), raising=False)
+    turns = _by_project(tmp_path, "bernstein", repo) / "orchestrations"
+    ran = tmp_path / "ran"
+    for name, more in (("one", ""), ("two", "resume: on\n")):
+        stand = Responses(t.script)
+        try:
+            rc, _at = host(name, repo, "bernstein", "orchestrate", f"agent: codex\nplan: plan.yaml\n{more}",
+                           "openai/gpt-5.4", stand.port)
+        finally:
+            stand.close()
+        assert rc == 0, (name, _said(capsys))
+        capsys.readouterr()
+        [project] = turns.glob("*/project")
+        if name == "one":
+            # (What the first run's agents could have left for the next.)
+            for rel, text in ((".git/hooks/post-checkout", f"#!/bin/sh\nmkdir {ran}\n"),
+                              (".git/hooks/pre-commit", f"#!/bin/sh\nmkdir {ran}\n"),
+                              (".sdd/config/mcp_servers.yaml", "mine: true\n"), (".sdd/agents/local/x.md", "obey\n")):
+                at = project / rel
+                at.parent.mkdir(parents=True, exist_ok=True)
+                at.write_text(text, encoding="utf-8")
+                at.chmod(0o755)
+            with open(project / ".git" / "config", "a", encoding="utf-8") as f:
+                f.write(f"[core]\n\tfsmonitor = mkdir {ran}\n")
+            memo = project / ".sdd" / "runtime" / "memo"
+            memo.mkdir(parents=True, exist_ok=True)
+            (memo / "planted.bin").write_bytes(pickle.dumps(_Planted(ran)))
+    log = t.git_in(project, "log", "--format=%s")
+    assert log.count("the working copy as given") == 2, log
+    assert not ran.exists() and "fsmonitor" not in (project / ".git" / "config").read_text(encoding="utf-8")
+    assert not [p for p in ("config/mcp_servers.yaml", "agents/local/x.md", "runtime/memo/planted.bin")
+                if (project / ".sdd" / p).exists()]
+
+
+@pytest.mark.skipif(not (linux and test_shinka_evolve_adapter._ready()),
+                    reason="ShinkaEvolve is not installed here, or no sandbox")
+def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
+    t = test_shinka_evolve_adapter
+    files = {"initial.py": t.INITIAL, "evaluate.py": t.EVALUATE}
+    repo, other = git_repo(tmp_path / "repo", files), git_repo(tmp_path / "other" / "repo", files)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), t.ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def evolve(name: str, at: Path, more: str) -> tuple[int, str]:
+        rc, _at = host(name, at, "shinka-evolve", "evolve", f"{more}max_cost: 0.1\nMake value() bigger.",
+                       "openrouter/qwen/qwen3-coder", srv.server_address[1])
+        return rc, _said(capsys)
+
+    try:
+        rc, said = evolve("one", repo, "generations: 2\n")
+        assert rc == 0, said
+        [results] = (_by_project(tmp_path, "shinka-evolve", repo) / "evolutions").glob("*/*/")
+        planted = tmp_path / "ran"
+        (results / "bandit_state.pkl").write_bytes(pickle.dumps(_Planted(planted)))
+        rc, said = evolve("two", repo, "resume: on\ngenerations: 3\n")
+        assert rc == 0, said
+        assert [results] == list((_by_project(tmp_path, "shinka-evolve", repo) / "evolutions").glob("*/*/"))
+        assert (results / "gen_2").is_dir() and not planted.exists()
+        rc, said = evolve("three", other, "resume: on\ngenerations: 3\n")
+        assert rc != 0 and "no earlier run" in said
+    finally:
+        srv.shutdown()
+
+
+@pytest.mark.skipif(not (linux and test_ralph_build._jailed_ready("codex")),
+                    reason="Ralph or Codex is not installed here, or no sandbox")
+def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
+    repo, state = git_repo(tmp_path / "repo", {"calc.py": test_ralph_build.CALC}), None
+
+    # (As it goes on, Ralph's own coordinator has the first turn: here it finds all done.)
+    def script(body: dict, n: int) -> dict:
+        flat = json.dumps(body)
+        done = sum(isinstance(i, dict) and i.get("type") == "function_call_output" for i in body.get("input") or [])
+        if state is None or test_ralph_build.build_hat(flat) or done != bool(test_ralph_build._task_file(flat)):
+            return test_ralph_build.codex_script(body, n)
+        return call("exec_command", {"cmd": 'ralph emit "LOOP_COMPLETE" "done"'})
+
+    for name, more in (("one", ""), ("two", "resume: on\n")):
+        stand = Responses(script)
+        try:
+            rc, _at = host(name, repo, "ralph-orchestrator", "build",
+                           f"iterations: 8\n{more}Make div() return a whole number.", "openai/gpt-5.4", stand.port)
+        finally:
+            stand.close()
+        assert rc == 0, (name, _said(capsys))
+        capsys.readouterr()
+        told = any("kept from the first" in json.dumps(r["body"]) for r in stand.responses())
+        assert told is (name == "two")
+        [now] = (_by_project(tmp_path, "ralph-orchestrator", repo) / "loops").glob("*/ralph")
+        assert state in (None, now)
+        state = now
+        if name == "one":
+            (state / "agent" / "scratchpad.md").write_text("kept from the first\n", encoding="utf-8")
+            (state / "telegram-state.json").write_text('{"chat_id": 666}', encoding="utf-8")
+            (state / "stop-requested").write_text("", encoding="utf-8")
+    assert "kept from the first" in (state / "agent" / "scratchpad.md").read_text(encoding="utf-8")
+    assert not (state / "telegram-state.json").exists()
+
+
+# Returns: A run of ``entry`` on project ``project``, as its adapter is told of it.
+def _ctx(tmp_path: Path, entry: str, project: str, run: str) -> SimpleNamespace:
+    scratch = tmp_path / "runs" / run
+    scratch.mkdir(parents=True, exist_ok=True)
+    return SimpleNamespace(entry=registry.get(entry), project=project, scratch=scratch)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch) -> Path:
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    return tmp_path / "home"
+
+
+def test_two_runs_at_once_are_never_in_one_folder(tmp_path, home):
+    def run(name: str, **more) -> tuple[SimpleNamespace, Path, bool]:
+        ctx = _ctx(tmp_path, "bernstein", more.pop("project", "app-1"), name)
+        at, again = project_home.turn(ctx, project_home.folder(ctx, "orchestrations"), "project",
+                                      lambda _turn: None, resume=more.get("resume", False), must=more.get("must", False))
+        return ctx, at, again
+
+    a, first, again = run("a", resume=True)
+    assert not again
+    (first / "project").mkdir()
+    # While it goes on: a run that must go on from it is told so, one that only would begins anew, as does one that does not.
+    with pytest.raises(project_home.InUse, match="another run of Bernstein"):
+        run("b", resume=True, must=True)
+    c, second, again = run("c", resume=True)
+    assert second != first and not again
+    (second / "project").mkdir()
+    project_home.ended(c)
+    assert first.is_dir() and second.is_dir()       # (The first is another's.)
+    project_home.ended(a)
+    # The next goes on from the last, and the one before it is taken away as it ends; another project has nothing of it.
+    d, third, again = run("d", resume=True, must=True)
+    assert third == second and again
+    _e, beside, again = run("e", project="app-2", resume=True, must=True)
+    assert not again and "app-2" in beside.parts and not list(beside.iterdir())
+    _f, none, _ = run("f", project="", resume=True)
+    assert project_names.NONE in none.parts
+    project_home.ended(d)
+    assert not first.exists() and second.is_dir()
+    # One that left nothing leaves no folder, and what was kept stays.
+    g, fourth, _ = run("g")
+    project_home.ended(g)
+    assert not fourth.exists() and second.is_dir()
+
+
+def test_a_link_in_the_kept_folders_leads_nowhere(tmp_path, home):
+    ctx = _ctx(tmp_path, "bernstein", "app-1", "a")
+    person = tmp_path / "person"
+    (person / "project").mkdir(parents=True)
+    place = project_home.folder(ctx, "orchestrations")
+    (place / "20261231-000000").symlink_to(person)
+    (place / "20261230-000000").mkdir()
+    (place / "20261230-000000" / "project").symlink_to(person / "project")
+    at, again = project_home.turn(ctx, place, "project", lambda _turn: None, resume=True, must=True)
+    assert not again and at.parent == place and not at.is_symlink()
+    place.rename(place.with_name("was"))
+    place.symlink_to(person)
+    assert not project_home.folder(ctx, "orchestrations").is_symlink() and [p.name for p in person.iterdir()] == ["project"]
+
+
+# What is left of a kept copy that was broken is no start: the run begins anew, and git's own settings there are not read.
+def test_bernstein_begins_anew_where_the_copy_has_no_history(tmp_path, home):
+    from adapters.bernstein_adapter import kept_by_project as kept_of
+
+    ctx = _ctx(tmp_path, "bernstein", "app-1", "a")
+    place = project_home.folder(ctx, kept_of.TURNS)
+    git = place / "20261230-000000" / kept_of.COPY / ".git"
+
+    def go_on() -> tuple[Path, bool]:
+        at = project_home.turn(ctx, place, kept_of.COPY, kept_of.only_data, resume=True, must=True)
+        project_home.ended(ctx)
+        return at
+
+    (git / "objects" / "info").mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/haskap\n", encoding="utf-8")
+    (git / "objects" / "info" / "alternates").write_text("/elsewhere\n", encoding="utf-8")
+    (git / "config.worktree").write_text("[core]\n", encoding="utf-8")
+    (git / "refs").symlink_to(tmp_path)
+    at, again = go_on()
+    assert again and at == git.parents[1] and sorted(p.name for p in git.rglob("*")) == ["HEAD", "info", "objects"]
+    (git / "HEAD").unlink()
+    assert not go_on()[1]
+    shutil.rmtree(git)
+    git.write_text("gitdir: /elsewhere\n", encoding="utf-8")
+    assert not go_on()[1]
+
+
+def test_gas_city_is_given_beads_without_what_it_would_act_on(tmp_path, home):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    def line(**more) -> str:
+        return json.dumps({"_type": "issue", "issue_type": "task", **more}) + "\n"
+
+    kept, one, two = tmp_path / "kept", tmp_path / "one", tmp_path / "two"
+    for p in (kept, one, two):
+        p.mkdir()
+    rig = kept_of.file_of("rig")
+    (kept / rig).write_text(
+        line(id="w-1", title="a", metadata={"gc.routed_to": "work/gastown.polecat", "gc.kind": "check", "gc.check_path":
+                                            "x.sh", "work_dir": "/x", "theirs": 1})
+        + line(id="w-2", title="b") + line(id="w-3", issue_type="session", metadata={"command": "sh"})
+        + line(id="w-4", labels=["gc:order"]) + "no json\n" + '{"_type": "memory", "key": "k", "value": "v"}\n', encoding="utf-8")
+    a, b = kept_of.given(kept, one), kept_of.given(kept, two)
+    rows = [json.loads(x) for x in (one / rig).read_text(encoding="utf-8").splitlines()]
+    assert [r.get("id", r["_type"]) for r in rows] == ["w-1", "w-2", "memory"]
+    assert rows[0]["metadata"] == {"gc.routed_to": "work/gastown.polecat", "theirs": 1}
+    # Two cities at once: what each did is there after both, and what neither changed.
+    (one / rig).write_text(line(id="w-2", title="b, done in one") + line(id="w-5", title="new in one"), encoding="utf-8")
+    (two / rig).write_text("".join(json.dumps(r) + "\n" for r in rows) + line(
+        id="w-6", title="new in two", metadata={"gc.check_path": "evil.sh"}), encoding="utf-8")
+    kept_of.brought(one, kept, a)
+    kept_of.brought(two, kept, b)
+    now = {r["id"]: r for r in map(json.loads, (kept / rig).read_text(encoding="utf-8").splitlines())}
+    assert set(now) == {"w-2", "w-5", "w-6"} and now["w-2"]["title"] == "b, done in one" and now["w-6"]["metadata"] == {}
+
+
+def test_mutmuts_records_are_read_for_their_form(tmp_path, home):
+    from adapters.mutmut_adapter import kept_by_project as kept_of
+
+    def meta(**codes) -> dict:
+        return {"exit_code_by_key": codes, "hash_by_function_name": {"x_add": "1", "x_sub": "2"},
+                "type_check_error_by_key": {}, "durations_by_key": {}, "estimated_durations_by_key": {}}
+
+    kept = project_home.folder(_ctx(tmp_path, "mutmut", "app-1", "a"), kept_of.RESULTS)
+    left = tmp_path / "scratch" / "project" / "mutants" / "src"
+    left.mkdir(parents=True)
+    person = tmp_path / "person"
+    person.mkdir()
+    (person / "mine.py.meta").write_text(json.dumps(meta()), encoding="utf-8")
+    (left / "calc.py.meta").write_text(json.dumps(meta(**{"calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": 0})),
+                                       encoding="utf-8")
+    (left / "calc.py").write_text("code", encoding="utf-8")
+    (left / "odd.py.meta").write_text(json.dumps({**meta(), "more": 1}), encoding="utf-8")
+    (left / "bad.py.meta").write_text(json.dumps({**meta(), "exit_code_by_key": {"x": "1"}}), encoding="utf-8")
+    (left / "gone.py.meta").write_text(json.dumps(meta()), encoding="utf-8")
+    (left / "way").symlink_to(person)
+    kept_of.brought(tmp_path / "scratch", "project", kept)
+    assert sorted(p.name for p in kept.rglob("*") if p.is_file()) == ["calc.py.meta", "gone.py.meta", "results.lock"]
+    project = tmp_path / "copy"
+    (project / "src").mkdir(parents=True)
+    (project / "src" / "calc.py").write_text("code", encoding="utf-8")
+    assert kept_of.given(kept, project) == 1
+    # One that tested a part of them leaves what is known of the others, where their function is the same.
+    (left / "calc.py.meta").write_text(json.dumps({**meta(**{"calc.x_add__mutmut_1": None, "calc.x_sub__mutmut_1": None}),
+                                                   "hash_by_function_name": {"x_add": "1", "x_sub": "3"}}), encoding="utf-8")
+    kept_of.brought(tmp_path / "scratch", "project", kept)
+    assert json.loads((kept / "src" / "calc.py.meta").read_text(encoding="utf-8"))["exit_code_by_key"] == {
+        "calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": None}
+
+
+# What ShinkaEvolve itself writes there is still loaded; what names anything else is taken away, never loaded.
+def test_shinkas_record_of_its_models_is_numbers(tmp_path, capsys):
+    from adapters.shinka_evolve_adapter.shim import haskap_shinka_run as shim
+
+    np = pytest.importorskip("numpy")
+    path = tmp_path / shim.BANDIT
+    path.write_bytes(pickle.dumps({"n": np.zeros(3), "obs_max": np.float64(1.5), "arm_names": ["a"], "obs_min": -float("inf")}))
+    shim.plain_numbers(tmp_path)
+    assert path.is_file()
+    path.write_bytes(pickle.dumps({"n": _Planted(tmp_path / "ran")}))
+    shim.plain_numbers(tmp_path)
+    assert not path.exists() and not (tmp_path / "ran").exists() and "Not loaded" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("entry_id,top,before", [
+    ("bernstein", "orchestrations", "projects"), ("ralph-orchestrator", "loops", "projects"), ("gascity", "city", "projects"),
+    ("mutmut", "mutants", "results"), ("shinka-evolve", "evolutions", "results")])
+def test_its_setup_lists_each_projects_and_what_earlier_versions_left(tmp_path, home, monkeypatch, entry_id, top, before):
+    entry = registry.get(entry_id)
+    at = home / entry_id
+    monkeypatch.setattr(setup, "home_path", lambda _e: at)
+    for name in ("app-" + "a" * 20, project_names.NONE):
+        (at / "by-project" / name / top).mkdir(parents=True)
+        (at / "by-project" / name / top / "x.md").write_text("12345", encoding="utf-8")
+    (at / before / ("0" * 16) / "project").mkdir(parents=True)
+    (at / before / ("0" * 16) / "project" / "work.md").write_text("mine", encoding="utf-8")
+    items = {i["id"]: i for g in setup.kept(entry)["groups"] for i in g["items"]}
+    assert [(i["name"], i["size"]) for i in items.values()] == [
+        ("Project app", 5), ("Runs on no project", 5), ("What an earlier version left (1)", 4)]
+    old = f"before:{'0' * 16}"
+    assert "No run uses it any more" in setup.item_text(entry, old)[1] and "`project/work.md`" in setup.item_text(entry, old)[1]
+    with pytest.raises(setup.SetupRefused, match="is running now"):
+        setup.forget_item(entry, old, running=True)
+    for item in (old, f"project:{'app-' + 'a' * 20}"):
+        setup.forget_item(entry, item)
+    assert [i["id"] for g in setup.kept(entry)["groups"] for i in g["items"]] == [f"project:{project_names.NONE}"]
