@@ -260,9 +260,9 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
         raise ValueError(f"{named!r} is no session's id (its terminal, with a `qwen: --resume` "
                          "line, lists them)")
     named = named.lower()
-    found = next((p for p in (here / f"{named}.jsonl", *(kept(at, "projects")
-                                                        .glob(f"*/chats/{named}.jsonl")))
-                  if p.is_file() and not p.is_symlink()), None)
+    # (Of several other projects' the one that went on last.)
+    found = own_sessions.newest([here / f"{named}.jsonl"]) \
+        or own_sessions.newest(kept(at, "projects").glob(f"*/chats/{named}.jsonl"))
     if found is None:
         raise ValueError(f"Qwen Code has no session {named} in Haskap")
     if found.parent != here:

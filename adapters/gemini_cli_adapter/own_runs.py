@@ -190,8 +190,9 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
     if not ID.fullmatch(named.lower()):
         raise ValueError(f"{named!r} is no session's id (its terminal lists them: /resume)")
     named = named.lower()
-    places = [here, *(p for p in kept(at, "tmp").iterdir() if p != here)]
-    found = next((f for p in places for f in _sessions(p) if _id(f) == named), None)
+    # (Of several other projects' the one that went on last.)
+    found = own_sessions.newest(f for f in _sessions(here) if _id(f) == named) or own_sessions.newest(
+        f for p in kept(at, "tmp").iterdir() if p != here for f in _sessions(p) if _id(f) == named)
     if found is None:
         raise ValueError(f"Gemini CLI has no session {named} in Haskap")
     theirs, new = found.parent.parent, str(at.workspace.resolve())

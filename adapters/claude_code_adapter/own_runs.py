@@ -257,7 +257,7 @@ def project_folder(config: Path, at: own_sessions.Place) -> Path:
 #   project's were together.
 def _others(at: own_sessions.Place, sid: str) -> list[Path]:
     folders = [p / "config" for p in own_sessions.elsewhere(at, own_sessions.own_folder(at))]
-    return [p for f in (*folders, *filter(None, [_of_plan()])) for p in sorted((f / "projects").glob(f"*/{sid}.jsonl"))]
+    return [p for f in (*folders, *filter(None, [_of_plan()])) for p in (f / "projects").glob(f"*/{sid}.jsonl")]
 
 
 # Returns: The arguments that go on with an earlier session (none for a run that starts one):
@@ -285,8 +285,9 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
                              "`claude: --resume` line, lists them)")
         return ["--resume", *([named] if named else []), *fork]
     else:
-        found = next((p for p in (here / f"{named.lower()}.jsonl", *_others(at, named.lower()))
-                      if p.is_file() and not p.is_symlink()), None)
+        # (Of several other projects' the one that went on last: the earlier folder keeps what it had.)
+        found = own_sessions.newest([here / f"{named.lower()}.jsonl"]) \
+            or own_sessions.newest(_others(at, named.lower()))
         if found is None:
             raise ValueError(f"Claude Code has no session {named} in Haskap")
     if found.parent != here:

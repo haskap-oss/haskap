@@ -217,3 +217,20 @@ def test_a_link_in_a_copy_is_not_followed(copies, tmp_path):
     one.symlink_to(tmp_path / "private")
     copies.end("one")
     assert copies.all() == {"a": "first"} and (tmp_path / "private" / "secret").exists()
+
+
+# Of a session that several have, a file or a folder with files, the one that went on last is copied, with what else
+# of it is there.
+def test_a_session_is_fetched_from_where_it_went_on_last(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry: tmp_path / "homes" / entry)
+    at = own_sessions.Place("agent", tmp_path / "ws", "mine")
+    for n, (place, when) in enumerate(((".", 100), ("by-project/a", 300), ("by-project/b", 200))):
+        for rel, later in (("s/1/words", 0), ("s/2.json", 0), ("s/2.more", when)):
+            f = at.home / place / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"{n}")
+            os.utime(f, (when + later, when + later))
+    mine = own_sessions.own_folder(at)
+    mine.mkdir()
+    assert own_sessions.fetched(at, mine, "s/1") and own_sessions.fetched(at, mine, "s/2.json", "s/2.more")
+    assert [(mine / "s" / f).read_text() for f in ("1/words", "2.json", "2.more")] == ["1"] * 3

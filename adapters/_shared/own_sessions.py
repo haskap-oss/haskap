@@ -486,9 +486,24 @@ def elsewhere(at: Place, mine: Path) -> list[Path]:
     return [at.home, *(p for p in others if p != mine and not p.name.startswith(MAKING))]
 
 
+# Returns: When something of ``rels`` (files or folders) was changed last in ``place``; 0.0 when nothing of them
+#   is there.
+def changed(place: Path, *rels: str) -> float:
+    times = [0.0]
+    for p in (place / rel for rel in rels):
+        with contextlib.suppress(OSError):
+            st = p.lstat()
+            if stat.S_ISREG(st.st_mode):
+                times.append(st.st_mtime)
+            elif stat.S_ISDIR(st.st_mode):
+                times.append(_changed(p))
+    return max(times)
+
+
 # Brings the project the session ``rel`` (its file or folder in the project's own folder ``mine``) that
 #   the person named by its whole id and that is kept elsewhere, with what else of it is in the files
-#   ``more``: a copy of it, there whole or not at all.
+#   ``more``: a copy of it, there whole or not at all. Where several have it (the home of when every project's
+#   were together keeps what it had), the one that went on last is copied.
 # Returns: Whether it is there now.
 def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     if (mine / rel).exists():
@@ -496,7 +511,7 @@ def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
     with _locked(at.home):
         making = at.home / APART / (MAKING + at.name)
         try:
-            for place in elsewhere(at, mine):
+            for place in sorted(elsewhere(at, mine), key=lambda p: changed(p, rel, *more), reverse=True):
                 remove(making)
                 making.mkdir(mode=0o700)
                 brought(place, rel, making)

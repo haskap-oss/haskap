@@ -122,13 +122,14 @@ def _jobs_of(at: own_sessions.Place, folder: Path, rel: str, ids: list[str]) -> 
 # Brings the project's folder ``mine`` the session named or with the id ``which`` that is kept elsewhere
 #   (own_sessions.elsewhere; the one changed last), under a new id when another there has its.
 def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
-    found = [(str(when), str(sid), place / rel) for place in own_sessions.elsewhere(at, mine)
+    # (Its times are whole seconds: of two alike the home of when every project's were together is the earlier.)
+    found = [(str(when), place != at.home, str(sid), place / rel) for place in own_sessions.elsewhere(at, mine)
              for sid, when in own_sessions.rows(place / rel / SESSIONS, "sessions", (
                  "SELECT id, updated_at FROM sessions WHERE id = ? OR name = ? "
                  "ORDER BY updated_at DESC, id DESC LIMIT 1"), (which, which))]
     if not found:
         return
-    _changed, sid, source = max(found)
+    _changed, _later, sid, source = max(found)
     making = anchored.folder(at.home, own_sessions.APART, mode=0o700) / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
     making.mkdir(mode=0o700)
     try:

@@ -320,10 +320,12 @@ def fetch(at: own_sessions.Place, which: str | None) -> None:
 
     if not re.fullmatch(r"[0-9a-f-]{36}", which) or of(mine):
         return
-    for place in own_sessions.elsewhere(at, mine):
-        for file in of(place):
-            if own_sessions.fetched(at, mine, file.relative_to(place).as_posix()):
-                return
+    # (Of several the one that went on last.)
+    found = [(own_sessions.changed(place, rel), rel) for place in own_sessions.elsewhere(at, mine)
+             for file in of(place) for rel in (file.relative_to(place).as_posix(),)]
+    for _when, rel in sorted(found, reverse=True):
+        if own_sessions.fetched(at, mine, rel):
+            return
 
 
 # Makes Codex's kept home of the project ready: only what is kept (KEPT) stays.

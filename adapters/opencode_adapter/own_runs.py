@@ -208,23 +208,28 @@ def _take(source: Path, folder: Path, name: str, ids: list[str]) -> None:
 
 # Brings the project session ``sid``, named by its whole id, from where another project has it.
 def _fetch(at: own_sessions.Place, sid: str) -> None:
-    mine = own_sessions.own(at, _bring)
+    mine, found = own_sessions.own(at, _bring), []
     for source in own_sessions.elsewhere(at, mine):
         for db in _databases(source / "data"):
-            if not own_sessions.rows(db, "session_v2", "select 1 from session_v2 where id = ?", (sid,)):
-                continue
-            making = at.home / own_sessions.APART / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
-            making.mkdir(mode=0o700)
-            try:
-                _take(source, making, db.name, [sid])
-                there = mine / "data" / "opencode" / db.name
-                if there.is_file() and not there.is_symlink():
-                    run_database_change.add(making / "data" / "opencode" / db.name, there)
-                    own_sessions.remove(making / "data" / "opencode" / db.name)
-                anchored.put_tree(making / "data" / "opencode", mine, "data/opencode")
-            finally:
-                own_sessions.remove(making)
-            return
+            # (A database that does not say when a session went on last is an earlier OpenCode's.)
+            if had := own_sessions.rows(db, "session_v2", "select time_updated from session_v2 where id = ?", (sid,)) \
+                    or own_sessions.rows(db, "session_v2", "select 0 from session_v2 where id = ?", (sid,)):
+                found.append((had[0][0] if isinstance(had[0][0], (int, float)) else 0, source, db.name))
+    if not found:
+        return
+    # (Of several the one that went on last: the home of when every project's were together keeps what it had.)
+    _when, source, name = max(found, key=lambda f: f[0])
+    making = at.home / own_sessions.APART / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
+    making.mkdir(mode=0o700)
+    try:
+        _take(source, making, name, [sid])
+        there = mine / "data" / "opencode" / name
+        if there.is_file() and not there.is_symlink():
+            run_database_change.add(making / "data" / "opencode" / name, there)
+            own_sessions.remove(making / "data" / "opencode" / name)
+        anchored.put_tree(making / "data" / "opencode", mine, "data/opencode")
+    finally:
+        own_sessions.remove(making)
 
 
 # Notes session ``sid`` as the last one of the project in ``workspace``.

@@ -4,7 +4,8 @@
 #   finds nothing of another project's in what Haskap keeps for the agent, changes nothing of it, and
 #   `--continue` goes on with none of it; while the other project goes on with its own as before. And
 #   that what was kept while every project's was together is found by the project it is of, by no other,
-#   and stays where it was; a session named by its whole id is still gone on with in any project.
+#   and stays where it was; a session named by its whole id is still gone on with in any project, from
+#   where it went on last.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -290,3 +291,21 @@ def test_what_was_kept_together_is_found_by_its_project(entry, tmp_path, monkeyp
     after = {p: _naming(kept, w) for p, w in ((ONE, b"FIRSTWORDS"), (TWO, b"SECONDWORDS"))}
     for p in (ONE, TWO):
         assert before[p].items() <= after[p].items()
+
+
+# The home of when every project's were together keeps what it had of a session that has gone on in its project's
+# own folder since: one named by its whole id (by a project whose folder was moved) is the one that went on last.
+@pytest.mark.parametrize("entry", [a for a in AGENTS if AGENTS[a][2]])
+def test_a_session_named_by_its_id_goes_on_from_where_it_was_last(entry, tmp_path):
+    kept = tmp_path / "homes" / entry
+    go = RUNS.get(entry, _run)(entry, tmp_path)
+    line = go("a", ONE, "FIRSTWORDS\n", "", "FIRSTANSWER")[1]
+    assert line
+    if entry == "gemini-cli":       # (It had a folder a project already, under its earlier name.)
+        shutil.copytree(kept / "tmp" / ONE, kept / "tmp" / OLD)
+    else:
+        for own in (kept / own_sessions.APART).iterdir():
+            shutil.copytree(own, kept, dirs_exist_ok=True)
+    assert go("a", ONE, f"{line}\nLATERWORDS\n", "", "LATERANSWER")[1] == line
+    said, _ = go("c", TWO, f"{line}\nOn.\n", "", "Fine.")
+    assert "FIRSTWORDS" in said and "LATERWORDS" in said and "LATERANSWER" in said
