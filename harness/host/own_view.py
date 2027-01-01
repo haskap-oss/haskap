@@ -124,17 +124,19 @@ def _objects_of(repo: Path | str) -> Path | None:
     return objects.resolve() if not got.returncode and objects.is_dir() else None
 
 
-# Returns: The folders of objects that the repository in ``repo`` reads: the one it names, and what each borrows from.
+# Returns: The folders of objects that the repository in ``repo`` reads: the one it names, and what each borrows from. Of
+#   one that reads the agent's copy, the copy's own folder alone: a copy is made to borrow from nowhere, so what it names
+#   there, or a link in that folder's place, is the agent's word.
 def _borrowed(repo: Path) -> list[Path]:
-    out, todo = [], [repo / "objects"]
+    out, todo, copied = [], [repo / "objects"], (repo / "copied").exists()
     while todo and len(out) < 20:
         at = todo.pop(0)
-        with contextlib.suppress(OSError):
-            for line in os.fsdecode((at / "info" / "alternates").read_bytes()).splitlines():
+        with contextlib.suppress(OSError, ValueError):
+            for line in os.fsdecode(anchored.read_bytes(at, "info/alternates", 65536) or b"").splitlines():
                 place = (at / line).resolve()
-                if line and not line.startswith("#") and place not in out:
+                if line and not line.startswith("#") and place not in out and (not copied or place == at / line):
                     out.append(place)
-                    todo.append(place)
+                    todo += [] if copied else [place]
     return out
 
 
