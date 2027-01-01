@@ -5362,5 +5362,6 @@
  "You are asked first": "먼저 물어봅니다",
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap은 모든 커밋에서 비밀번호와 키를 찾은 다음 저장소, 브랜치, 제목, 본문, 전체 변경 내용을 보여 줍니다. 예라고 하면 브랜치를 만들고 Haskap에 연결한 GitHub 계정으로 풀 리퀘스트를 엽니다. 아니요라고 하면 아무것도 전송되지 않고 작업은 작업 사본에 남습니다.",
  "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\"로 요청했을 때.",
- "If you asked for a pull request": "풀 리퀘스트를 요청했다면"
+ "If you asked for a pull request": "풀 리퀘스트를 요청했다면",
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself)": "모든 프로젝트를 합친 claude-seo의 하루 한도, 미국 달러(비워 두면 claude-seo가 직접 정한 값)"
 }

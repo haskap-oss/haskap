@@ -257,6 +257,8 @@ Say it in the manifest, and only what the program needs: the person sees all of 
   network.local_ports and network.target for this computer and the person's own network.
 - Accounts: `accounts`, one Haskap knows or one of its own. The person connects it in the entry's
   Setup; its runs get the variables it names. Never put a key in the entry.
+- Files it keeps for its next run: pack.keeps, folders under its home (sandbox.home). With an account, each
+  project has its own of them, so that no run on one project says where another sends a key.
 - A model: models.protocol and models.env; its requests go through Haskap to the person's connection.
 - More memory, a GPU, a display, a browser, a machine: compute and sandbox.needs.
 

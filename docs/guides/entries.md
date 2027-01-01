@@ -2600,7 +2600,12 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   needs no account. Ahrefs and Firecrawl (their MCP servers), SE Ranking and Profound work once
   you connect your key in its Setup.
 * **Kept between runs:** its page snapshots, so its drift skill can compare a page with the last
-  time, and its own settings. A run on another machine starts without them.
+  time, and its own settings, for each project apart. A run on another machine starts without them.
+  What it kept for all your projects together before is treated so: the stored pages are copied to
+  each project once; for addresses and keys, each project's first run asks you, and shows you which
+  address goes with which service. An account you connected in its Setup is always used before what
+  these files say. DataForSEO's daily limit counts what all your projects
+  spent that day; you can set one for all of them in its Setup, with DataForSEO's account.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
 * **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to

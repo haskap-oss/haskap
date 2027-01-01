@@ -120,6 +120,9 @@ def test_the_settings_routes_never_send_a_value_back(store):
     assert r.get(h, "/api/entry-accounts", {}) and STANDIN not in json.dumps(h.out)
     assert r.post(h, "/api/entry-accounts/fal", {"values": {"NOPE": "x"}}) and h.out[0] == 400
     assert r.post(h, "/api/entry-accounts/zzz", {"values": {}}) and h.out[0] == 404
+    # A field for a sum of money takes no other words.
+    assert r.post(h, "/api/entry-accounts/dataforseo", {"values": {"DATAFORSEO_DAILY_LIMIT": "ten"}})
+    assert h.out[0] == 400 and "enter a number" in h.out[1]["error"]
     assert r.post(h, "/api/entry-accounts/fal/disconnect", {}) and not h.out[1]["account"][
         "connected"]
 

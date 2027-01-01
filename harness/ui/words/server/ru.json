@@ -3558,5 +3558,6 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "{agent} в вашем проекте требует агента для кода {called}, для которого у Haskap нет адаптера.",
  "Install {name} first: {agent} in your project works with it.": "Сначала установите {name}: с ним работает {agent} в вашем проекте.",
  "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}.",
- "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "То, что хранит {name}, находится в {folder}, а этой папки сейчас нет: сначала подключите её диск."
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "То, что хранит {name}, находится в {folder}, а этой папки сейчас нет: сначала подключите её диск.",
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: введите число, например 10 или 2.50, или оставьте поле пустым."
 }
