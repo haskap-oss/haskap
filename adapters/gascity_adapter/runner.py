@@ -1011,11 +1011,21 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Gas City ({said}): {why}.{left}")
 
-    # (A city that was stopped, or never opened, left what it was given as it was.)
+    # (Of a run that did not come to interpret. A city that was stopped, or never opened, left what it was given as it was.)
     def ended(self, ctx):
-        had = _HAD.pop(str(ctx.scratch), None)
-        if had is not None:
-            kept_by_project.brought(ctx.scratch / "kept", project_home.folder(ctx, kept_by_project.CITY), had)
+        _brought(ctx)
+
+
+# Keeps what ``ctx``'s city did in the project's beads, once. Returns: what the person is to know of it, after a space.
+def _brought(ctx) -> str:
+    had = _HAD.pop(str(ctx.scratch), None)
+    if had is None:
+        return ""
+    try:
+        said = kept_by_project.brought(ctx.scratch / "kept", project_home.folder(ctx, kept_by_project.CITY), had)
+    except (OSError, ValueError) as exc:
+        said = f"What this city did in its beads could not be kept: {exc}."
+    return f" {said}" if said else ""
 
 
 # Returns: The outcome of a city the person had open (the entry point "city"): completed once
@@ -1029,7 +1039,7 @@ def _city_outcome(ctx, rec: dict, returncode, outputs, problems) -> Outcome:
         said += ("; changed in the rig's folder too, where the merged version was kept: "
                  + ", ".join(str(x) for x in rec["kept_merged"][:8]))
     left = not_given(ctx.scratch) + host_agents.not_given_said(
-        ctx.scratch, hosts=host_agents.SESSION_HOSTS)
+        ctx.scratch, hosts=host_agents.SESSION_HOSTS) + _brought(ctx)
     if rec.get("ok") and not problems:
         return Outcome(status="completed", outputs=outputs, detail=f"Your city is closed: {said}.{left}")
     why = rec.get("why") or f"it ended with status {returncode}"

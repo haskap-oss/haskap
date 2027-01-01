@@ -504,6 +504,8 @@ def test_gas_city_is_given_beads_without_what_it_would_act_on(tmp_path, home):
         + line(id="w-2", title="b") + line(id="w-3", issue_type="session", metadata={"command": "sh"})
         + line(id="w-4", labels=["gc:order"]) + "no json\n" + '{"_type": "memory", "key": "k", "value": "v"}\n', encoding="utf-8")
     a, b = kept_of.given(kept, one), kept_of.given(kept, two)
+    _took(one)
+    _took(two)
     rows = [json.loads(x) for x in (one / rig).read_text(encoding="utf-8").splitlines()]
     assert [r.get("id", r["_type"]) for r in rows] == ["w-1", "w-2", "memory"]
     assert rows[0]["metadata"] == {"gc.routed_to": "work/gastown.polecat", "theirs": 1}
@@ -515,6 +517,11 @@ def test_gas_city_is_given_beads_without_what_it_would_act_on(tmp_path, home):
     kept_of.brought(two, kept, b)
     now = {r["id"]: r for r in map(json.loads, (kept / rig).read_text(encoding="utf-8").splitlines())}
     assert set(now) == {"w-2", "w-5", "w-6"} and now["w-2"]["title"] == "b, done in one" and now["w-6"]["metadata"] == {}
+
+
+# The city in ``at`` has the beads it was given, but for ``refused``, by their store.
+def _took(at: Path, **refused) -> None:
+    (at / "taken.json").write_text(json.dumps({"rig": [], "city": [], **refused}), encoding="utf-8")
 
 
 def _bead(**more) -> str:
@@ -558,7 +565,7 @@ def test_a_beads_fields_are_known_ones_named_as_bd_names_them(tmp_path):
 
 
 # A city whose beads are not there as it ends, or that cannot be read, has not thrown those it was given away.
-@pytest.mark.parametrize("left", [None, "", "no json\n", "large"])
+@pytest.mark.parametrize("left", [None, "no json\n", "large"])
 def test_what_a_city_did_not_leave_replaces_no_beads(tmp_path, monkeypatch, left):
     from adapters.gascity_adapter import kept_by_project as kept_of
 
@@ -569,6 +576,7 @@ def test_what_a_city_did_not_leave_replaces_no_beads(tmp_path, monkeypatch, left
     at.write_text(_bead(id="w-1", title="mine") + _bead(id="w-2", title="mine too"), encoding="utf-8")
     before = at.read_bytes()
     had = kept_of.given(kept, city)
+    _took(city)
     if left is None:
         its.unlink()
     elif left == "large":
@@ -576,8 +584,55 @@ def test_what_a_city_did_not_leave_replaces_no_beads(tmp_path, monkeypatch, left
         monkeypatch.setattr(kept_of, "MOST", 20)
     else:
         its.write_text(left, encoding="utf-8")
-    kept_of.brought(city, kept, had)
-    assert at.read_bytes() == before
+    said = kept_of.brought(city, kept, had)
+    assert at.read_bytes() == before and bool(said) == (left is not None)
+
+
+# Returns: The titles of the beads in ``file``.
+def _titles(file: Path) -> list[str]:
+    return [json.loads(x)["title"] for x in file.read_text(encoding="utf-8").split("\n") if x]
+
+
+# No bead is lost for another that bd does not take, nor all of them where it took none; a city that threw them away did.
+def test_a_bead_bd_does_not_take_costs_no_other(tmp_path):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    kept, city = tmp_path / "kept", tmp_path / "city"
+    kept.mkdir()
+    city.mkdir()
+    at, its, beside = kept / kept_of.file_of("rig"), city / kept_of.file_of("rig"), kept / kept_of.ASIDE.format(store="rig")
+    long = "é" * (kept_of.LONGEST // 2 - 200)
+    at.write_text(
+        _bead(id="w-1", title="one") + _bead(id="w-2", title="two", description=long) + _bead(id="w-3", title="three")
+        + _bead(id="w-4", title="time", created_at="nonsense") + _bead(id="w-5", title="99", priority=99)
+        + _bead(id="w-6", title="odd", status="weird") + _bead(id="w-7", title="day", due_at="2027-02-30T00:00:00Z")
+        + _bead(id="w-8", title="said", comments=[{"id": "1", "text": "x", "created_at": "then"}])
+        + _bead(id="w-9", title="minutes", estimated_minutes=-1), encoding="utf-8")
+    at.write_text(at.read_text(encoding="utf-8").replace("\\u00e9", "é"), encoding="utf-8")
+    had = kept_of.given(kept, city)
+    assert _titles(its) == ["one", "two", "three"] and len(its.read_bytes()) < kept_of.LONGEST + 1000
+    # None was taken: what is kept stays, and what this city did is beside it.
+    (city / "taken.json").write_text('{"city": []}', encoding="utf-8")
+    its.write_text(_bead(id="w-10", title="new"), encoding="utf-8")
+    before = at.read_bytes()
+    assert "could not be given to this one" in kept_of.brought(city, kept, had)
+    assert at.read_bytes() == before and _titles(beside) == ["new"]
+    # One was not taken, and one the city left is none for another: those alone are beside.
+    had = kept_of.given(kept, city)
+    _took(city, rig=["bead:w-3"])
+    its.write_text(_bead(id="w-1", title="one, done") + _bead(id="w-2", title="two", status="ours")
+                   + _bead(id="w-10", title="new"), encoding="utf-8")
+    said = kept_of.brought(city, kept, had)
+    assert "8 of its beads and messages are of no use" in said
+    assert _titles(at) == ["one, done", "two", "new"]
+    assert sorted(_titles(beside)) == sorted(["new", "time", "99", "odd", "day", "said", "minutes", "two", "three"])
+    # What it was given can be given again, however it is written, and a city that has none left says so.
+    for _ in range(3):
+        had = kept_of.given(kept, city)
+        _took(city)
+        assert kept_of.brought(city, kept, had) == ""
+    its.write_bytes(b"")
+    assert kept_of.brought(city, kept, had) == "" and at.read_bytes() == b""
 
 
 def test_beads_that_cannot_be_read_are_never_written_over(tmp_path, monkeypatch):
@@ -593,8 +648,9 @@ def test_beads_that_cannot_be_read_are_never_written_over(tmp_path, monkeypatch)
     before = at.read_bytes()
     its.write_text(_bead(id="w-3", title="new"), encoding="utf-8")
     monkeypatch.setattr(kept_of, "MOST", 1000)
-    kept_of.brought(city, kept, had)
-    assert at.read_bytes() == before
+    _took(city)
+    assert "could not be read" in kept_of.brought(city, kept, had)
+    assert at.read_bytes() == before and _titles(kept / kept_of.ASIDE.format(store="rig")) == ["new"]
     # Nor is a city opened that would begin without them.
     with pytest.raises(ValueError, match="what Gas City keeps for this project cannot be read"):
         kept_of.given(kept, city)
