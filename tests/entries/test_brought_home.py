@@ -630,6 +630,65 @@ def test_a_database_open_here_is_not_taken_away(home, trip):
     assert set(_said(home)) == {"a", "later"}
 
 
+# A program opens it in the very moment it is replaced or taken away: what it writes is there afterwards, or it is told that
+#   it could not write. Nothing is written in a file that has lost its name.
+@pytest.mark.parametrize("log", [True, False])
+@pytest.mark.parametrize("what", ["replaced", "taken away", "new"])
+@pytest.mark.parametrize("when", ["just before", "meanwhile"])
+@pytest.mark.skipif(os.name == "nt", reason="a file that is open is never replaced there")
+def test_what_a_program_writes_as_the_database_is_put_back_is_never_lost(home, trip, monkeypatch, log, what, when):
+    if what != "new":
+        _db(home, "a")
+    if not log:
+        for at in [home / SESSIONS] if what != "new" else []:
+            with closing(sqlite3.connect(at)) as db:
+                db.execute("PRAGMA journal_mode=DELETE")
+    t = trip(databases=[_how(home)])
+    if what == "taken away":
+        for end in ("", "-wal", "-shm"):
+            (t.there / (SESSIONS + end)).unlink(missing_ok=True)
+    elif what == "new":
+        _db(t.there, "a")
+    else:
+        _say(t.there, "a", "on there", 2)
+    program = ("import sqlite3, sys\nb = sqlite3.connect(sys.argv[1], timeout=3)\nprint('open', flush=True)\n"
+               "def say():\n    try:\n        b.execute('CREATE TABLE IF NOT EXISTS mine (x)')\n"
+               "        b.execute('INSERT INTO mine VALUES (1)')\n        b.commit()\n        print('said', flush=True)\n"
+               "    except sqlite3.Error as exc:\n        print('told', exc, flush=True)\n"
+               "if sys.argv[2] == 'just before':\n    say()\nsys.stdin.readline()\nsay()\n")
+    going = []
+
+    def opened() -> None:
+        if not going:
+            (home / SESSIONS).parent.mkdir(parents=True, exist_ok=True)
+            going.append(subprocess.Popen([sys.executable, "-c", program, str(home / SESSIONS), when],
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+            assert going[0].stdout.readline() == "open\n"
+            if when == "just before":
+                assert going[0].stdout.readline() == "said\n"
+
+    if when == "just before":
+        real = brought_home._is_open
+        monkeypatch.setattr(brought_home, "_is_open", lambda *a: (real(*a), opened())[0])
+        put = brought_home.anchored.put_file
+        monkeypatch.setattr(brought_home.anchored, "put_file", lambda *a: (opened() if SESSIONS in a[3] else None, put(*a))[1])
+    else:
+        for name, do in (("replace", os.replace), ("link", os.link)):
+            monkeypatch.setattr(brought_home.os, name, lambda *a, _do=do, **k: (
+                opened() if Path(a[1]).name == Path(SESSIONS).name else None, _do(*a, **k))[1])
+        gone = brought_home.anchored.unlink
+        monkeypatch.setattr(brought_home.anchored, "unlink", lambda root, rel: (
+            opened() if rel == SESSIONS else None, gone(root, rel))[1])
+    t.back()
+    monkeypatch.undo()
+    [one] = going
+    said = one.communicate("\n", timeout=20)[0].split()[0]
+    wrote = (when == "just before") + (said == "said")
+    with closing(sqlite3.connect(home / SESSIONS)) as db:
+        there = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
+        assert (db.execute("SELECT count(*) FROM mine").fetchone()[0] if "mine" in there else 0) == wrote, said
+
+
 # What a program that was ended left beside it says nothing of one at work.
 def test_a_database_a_program_was_ended_with_is_replaced(home, trip):
     _db(home, "a")
