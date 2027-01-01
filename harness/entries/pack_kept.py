@@ -5,6 +5,9 @@
 #   project's name>), and only it is given to the project's runs. The first time, the adapter copies to it what was
 #   kept while every project's was together (``first``), which stays where it is, given to no run any more. Before each
 #   run the adapter looks at it (``before``), with nothing of the run started yet, and once it ended (``after``).
+#   Of some of those folders a run may have one that every project's runs have, when its task's line asks for it (the
+#   adapter's TOGETHER: those folders; LINE: the line; MEANS: what the person is told of it). It is a folder of its own
+#   (COMMON), where only such runs write.
 #   A custom entry goes by the same rules for the same folders, as it may be made of that pack's scripts; with an
 #   account of the person's among its own, every other folder it keeps is apart for each project too, but for those its
 #   manifest says are every project's (sandbox.shared_home). What such an entry had kept for every project is copied to
@@ -37,6 +40,8 @@ from harness.runtime import anchored, file_lock
 # The folder of the home with one folder a project; the start of the name of one still being made (no project's name
 # starts with a dash); and the lock they are made and looked at under. (As adapters/_shared/own_sessions.py has them.)
 FOLDER, MAKING, LOCK = "by-project", "-making-", "projects.lock"
+# The folder beside the projects' that the runs whose task asks for it have in common.
+COMMON = f"{FOLDER}/-all-projects"
 # Haskap's own note in a project's folder, beside what its runs are given: what was copied to it of the folders no
 # adapter has rules for, or that it waits for the person's yes ("waits").
 NOTE = "haskap-kept.json"
@@ -88,6 +93,36 @@ def _rules(entry) -> list:
 # Returns: The folders pack ``entry`` keeps (manifest pack.keeps) that each project has its own of.
 def apart(entry) -> tuple[str, ...]:
     return _of(entry)[1]
+
+
+# Returns: The folders pack ``entry`` keeps of which the run with task ``text`` asks for the one that every project's runs
+#   have; () for none.
+def in_common(entry, text: str) -> tuple[str, ...]:
+    if getattr(entry, "custom", False):
+        return ()
+    one = _common(entry)
+    return one.TOGETHER if one is not None and re.search(one.LINE, text, re.MULTILINE | re.IGNORECASE) else ()
+
+
+# Returns: What the person is told of a run that had those; of one that asked for them on another machine.
+def means(entry) -> str:
+    return _common(entry).MEANS
+
+
+def not_in_common(entry) -> str:
+    return (f"This run was on another machine, which is not given what {entry.manifest.name} keeps on this computer: it did "
+            "not have what it keeps for all projects, as its task asks.")
+
+
+def _common(entry):
+    keeps = entry.manifest.pack.keeps if entry.manifest.pack is not None else ()
+    return next((r for r in _all_rules(registry.root()) if hasattr(r, "TOGETHER") and set(r.BY_PROJECT) & set(keeps)), None)
+
+
+# Returns: [(each of those folders, where it is in the home Haskap holds for the pack, made)], for a run that has them.
+def common_folders(entry) -> list[tuple[str, Path]]:
+    one, home = _common(entry), homes.home(entry.id)
+    return [(k, anchored.folder(home, f"{COMMON}/{k}", mode=0o700)) for k in one.TOGETHER] if one is not None else []
 
 
 # Returns: The folder of the pack's home that holds what is project ``project``'s alone ("" for the runs on no

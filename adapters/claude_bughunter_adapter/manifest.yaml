@@ -92,7 +92,8 @@ pack:
       by_account:
         hackerone: {tools: [list_my_programs, get_my_program, list_my_reports]}
   # Its programs' own places for what a later run reads: the public programs' scopes it fetched,
-  # its hunt memory and its hit-rate counters.
+  # its hunt memory and its hit-rate counters, each project's own (kept_by_project.py), but that
+  # a task's line "memory: all projects" gives its run the memory all runs with that line have.
   keeps: [.cache/claude-bughunter]
   env:
     CBH_SOURCE: "{source}"

@@ -1462,6 +1462,7 @@ class Broker:
                 if ready is not None:
                     mounts.append(("--ro-bind", str(ready.resolve()), str(ready.resolve())))
             inst = None
+            common = _kept_common(pack_entry) if req.get("kept_common") and not remote else {}
             for k, v in packs_mod.settings(pack_m).items():
                 optional = re.fullmatch(r"\{optional:([a-z0-9][a-z0-9_-]{0,63})\}(/.*)?", v)
                 if optional:
@@ -1474,6 +1475,8 @@ class Broker:
                     v = str(ready.resolve()) + (optional.group(2) or "")
                 if "{home}" in v and remote:
                     continue    # (a folder kept on this computer: a machine's run has none)
+                # (A folder every project's runs have, which the run's task asks for, is at its own path.)
+                v = common.get(v.removeprefix("{home}/"), v) if v.startswith("{home}/") else v
                 v = v.replace("{source}", str(pack_entry.source_dir)).replace(
                     "{home}", env.get("HOME") or os.path.expanduser("~"))
                 if "{install}" in v:
@@ -1519,6 +1522,7 @@ class Broker:
                 # What its scripts keep for a later run under the home (pack.keeps), from the
                 # home Haskap keeps for the pack; a machine's run starts without it.
                 mounts += _kept_mounts(pack_entry, jail_home, str(req.get("project") or ""))
+                mounts += [("--bind", at, at) for at in common.values()]
             if pack_m.pack.own_programs and not remote:
                 more, own_env, its_path = _own_program_mounts(pack_entry)
                 pack_mounts = [*pack_mounts, *more]
@@ -3953,6 +3957,18 @@ def _home_links(pack, home: Path) -> list[tuple[str, ...]]:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         out.append(("--symlink", str(src), str(home / where)))
     return out
+
+
+# Returns: {folder pack ``pack`` keeps: where the one that every project's runs have is} (harness.entries.pack_kept
+#   in_common), for a run whose task asks for it.
+# Errors: Refused when one cannot be made.
+def _kept_common(pack) -> dict[str, str]:
+    from harness.entries import pack_kept
+
+    try:
+        return {rel: str(at.resolve()) for rel, at in pack_kept.common_folders(pack)}
+    except (OSError, ValueError) as exc:
+        raise Refused(f"what {pack.manifest.name} keeps cannot be given to this run: {exc}") from exc
 
 
 # Returns: The jail arguments giving pack ``pack`` the folders it keeps across its runs (manifest

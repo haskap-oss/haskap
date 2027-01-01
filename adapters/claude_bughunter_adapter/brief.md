@@ -40,7 +40,9 @@ You were started as **{entry_point}**:
   `cbh scope import h1:<handle> -o scope.md`. `cbh recon` lists the names it finds under a host but
   opens the confirmed target alone. Where a command names `engine/<file>.py`, run
   `python3 {source}/engine/<file>.py`; its hunt memory (`$BUGHUNTER_MEMORY_DIR`) is
-  kept for the person's later runs.
+  kept for the person's later runs on this project. Where the task has the line
+  `memory: all projects`, it is the memory of every run with that line instead, other clients' too:
+  write nothing there that one client may not see of another, and nothing of it in a report.
 - **HackerOne** (its MCP server, `hackerone`): search disclosed reports for duplicates and technique,
   and read a public program's scope and policy before you touch an asset. With the person's
   HackerOne account connected you also have `list_my_programs`, `get_my_program` and
