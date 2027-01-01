@@ -48,3 +48,7 @@ def test_each_agents_closing_message_is_read_whole(agent, tmp_path):
     done = runner.RUNNER.interpret(ctx, 0, (), ())
     assert done.status == "completed" and done.said == LONG.strip(), done
     assert runner.RUNNER.interpret(ctx, 1, (), ()).said == ""
+    if agent == "kimi_cli":
+        with open(tmp_path / runner.EVENTS, "a") as f:
+            f.write("".join(f"it broke {n}\n" for n in range(5)))
+        assert runner.RUNNER.interpret(ctx, 1, (), ()).detail.endswith("status 1 (2 steps): it broke 2 it broke 3 it broke 4")

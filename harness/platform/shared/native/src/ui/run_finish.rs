@@ -435,8 +435,8 @@ impl Finish {
     }
 
     // Returns: Why a run that ended without finishing (view ``v``, workflow ``wf``) stopped: {"step", "node", "reason",
-    //   "title", "detail", "model"} (run_finish.failure_of), None for one the person turned down. ``english``: that is
-    //   the language in force.
+    //   "title", "detail", "model", "moved" (harness.record.events.HostStep moved_from)} (run_finish.failure_of), None
+    //   for one the person turned down. ``english``: that is the language in force.
     fn failure<'py>(
         &self,
         folder: PathBuf,
@@ -555,7 +555,8 @@ impl Finish {
         }
         Ok(Some(
             dict!(py, {"step" => name, "node" => node, "reason" => reason,
-            "title" => title, "detail" => detail, "model" => model}),
+            "title" => title, "detail" => detail, "model" => model,
+            "moved" => text(bad, "moved_from")?}),
         ))
     }
 

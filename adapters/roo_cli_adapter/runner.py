@@ -128,7 +128,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, jail_path, model_env, own_sessions
+from adapters._shared import grant_env, jail_path, model_env, own_sessions, run_events
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import claude_settings, helper_bin
 from adapters.roo_cli_adapter import own_runs
@@ -848,17 +848,16 @@ class _Runner:
                            detail="Roo Code's terminal was closed." + kept
                                   + checked_tools_said(ctx.scratch / TOOLS_RECORD)
                                   + loads_said(ctx.scratch / LOADED_RECORD))
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
-        calls = sum(1 for e in seen if e.get("type") == "tool_use")
+        seen = run_events.Tally(ctx.scratch / EVENTS, "result", "tool_use", "error", kind=lambda e: (
+            e.get("type") if e.get("type") != "error" or e.get("content") else None))
+        result, calls = seen.last("result"), seen.count["tool_use"]
         detail = f" ({calls} tool calls)" if calls else ""
         if returncode == 0 and not problems and result.get("success") is True:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Roo Code CLI finished its task{detail}." + kept
                                   + checked_tools_said(ctx.scratch / TOOLS_RECORD)
                                   + loads_said(ctx.scratch / LOADED_RECORD))
-        why = next((str(e.get("content") or "")[:500] for e in reversed(seen)
-                    if e.get("type") == "error" and e.get("content")), "")
+        why = str(seen.last("error").get("content") or "")[:500]
         if not why and ctx.entry_point.id == own_runs.TERMINAL:
             try:
                 why = (ctx.scratch / ERRORS).read_text(encoding="utf-8", errors="replace")[-500:]
@@ -939,23 +938,6 @@ def loads_said(record: Path) -> str:
                  + (" and more" if len(refused) > 10 else "")
                  + ", so the tool that needed it was not loaded.")
     return said
-
-
-# Returns: The JSON events of its stream-json output, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

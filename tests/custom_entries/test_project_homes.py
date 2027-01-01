@@ -566,6 +566,44 @@ def test_a_job_does_not_reach_into_another_project(home, monkeypatch, tmp_path):
     assert len(jobs) == 1 and given["on"] == tmp_path / "other"
 
 
+# A job whose project's folder was moved starts there once the person says that it is the project, with what the entry keeps
+# for it; until then not at all, also not in another folder that is at the earlier place; and it is said when Haskap's
+# note of the places cannot be read.
+@world.needs_sandbox
+def test_a_job_goes_with_its_moved_project(jail, monkeypatch, tmp_path):
+    from harness.entries import services
+    from harness.host import cli, run_files
+
+    def said() -> list[str]:
+        return [x["words"] for x in services.notices()["notices"]]
+
+    e, asked = scheduled(monkeypatch), starts(monkeypatch)
+    one, new = tmp_path / "one", tmp_path / "new"
+    name = run_on("r-one", one)
+    record = cli.runs_root() / "r-one/host/run.json"
+    record.write_text(json.dumps({**json.loads(record.read_text()), project_names.RECORDED: project_names.FORM,
+                                  "started": run_files._now()}))
+    mine = project_homes.given(e, name).mine
+    (mine / "jobs.json").write_text(json.dumps([{"id": "x", "name": "X", "enabled": True, "next": DUE, "next_run_at": DUE,
+                                                 "run": {"from": "r-one", "task": "t"}}]))
+    one.rename(new)
+    for _ in range(2):
+        assert schedules.tick(None, NOW) == [(e.id, "", "what its due jobs work on is gone")]
+    assert not asked and len(said()) == 1 and "no longer where it was" in said()[0]
+    project_names.moved(one, new)
+    one.mkdir()
+    note = project_names._homes() / project_names.PLACES
+    good = note.read_bytes()
+    note.write_bytes(b"[")
+    for _ in range(2):
+        assert schedules.tick(None, NOW)[0][1] == ""
+    assert not asked and len(said()) == 2 and any(str(note) in x for x in said())
+    note.write_bytes(good)
+    assert schedules.tick(None, NOW) == [(e.id, "r-1", "")]
+    assert asked[0]["on"] == new and "kept_for" not in asked[0]
+    assert project_homes.given(e, project_names.named(new)).mine == mine != project_homes.given(e, project_names.named(one)).mine
+
+
 # A run's day is Haskap's, where Haskap was started in another time zone than the computer's.
 @world.needs_sandbox
 def test_a_run_has_the_time_zone_haskap_was_started_in(jail, monkeypatch):

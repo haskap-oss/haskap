@@ -544,16 +544,20 @@ class _Runner:
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="Kimi CLI's terminal was closed." + kept)
-        from adapters._shared import closing
+        from collections import deque
 
-        seen, said = messages(ctx.scratch / EVENTS)
-        steps = sum(1 for m in seen if m.get("role") == "assistant")
+        from adapters._shared import closing, run_events
+
+        # (Each message by its role, and the last lines that are no message, such as an error it printed.)
+        said = deque(maxlen=3)
+        seen = run_events.Tally(ctx.scratch / EVENTS, "assistant", kind=lambda m: m.get("role"), broken=lambda x: said.append(x[:500]))
+        steps = seen.count["assistant"]
         detail = f" ({steps} steps)" if steps else ""
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Kimi CLI finished its task{detail}." + kept,
-                           said=closing.last(seen, lambda m: m.get("role") == "assistant"))
-        why = " ".join(said[-3:])[:500]
+                           said=closing.text_of(seen.last("assistant").get("content")))
+        why = " ".join(said)[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Kimi CLI exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + kept)
@@ -690,26 +694,6 @@ def _streamed(plan):
 # Returns: On Windows its shell's folder (windows_shell), to keep read-only; () elsewhere.
 def windows_sealed(ctx) -> tuple[Path, ...]:
     return (ctx.scratch / WINDOWS_SHELL_DIR,) if sys.platform == "win32" else ()
-
-
-# Returns: (the JSON messages of its stream-json output, in order; the lines of it that are
-#   not JSON, such as an error it printed), each [] when unreadable.
-def messages(path: Path) -> tuple[list[dict], list[str]]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return [], []
-    out, said = [], []
-    for line in lines:
-        try:
-            m = json.loads(line)
-        except ValueError:
-            if line.strip():
-                said.append(line.strip())
-            continue
-        if isinstance(m, dict):
-            out.append(m)
-    return out, said
 
 
 RUNNER = _Runner()

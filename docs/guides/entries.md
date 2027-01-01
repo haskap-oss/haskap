@@ -411,7 +411,27 @@ What a coding agent keeps between runs is each project's own: a run of Claude Co
 Pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI, Roo Code CLI, Aider or goose is given the
 sessions of the project it works on, and can neither read nor change another project's. A project is
 its folder on your computer, so two clones are two projects. To go on with another project's session,
-name it by its whole id: this project gets a copy of it.
+name it by its whole id: this project gets a copy of it. If you move or rename a project's folder, its
+sessions wait for you to say so: a run asked to go on with the last session says where the project
+was, and its page asks whether this folder is that project. **Yes, it is that project** gives the folder
+that project's conversations and all else that entries keep for it, and its scheduled jobs start
+there; until then they do not start. Say it only for the project itself: Haskap asks about a copy with the
+same name too, and says whether it can tell that this is the same folder. It never decides by what is
+in the folder, since a fork holds the same as its original. Nothing may be at the earlier place only
+because its drive is not connected. The command is `harness entries moved <where it was> <where it is>`.
+`harness entries apart <folder>` takes it back: the conversations are those of the project at the
+earlier place again. A link that you leave at the earlier place, to the folder itself, says it too.
+
+When another folder is at the project's own place, such as a fresh clone or a copy you put back, Haskap
+takes it for another project until you say so: it begins with nothing, and what the project had stays
+kept. The page of every run there asks whether it is that project until you answer, and the run goes on
+meanwhile. **Yes, it is that project** gives the folder the conversations of the project that was there
+last, from the next run on. After **No, it is another project** you can still say where the earlier project
+went. A project's own folder that comes back to its place is known without asking. On the command line, `harness entries moved` in the folder asks the same, with the
+command for each answer. Haskap tells the folders apart by when they were made, where the disk says
+it, from the first run after this version on. In Haskap's own folder it still can after that folder was
+renamed or moved on the same disk. After a move to another disk, where every folder is made anew, a
+project folder that was replaced between the move and the next run there is taken for the project itself.
 
 Some other entries keep what they learned or found between runs, and there too each project has its own
 (promptfoo's evals, for example). What such an entry had kept while all projects shared it goes to a project
@@ -1239,6 +1259,9 @@ download. It has no text to select or search, and it shows the first 500 pages.
 harness entries list               # every entry, where it works, whether installed
 harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
+harness entries moved <old> <new>  # a project's folder was moved: its sessions go on there
+harness entries moved              # asks which earlier project this folder is, if it may be one
+harness entries apart <folder>     # it is a project of its own after all
 ./setup.sh install entry:<entry>   # the same, after checking there is room
 ./setup.sh install entries:all     # every entry not installed yet
 ```

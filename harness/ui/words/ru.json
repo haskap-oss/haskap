@@ -6883,5 +6883,9 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Это хранится в {folder}, куда вы это перенесли: всё в этой папке будет удалено.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Это значение короткое, состоит из обычных слов или является адресом электронной почты. Haskap скрывает значение ключа во всём, что даёт агентам и рецензентам, поэтому такой же текст в вашем коде и результатах тоже скрыт от них. Более длинное случайное значение этого избежит.",
  "What it starts itself:": "Что она запускает сама:",
- "What it says now:": "Что в ней сказано сейчас:"
+ "What it says now:": "Что в ней сказано сейчас:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Это тот проект? Если ответить «да», папка получит беседы того проекта.",
+ "Yes, it is that project": "Да, это тот проект",
+ "No, it is another project": "Нет, это другой проект",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap раньше работал над проектом в {place}, а сейчас там другая папка: это тот проект?"
 }

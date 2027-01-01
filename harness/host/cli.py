@@ -641,6 +641,12 @@ def _run(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"not running: its modifiers: {exc}", file=sys.stderr)
         return 2
+    try:
+        # (A scheduled job a run on a project set, on no folder itself, is given what is kept for that one.)
+        project = (str(getattr(args, "kept_for", "") or "") if not args.repo else "") or project_names.begins(args.repo)
+    except project_names.NoteUnread as exc:
+        print(f"not running: {exc}", file=sys.stderr)
+        return 2
     root = runs_root(args.runs_root)
     run_id = args.run_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     run_dir = root / run_id
@@ -735,8 +741,9 @@ def _run(args) -> int:
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 # What its entries keep between runs is this project's (harness.entries.project_names):
                 # named here, before any step runs, by the person's own folder.
-                "project": (str(getattr(args, "kept_for", "") or "") if not args.repo else "")
-                or project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
+                "project": project, project_names.RECORDED: project_names.FORM,
+                # (That folder itself: known again by it where the person has moved it to.)
+                "repo_ident": project_names.ident(args.repo),
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "asked": asked.of(wf.dump()) if getattr(args, "asked", None) is None else asked.read(args.asked),
                 "started": run_files._now(), "test_command": args.test_command,

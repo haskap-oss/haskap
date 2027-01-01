@@ -329,6 +329,29 @@ def test_haskap_starts_its_schedules_on_their_project(tmp_path, monkeypatch):
     assert [j["id"] for j in schedules._jobs(e, _home(tmp_path))] == [f"{_named(project)}:sub-churn-analysis"]
 
 
+# The schedules of a project whose folder was moved go on there once the person says that it is the project, each as it was,
+# and not before.
+def test_its_schedules_go_with_a_moved_project(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import project_names
+    from harness.entries import schedules as haskaps
+    from harness.ui import host_runs
+
+    home, runs, _write, job = _set_by_a_run(tmp_path, monkeypatch)
+    monkeypatch.setattr(host_runs, "root_of", lambda state: tmp_path / "host-runs")
+    ours, new = tmp_path / "ours", tmp_path / "new"
+    ours.mkdir()
+    for run in runs:
+        (tmp_path / "host-runs" / run / "host/run.json").write_text(json.dumps({
+            "repo": str(ours), "project": _named(ours), project_names.RECORDED: project_names.FORM, "started": "2026-12-31"}))
+    was = job()
+    ours.rename(new)
+    assert haskaps.works_on(None, ID, was["run"]["from"]) is None
+    project_names.moved(ours, new)
+    assert haskaps.works_on(None, ID, was["run"]["from"]) == new and job() == was
+    assert was["id"].startswith(project_names.named(new) + ":") and len(schedules.jobs(home)) == 1
+
+
 # A run sets no schedule for another run's project: only one whose run was going since Haskap last
 # looked is taken, and one that was not is never taken later. What is not a schedule of its CLI, or
 # is read through a link, is none.

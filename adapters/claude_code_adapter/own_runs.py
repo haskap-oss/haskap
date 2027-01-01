@@ -283,7 +283,7 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
     if last:
         found = own_sessions.newest(here.glob("*.jsonl"))
         if found is None:
-            raise ValueError("there is no earlier session of Claude Code to go on with")
+            raise own_sessions.NoSession("there is no earlier session of Claude Code to go on with")
     elif not _ID.fullmatch(named.lower()):
         if not terminal:
             raise ValueError(f"{named!r} is no session's id (its terminal, with a "

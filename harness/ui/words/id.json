@@ -5798,5 +5798,9 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Ini disimpan di {folder}, tempat Anda memindahkannya: semua isi folder itu akan dihapus.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Nilai ini pendek, tersusun dari kata biasa, atau berupa alamat email. Haskap menyembunyikan nilai kunci dalam semua yang diberikannya kepada agen dan peninjau, jadi teks yang sama di kode dan hasil Anda juga disembunyikan dari mereka. Nilai yang lebih panjang dan acak menghindarinya.",
  "What it starts itself:": "Yang dijalankannya sendiri:",
- "What it says now:": "Isinya sekarang:"
+ "What it says now:": "Isinya sekarang:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Apakah ini proyek itu? Jika Anda menjawab ya, folder ini mendapat percakapan proyek itu.",
+ "Yes, it is that project": "Ya, ini proyek itu",
+ "No, it is another project": "Tidak, ini proyek lain",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap pernah mengerjakan proyek di {place}, dan folder yang ada di sana sekarang adalah folder lain: apakah itu proyek tersebut?"
 }

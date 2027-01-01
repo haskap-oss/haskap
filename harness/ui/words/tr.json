@@ -5798,5 +5798,9 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Taşıdığınız yerde, {folder} klasöründe tutuluyor: bu klasördeki her şey silinir.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Bu değer kısa, sıradan sözcüklerden oluşuyor ya da bir e-posta adresi. Haskap, ajanlara ve inceleyenlere verdiği her şeyde bir anahtarın değerini gizler, bu yüzden kodunuzdaki ve sonuçlarınızdaki aynı metin de onlardan gizlenir. Daha uzun, rastgele bir değer bunu önler.",
  "What it starts itself:": "Kendisinin başlattıkları:",
- "What it says now:": "Şimdi söylediği:"
+ "What it says now:": "Şimdi söylediği:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Bu o proje mi? Evet derseniz o projenin konuşmalarını alır.",
+ "Yes, it is that project": "Evet, bu o proje",
+ "No, it is another project": "Hayır, bu başka bir proje",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap daha önce {place} konumundaki bir projede çalıştı ve şu anda oradaki klasör başka bir klasör: bu o proje mi?"
 }

@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from adapters._shared import own_sessions
@@ -136,7 +137,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> list[str]:
     if given.pop("--continue") is not None or "last" in (named, fork):
         sid = own_sessions.last(at, _ID)
         if not sid:
-            raise ValueError("there is no earlier session of pi to go on with")
+            raise own_sessions.NoSession("there is no earlier session of pi to go on with")
         named, fork = (None, sid) if fork else (sid, None)
     if not named and not fork:
         return []
@@ -162,7 +163,7 @@ def moved(file: Path, workspace: Path) -> None:
 
 # Returns: The id of the session a run left: the one its events ``seen`` name, or for its
 #   terminal (``since``, a time in seconds) the one written last; "" for none.
-def session_of(at: own_sessions.Place, seen: list[dict], since: float | None) -> str:
+def session_of(at: own_sessions.Place, seen: Iterable[dict], since: float | None) -> str:
     if since is None:
         return next((str(e.get("id") or "") for e in seen if e.get("type") == "session"), "")
     file = own_sessions.newest(sessions(at).glob("*.jsonl"))

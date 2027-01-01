@@ -11,6 +11,7 @@ import argparse
 import gc
 import importlib
 import os
+import shlex
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -344,12 +345,17 @@ def build_parser(argv: Sequence[str] | None = None) -> argparse.ArgumentParser:
 
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
                                         "work, check their pinned sources, install one, "
-                                        "keep the files installations share once")
+                                        "keep the files installations share once, and "
+                                        "say that a project's folder was moved")
     en.add_argument("action", choices=("list", "check", "install", "leftovers", "remove",
-                                       "share"))
+                                       "share", "moved", "apart"))
     en.add_argument("entry", nargs="?", default="",
                     help="install: the entry to install; remove: the leftover installation "
-                         "of an entry the catalog no longer has")
+                         "of an entry the catalog no longer has; moved: where the project's "
+                         "folder was (none: what this folder may be); apart: the folder of a "
+                         "project that is one of its own after all")
+    en.add_argument("folder", nargs="?", default=".",
+                    help="moved: where the project's folder is now (default: this one)")
     en.set_defaults(func=cmd_entries)
     return parser
 
@@ -362,13 +368,62 @@ def build_parser(argv: Sequence[str] | None = None) -> argparse.ArgumentParser:
 # as pinned; leftovers lists what is left installed of entries the catalog no longer has, and
 # remove removes one of those (harness.entries.leftovers); share keeps each file that
 # installations hold byte for byte on disk once (harness.entries.shared_files: what was installed
-# before it was on, or by a Haskap without it).
+# before it was on, or by a Haskap without it); moved says that the project that was in one folder is in another
+# now (with no folder it asks which project this one is), and apart that it is not (harness.entries.project_names:
+# whose kept sessions a run is given).
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
     from harness.entries import areas, install, registry, support, upstream
     from harness.entries.manifest import CONNECTIONS
     from harness.runtime.toolchain_install import InstallError
 
+    if args.action in ("moved", "apart"):
+        from harness.entries import project_names
+
+        if not args.entry and args.action == "apart":
+            print("say which folder", file=sys.stderr)
+            return 2
+        if not args.entry:
+            from harness.ui.words import saying_text
+
+            here = os.path.realpath(args.folder)
+            try:
+                places = project_names.gone(here)
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            for place, same in places.items():
+                print(saying_text(project_names.found(place, same, here), english=True))
+                print(f"  if it is that project: {project_names.command(place, here)}")
+                if place == here:
+                    print(f"  if it is another project: harness entries apart {shlex.quote(here)}")
+            if not places:
+                print(f"nothing to ask: Haskap knows no other project that {here} may be")
+            return 0
+        if args.action == "apart":
+            try:
+                said = project_names.apart(args.entry)
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            print(f"{args.entry} is a project of its own" + ("" if said else " already"))
+            if said:
+                place, since = said
+                print(f"the conversations it had are those of the project in {place} again" if place else
+                      "the conversations it had are no project's now, as another folder is at the place they were from; if "
+                      f"their project is elsewhere: harness entries moved {shlex.quote(args.entry)} <its folder>")
+                if since:
+                    print(f"what agents kept there since then stays in Haskap's folder, under the name {since}")
+            return 0
+        try:
+            project_names.moved(args.entry, args.folder)
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        folder = os.path.abspath(args.folder)
+        print(f"the project that was in {args.entry} is in {folder} now: what its agents kept goes on there\n"
+              f"if it is another project after all: harness entries apart {shlex.quote(folder)}")
+        return 0
     try:
         entries = registry.entries()
     except ValueError as exc:

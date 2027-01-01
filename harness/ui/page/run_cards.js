@@ -22,7 +22,7 @@
 //   /api/finish-settings and the run's browser screen (GET /api/entry-runs/<id>/screen).
 
 const RUN_CARDS_CSS = `
-.rc-card{display:grid;gap:10px;min-width:0}
+.rc-card{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 .rc-card p{margin:0}
 .rc-head{font-size:16px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 .rc-text{color:var(--ink);overflow-wrap:anywhere}
@@ -152,10 +152,10 @@ function rcExplainRow(v, ctx){
 // setNote(text)}.
 function crCard(v, ctx){
   const box = el('div', 'er-state rc-card'); box.dataset.part = 'entry-run-state'; box.dataset.state = v.state;
-  const body = rcBody(v, ctx);
-  if (!body) {
-    if (!ctx.say.textContent) return null;
-  } else { box.dataset.scenario = body.dataset.scenario || ''; box.append(...body.childNodes); }
+  const body = rcBody(v, ctx), replaced = rcReplaced(v, ctx);
+  if (!body && !replaced && !ctx.say.textContent) return null;
+  if (body) { box.dataset.scenario = body.dataset.scenario || ''; box.append(...body.childNodes); }
+  if (replaced) box.append(replaced);
   if (v.refused) { const p = el('p', 'problem', T('Your last choice was refused: {why}', {why: sentence(v.refused)})); p.dataset.part = 'entry-run-refused'; box.append(p); }
   for (const x of (v.explanations || []).slice(-2)) {
     const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', T('It could not be explained: {why}', {why: sentence(x.why || T('no answer'))}));
@@ -428,11 +428,36 @@ function rcFailure(v, fl, ctx){
       rcFinish(v, {action: 'rerun', node: fl.node || '', note: 'The last round stopped: ' + (fl.reason || fl.title) + ' Fix that and finish the task.'}, ctx).then(rcFollow); }, {part: 'rc-rerun-as-is'}),
     rcButton(T('Show me what it printed'), 'ghost small', () => ctx.select('activity'), {part: 'rc-show-printed'}),
     rcButton(T('Stop here'), 'ghost small', () => rcFinish(v, {action: 'leave'}, ctx), {part: 'rc-stop-here'}));
+  // (Its folder may be a project the person moved: only they can say.)
+  const moved = fl.moved ? el('p', 'rc-text', fl.moved.words + ' ' + T('Is it that project? If you say yes, it gets that project’s conversations.')) : null;
+  if (moved) row.append(rcMoved(v, fl.moved.place, {node: fl.node || ''}, ctx));
+  if (moved && fl.moved.here) row.append(rcApart(v, fl.moved.place, ctx));
   // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
   if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;
   if (explain) row.append(rcLink(T('Explain this'), '', () => explain.open(), 'rc-explain-open'));
-  return [lead, row, explain];
+  return [lead, moved, row, explain];
+}
+
+// The two answers to whether the run's folder is the project that was at place.
+function rcMoved(v, place, more, ctx){
+  return rcButton(T('Yes, it is that project'), 'ghost small', b => { b.disabled = true;
+    rcFinish(v, {action: 'moved', from: place, ...more}, ctx).then(rcFollow); }, {part: 'rc-moved'});
+}
+function rcApart(v, place, ctx){
+  return rcButton(T('No, it is another project'), 'ghost small', b => { b.disabled = true;
+    rcFinish(v, {action: 'apart', from: place}, ctx); }, {part: 'rc-apart'});
+}
+
+// Returns: what is asked below the card, whatever the run does, until it is answered: whether its folder is the project
+// that was at its place before; null when that is not asked.
+function rcReplaced(v, ctx){
+  if (!v.replaced) return null;
+  const box = el('div', 'rc-ask'); box.dataset.part = 'rc-replaced';
+  const row = el('div', 'rc-acts');
+  row.append(rcMoved(v, v.replaced.place, {stay: true}, ctx), rcApart(v, v.replaced.place, ctx));
+  box.append(el('p', 'rc-text', T('Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?', {place: v.replaced.place})), row);
+  return box;
 }
 
 // What Haskap is asked when Fix it and try again is pressed: why the run failed (the card's

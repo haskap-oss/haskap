@@ -16,7 +16,7 @@
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
 #   harness.haskap_agents.standing, harness.haskap_agents.recall, harness.memory,
 #   harness.entries.brought_home, harness.entries.entry_cache, harness.host.routes,
-#   harness.record.reclaim, harness.runtime.rust_tests, adapters.strix_adapter.runner.
+#   harness.record.reclaim, harness.runtime.rust_tests, harness.entries.setup, adapters.strix_adapter.runner.
 
 from __future__ import annotations
 
@@ -69,6 +69,8 @@ def plain(text) -> str:
     return unicodedata.normalize("NFKC", str(text or "")).replace("’", "'").replace("‘", "'")
 
 
+# Every mark that could pass for one of those a name is told in.
+_QUOTES = re.compile("[\u201c-\u201f\u2033\u2036\u275d\u275e\u301d-\u301f\uff02]")
 # A name that needs no quotes: nothing in it ends a word.
 _ONE_WORD = re.compile(r"[A-Za-z0-9_./+@~=#%-]+")
 
@@ -78,7 +80,7 @@ _ONE_WORD = re.compile(r"[A-Za-z0-9_./+@~=#%-]+")
 #   of it reads as Haskap's own words.
 def named(name, most: int = 120) -> str:
     text = "".join(c if c.isprintable() else " " if c.isspace() else "\ufffd" for c in str(name))
-    text = " ".join(text.split()).replace("“", '"').replace("”", '"')
+    text = _QUOTES.sub('"', " ".join(text.split()))
     if len(text) > most:
         text = f"{text[:most // 2]}…{text[most // 2 + 1 - most:]}"
     return text if _ONE_WORD.fullmatch(text) else f"“{text}”"

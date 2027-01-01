@@ -248,8 +248,9 @@ def _follow(state, e, point: str, doc: dict, now: float) -> None:
 
 
 # Returns: What the run a job goes on from (``run_id``, a run of entry ``entry_id``) worked on: the
-#   project's folder, "" for none, or None when that folder is gone. Read from that run's own
-#   record: an adapter names a run, never a folder.
+#   project's folder, where the person said it was moved to if they did, "" for none, or None when that folder is
+#   gone, or another project is there now. Read from that run's own record: an adapter names a run, never a folder.
+# Errors: harness.entries.project_names.NoteUnread.
 def works_on(state, entry_id: str, run_id: str) -> Path | str | None:
     from harness.host import runs
     from harness.ui import host_runs
@@ -260,8 +261,8 @@ def works_on(state, entry_id: str, run_id: str) -> Path | str | None:
     nodes = (host_runs._read(folder / "host" / "workflow.json") or {}).get("nodes")
     if not any(isinstance(n, dict) and n.get("entry") == entry_id for n in nodes or ()):
         return ""
-    repo = str((runs.describe(folder) or {}).get("repo") or "")
-    return (Path(repo) if Path(repo).is_dir() else None) if repo else ""
+    return project_names.now_in({"repo": (runs.describe(folder) or {}).get("repo"),
+                                 **(host_runs._read(folder / "host" / "run.json") or {})})
 
 
 # Returns: (the due jobs one run does, soonest first: those that go on from no run together, one
@@ -284,7 +285,7 @@ def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
             if run not in places:
                 places[run] = works_on(state, e.id, run)
             where = places[run]
-            if where and whose and project_names.of(where) != whose:
+            if where and whose and project_names.named(where) != whose:
                 # (It says it goes on from a run on another project than the one it was set in.)
                 where = None
             if where is not None:
@@ -337,7 +338,15 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
            for r in doc["runs"][-5:]):
         return (e.id, "", "an earlier scheduled run is still going")
     name = services.short_name(e)
-    jobs, given = _group(state, e, jobs, doc, now)
+    try:
+        jobs, given = _group(state, e, jobs, doc, now)
+    except project_names.NoteUnread as exc:
+        first = min(jobs, key=_soonest).get("next")
+        if doc.get("skipped_for") != str(first):
+            doc["skipped_for"] = str(first)
+            services._event(doc, "skipped", saying("Skipped at {at}: {why}", why=exc.say,
+                                                   at=plain_time(_when(first), now).split(" ")[-1] or str(first)), "", now)
+        return (e.id, "", "nobody can tell which project is in which folder")
     if not jobs:
         return (e.id, "", "what its due jobs work on is gone")
     earliest = min(jobs, key=_soonest)

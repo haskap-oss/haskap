@@ -109,8 +109,7 @@ def _project(run_id: str) -> str:
     d = runs.describe(folder)
     if d is None:
         return ""
-    return str(_object(folder, f"{run_files.HOST_DIR}/{run_files.RUN_FILE}").get("project") or "") \
-        or project_names.of(d.get("repo"))
+    return project_names.of_record({"repo": d.get("repo"), **_object(folder, f"{run_files.HOST_DIR}/{run_files.RUN_FILE}")})
 
 
 # Returns: When run ``run_id`` began, 0 when nobody knows.

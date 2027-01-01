@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/paths.rs
 // Purpose: Haskap's folders as harness/paths.py worked them out, given again while nothing they follow from
-//   has changed; and where a path really leads, its links followed.
-// Used by: harness/paths.py, disk.rs.
+//   has changed; where a path really leads, its links followed; and when a folder was made.
+// Used by: harness/paths.py, harness/entries/project_names.py, disk.rs.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -251,9 +251,18 @@ fn realpath(path: OsString) -> PyResult<OsString> {
     Ok(followed(Path::new(&path))?.into_os_string())
 }
 
-// What harness/paths.py calls.
+// Returns: When ``path`` was made, in nanoseconds since 1970 (os.stat's st_birthtime_ns, which Python has on no Linux yet),
+//   None where that is not told.
+#[pyfunction]
+fn born(path: PathBuf) -> Option<i64> {
+    let at = std::fs::metadata(path).ok()?.created().ok()?;
+    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_nanos()).ok().filter(|ns| *ns > 0)
+}
+
+// What harness/paths.py and harness/entries/project_names.py call.
 #[pymodule(name = "paths")]
 pub mod part {
     #[pymodule_export]
-    use super::{Folders, realpath};
+    use super::{Folders, born, realpath};
 }

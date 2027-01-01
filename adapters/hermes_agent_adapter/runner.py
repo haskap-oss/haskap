@@ -153,6 +153,7 @@ from adapters._shared import (
     model_env,
     own_sessions,
     passed_on,
+    run_events,
     skills,
     terminal,
 )
@@ -1203,16 +1204,14 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"Hermes Agent's {point} exited with status {returncode}."
                                   + refused)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), None)
-        tools = sum(1 for e in seen if e.get("type") == "tool_use")
+        seen = run_events.Tally(ctx.scratch / EVENTS, "result", "tool_use")
+        result, tools = seen.last("result"), seen.count["tool_use"]
         said = f" after {tools} tool calls" if tools else ""
-        ok = (result is not None and result.get("exit_code") == 0
-              and not result.get("error"))
+        ok = result.get("exit_code") == 0 and not result.get("error")
         if returncode == 0 and not problems and ok:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Hermes Agent finished its task{said}." + refused)
-        why = str((result or {}).get("error") or "")[:500]
+        why = str(result.get("error") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Hermes Agent exited with status {returncode}{said}"
                               + (f": {why}" if why else ".") + refused)
@@ -1227,7 +1226,7 @@ def home_listing(home: Path) -> dict:
         if not folder.is_dir():
             return []
         return sorted(p.relative_to(home).as_posix() for p in folder.rglob(pattern)
-                      if p.is_file() and not p.is_symlink())[:200]
+                      if p.is_file() and not p.is_symlink())
 
     from adapters.hermes_agent_adapter import extras
     from harness.entries import registry
@@ -1236,7 +1235,7 @@ def home_listing(home: Path) -> dict:
     lock = lock_path(entry) if entry is not None else None
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
-                       if not p.startswith("skills/.")],
+                       if not p.startswith("skills/.")][:200],
             "schedules": schedules(home), "packages": packages(home),
             "extras": extras.listing(added.programs(home), lock,
                                      added.waiting(home, entry.source_dir) if lock is not None and lock.is_file()
@@ -1318,23 +1317,6 @@ def packages(home: Path) -> list[dict]:
         out.append({"name": str(name), "version": str(info.get("version") or ""),
                     "sha256": str(sha)})
     return sorted(out, key=lambda r: r["name"])
-
-
-# Returns: The JSON events of a `--format stream-json` record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

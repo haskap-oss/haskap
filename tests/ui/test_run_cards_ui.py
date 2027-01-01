@@ -8,7 +8,8 @@
 #   on at its reset time, which then says it goes on by itself; Finish it on another connection
 #   now); a step that failed (the plain reason; Fix it and try again, which asks Haskap for a
 #   changed plan; Try again as it is; Show me what it printed
-#   opening Activity; Stop here leaving it as it is); stopped by you and cut off when Haskap
+#   opening Activity; Stop here leaving it as it is), and one that had no session to go on with in a
+#   folder that may have been moved (Yes, it is that project); stopped by you and cut off when Haskap
 #   stopped (Resume, Run step 2 again); Reject (one sentence); a step a check sent back and fixed
 #   (two quiet notes) and Ask for changes (a "Round 2" divider). Desktop and phone width, light
 #   and dark.
@@ -26,6 +27,8 @@ import time
 
 import pytest
 
+from harness.entries import project_names
+from harness.host import cli
 from harness.runtime import confine
 from harness.ui import host_runs, run_finish
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
@@ -49,7 +52,7 @@ CARD = """const c = document.querySelector('[data-part=run-state-card] [data-par
     primary: c ? [...c.querySelectorAll('button.primary')].filter(b => b.offsetParent).map(b => b.innerText) : [],
     notes: [...document.querySelectorAll('[data-part=run-note]')].map(n => n.innerText),
     dividers: [...document.querySelectorAll('[data-part=run-divider]')].map(n => n.innerText),
-    wide: document.documentElement.scrollWidth, win: innerWidth}"""
+    over: c ? c.scrollWidth - c.clientWidth : 0, wide: document.documentElement.scrollWidth, win: innerWidth}"""
 
 
 def _shot(page, name, width=1280):
@@ -74,7 +77,7 @@ def _looks(page, name):
         page.size(390, 844)
         page.js("await new Promise(r => setTimeout(r, 200)); return 1")
         got = page.js(CARD)
-        assert got["wide"] <= got["win"] + 1, (name, theme)
+        assert got["wide"] <= got["win"] + 1 and got["over"] <= 1, (name, theme, got)
         _shot(page, f"{name}-{theme}-phone.png", 390)
         page.size(1280, 900)
     page.js("document.documentElement.setAttribute('data-theme', 'light'); return 1")
@@ -146,6 +149,48 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
     _audit(failed, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run",
                     "node_type": "entry", "outcome": "failed",
                     "detail": "the scan needs libxml2's headers, which the plan did not include"})
+    # A step that was to go on with a session, in a folder that was elsewhere at the run before.
+    monkeypatch.setattr(cli, "runs_root", lambda given="": root)
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "homes")
+    was, now = tmp_path / "was" / "app", tmp_path / "now" / "app"
+    now.mkdir(parents=True)
+    moved = _waiting(root, "host-20261121-090000-aaaaa8")
+    for d, repo in ((_waiting(root, "host-20261121-080000-aaaaa9"), was), (moved, now)):
+        (d / "host" / "run.json").write_text(json.dumps({
+            "run_id": d.name, "model": "a/b", "repo": str(repo), "started": d.name, "project": project_names.of(repo),
+            project_names.RECORDED: project_names.FORM}), encoding="utf-8")
+    _status(moved, {"status": "ended", "outcome": "external_blocker", "detail": "the workflow ended at blocked"})
+    _audit(moved, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
+                   "outcome": "failed", "moved_from": str(was),
+                   "detail": "pi cannot run this: there is no earlier session of pi to go on with. "
+                   f"Haskap has earlier runs: {project_names.command(str(was), str(now))}"})
+    # The same, where another folder is at the project's own place now.
+    fresh = tmp_path / "fresh" / "app"
+    fresh.mkdir(parents=True)
+    replaced = _waiting(root, "host-20261121-090000-aaaab1")
+    for d, more in ((_waiting(root, "host-20261121-080000-aaaab0"), {"repo_ident": f"{project_names.BORN}1:2"}), (replaced, {})):
+        (d / "host" / "run.json").write_text(json.dumps({
+            "run_id": d.name, "model": "a/b", "repo": str(fresh), "started": d.name, "project": project_names.of(fresh),
+            project_names.RECORDED: project_names.FORM, **more}), encoding="utf-8")
+    _status(replaced, {"status": "ended", "outcome": "external_blocker", "detail": "the workflow ended at blocked"})
+    _audit(replaced, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
+                      "outcome": "failed", "moved_from": str(fresh),
+                      "detail": "pi cannot run this: there is no earlier session of pi to go on with. Haskap has earlier runs"})
+    # Two that did not fail for it, in folders that stand where other projects were.
+    asked = []
+    for n in (1, 2):
+        at = tmp_path / f"asked{n}" / "app"
+        for k in range(2):
+            if at.exists():
+                at.rmdir()
+                time.sleep(0.01)
+            at.mkdir(parents=True)
+            d = _waiting(root, f"host-20261121-0{k}0000-aaaac{n}")
+            (d / "host" / "run.json").write_text(json.dumps({
+                "run_id": d.name, "model": "a/b", "repo": str(at), "started": d.name, "project": project_names.begins(at),
+                "repo_ident": project_names.ident(at), project_names.RECORDED: project_names.FORM}), encoding="utf-8")
+        _status(d, {"status": "paused", "reason": "owner", "node": "approve"})
+        asked.append((d, at))
     # Stopped by you; cut off when Haskap stopped.
     stopped = _waiting(root, "host-20261121-090000-aaaaa5")
     _status(stopped, {"status": "paused", "reason": "owner", "node": "approve"})
@@ -207,6 +252,48 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         page.js("document.querySelector('[data-part=rc-stop-here]').click(); return 1")
         got = _card(page, failed.name, "left")
         assert got["text"].startswith("Left as it is. What it made is in Deliverables."), got
+
+        got = _card(page, moved.name, "failure")
+        assert "no earlier session of pi to go on with. Nothing was kept." in got["text"], got
+        assert (f"earlier runs on a project in {was}. Nothing is there now, or its drive is not connected. Haskap cannot tell whether this is the same "
+                "folder: it may be a copy, or another one with the same name. Is it that project? If you say yes, it gets that project’s conversations.") in got["text"], got
+        # (Not what is pressed without reading: neither first nor highlighted.)
+        assert got["buttons"][0] == "Fix it and try again" and "Yes, it is that project" in got["buttons"][1:], got
+        assert got["primary"] == ["Fix it and try again"], got
+        _looks(page, "moved")
+        page.js("document.querySelector('[data-part=rc-moved]').click(); return 1")
+        for _ in range(100):
+            if project_names.named(now) == project_names.of(was):
+                break
+            time.sleep(0.1)
+        assert project_names.named(now) == project_names.of(was)
+        assert "No, it is another project" not in got["buttons"], got
+
+        got = _card(page, replaced.name, "failure")
+        assert f"earlier runs on a project in {fresh}, but the folder there now is another one." in got["text"], got
+        assert got["buttons"][0] == "Fix it and try again" and got["primary"] == ["Fix it and try again"], got
+        assert {"Yes, it is that project", "No, it is another project"} <= set(got["buttons"]), got
+        _looks(page, "replaced")
+        page.js("document.querySelector('[data-part=rc-apart]').click();"
+                " await until(() => !document.querySelector('[data-part=rc-apart]'), 10000); return 1")
+        got = _card(page, replaced.name, "failure")
+        assert "Yes, it is that project" not in got["buttons"] and "earlier runs on a project" not in got["text"], got
+        assert project_names.named(fresh) != project_names.of(fresh)
+
+        # (On the page of a run that goes on or is done, until it is answered, and nothing starts when it is.)
+        before = sorted(p.name for p in root.iterdir())
+        for (d, at), part, same in zip(asked, ("rc-moved", "rc-apart"), (True, False), strict=True):
+            old, new = (json.loads((root / d.name.replace("-010000-", f"-0{k}0000-") / "host/run.json").read_text())["project"] for k in (0, 1))
+            for _ in range(2):
+                page.js("location.hash = '#'; await new Promise(r => setTimeout(r, 200)); return 1")
+                got = _card(page, d.name, "paused")
+                assert f"Haskap worked on a project in {at} before, and the folder there now is another one: is it that project?" in got["text"], got
+                assert got["buttons"][-2:] == ["Yes, it is that project", "No, it is another project"] and got["primary"] == ["Resume"], got
+            _looks(page, f"asked-{part}")
+            page.js(f"document.querySelector('[data-part={part}]').click();"
+                    " await until(() => !document.querySelector('[data-part=rc-replaced]'), 10000); return 1")
+            assert project_names.named(at) == (old if same else new) and old != new
+            assert sorted(p.name for p in root.iterdir()) == before
 
         got = _card(page, stopped.name, "stopped")
         assert got["text"].startswith("Stopped, with its whole sandbox."), got

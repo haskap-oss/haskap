@@ -1470,7 +1470,7 @@ def _entry_node(wf) -> dict:
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
 #   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
 #   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
-#   "plan_limit", "failure", "retries", "left" and "scheduled", "plan_asked", and "back"
+#   "plan_limit", "failure", "replaced", "retries", "left" and "scheduled", "plan_asked", and "back"
 #   (harness.ui.go_back.view_part).
 def view(state, run_id: str) -> tuple[int, dict]:
 
