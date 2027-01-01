@@ -48,7 +48,7 @@ from tests.entries.test_manifest_and_registry import COMMIT, _m
 REPO = "ratschlab/DeepSpotM"
 REV = "48be27af436a50e5c74175680ac2b7b2596a506b"
 OTHER_REV = "0" * 40
-FILES = {"config.json": b'{"model": "stand-in"}', "model.safetensors": b"W" * 300_000,
+FILES = {"config.json": b'{"model": "stand-in"}', "model.safetensors": b"W" * 100_000 + bytes(200_000),
          "tokens.csv": b"gene\nA\nB\n"}
 SNAP = Path("models--ratschlab--DeepSpotM") / "snapshots" / REV
 # Another skill's model on the Hub, downloaded as it works (cache keep_other_downloads).
@@ -693,10 +693,16 @@ def test_nothing_a_run_says_beside_the_pinned_files_is_there_for_another_project
     assert os.readlink(config) == to
 
 
-# Nor in the room it takes: room reserved after a file's end, or the size a folder keeps when the many names it had are
-#   gone; nor in the flags a program can give its own files.
+# Nor in the room it takes: room reserved after a file's end or taken from the zeros in it, or the size a folder keeps
+#   when the many names it had are gone; nor in the flags a program can give its own files.
+# (Each flag a program may ask for: what only the system gives is refused. Not those that stay: a folder's own way of
+#   finding names in any case, a file's of writing on some disks.)
+MINE = 0xFFFF_FFFF & ~(0x4000_0000 | 0x0080_0000)
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' flags, and its calls for room")
 def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_there_for_another_project(tc, hub):
+    import contextlib
     import ctypes
     import fcntl
 
@@ -706,18 +712,29 @@ def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_ther
     # Returns: The flags of ``p``, with ``more`` first given to it. (None on a disk that keeps none.)
     def flags(p: Path, more: int = 0) -> int:
         fd = os.open(p, os.O_RDONLY)
-        try:
+
+        # (FS_IOC_GETFLAGS and FS_IOC_SETFLAGS.)
+        def now() -> int:
             had = bytearray(8)
-            fcntl.ioctl(fd, 0x80086601, had)        # FS_IOC_GETFLAGS
-            now = int.from_bytes(had[:4], sys.byteorder) | more
-            if more:
-                fcntl.ioctl(fd, 0x40086602, now.to_bytes(4, sys.byteorder) + bytes(4))      # FS_IOC_SETFLAGS
-            return now
+            fcntl.ioctl(fd, 0x80086601, had)
+            return int.from_bytes(had[:4], sys.byteorder)
+
+        try:
+            for bit in (1 << n for n in range(32) if more >> n & 1):
+                with contextlib.suppress(OSError):
+                    fcntl.ioctl(fd, 0x40086602, (now() | bit).to_bytes(4, sys.byteorder) + bytes(4))
+            return now()
         finally:
             os.close(fd)
 
+    # Returns: Where the first hole of ``p`` is, its end for none.
+    def hole(p: Path) -> int:
+        with open(p, "rb") as f:
+            return os.lseek(f.fileno(), 0, os.SEEK_HOLE)
+
     def seen(s) -> dict:
-        return {p.relative_to(s.files).as_posix(): (p.stat().st_blocks, p.stat().st_size, flags(p) & 0xC8)
+        return {p.relative_to(s.files).as_posix(): (p.stat().st_blocks, p.stat().st_size, flags(p),
+                                                      0 if p.is_dir() else hole(p))
                 for p in (s.files, *s.files.rglob("*")) if not p.is_symlink()}
 
     e = _deepspot()
@@ -742,14 +759,20 @@ def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_ther
         else:
             fd = os.open(p, os.O_RDWR)
             assert libc.fallocate(fd, 1, 1 << 20, 5 << 20) == 0, os.strerror(ctypes.get_errno())
+            if p.stat().st_size > 200_000:          # (the room of some of its zeros: FALLOC_FL_PUNCH_HOLE)
+                for at in range(131_072, 262_144, 8192):
+                    assert libc.fallocate(fd, 3, at, 4096) == 0, os.strerror(ctypes.get_errno())
             os.close(fd)
-        flags(p, 0xC8)                              # no dump, no time of reading, sync
-    assert all(f == 0xC8 and (blocks, size) != was[n][:2] for n, (blocks, size, f) in seen(s).items())
+        flags(p, MINE)
+    now = seen(s)
+    assert all(f & 0xC8 == 0xC8 and (blocks, size) != was[n][:2] for n, (blocks, size, f, _) in now.items())
+    assert [n for n, x in now.items() if x[3] < x[1] and not (s.files / n).is_dir()] == [
+        n for n, x in was.items() if x[1] == 300_000]
     s.finish()
     s = entry_cache.Session(e, "mine-2")
     found = s.begin()
     assert found["missing"] == [] and found["unchanged"] == len(FILES), found
-    assert seen(s) == was and {f for *_n, f in was.values()} == {0}
+    assert seen(s) == was and not any(f & 0xC8 for _b, _s, f, _h in was.values())
     _run_client(s.files, hub)
     assert s.finish()["files"] == len(FILES)
 

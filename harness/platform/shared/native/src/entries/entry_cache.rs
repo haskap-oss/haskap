@@ -57,7 +57,7 @@ mod system {
         AtFlags, Mode, OFlags, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, fstat,
         ftruncate, mkdirat, openat, renameat, statat, unlinkat, utimensat,
     };
-    use rustix::io::Errno;
+    use rustix::io::{Errno, pread, pwrite};
     use std::os::fd::AsFd;
 
     // Returns: What ``name`` in ``at`` is itself, None when it cannot be looked at.
@@ -124,7 +124,8 @@ mod system {
             // (An access list is one of its attributes; without it the permissions are what they say.)
             Kind::File => {
                 let only = |f| unflagged(&f) && bare(&f);
-                mode() && at.file(name).is_ok_and(only) && cut(at, name) && mode()
+                // (First: a new one has what its folder gives it.)
+                mode() && cut(at, name) && at.file(name).is_ok_and(only) && mode()
             }
             Kind::Folder => {
                 let only = |f| unflagged(&f) && bare(&f);
@@ -146,10 +147,11 @@ mod system {
         bare && utimensat(at, name, &times, AtFlags::SYMLINK_NOFOLLOW).is_ok()
     }
 
-    // Gives back the room that was reserved for the plain file ``name`` in ``at`` after its end. Returns: Whether it is as
-    //   long as it was.
+    // Gives back the room that was reserved for the plain file ``name`` in ``at`` after its end, and puts a copy in the place
+    //   of one with holes: a program that takes the room of some of its zeros away leaves the same file, and holes anyone
+    //   finds. Returns: Whether it is as long as it was, and has none.
     fn cut(at: &Folder, name: &OsStr) -> bool {
-        let how = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let how = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let Ok(file) = openat(at, name, how, Mode::empty()) else {
             return false;
         };
@@ -157,7 +159,48 @@ mod system {
         let Ok(had) = size() else { return false };
         // (Some disks do nothing where the length stays the same.)
         let _ = ftruncate(&file, had + 1);
-        ftruncate(&file, had).is_ok() && size() == Ok(had)
+        if ftruncate(&file, had).is_err() || size() != Ok(had) {
+            return false;
+        }
+        !holed(&file, had) || copied(at, name, &file, had).is_ok()
+    }
+
+    // Returns: Whether ``file``, ``size`` long, has a place without room of its own. (A disk that knows of none says that
+    //   there is one at its end, or nothing.)
+    #[cfg(target_os = "linux")]
+    fn holed(file: impl AsFd, size: u64) -> bool {
+        use rustix::fs::{SeekFrom, seek};
+        seek(file, SeekFrom::Hole(0)).is_ok_and(|hole| hole < size)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn holed(_file: impl AsFd, _size: u64) -> bool {
+        false
+    }
+
+    // Puts a copy of ``file``, ``size`` long, in its place as ``name`` in ``at``. Errors: The system's.
+    // (Each part is read and written: the disk itself would copy the holes too, or none of it.)
+    fn copied(at: &Folder, name: &OsStr, file: impl AsFd, size: u64) -> io::Result<()> {
+        remove(at, ANEW.as_ref());
+        let how =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let new = openat(at, ANEW, how, Mode::from_raw_mode(0o644))?;
+        let all = || -> io::Result<()> {
+            let (mut part, mut done) = (vec![0; 1 << 20], 0);
+            while done < size {
+                let got = pread(&file, &mut *part, done)?;
+                if got == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                let mut left = &part[..got];
+                while !left.is_empty() {
+                    let put = pwrite(&new, left, done)?;
+                    (left, done) = (&left[put..], done + put as u64);
+                }
+            }
+            Ok(renameat(at, ANEW, at, name)?)
+        };
+        all().inspect_err(|_| remove(at, ANEW.as_ref()))
     }
 
     // Puts a new folder with all that is in it in the place of folder ``name`` in ``at``. Returns: Whether it is there.
@@ -173,13 +216,14 @@ mod system {
         moved && renameat(at, ANEW, at, name).is_ok()
     }
 
-    // Takes away the flags a program can give what is its own (no dump, no time of reading, sync, compressed and the like).
+    // Takes away the flags a program can give what is its own (no dump, no time of reading, sync, compressed, past its end,
+    //   straight to the disk, the project of its folder and the like).
     //   Returns: Whether none is left.
     #[cfg(target_os = "linux")]
     fn unflagged(of: impl AsFd) -> bool {
         use rustix::fs::{IFlags, ioctl_getflags, ioctl_setflags};
 
-        const GIVEN: u32 = 0x0003_84cf;
+        const GIVEN: u32 = 0x2243_84cf;
         let Ok(had) = ioctl_getflags(&of) else {
             // (This disk keeps none.)
             return true;
