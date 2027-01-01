@@ -3225,5 +3225,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap לא יודע באיזה פרויקט המשימה הזו נקבעה, ולכן היא מתחילה רק אחרי שמפעילים אותה, ואז בלי פרויקט.",
  "This is not all of it: {n} more characters are not shown here.": "זה לא הכול: עוד {n} תווים לא מוצגים כאן.",
  "{name} does only what stands under “recipe:” in it.": "{name} עושה רק את מה שכתוב בה תחת \"recipe:\".",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap לא יכול לדעת את כל מה שהיא מפעילה, לכן כדאי לקרוא את כולה."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap לא יכול לדעת את כל מה שהיא מפעילה, לכן כדאי לקרוא את כולה.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "היא מציינת קבצים בצורה ש-Haskap לא יכול לקרוא ({what}), ולכן Haskap לא רואה כשהרצה משנה אותם."
 }

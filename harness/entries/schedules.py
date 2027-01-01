@@ -312,7 +312,8 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
 # Returns: Entry ``entry``'s scheduled jobs as its Setup shows them: [{"id", "name" (its own,
 #   or what it does), "when" (its schedule in its words), "next" ("tomorrow 09:00"), "on",
 #   "added" ("Added by Hermes from Telegram during its run of 3 Dec 09:12"), "last" (how its
-#   last run went), "waits" (why it waits for the person, "" for one that does not), "shows" (what it does
+#   last run went), "waits" (why it waits for the person, "" for one that does not), "unknown" (what of it Haskap cannot
+#   tell, in words), "shows" (what it does
 #   then: {"starts", "says" (its adapter's texts, as they are), "notes" (sentences)}), "seen" (what turning it
 #   on names)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
 #   "limit".
@@ -340,7 +341,7 @@ def jobs_view(state, entry) -> dict:
         out.append({"id": jid, "name": str(j.get("name") or j.get("prompt") or jid)[:120],
                     "when": _schedule_words(j), "on": on,
                     "next": plain_time(_when(j.get("next_run_at"))) if on else "",
-                    "added": added + ".", "waits": _waits(j), "shows": _shows(j, name), "seen": str(j.get("does") or ""),
+                    "added": added + ".", "waits": _waits(j), "unknown": _unknown(j), "shows": _shows(j, name), "seen": str(j.get("does") or ""),
                     "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
                              + (f": {last}" if last else "") + ".") if j.get("last_run_at")
                     else ""})
@@ -366,6 +367,17 @@ def _waits(j: dict) -> str:
         return tr("Haskap does not know which project this job was set in, so it starts only once you turn it on, and "
                   "then on no project.")
     return ""
+
+
+# Returns: What job ``j`` names that Haskap cannot tell (its adapter's "unknown"), in words, "" for nothing.
+def _unknown(j: dict) -> str:
+    from harness.ui.words import tr
+
+    found = j.get("unknown")
+    if not isinstance(found, list) or not found:
+        return ""
+    return tr("It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.",
+              what=", ".join(str(x) for x in found))
 
 
 # Returns: What job ``j`` of ``name``'s that waits is shown to do (its adapter's "shows"), {} for one that does not wait.

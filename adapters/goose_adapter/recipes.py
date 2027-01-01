@@ -3,9 +3,9 @@
 #   it (kept.py), and what the person is shown of it before they turn it on. Both cover the job's own values (its
 #   times, its recipe's parameters, the folder its recipe finds files in) and every file it names that lies where a
 #   later run of the project can write: its recipe, wherever in the project's own data folder it is, and the files
-#   that names there. A recipe is a template goose fills in, so what it starts is named as far as its text tells, and
-#   the text is shown as it is.
-# Used by: adapters/goose_adapter/kept.py; tests/entries/test_goose_own_runs.py.
+#   that names there, each byte of them. A recipe is a template goose fills in, so what it starts is named as far as its
+#   text tells, and the text is shown as it is; a path Haskap cannot fill in is said to be one (Look.unknown).
+# Used by: adapters/goose_adapter/kept.py, taken.py; tests/entries/test_goose_own_runs.py.
 
 from __future__ import annotations
 
@@ -15,7 +15,9 @@ import os
 import re
 import shlex
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 from harness.runtime import anchored
 
@@ -29,23 +31,40 @@ SHOWN, FILES, MOST, LONGEST = 20_000, 200, 16 << 20, 1 << 20
 # What may stand around a file's name in a recipe, and a letter written by its number.
 _AROUND = re.compile(r"[\s\"'`,;:=()\[\]{}<>|&]+")
 _NUMBERED = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U000([0-9a-fA-F]{5})|/)")
+# What a recipe has filled in: a value by its name; anything in its braces; and a file it takes in by what is no name in
+# quotes. Which files are recipes, or parts of one; how many of those, and how long, are said.
+_VALUE = re.compile(r"\{\{-?\s*([A-Za-z_]\w*)\s*-?\}\}")
+_FILLED = re.compile(r"\{\{.{0,200}?\}\}")
+_TAKEN_IN = re.compile(r"""\{%-?\s*(?:include|extends|import|from)\s+(?!(["'])[^"']*\1\s*(?:-?%|ignore|with|as|import)).{0,200}?%\}""")
+_RECIPES, _SAID, _LONG = (".yaml", ".yml", ".json", ".j2", ".jinja", ".jinja2"), 5, 200
 
 
-# Returns: (a digest of what the jobs ``them`` (of one name) of data folder ``data`` do, "" when it could not all be read;
-#   what gives what is shown of just that: {"says" (each job's values and files), "starts" (what it starts itself, a
-#   line each), "more" (how many letters of the two are left out), "whole" (whether "starts" may lack something),
-#   "nested" (whether goose does only what is under "recipe:")}). ``places``: the working copies its folder can be in.
-def look(them: list[dict], data: Path, places) -> tuple[str, Callable[[], dict]]:
+# What the jobs of one name do: ``digest``, "" when it could not all be read; ``shown``, which gives what is shown of just
+#   that: {"says" (each job's values and files), "starts" (what it starts itself, a line each), "more" (how many letters
+#   of the two are left out), "whole" (whether "starts" may lack something), "nested" (whether goose does only what is
+#   under "recipe:")}; ``files``, their text by where they are in the project's own data folder; ``unknown``, the paths
+#   they name that only goose can fill in: a change of what is there is not seen.
+class Look(NamedTuple):
+    digest: str
+    shown: Callable[[], dict]
+    files: dict[str, str]
+    unknown: list[str]
+
+
+# Returns: What the jobs ``them`` (of one name) of data folder ``data`` do. ``places``: the working copies their folder can
+#   be in.
+def look(them: list[dict], data: Path, places) -> Look:
     does, found = [], [(j, *_files(j, Path(data))) for j in them]
-    for j, files, _read in found:
+    for j, files, _read, _unknown in found:
         base = str(j.get("recipe_base_dir") or "")
         rel = inside(base, places)
         does.append([[j.get(k) or [] for k in _DOES], base if rel is None else rel,
-                     [(name, hashlib.sha256(without_model(name, text).encode("utf-8", "surrogateescape")).hexdigest())
-                      for name, text in files]])
-    read = all(r for _j, _files, r in found)
+                     [(name, hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()) for name, text in files]])
+    read = all(r for _j, _files, r, _u in found)
     digest = hashlib.sha256(json.dumps(does, sort_keys=True).encode()).hexdigest() if read else ""
-    return digest, lambda: _shown([(j, files) for j, files, _r in found], read)
+    return Look(digest, lambda: _shown([(j, files) for j, files, _r, _u in found], read),
+                {name: text for _j, files, _r, _u in found for name, text in files if text},
+                list(dict.fromkeys(u for *_rest, unknown in found for u in unknown))[:_SAID])
 
 
 # Returns: What is shown of the jobs ``found``, each with its files (look).
@@ -69,14 +88,18 @@ def inside(base: str, places) -> str | None:
 
 
 # Returns: (the files job ``j`` names in what the project's runs can write, its recipe first: [(name, text)]; whether
-#   each could be read). One that is a link, is no plain file or is too large could not.
-def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool]:
+#   each could be read; the paths it names that only goose can fill in). One that is a link, is no plain file or is too
+#   large could not be read.
+def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool, list[str]]:
     source, base = str(j.get("source") or ""), str(j.get("recipe_base_dir") or "")
-    out, seen, read, left = [], set(), True, MOST
-    names = [source, *_named(json.dumps(j.get("parameters") or [], ensure_ascii=False), data, base)]
+    there, out, seen, read, left, unknown = _There(data), [], set(), True, MOST, []
+    given = [p for p in j.get("parameters") or [] if isinstance(p, list) and len(p) == 2] \
+        if isinstance(j.get("parameters"), list) else []
+    values = {str(k): str(v) for k, v in given}
+    names = [source, *_named(json.dumps(j.get("parameters") or [], ensure_ascii=False), there, {}, base)]
     while names:
         name = names.pop(0)
-        rel = where(name, data)
+        rel = there.where(name)
         if rel is None or rel in seen:
             continue
         seen.add(rel)
@@ -84,35 +107,107 @@ def _files(j: dict, data: Path) -> tuple[list[tuple[str, str]], bool]:
         left -= len(text or "")
         if text is None:
             read = False
-        elif text or rel == where(source, data):
+        elif text or rel == there.where(source):
             out.append((rel, text))
-            names += _named(text, data, base, os.path.dirname(name))
-    if where(source, data) is None:
+            if name == source:
+                values = {**_defaults(text), **values}
+            # (goose gives a recipe its folder: the job's, and a sub-recipe its own.)
+            froms = (base or os.path.dirname(name), os.path.dirname(name))
+            names += _named(text, there, values, *froms)
+            if name == source or rel.endswith(_RECIPES):
+                unknown += _unfilled(_filled(text, {**values, "recipe_dir": froms[0]}))
+    if there.where(source) is None:
         out.insert(0, (source, ""))
-    return out, read
+    return out, read, unknown
 
 
-# Returns: The files in what the project's runs can write that ``text`` names, looked for from the folders ``froms``.
-def _named(text: str, data: Path, *froms: str) -> list[str]:
+# The project's own data folder (``data`` is goose's in it) while one job is looked at: its folders are listed once.
+class _There:
+    def __init__(self, data: Path) -> None:
+        self.data, self._names = Path(data), {}
+        self._roots = roots(self.data)
+
+    # Returns: Where in it the file ``name`` is, as ``where`` gives it.
+    def where(self, name: str) -> str | None:
+        return _where(name, self._roots)
+
+    # Returns: Whether something is at ``name`` in it.
+    def has(self, name: str) -> bool:
+        at = os.path.normpath(name)
+        if _where(at, self._roots) is None:
+            return False
+        folder, last = os.path.split(at)
+        if folder not in self._names:
+            try:
+                self._names[folder] = frozenset(os.listdir(folder))
+            except OSError:
+                self._names[folder] = frozenset()
+        return last in self._names[folder]
+
+
+# Returns: Recipe ``text`` with each of ``values`` in the place of its name.
+def _filled(text: str, values: dict[str, str]) -> str:
+    return _VALUE.sub(lambda m: values.get(m[1], m[0]), text)
+
+
+# Returns: What in recipe ``text``, its values filled in, still names a file only goose knows.
+def _unfilled(text: str) -> list[str]:
+    found = []
+    for m in _FILLED.finditer(text):
+        before, after = text[max(0, m.start() - _LONG):m.start()], text[m.end():m.end() + _LONG]
+        before, after = re.split(r"[\s\"'`]", before)[-1], re.split(r"[\s\"'`]", after)[0]
+        if "/" in _FILLED.sub("", before + after) or re.search(r"(?:^|[\s{,-])[\"']?path[\"']?\s*:\s*[\"']?$",
+                                                              text[max(0, m.start() - 40):m.start()]):
+            found.append(before + m[0] + after)
+    return [plain(x)[:_LONG] for x in (*found, *(m[0] for m in _TAKEN_IN.finditer(text)))]
+
+
+# Returns: The values recipe ``text`` gives its own parameters. (Haskap's clock looks at each job again and again.)
+@lru_cache(maxsize=16)
+def _defaults(text: str) -> dict[str, str]:
+    doc = _doc(text)
+    doc = doc.get("recipe", doc) if isinstance(doc, dict) else {}
+    found = doc.get("parameters") if isinstance(doc, dict) else None
+    return {str(p["key"]): str(p["default"]) for p in found if isinstance(p, dict) and p.get("key")
+            and p.get("default") is not None} if isinstance(found, list) else {}
+
+
+# Returns: The files in what the project's runs can write (``there``) that ``text`` names, looked for from the folders
+#   ``froms``, each of which is its recipe's folder in turn; ``values``: what a recipe has filled in.
+def _named(text: str, there: _There, values: dict[str, str], *froms: str) -> list[str]:
     text = _NUMBERED.sub(lambda m: chr(int(next((g for g in m.groups() if g), "2f"), 16)), text)
-    text = re.sub(r"\$\{?XDG_DATA_HOME\}?", lambda _m: str(Path(data).parent), text)
-    # (A name with a space in it stands alone in its line, or behind its key.)
-    whole = (re.sub(r"^[-\s]*(?:[\w-]+:)?\s*[\"']?|[\"']?,?\s*$", "", line) for line in text.splitlines())
-    out = []
-    for word in dict.fromkeys((*_AROUND.split(text), *whole)):
-        if word and len(word) < 4096 and "\0" not in word:
-            out += [p for f in dict.fromkeys(froms or ("",)) if where(p := os.path.join(f, word), data)]
-    return out
+    text = re.sub(r"\$\{?XDG_DATA_HOME\}?", lambda _m: str(there.data.parent), text)
+    froms, words = tuple(dict.fromkeys(froms or ("",))), {}
+    for said in dict.fromkeys(_filled(text, {**values, "recipe_dir": f}) for f in froms):
+        # (A name with a space in it stands alone in its line, or behind its key.)
+        whole = (re.sub(r"^[-\s]*(?:[\w-]+:)?\s*[\"']?", "", line).rstrip().rstrip(",").rstrip("\"'")
+                 for line in said.splitlines())
+        words.update(dict.fromkeys(w for w in (*_AROUND.split(said), *whole) if w and len(w) < 4096 and "\0" not in w))
+    out = {}
+    for word in words:
+        # (Behind what is worked out as a program runs, "$(dirname $0)/x.sh" or "$HERE/x.sh": looked for from there.)
+        _first, slash, tail = word.partition("/") if word[0] in "/$" else ("", "", "")
+        for f in froms:
+            out.update(dict.fromkeys(p for w in (word, *([tail.lstrip("/")] if slash and tail.strip("/") else []))
+                                     if there.has(p := os.path.join(f, w))))
+    return list(out)
 
 
 # Returns: Where in the project's own data folder (``data`` is goose's in it) the file ``name`` is, None for elsewhere.
 def where(name: str, data: Path) -> str | None:
-    root = Path(data).parent
+    return _where(name, roots(data))
+
+
+# Returns: The ways the project's own data folder is spelled.
+def roots(data: Path) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((os.path.normpath(Path(data).parent), os.path.realpath(Path(data).parent))))
+
+
+def _where(name: str, ways: tuple[str, ...]) -> str | None:
     if not name or not os.path.isabs(name):
         return None
-    at = Path(os.path.normpath(name))
-    return next((at.relative_to(r).as_posix() for r in dict.fromkeys((root, root.resolve()))
-                 if at != r and at.is_relative_to(r)), None)
+    at = os.path.normpath(name)
+    return next((Path(at[len(r) + 1:]).as_posix() for r in ways if at.startswith(r + os.sep)), None)
 
 
 # Returns: The text of file ``rel`` of the project's own data folder, "" for none there or a folder, None for one that
@@ -126,23 +221,11 @@ def _text(name: str, rel: str, data: Path, most: int = MOST) -> str | None:
     return None if got is not None and len(got) > most else (got or b"").decode("utf-8", "surrogateescape")
 
 
-# Takes the model a scheduled recipe names out of its file ``source`` names: a run's model is the one chosen in
-#   Haskap, as in every other run. (A run writes that name: it is taken as it is spelled, in the project's own data
-#   folder, and read and written from there with no link followed.)
-# Returns: Whether it names such a file.
-def unmodelled(source: str, data: Path) -> bool:
-    rel = where(source, data)
-    text = _text(source, rel, data) if rel else ""
-    if not text:
-        return False
-    new = without_model(rel, text)
-    if new != text:
-        anchored.put_bytes(Path(data).parent, rel, new.encode("utf-8", "surrogateescape"), mode=0o600)
-    return True
-
-
-# Returns: ``text``, that of recipe file ``rel``, without the model it names.
+# Returns: Recipe ``text``, that of file ``rel``, without the model it names: a run's model is the one chosen in Haskap, as
+#   in every other run. Nothing else of it is another: what a text, a command or another part of it says stays.
 def without_model(rel: str, text: str) -> str:
+    import yaml
+
     if rel.endswith(".json"):
         try:
             doc = json.loads(text)
@@ -150,8 +233,54 @@ def without_model(rel: str, text: str) -> str:
             doc = None
         left = _unset(doc)
         return json.dumps(left, indent=2) if left != doc else text
-    new = re.sub(r"(?m)^[ \t]+goose_(?:provider|model)[ \t]*:.*\n?", "", text)
-    return re.sub(r"(?m)^settings:[ \t]*\n(?![ \t])", "", new)
+    try:
+        top = _composed(text)
+    except (ValueError, RecursionError, yaml.YAMLError):
+        return _unset_lines(text)
+    spans = []
+    for doc in (top, _of(top, "recipe")):
+        for key in _MODEL:
+            at = _of(_of(doc, "settings"), key)
+            if at is not None and at.end_mark.index > at.start_mark.index:
+                spans.append((at.start_mark.index, at.end_mark.index))
+    for first, last in sorted(set(spans), reverse=True):
+        # (No value, as a recipe that names none has: the line's end, which a value of several lines takes in, stays.)
+        end = text[first:last]
+        text = text[:first] + "null" + end[len(end.rstrip()):] + text[last:]
+    return text
+
+
+_MODEL = ("goose_provider", "goose_model")
+
+
+# Returns: The value of ``key`` in the part ``node`` of a recipe that was taken apart (the last one, which counts), None
+#   for none.
+def _of(node, key: str):
+    found = [v for k, v in node.value if getattr(k, "value", None) == key] if getattr(node, "id", "") == "mapping" else []
+    return found[-1] if found else None
+
+
+# Returns: Recipe ``text`` without the model it names, where it is a template that is no YAML before it is filled in: only
+#   under a "settings:" that stands at the start of a line, or first under "recipe:", which no text or command can.
+def _unset_lines(text: str) -> str:
+    out, top, settings = [], "", -1
+    under = -1
+    for line in text.splitlines(keepends=True):
+        said = line.strip()
+        deep = len(line) - len(line.lstrip(" \t"))
+        if said and not said.startswith(("#", "{%")):
+            if deep == 0:
+                top, settings, under = said, -1, -1
+            elif top.startswith("recipe:") and under < 0:
+                under = deep
+            if settings >= 0 and deep <= settings:
+                settings = -1
+            if re.fullmatch(r"settings:\s*(?:#.*)?", said) and deep in (0, under):
+                settings = deep
+            elif settings >= 0 and re.match(r"[\"']?goose_(?:provider|model)[\"']?\s*:", said):
+                line = re.sub(r":.*", ": null", line, count=1)
+        out.append(line)
+    return "".join(out)
 
 
 # Returns: Recipe ``doc`` without the model it names, nor the recipe under its "recipe:".
@@ -160,29 +289,50 @@ def _unset(doc):
         return doc
     out = dict(doc)
     if isinstance(doc.get("settings"), dict):
-        out["settings"] = {k: v for k, v in doc["settings"].items() if k not in ("goose_provider", "goose_model")}
+        out["settings"] = {k: v for k, v in doc["settings"].items() if k not in _MODEL}
     if isinstance(doc.get("recipe"), dict):
         out["recipe"] = _unset(doc["recipe"])
     return out
 
 
-# Returns: (what recipe ``text`` starts or reaches by itself: its extensions' programs and servers, the commands of its
-#   checks, its sub-recipes, a line each; whether that is all, as far as a text that is a template can tell; whether
-#   goose does only what is under its "recipe:").
-def _starts(text: str) -> tuple[list[str], bool, bool]:
+# Returns: The class that takes a recipe's YAML apart. (One that repeats a part by its name can be endless written out: it
+#   is not taken apart.)
+def _loader():
     import yaml
 
-    # (One that repeats a part by its name can be endless written out: it is not taken apart.)
     class Loader(yaml.SafeLoader):
         def compose_node(self, parent, index):
             if self.check_event(yaml.AliasEvent):
                 raise yaml.YAMLError("a part repeated by its name")
             return super().compose_node(parent, index)
 
+    return Loader
+
+
+# Returns: The parts of recipe ``text``, each with where it stands. Errors: yaml.YAMLError, ValueError, RecursionError.
+def _composed(text: str):
+    import yaml
+
+    if len(text) > LONGEST:
+        raise ValueError("too long")
+    return yaml.compose(text, _loader())
+
+
+# Returns: What recipe ``text`` says, None for one that is no YAML as it stands.
+def _doc(text: str):
+    import yaml
+
     try:
-        doc = yaml.load(text, Loader) if len(text) <= LONGEST else None
+        return yaml.load(text, _loader()) if len(text) <= LONGEST else None
     except (ValueError, RecursionError, yaml.YAMLError):
-        doc = None
+        return None
+
+
+# Returns: (what recipe ``text`` starts or reaches by itself: its extensions' programs and servers, the commands of its
+#   checks, its sub-recipes, a line each; whether that is all, as far as a text that is a template can tell; whether
+#   goose does only what is under its "recipe:").
+def _starts(text: str) -> tuple[list[str], bool, bool]:
+    doc = _doc(text)
     sure = isinstance(doc, dict) and "{{" not in text and "{%" not in text
     nested = isinstance(doc, dict) and "recipe" in doc
     doc = doc["recipe"] if nested else doc

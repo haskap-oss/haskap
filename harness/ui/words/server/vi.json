@@ -3219,5 +3219,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap không biết tác vụ này được đặt trong dự án nào, nên nó chỉ bắt đầu khi bạn bật nó lên, và khi đó không có dự án nào.",
  "This is not all of it: {n} more characters are not shown here.": "Đây chưa phải là tất cả: còn {n} ký tự không hiển thị ở đây.",
  "{name} does only what stands under “recipe:” in it.": "{name} chỉ làm những gì nằm dưới “recipe:” trong đó.",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap không thể biết hết những gì nó khởi chạy, nên hãy đọc toàn bộ."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap không thể biết hết những gì nó khởi chạy, nên hãy đọc toàn bộ.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Tác vụ này nêu tên tệp theo cách Haskap không đọc được ({what}), nên Haskap không thấy khi một lần chạy thay đổi chúng."
 }

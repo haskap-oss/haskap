@@ -3231,5 +3231,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "لا يعرف Haskap في أي مشروع ضُبطت هذه المهمة، لذا لا تبدأ إلا بعد أن تشغّلها، وعندها من دون مشروع.",
  "This is not all of it: {n} more characters are not shown here.": "هذا ليس كل شيء: هناك {n} حرفًا آخر غير معروض هنا.",
  "{name} does only what stands under “recipe:” in it.": "لا ينفّذ {name} إلا ما يرد فيها تحت “recipe:”.",
- "Haskap cannot tell all that it starts, so read the whole of it.": "لا يستطيع Haskap تحديد كل ما تشغّله، لذا اقرأها كاملة."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "لا يستطيع Haskap تحديد كل ما تشغّله، لذا اقرأها كاملة.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "تحدد هذه المهمة ملفات بطريقة لا يستطيع Haskap قراءتها ({what})، لذلك لا يرى Haskap متى يغيّرها تشغيل ما."
 }

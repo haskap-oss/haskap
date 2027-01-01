@@ -3219,5 +3219,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap 不知道这个任务是在哪个项目中设置的，因此只有在你开启后它才会启动，并且不在任何项目上运行。",
  "This is not all of it: {n} more characters are not shown here.": "这不是全部内容：还有 {n} 个字符未在此显示。",
  "{name} does only what stands under “recipe:” in it.": "{name} 只执行其中“recipe:”下面的内容。",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap 无法判断它会启动的所有内容，因此请阅读全文。"
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap 无法判断它会启动的所有内容，因此请阅读全文。",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "它指定文件的方式 Haskap 无法读取（{what}），因此当某次运行更改这些文件时，Haskap 看不到。"
 }

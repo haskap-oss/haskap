@@ -3549,5 +3549,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap не знает, в каком проекте была создана эта задача, поэтому она начнётся, только когда вы её включите, и тогда без проекта.",
  "This is not all of it: {n} more characters are not shown here.": "Это не всё: здесь не показано ещё символов: {n}.",
  "{name} does only what stands under “recipe:” in it.": "{name} выполняет только то, что стоит в ней под «recipe:».",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap не может определить всё, что она запускает, поэтому прочитайте её целиком."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap не может определить всё, что она запускает, поэтому прочитайте её целиком.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Файлы указаны так, что Haskap не может это прочитать ({what}), поэтому Haskap не видит, когда запуск их меняет."
 }

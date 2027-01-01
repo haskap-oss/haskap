@@ -3219,5 +3219,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "このジョブがどのプロジェクトで設定されたのか Haskap には分からないため、オンにするまで開始されず、開始後もプロジェクトなしで実行されます。",
  "This is not all of it: {n} more characters are not shown here.": "これで全部ではありません。ほかに {n} 文字がここには表示されていません。",
  "{name} does only what stands under “recipe:” in it.": "{name} が実行するのは、この中の「recipe:」以下の内容だけです。",
- "Haskap cannot tell all that it starts, so read the whole of it.": "このジョブが何を起動するのか Haskap にはすべては分からないため、全文を読んでください。"
+ "Haskap cannot tell all that it starts, so read the whole of it.": "このジョブが何を起動するのか Haskap にはすべては分からないため、全文を読んでください。",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Haskap が読み取れない形でファイルを指定しているため（{what}）、実行がそれらを変更しても Haskap にはわかりません。"
 }

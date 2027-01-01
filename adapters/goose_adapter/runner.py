@@ -44,7 +44,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, own_sessions
 from adapters._shared.injail import plain_file
-from adapters.goose_adapter import container, kept
+from adapters.goose_adapter import container, kept, taken
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import anchored, request_limit
 
@@ -593,7 +593,14 @@ class _Runner:
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
             at, told = own_sessions.place(ctx), []
-            job = kept.take(at, own_sessions.own_folder(at), "/".join(_data()), text, ctx.workspace, told)
+            mine = own_sessions.own_folder(at)
+            data, state = kept.data(mine, data_root(ctx)), ctx.scratch / "state" / "goose"
+            state.mkdir(parents=True, exist_ok=True)
+            anchored.folder(data, "sessions", mode=0o700)
+            job = kept.take(at, mine, "/".join(_data()), text, ctx.workspace, told, lambda jobs, files: taken.given(
+                ctx.scratch, data, jobs, files, config=config / "goose", state=state,
+                agents=ctx.scratch / ".agents", schedule=kept.SCHEDULE))
+            env["GOOSE_PATH_ROOT"] = str(ctx.scratch / taken.VIEW)
             (ctx.scratch / TOLD).write_text(json.dumps(told), encoding="utf-8")
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
                                 tokens)
@@ -713,6 +720,9 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         said, point = "", ctx.entry_point.id
         at = own_sessions.place(ctx)
+        if point == "cron" and own(ctx):
+            mine = own_sessions.own_folder(at)
+            said += kept.gave_back(mine, kept.data(mine, data_root(ctx)), ctx.scratch)
         kept.ended(at, own_sessions.own_folder(at), "/".join(_data()))
         if own(ctx):
             from harness.entries import homes

@@ -837,6 +837,7 @@ function entryJobsGroup(e, jobs, redraw){
     top.append(n, j.waits ? setTag(T('Waits for you'), 'warn') : setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
     r.append(top);
     let waits = entryJobWaits(j); r.append(waits);
+    if (j.unknown) { const p = el('p', 'es-sub', j.unknown); p.dataset.part = 'entry-schedule-unknown'; r.append(p); }
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);

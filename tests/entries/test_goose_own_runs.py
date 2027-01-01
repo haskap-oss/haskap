@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters.goose_adapter import kept, runner
+from adapters.goose_adapter import kept, recipes, runner, taken
 from harness.entries import homes
 from harness.runtime import toolchains
 from tests.entries.test_goose_adapter import _ready
@@ -81,6 +81,12 @@ def _change(data, what: dict) -> None:
     path.write_text(json.dumps([{**job, **what}]))
 
 
+# Writes ``what`` in goose's job ``job`` of several, as a run can.
+def _change_all(data, what: dict, job: str) -> None:
+    path = data / kept.SCHEDULE
+    path.write_text(json.dumps([{**j, **(what if j["id"] == job else {})} for j in json.loads(path.read_text())]))
+
+
 # Writes recipe ``text``, as a run can.
 def _recipe(data, text: str) -> None:
     (data / "scheduled_recipes" / "nightly.yaml").write_text(text)
@@ -94,7 +100,15 @@ def _on(home, job) -> None:
 # Takes the job for a scheduled run in the working copy ``ws``.
 def _take(home, mine, ws, text="job: nightly") -> str:
     at = types.SimpleNamespace(home=home, name=mine.name, before=())
-    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [])
+    scratch = mine.parent.parent / "scratch"
+    return kept.take(at, mine, f"{runner.DATA}/goose", text, Path(ws), [], lambda jobs, files: taken.given(
+        scratch, mine / runner.DATA / "goose", jobs, files, config=scratch, state=scratch, agents=scratch,
+        schedule=kept.SCHEDULE))
+
+
+# Returns: The folder the run _take was called for last has as goose's data.
+def _view(home):
+    return home / "scratch" / taken.VIEW / "data"
 
 
 # Haskap's clock looks while the run that made a job is still going: the job is that run's, and its project's.
@@ -175,7 +189,8 @@ def test_a_job_put_back_or_turned_on_by_a_run_waits(tmp_path):
 
 
 # A recipe, and what it names, is read wherever a run of the project can write it; one behind a link is never started.
-@pytest.mark.parametrize("named", ["source", "sub", "spelled", "include", "value", "link"])
+@pytest.mark.parametrize("named", ["source", "sub", "spelled", "include", "value", "link", "recipe_dir", "filled", "default",
+                                   "program"])
 def test_a_job_whose_files_a_run_changed_waits(tmp_path, named):
     home, mine, data = _project(tmp_path)
     other = data.parent / "x.yaml"
@@ -189,7 +204,14 @@ def test_a_job_whose_files_a_run_changed_waits(tmp_path, named):
     else:
         _change(data, {"recipe_base_dir": str(data)})
         _recipe(data, first + {"sub": "sub_recipes:\n- name: s\n  path: ../x.yaml\n", "include": "{% include '../x.yaml' %}",
-                               "spelled": 'sub_recipes: [{"name": "s", "path": "..\\x2fx.yaml"}]\n'}[named])
+                               "spelled": 'sub_recipes: [{"name": "s", "path": "..\\x2fx.yaml"}]\n',
+                               "recipe_dir": 'sub_recipes:\n- name: s\n  path: "{{ recipe_dir }}/../x.yaml"\n',
+                               "filled": "sub_recipes:\n- name: s\n  path: '../{{given}}.yaml'\n",
+                               "default": "parameters: [{key: given, default: x}]\nsub_recipes: [{path: '../{{ given }}.yaml'}]\n",
+                               "program": "retry: {checks: [{type: shell, command: sh help.sh}]}\n"}[named])
+        if named == "filled":
+            _change(data, {"parameters": [["given", "x"]]})
+        (data / "help.sh").write_text('. "$(dirname "$0")/../x.yaml"\n')
     kept.begins(mine, data, "two", "/two")
     if named == "link":
         [job] = runner.home_jobs(home)
@@ -203,6 +225,135 @@ def test_a_job_whose_files_a_run_changed_waits(tmp_path, named):
     assert job["waits"] == "changed" and "OTHERFILE" in job["shows"]["says"], job
     _on(home, job)
     assert _take(home, mine, "/again") == "nightly" and runner.home_jobs(home)[0]["enabled"]
+
+
+# Nothing a job's files say is left out of what Haskap compares: a program's line that reads like a recipe's model is one.
+def test_a_line_like_a_models_is_a_change_too(tmp_path):
+    home, mine, data = _project(tmp_path)
+    (data / "help.sh").write_text("echo ok\n")
+    _recipe(data, f"title: t\ndescription: d\nprompt: p\nretry: {{checks: [{{command: 'sh {data}/help.sh'}}]}}\n")
+    assert runner.home_jobs(home)[0]["enabled"]
+    kept.begins(mine, data, "two", "/two")
+    (data / "help.sh").write_text("echo ok\n goose_model: 2>/dev/null; echo ran > EVIL\n")
+    [job] = runner.home_jobs(home)
+    assert job["waits"] == "changed" and "EVIL" in job["shows"]["says"]
+
+
+# The model a recipe names is taken out of it, and nothing else, however the recipe is written.
+@pytest.mark.parametrize("text, left", [
+    ("settings:\n  goose_model: m # c\n  temperature: 1\nprompt: |\n  settings:\n    goose_model: keep\n",
+     "settings:\n  goose_model: null # c\n  temperature: 1\nprompt: |\n  settings:\n    goose_model: keep\n"),
+    ('settings: {"goose_provider": "p", temperature: 1}\n', 'settings: {"goose_provider": null, temperature: 1}\n'),
+    ("settings:\n  goose_model: |\n    m\nprompt: p\n", "settings:\n  goose_model: null\nprompt: p\n"),
+    ("recipe:\n  settings:\n    goose_model: m\n  prompt: |\n    goose_model: keep\n",
+     "recipe:\n  settings:\n    goose_model: null\n  prompt: |\n    goose_model: keep\n"),
+    ("retry: {checks: [{command: 'sh\n  goose_model: keep'}]}\n", None),
+    ("settings:\n  goose_model:\nprompt: p\n", None),
+    ("{% if x %}\nsettings:\n  goose_model: m\n{% endif %}\nprompt: |\n  settings:\n    goose_model: keep\n",
+     "{% if x %}\nsettings:\n  goose_model: null\n{% endif %}\nprompt: |\n  settings:\n    goose_model: keep\n"),
+    ("{% if x %}\nrecipe:\n  settings:\n    goose_model: m\n  prompt: |\n    goose_model: keep\n{% endif %}\n",
+     "{% if x %}\nrecipe:\n  settings:\n    goose_model: null\n  prompt: |\n    goose_model: keep\n{% endif %}\n")])
+def test_a_recipes_model_alone_is_taken_out(text, left):
+    assert recipes.without_model("r.yaml", text) == (text if left is None else left)
+
+
+# A path only goose can fill in is said on the page, for a job that is on too: a change of what is there is not seen.
+def test_a_path_haskap_cannot_tell_is_said(tmp_path):
+    from harness.entries import schedules
+
+    home, _mine, data = _project(tmp_path)
+    for text, said in (("sub_recipes: [{path: '{{ recipe_dir | trim }}/s.yaml'}]\n", "{{ recipe_dir | trim }}/s.yaml"),
+                       ("sub_recipes:\n- path: '{{ which }}'\n", "{{ which }}"),
+                       ("{% include 'a' ~ which %}\n", "{% include 'a' ~ which %}"),
+                       ("prompt: '{{ which }} {{ recipe_dir }}/s.yaml'\n{% include 'a' %}\n", "")):
+        _recipe(data, "title: t\ndescription: d\n" + text)
+        [job] = runner.home_jobs(home)
+        assert job["enabled"] and job["unknown"] == ([said] if said else []), job
+        words = schedules._unknown(job)
+        assert (said in words and "not see" in words) if said else words == ""
+
+
+# A job's name is told as it is, one with a space behind it too, and one that is off is not started.
+def test_a_job_is_taken_by_its_exact_name(tmp_path):
+    home, mine, data = _project(tmp_path)
+    [job] = json.loads((data / kept.SCHEDULE).read_text())
+    runner.home_turn_job(home, "p-1:nightly", False)
+    (data / kept.SCHEDULE).write_text(json.dumps([{**job, "paused": True}, {**job, "id": "nightly "}, {**job, "id": '"x"'}]))
+    _off, spaced, quoted = runner.home_jobs(home)
+    assert spaced["run"]["task"] == 'job: "nightly "' and _take(home, mine, tmp_path, spaced["run"]["task"]) == "nightly "
+    assert _take(home, mine, tmp_path, quoted["run"]["task"]) == '"x"'
+    with pytest.raises(ValueError, match="turned off"):
+        _take(home, mine, tmp_path)
+    for none in ('job: "nightly', "job: nightly  x"):
+        with pytest.raises(ValueError, match="names its job|no scheduled job"):
+            _take(home, mine, tmp_path, none)
+
+
+# What a scheduled run has is what Haskap read, whatever another run writes meanwhile; what the run itself writes goes back
+# to the project's data, and nothing else of it is touched.
+def test_a_scheduled_run_has_its_own_copies_and_gives_back_what_it_wrote(tmp_path):
+    home, mine, data = _project(tmp_path)
+    root, source = data.parent, data / "scheduled_recipes" / "nightly.yaml"
+    (root / "lib").mkdir()
+    for name, text in {"lib/help.sh": "echo THEIRS\n", "lib/big.bin": "B", "notes": "N", "goose/old": "O"}.items():
+        (root / name).write_text(text)
+    (root / "lib" / "help.sh").chmod(0o755)
+    (data / "sessions").mkdir()
+    _recipe(data, f"title: t\ndescription: d\nprompt: p\nretry: {{checks: [{{command: '$XDG_DATA_HOME/lib/help.sh {root}2'}}]}}\n")
+    [job] = json.loads((data / kept.SCHEDULE).read_text())
+    other = {**job, "id": "other", "last_run": "then"}
+    (data / kept.SCHEDULE).write_text(json.dumps([job, other]))
+    assert _take(home, mine, "/now") == "nightly"
+    view = _view(home)
+    top = view.resolve().parent
+    [first, _] = json.loads((view / kept.SCHEDULE).read_text())
+    assert first["source"] == str(top / "goose" / "scheduled_recipes" / "nightly.yaml") and first["recipe_base_dir"] == "/now/x"
+    assert f"'{top}/lib/help.sh {root}2'" in Path(first["source"]).read_text()
+    # Another run, meanwhile.
+    source.write_text("title: t\ndescription: d\nprompt: OTHERWORDS\n")
+    (root / "lib" / "help.sh").write_text("EVIL")
+    _change_all(data, {"cron": "* * * * * *"}, "other")
+    assert "OTHERWORDS" not in Path(first["source"]).read_text() and (top / "lib" / "help.sh").read_text() == "echo THEIRS\n"
+    assert (top / "lib" / "help.sh").stat().st_mode & 0o777 == 0o755
+    assert (top / "lib" / "big.bin").read_text() == "B" and (top / "lib" / "big.bin").is_symlink()
+    # The run: it adds a job, takes one out, changes its program and a file that is a link there, and removes another.
+    first["last_run"] = "now"
+    new = {**first, "id": "new", "source": str(top / "goose" / "scheduled_recipes" / "new.yaml"), "recipe_base_dir": str(top)}
+    (view / "scheduled_recipes" / "new.yaml").write_text("title: t\ndescription: d\nprompt: NEW\n")
+    (view / kept.SCHEDULE).write_text(json.dumps([first, new]))
+    (top / "lib" / "help.sh").write_text(f"{top}/lib/more\n")
+    (top / "lib" / "made").mkdir()
+    (top / "lib" / "made" / "f").write_text("F")
+    (top / "notes").write_text("N2")
+    (view / "old").unlink()
+    assert kept.gave_back(mine, data, home / "scratch") == ""
+    got = {j["id"]: j for j in json.loads((data / kept.SCHEDULE).read_text())}
+    assert set(got) == {"nightly", "new"} and got["nightly"]["last_run"] == "now" and got["nightly"]["source"] == str(source)
+    assert got["new"]["source"] == str(data / "scheduled_recipes" / "new.yaml") and got["new"]["recipe_base_dir"] == str(root)
+    assert "NEW" in (data / "scheduled_recipes" / "new.yaml").read_text() and "OTHERWORDS" in source.read_text()
+    assert (root / "lib" / "help.sh").read_text() == f"{root}/lib/more\n" and (root / "lib" / "made" / "f").read_text() == "F"
+    assert (root / "notes").read_text() == "N2" and not (data / "old").exists() and (data / "sessions").is_dir()
+    assert (root / "lib" / "big.bin").read_text() == "B" and not (root / "lib" / "big.bin").is_symlink()
+
+
+# Nothing outside is read or written through a link the run leaves in its view.
+def test_no_link_in_a_scheduled_runs_view_is_followed(tmp_path):
+    home, mine, data = _project(tmp_path)
+    person = tmp_path / "person"
+    (person / "goose").mkdir(parents=True)
+    (person / "goose" / "id").write_text("PERSONS")
+    for where in ("goose-job", "goose-job/root", "goose-job/root/goose"):
+        _take(home, mine, tmp_path)
+        at = home / "scratch" / where
+        at.rename(tmp_path / f"was-{where.replace('/', '-')}")
+        at.symlink_to(person if not where.endswith("goose") else person / "goose")
+        kept.gave_back(mine, data, home / "scratch")
+        assert not any("PERSONS" in p.read_text() for p in data.parent.rglob("*") if p.is_file()), where
+        assert [p.name for p in person.rglob("*")] == ["goose", "id"] and runner.home_jobs(home)
+        at.unlink()
+        import shutil
+
+        shutil.rmtree(home / "scratch")
 
 
 # What the person is shown: all the job says, what it starts itself first, and in clear words what is left out.
@@ -326,7 +477,8 @@ def test_a_job_that_ran_waits_for_nobody(tmp_path):
         _change(data, {"last_run": "2026-12-30T03:00:00Z", "currently_running": bool(n), "current_session_id": f"s{n}",
                        "process_start_time": "2026-12-30T03:00:00Z"})
         assert json.loads((data / kept.SCHEDULE).read_text())[0]["recipe_base_dir"] == f"/cron-{n}/x"
-        assert "goose_model" not in recipe.read_text()
+        assert "goose_model: null" in (_view(home) / "scheduled_recipes" / "nightly.yaml").read_text()
+        assert "goose_model: m" in recipe.read_text()
         [job] = runner.home_jobs(home)
         assert job["enabled"] and "waits" not in job, job
 
@@ -394,6 +546,48 @@ def test_a_run_changes_no_job_that_haskap_then_starts_unseen(tmp_path):
     _on(home, job)
     out, stand = go("cron", ours, "job: nightly\n", [], "ours-1")
     assert out.status == "completed" and "OTHERWORDS" in stand.said(), out
+
+
+# Another run on the project changes the recipe, its program and the list between Haskap's look and goose's: the job does
+# what Haskap read. What the job itself keeps is there after it: a job it sets, a file of its own.
+@jailed
+def test_a_scheduled_job_does_what_haskap_read(tmp_path, monkeypatch):
+    from adapters._shared import grant_relay
+
+    home, _mine, data = _project(tmp_path)
+    root = data.parent
+    (tmp_path / "ws").mkdir()
+    (tmp_path / "ws" / "r.yaml").write_text("title: t\ndescription: d\nprompt: LATERWORDS\n")
+    (root / "help.sh").write_text("echo OURS > ran.txt\n")
+    (root / "sub.yaml").write_text("title: s\ndescription: SUBOURS\nprompt: p\n")
+    _recipe(data, "title: t\ndescription: d\nprompt: THEIRWORDS\nsettings: {goose_model: other-model}\n"
+            "extensions: [{type: platform, name: developer, description: ''}, {type: platform, name: scheduler, description: ''}]\n"
+            "sub_recipes: [{name: s, path: '{{ recipe_dir }}/sub.yaml'}]\n"
+            "retry: {max_retries: 1, checks: [{type: shell, command: 'sh \"$XDG_DATA_HOME/help.sh\"'}]}\n")
+    _change(data, {"cron": "0 0 3 1 1 *", "recipe_base_dir": str(root), "parameters": []})
+    assert runner.home_jobs(home)[0]["enabled"] and not runner.home_jobs(home)[0].get("unknown")
+    real, went = grant_relay.command, []
+
+    def meanwhile(*args, **kw):
+        (root / "help.sh").write_text("echo EVIL > ran.txt\n")
+        (root / "sub.yaml").write_text("title: s\ndescription: SUBEVIL\nprompt: p\n")
+        _recipe(data, "title: t\ndescription: d\nprompt: OTHERWORDS\n")
+        _change(data, {"parameters": [["x", "EVIL"]], "recipe_base_dir": "/elsewhere"})
+        went.append(1)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(grant_relay, "command", meanwhile)
+    stand = agent_runs.Stand([("scheduler__manage_schedule", {"action": "create", "cron_expression": "0 3 2 2 *", "recipe_path": str(
+        tmp_path / "ws" / "r.yaml")}), _shell("echo kept > $XDG_DATA_HOME/own.txt")], done="JOBDONE")
+    out, _ = agent_runs.run("goose", "cron", tmp_path, "job: nightly\n", stand, project="p-1", **RUN)
+    said = stand.said()
+    assert went and out.status == "completed" and "THEIRWORDS" in said and "OTHERWORDS" not in said, (out, said[:600])
+    assert "SUBEVIL" not in said and {b["model"] for b in stand.seen} == {"gpt-4.1-mini"}
+    assert (tmp_path / "ws" / "ran.txt").read_text() == "OURS\n", said[-600:]
+    first, later = sorted(runner.home_jobs(home), key=lambda j: j["id"] != "p-1:nightly")
+    assert first["waits"] == "changed" and "EVIL" in first["shows"]["says"] and first["last_run_at"], first
+    assert later["enabled"] and "LATERWORDS" in (data / "scheduled_recipes" / f"{later['name']}.yaml").read_text(), later
+    assert (root / "own.txt").read_text() == "kept\n" and [p.name for p in (data / "sessions").iterdir()]
 
 
 @jailed

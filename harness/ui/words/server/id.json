@@ -3219,5 +3219,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap tidak tahu di proyek mana tugas ini dibuat, jadi tugas ini baru dimulai setelah Anda mengaktifkannya, dan saat itu tanpa proyek.",
  "This is not all of it: {n} more characters are not shown here.": "Ini belum semuanya: {n} karakter lagi tidak ditampilkan di sini.",
  "{name} does only what stands under “recipe:” in it.": "{name} hanya melakukan yang tertulis di bawah “recipe:” di dalamnya.",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap tidak dapat mengetahui semua yang dijalankannya, jadi bacalah seluruhnya."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap tidak dapat mengetahui semua yang dijalankannya, jadi bacalah seluruhnya.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Tugas ini menyebut berkas dengan cara yang tidak dapat dibaca Haskap ({what}), jadi Haskap tidak melihat ketika sebuah proses mengubahnya."
 }

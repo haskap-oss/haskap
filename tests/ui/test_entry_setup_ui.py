@@ -267,13 +267,15 @@ def test_every_setup_section_closes_with_its_chevron_and_no_activity_shows(journ
         assert got == {"hidden": True, "same": True, "closed": True, "others": True}, got
         # A job that waits for the person says why, and what it says now, as text; Turn on is there.
         got = page.js("""const g = entryJobsGroup({id: 'x', name: 'X'}, {jobs: [{id: 'j', name: 'J', on: false,
-                waits: 'Changed: <b>so</b>', shows: {starts: 'sh -c <i>x</i>', says: 'a\\n  b', notes: ['MORE']}}, {id: 'k', name: 'K', on: false}]}, () => {});
+                waits: 'Changed: <b>so</b>', shows: {starts: 'sh -c <i>x</i>', says: 'a\\n  b', notes: ['MORE']}}, {id: 'k', name: 'K', on: true, unknown: '<b>PATH</b>'}]}, () => {});
             const [j, k] = g.querySelectorAll('[data-part=entry-schedule]');
             const at = p => j.querySelector('[data-part=entry-schedule-' + p + ']').textContent;
             return {says: at('waits').startsWith('Changed: <b>so</b>MORE'), starts: at('starts'), all: at('says'), tag: j.textContent.includes('Waits for you'),
                     turn: j.querySelector('[data-part=entry-schedule-turn]').textContent,
+                    unknown: [...g.querySelectorAll('[data-part=entry-schedule-unknown]')].map(x => x.textContent),
                     other: k.textContent.includes('Waits for you') || !!k.querySelector('[data-part=entry-schedule-waits]')}""")
-        assert got == {"says": True, "starts": "sh -c <i>x</i>", "all": "a\n  b", "tag": True, "turn": "Turn on", "other": False}, got
+        assert got == {"says": True, "starts": "sh -c <i>x</i>", "all": "a\n  b", "tag": True, "turn": "Turn on",
+                       "unknown": ["<b>PATH</b>"], "other": False}, got
         # Turned on, it is named as it was shown; one changed again meanwhile is shown anew, and named so next.
         got = page.js("""const sent = [], real = window.fetch;
             const now = {jobs: [{id: 'a b', name: 'J', on: false, waits: 'Again', seen: '2', shows: {says: 'NEW', notes: []}}]};

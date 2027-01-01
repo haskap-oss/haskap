@@ -3222,5 +3222,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap को नहीं पता कि यह जॉब किस प्रोजेक्ट में सेट किया गया था, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे, और तब बिना किसी प्रोजेक्ट के।",
  "This is not all of it: {n} more characters are not shown here.": "यह पूरा नहीं है: {n} और अक्षर यहाँ नहीं दिखाए गए हैं।",
  "{name} does only what stands under “recipe:” in it.": "{name} केवल वही करता है जो इसमें “recipe:” के नीचे लिखा है।",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap यह नहीं बता सकता कि यह क्या-क्या शुरू करता है, इसलिए इसे पूरा पढ़ें।"
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap यह नहीं बता सकता कि यह क्या-क्या शुरू करता है, इसलिए इसे पूरा पढ़ें।",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "यह फ़ाइलों को ऐसे तरीके से बताता है जिसे Haskap नहीं पढ़ सकता ({what}), इसलिए कोई रन उन्हें बदले तो Haskap को पता नहीं चलता।"
 }

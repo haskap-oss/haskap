@@ -3225,5 +3225,6 @@
  "Haskap does not know which project this job was set in, so it starts only once you turn it on, and then on no project.": "Haskap weiß nicht, in welchem Projekt dieser Job angelegt wurde, daher startet er erst, wenn du ihn einschaltest, und dann ohne Projekt.",
  "This is not all of it: {n} more characters are not shown here.": "Das ist nicht alles: {n} weitere Zeichen werden hier nicht gezeigt.",
  "{name} does only what stands under “recipe:” in it.": "{name} tut nur, was darin unter „recipe:“ steht.",
- "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap kann nicht alles erkennen, was er startet, lies ihn daher ganz."
+ "Haskap cannot tell all that it starts, so read the whole of it.": "Haskap kann nicht alles erkennen, was er startet, lies ihn daher ganz.",
+ "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Er nennt Dateien auf eine Weise, die Haskap nicht lesen kann ({what}). Deshalb sieht Haskap nicht, wenn ein Lauf sie ändert."
 }
