@@ -9,7 +9,8 @@
 #   deleted) lowers nothing, and nothing resets it. When the count passes the launch's bound
 #   (LaunchPlan.meter_bound), Haskap stops the entry itself (harness.entries.run), whatever the
 #   entry's own programs do. The count is written to the run's meter.json, outside the jail's
-#   binds.
+#   binds. The counting itself is done in Rust (harness/platform/shared/native/src/entries/meter.rs):
+#   a report costs its own length, whatever was reported before.
 # Used by: harness.entries.run (one service per entry run whose LaunchPlan has a meter
 #   bound), adapters/gascity_adapter (its collaborate program), tests/entries.
 #
@@ -22,7 +23,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import socket
 import tempfile
 import threading
@@ -30,7 +30,10 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock, sock_compat
+
+_RULES = native.part("meter")
 
 SOCKET_INSIDE = "/run/haskap-meter.sock"
 # The variable naming it where the jail has it, on a Mac or Windows, which have no /run: the
@@ -38,15 +41,6 @@ SOCKET_INSIDE = "/run/haskap-meter.sock"
 SOCKET_ENV = "HASKAP_METER_SOCKET"
 RECORD = "meter.json"
 MAX_REQUEST = 4 * 1024 * 1024
-MAX_IDS = 100_000
-_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
-USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens",
-         "cache_read_input_tokens")
-
-
-# A message id of Anthropic's, the same wherever the message is kept: a session resumed under
-# another id keeps its earlier messages in its own transcript, and they are counted once.
-_MESSAGE = re.compile(r"^msg_[A-Za-z0-9]{20,}$")
 
 
 # The count for one entry run (see the module header). ``bound`` is the most requests it may
@@ -61,8 +55,7 @@ class MeterService:
         self.over_at = 0.0
         self.bound = int(bound)
         self.record = Path(record) if record is not None else None
-        self._sessions: dict[str, dict] = {}
-        self._lock = threading.Lock()
+        self._count = _RULES.Meter()
         self.over = threading.Event()
         self._srv: socket.socket | None = None
         self._closed = threading.Event()
@@ -109,54 +102,29 @@ class MeterService:
     # Returns: The answer to one request (see the protocol); a request it cannot read adds
     #   nothing.
     def handle(self, raw: bytes) -> dict:
-        try:
-            req = json.loads(raw or b"{}")
-        except ValueError:
-            req = {}
-        if isinstance(req, dict) and req.get("op") == "add":
-            self.add(str(req.get("session") or ""), str(req.get("role") or ""),
-                     req.get("ids") or [], req.get("usage") or {}, req.get("models") or [])
-        return self.total()
+        reported = self._count.take(raw)
+        total = self.total()
+        if reported:
+            self._write(total)
+        return total
 
     # Adds the requests ``ids`` of ``session`` (with their usage and the models that answered):
     # only ids not counted before are added; nothing is ever taken away.
     def add(self, session: str, role: str, ids, usage, models) -> None:
-        session = "".join(c for c in session if c.isalnum() or c in "-_")[:100]
-        if not session or not isinstance(ids, list):
-            return
-        with self._lock:
-            s = self._sessions.setdefault(session, {"role": role[:60], "ids": {}, "models": set()})
-            for i in ids[:MAX_IDS]:
-                if isinstance(i, str) and _ID.match(i) and i not in s["ids"] and len(s["ids"]) < MAX_IDS:
-                    u = usage.get(i) if isinstance(usage, dict) else None
-                    s["ids"][i] = {k: int(u.get(k) or 0) for k in USAGE
-                                   if isinstance(u, dict) and isinstance(u.get(k), int)}
-            if isinstance(models, list):
-                s["models"].update(str(m)[:100] for m in models[:20])
-        self.total()
-        self._write()
+        self.handle(json.dumps({"op": "add", "session": session, "role": role, "ids": ids,
+                                "usage": usage, "models": models}).encode())
 
     # Returns: The count now: requests, usage, each session's, the bound and whether it passed.
     def total(self) -> dict:
-        with self._lock:
-            sessions = [{"role": s["role"], "requests": len(s["ids"]),
-                         "models": sorted(s["models"])} for s in self._sessions.values()]
-            once: dict = {}
-            for n, s in enumerate(self._sessions.values()):
-                for i, u in s["ids"].items():
-                    once[i if _MESSAGE.match(i) else (n, i)] = u
-            usage = {k: sum(u.get(k, 0) for u in once.values()) for k in USAGE}
-            seen = [i for s in self._sessions.values() for i in s["ids"]]
-        shared = {i for i in seen if _MESSAGE.match(i)}
-        requests = len(shared) + sum(1 for i in seen if i not in shared) + (
-            int(self.also()) if self.also is not None else 0)
-        if self.bound and requests > self.bound and not self.over.is_set():
+        total = self._count.total()
+        if self.also is not None:
+            total["requests"] += int(self.also())
+        if self.bound and total["requests"] > self.bound and not self.over.is_set():
             self.over_at = time.monotonic()
             self.over.set()
-        return {"requests": requests, "usage": usage, "sessions": sessions,
-                "bound": self.bound, "over": self.over.is_set()}
+        return {**total, "bound": self.bound, "over": self.over.is_set()}
 
-    def _write(self) -> None:
+    def _write(self, total: dict) -> None:
         if self.record is None:
             return
         with contextlib.suppress(OSError):
@@ -166,7 +134,7 @@ class MeterService:
                                        dir=self.record.parent)
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(json.dumps(self.total(), indent=1))
+                    f.write(json.dumps(total, indent=1))
                 file_lock.replace(tmp, self.record)
             except BaseException:
                 Path(tmp).unlink(missing_ok=True)
