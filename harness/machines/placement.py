@@ -425,10 +425,11 @@ class IncusMachine(remote.Machine):
             try:
                 left = check_pulled(got, prints, into, covered)
                 remote.judge(into, covered, left)
-            except (remote.RemoteRefused, OSError) as exc:
+            except remote.BROKEN as exc:
                 with open(got, "rb") as fh:
                     kept = remote.kept_by(fh)
-                raise remote.RemoteRefused(f"what the step wrote was refused when brought back: {exc}{kept}") from None
+                raise remote.RemoteRefused("what the step wrote was refused when brought back: "
+                                           f"{remote.why_not(exc)}{kept}") from None
         return left
 
 

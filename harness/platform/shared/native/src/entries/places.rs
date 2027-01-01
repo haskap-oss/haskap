@@ -951,7 +951,7 @@ fn links_in(root: &Folder, kept: &[Parts]) -> PyResult<IndexMap<Parts, Vec<u8>>>
                     Err(e) if is_gone(&e) => {}
                     Err(e) => return Err(python(&e, &at.path.join(&name))),
                 }
-            } else if kind == Kind::Folder && bytes_of(&name) != SKIP {
+            } else if kind == Kind::Folder {
                 waiting.push(place);
             }
         }

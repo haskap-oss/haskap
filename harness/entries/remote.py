@@ -543,7 +543,7 @@ class Machine:
     #   brought back or judged.
     def fetch(self, paths: list[str], into: Path, covered: dict[int, list[str]] | None = None
               ) -> dict[int, list[tuple[str, str]]]:
-        with tempfile.TemporaryFile(dir=spool_dir()) as fh:
+        with _spooled() as fh:
             try:
                 p = self.t.run(agent_command("pack", *paths), stdout=fh, timeout=SHIP_TIMEOUT)
             except (OSError, subprocess.TimeoutExpired) as exc:
@@ -556,23 +556,66 @@ class Machine:
             try:
                 left = unpack(fh, into, covered)
                 judge(into, covered, left)
-            except (RemoteRefused, tarfile.TarError, OSError) as exc:
+            except BROKEN as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
-                                    f"when brought back: {exc}{kept_by(fh)}") from None
+                                    f"when brought back: {why_not(exc)}{kept_by(fh)}") from None
         return left
 
 
+# What an archive that is unsafe, broken or too deep, or a full disk, ends with (a RemoteRefused is a ValueError).
+BROKEN = (tarfile.TarError, OSError, ValueError, RecursionError)
+
+
+# Returns: Why ``exc``, one of BROKEN, ended it, for a sentence.
+def why_not(exc: BaseException) -> str:
+    if isinstance(exc, RecursionError):
+        return "its folders are too deep in one another"
+    return str(getattr(exc, "strerror", None) or exc)
+
+
+# Returns: An open file without a name in spool_dir; on Linux one that kept_by can still give a name.
+def _spooled():
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            # (tempfile opens its own with O_EXCL, which is that it never gets one.)
+            return os.fdopen(os.open(spool_dir() or tempfile.gettempdir(), os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600), "w+b")
+    return tempfile.TemporaryFile(dir=spool_dir())
+
+
 # Keeps archive ``fh`` of what came back, which was refused, as a file here: the machine's copy goes when the run ends.
-# Returns: What is said of it, "" when it could not be kept.
+# Returns: What is said of it: where it is, or that it could not be kept.
 def kept_by(fh) -> str:
+    def keep(d: Path) -> Path:
+        to = d / "came-back.tar"
+        fh.flush()
+        if sys.platform == "linux":
+            # (The file itself, which takes no more of a disk that may be full.)
+            at = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                os.link(f"/proc/self/fd/{fh.fileno()}", to.name, dst_dir_fd=at, follow_symlinks=True)
+                return to
+            except OSError:
+                pass
+            finally:
+                os.close(at)
+        fh.seek(0)
+        with open(to, "xb") as out:
+            shutil.copyfileobj(fh, out)
+        return to
+    return _kept(keep, ", as the machine sent it: nothing has checked what is in it")
+
+
+# Has ``keep`` put what came back in a folder made for it. Returns: What is said of it: where it is (what ``keep`` gives),
+#   with ``more`` after it, or that it could not be kept (then nothing of it is left).
+def _kept(keep, more: str = "") -> str:
+    d = None
     try:
         d = Path(tempfile.mkdtemp(prefix=KEPT, dir=spool_dir()))
-        fh.seek(0)
-        with open(d / "came-back.tar", "xb") as out:
-            shutil.copyfileobj(fh, out)
-    except OSError:
-        return ""
-    return f". All that came back is in {d / 'came-back.tar'}, as the machine sent it: nothing has checked what is in it"
+        return f". All that came back is in {keep(d)}{more}"
+    except OSError as exc:
+        if d is not None:
+            file_lock.rmtree(d, ignore_errors=True)
+        return f". What came back could not be kept here either, so it is lost: {why_not(exc)}"
 
 
 # Unpacks archive ``fh`` of what came back (each path's copy "<index>/...") into folder ``into``: first its folders and files,
@@ -733,13 +776,15 @@ def build_kit(into: Path) -> Path:
 #   of it, or to a place that stays, is left out too.
 #   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in.
 # Returns: What the person should know of it, a sentence each.
-# Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or a folder on the way to a kept place
-#   did not come back as one; OSError.
+# Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or no folder where ``dst`` is
+#   one, or a folder on the way to a kept place did not come back as one; OSError.
 def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tuple[str, str]] = (),
            sent: Iterable[Path] | None = None) -> list[str]:
     windows = _on_windows()
     problem = (_PLACES.led_out if os.path.islink(src) else _PLACES.way_problem)(src, list(kept), windows)
     problem = problem if isinstance(problem, str) else problem[0]
+    if not problem and dst.is_dir() and not dst.is_symlink() and os.path.lexists(src) and not src.is_dir():
+        problem = f"{named(dst.name)} is a folder here and came back as something else"
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
@@ -1276,9 +1321,9 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
                 what = "what the entry wrote" if sent is None else f"what {launch.entry_name} keeps"
                 try:
                     plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch)
-                except (RemoteRefused, OSError) as exc:
+                except BROKEN as exc:
                     # (A full disk, for one: what came back is not taken away with this folder.)
-                    lost.append(f"{what} could not all be put back here: {getattr(exc, 'strerror', None) or exc}{kept_copy(got)}")
+                    lost.append(f"{what} could not all be put back here: {why_not(exc)}{kept_copy(got)}")
         if record and launch.guard and launch.guard.get("record"):
             got = Path(d) / str(len(plan.back))
             try:
@@ -1309,15 +1354,13 @@ def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple
     return brought_home.put_back(got, sent, made, gone, launch.entry_name, left)
 
 
-# Keeps ``got``, a copy of what came back that could not all be put in place, as a folder here.
-# Returns: What is said of it, "" when it could not be kept.
+# Keeps ``got``, a copy of what came back that could not all be put in place, here.
+# Returns: What is said of it: where it is, or that it could not be kept.
 def kept_copy(got: Path) -> str:
-    try:
-        to = Path(tempfile.mkdtemp(prefix=KEPT, dir=spool_dir())) / got.name
-        os.rename(got, to)
-    except OSError:
-        return ""
-    return f". All that came back is in {to}"
+    def keep(d: Path) -> Path:
+        os.rename(got, d / got.name)
+        return d / got.name
+    return _kept(keep)
 
 
 # Returns: When ``here`` is the project the run works in, the places it had on the machine too, at their paths here; else None.

@@ -483,8 +483,8 @@ class Session:
                     try:
                         here.parent.mkdir(parents=True, exist_ok=True)
                         said = remote.mirror(got, here, left=left.get(i, ()), sent=self._sent if here == project else None)
-                    except (remote.RemoteRefused, OSError) as exc:
-                        lost.append(f"{getattr(exc, 'strerror', None) or exc}{remote.kept_copy(got)}")
+                    except remote.BROKEN as exc:
+                        lost.append(f"{remote.why_not(exc)}{remote.kept_copy(got)}")
                         continue
                     self.told += [s for s in said if s not in self.told]
             if lost:

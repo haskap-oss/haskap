@@ -433,3 +433,99 @@ def test_one_place_that_cannot_be_put_back_does_not_cost_the_others(tmp_path, mo
     kept, = Path(remote.spool_dir()).glob("hx-kept-*/0")
     assert "No space left" in said and str(kept) in said and (kept / "w").read_text() == "x"
     assert (other / "w").read_text() == "y"
+
+
+# A disk of 3 MB, full before what came back is unpacked.
+FULL = '''
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+from types import SimpleNamespace
+from harness.entries import remote
+from tests.entries.test_remote_entry import _archive, _Packs
+at = Path(sys.argv[1])
+subprocess.run(["mount", "-t", "tmpfs", "-o", "size=3m", "none", str(at)], check=True)
+remote.spool_dir = lambda: str(at)
+if "no name" in sys.argv:
+    def refused(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+    os.link = refused
+archive = _archive([("0", b"5", ""), ("0/big", b"0", "x" * (2 << 20))])
+here = at / "project"
+here.mkdir()
+plan = SimpleNamespace(back=[("/there", here)], covered={}, sent={}, told=[])
+launch = SimpleNamespace(keys=None, guard=None, entry_name="Echo", spec=SimpleNamespace(chdir=here, mounts=()))
+said = remote._bring_back(remote.Machine(_Packs(archive), root="/nowhere"), plan, launch, "/run", None)
+kept = list(at.glob("hx-kept-*/*"))
+print(json.dumps([said, [str(p) for p in kept], all(p.read_bytes() == archive for p in kept), sorted(os.listdir(at))]))
+'''
+
+
+@pytest.mark.parametrize("how", ["", "no name"])
+def test_what_came_back_to_a_full_disk_is_kept_or_said_to_be_lost(tmp_path, how):
+    at = tmp_path / "full"
+    at.mkdir()
+    able = subprocess.run(["unshare", "-rm", "sh", "-c", 'mount -t tmpfs -o size=3m none "$1"', "sh", str(at)], check=False,
+                          capture_output=True)
+    if able.returncode:
+        pytest.skip(f"no small disk can be made here: {able.stderr.decode()[-200:]}")
+    p = subprocess.run(["unshare", "-rm", sys.executable, "-c", FULL, str(at), how], check=False, capture_output=True,
+                       text=True, cwd=Path(remote.__file__).parents[2])
+    assert p.returncode == 0, p.stderr
+    said, kept, whole, left = json.loads(p.stdout)
+    assert "No space left on device" in said
+    if how:
+        assert kept == [] and left == ["project"] and "could not be kept here either" in said, (said, left)
+    else:
+        assert whole and len(kept) == 1 and f"All that came back is in {kept[0]}" in said, (said, left)
+
+
+def test_what_cannot_be_kept_leaves_no_empty_folder(tmp_path):
+    said = remote.kept_copy(tmp_path / "gone")
+    assert "could not be kept here either" in said and not list(Path(remote.spool_dir()).glob("hx-kept-*"))
+
+
+# The whole project came back as one file: that does not take the place of all that is here.
+def test_a_folder_that_came_back_as_a_file_stays(here, tmp_path):
+    was = _tree(here)
+    plan = SimpleNamespace(back=[("/there", here)], covered={}, sent={}, told=[])
+    launch = SimpleNamespace(keys=None, guard=None, entry_name="Echo", spec=SimpleNamespace(chdir=here, mounts=()))
+    m = remote.Machine(_Packs(_archive([("0", FILE, "x")])), root="/nowhere")
+    said = remote._bring_back(m, plan, launch, "/run", None)
+    assert here.is_dir() and _tree(here) == was
+    kept, = Path(remote.spool_dir()).glob("hx-kept-*/0")
+    assert kept.read_text() == "x" and str(kept) in said and "is a folder here" in said
+
+
+# What Python gives up on (folders too deep in one another, a name it cannot read) is refused and kept as any other.
+@pytest.mark.parametrize("exc", [RecursionError("maximum recursion depth exceeded"), ValueError("embedded null byte")])
+def test_an_archive_that_python_gives_up_on_is_kept(here, tmp_path, monkeypatch, exc):
+    def unpack(*_a):
+        raise exc
+    monkeypatch.setattr(remote, "unpack", unpack)
+    archive = _archive([("0", DIR, ""), ("0/w", FILE, "x")])
+    (tmp_path / "back.tar").write_bytes(archive)
+    prints = json.dumps({"sha256": hashlib.sha256(archive).hexdigest(), "files": {}}).encode()
+
+    class T:
+        def run(self, *_a, **_k):
+            return subprocess.CompletedProcess([], 0, prints, b"")
+
+    for m in (remote.Machine(_Packs(archive), root="/nowhere"),
+              placement.IncusMachine(T(), root="/nowhere", pull=lambda _there, dest: shutil.copy(tmp_path / "back.tar", dest))):
+        with pytest.raises(remote.RemoteRefused) as said:
+            _back(tmp_path / "there", here, tmp_path, m=m)
+        kept, = Path(remote.spool_dir()).glob("hx-kept-*/came-back.tar")
+        assert str(kept) in str(said.value) and kept.read_bytes() == archive
+        assert ("too deep" if isinstance(exc, RecursionError) else "null byte") in str(said.value)
+        shutil.rmtree(kept.parent)
+
+
+# The person's link may be in a folder that is never sent.
+def test_a_link_through_one_of_the_persons_in_a_folder_that_is_not_sent(here, tmp_path):
+    (here / "__pycache__").mkdir()
+    os.symlink(tmp_path / "disk", here / "__pycache__" / "theirs")
+    there = tmp_path / "there"
+    shutil.copytree(here, there, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+    os.symlink("__pycache__/theirs/big.csv", there / "sly")
+    was = _tree(here)
+    assert ": sly." in _back(there, here, tmp_path) and _tree(here) == was
