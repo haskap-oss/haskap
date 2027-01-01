@@ -262,7 +262,7 @@ def test_its_emulator_is_given_to_android_skills_jail_on_arm64_only(tmp_path, mo
 
 
 def test_an_emulating_jail_is_started_by_binfmt_jail_and_checked_as_a_jail(tmp_path):
-    from harness.runtime import binfmt_jail, confine_check, jail
+    from harness.runtime import binfmt_jail, confine_check, jail, jail_tie
 
     if not shutil.which("bwrap"):
         pytest.skip("no bubblewrap here")
@@ -271,7 +271,8 @@ def test_an_emulating_jail_is_started_by_binfmt_jail_and_checked_as_a_jail(tmp_p
     argv = jail.argv(layout, ["true"], missing=RuntimeError("no bwrap"))
     assert argv[:5] == ["/usr/bin/python3", "-I", binfmt_jail.__file__,
                         "x86_64=/opt/q/qemu-x86_64", "--"]
-    assert Path(argv[5]).name == "bwrap" and argv[-2:] == ["--", "true"]
+    started = ["--", *jail_tie.started(["true"])]
+    assert Path(argv[5]).name == "bwrap" and argv[-len(started):] == started
     assert jail.argv(jail.JailSpec(chdir=tmp_path), ["true"], missing=RuntimeError())[0] \
         == argv[5]
     # What follows the launcher must be a jail like any other.
