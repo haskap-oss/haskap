@@ -123,7 +123,8 @@ ADDED = f"{MERGED}waited"
 # How many times longer than the copying of a run's rows, just before on this computer as busy as it is, their merging may
 # take (most of it goes to the search index: about ten times is usual, fifty on a busy disk).
 LONGER = 200
-# The end of the name, beside what waits, of the note how often it was begun to be added; and how often that is done.
+# The end of the name, beside what waits, of the note how often it was begun to be added, and how often that came to an end
+# (by itself, not with Haskap); and how often it may be cut off, or end with Haskap.
 TRIED, TRIES = ".tried", 2
 # In the folder beside the home: the VERSION of the history Haskap put there last, and its _mark.
 NOTE = "history.note"
@@ -510,16 +511,18 @@ def _wait(rows: Path, rooms: Path, run: str, last: int | None, cut: bool) -> Non
         os.fsync(fh.fileno())
     to = anchored.folder(rooms, WAITING) / f"{time.time_ns()}.db"
     if cut:
-        to.with_suffix(TRIED).write_text("1", encoding="utf-8")
+        to.with_suffix(TRIED).write_text("1 1", encoding="utf-8")
     file_lock.replace(rows, to)
 
 
-# Returns: How often it was begun to add ``rows``, which wait, and not done.
-def _tried(rows: Path) -> int:
+# Returns: How often it was begun to add ``rows``, which wait, and not done; and how often of these Haskap ended meanwhile.
+def _tried(rows: Path) -> tuple[int, int]:
     try:
-        return int(rows.with_suffix(TRIED).read_text(encoding="utf-8"))
+        begun, *ended = map(int, rows.with_suffix(TRIED).read_text(encoding="utf-8").split())
     except (OSError, ValueError):
-        return 0
+        return 0, 0
+    # (An earlier version noted only the first.)
+    return begun, begun - ended[0] if ended else 0
 
 
 # Returns: What waits beside the home to be added to its history, the oldest first.
@@ -528,8 +531,9 @@ def _waiting(rooms: Path) -> list[Path]:
 
 
 # Adds to the home's history what waits for it (_wait), before anything else is done with it. (Wherever it is stopped:
-#   what was added already is not added again, by ADDED.) What cannot be added, or was cut off TRIES times, is put aside;
-#   none keeps the next from being added.
+#   what was added already is not added again, by ADDED.) What cannot be added, or was cut off TRIES times, is put aside,
+#   and so is what Haskap ended over TRIES times: each start would wait for it, longer each time, and the person end it
+#   again. None keeps the next from being added.
 # Returns: What is to be said of it (_copy).
 def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
     if not (waiting := _waiting(rooms)):
@@ -547,14 +551,17 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
             if rows.name in added:
                 done.append(rows)
                 continue
-            first, nth, why = not own.is_file(), _tried(rows) + 1, ""
+            (begun, stopped), why = _tried(rows), ""
+            first, nth = not own.is_file(), begun + 1
             try:
                 # (A copy of its own, in the tables of this version: another one may have left them.)
                 copying = _rows_of(rows, fresh)
                 with contextlib.closing(_open(fresh)) as con:
                     run, last = json.loads(con.execute(f"SELECT value FROM {META} WHERE key = ?", (OF_RUN,)).fetchone()[0])
+                if stopped >= TRIES:
+                    raise NotHistory(f"Haskap was ended {stopped} times as it added them")
                 # (Noted first: a person who waits too long for it may end Haskap.)
-                rows.with_suffix(TRIED).write_text(str(nth), encoding="utf-8")
+                rows.with_suffix(TRIED).write_text(f"{nth} {begun - stopped}", encoding="utf-8")
                 seconds = _time_for(fresh, copying, nth)
                 with _in_time():
                     if first:
@@ -582,6 +589,8 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
                 continue
             done.append(rows)
         if done:
+                    if _tried(rows)[0] == nth:
+                        rows.with_suffix(TRIED).write_text(f"{nth} {nth - stopped}", encoding="utf-8")
             with contextlib.closing(_open(own)) as con:
                 con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)",
                             (ADDED, json.dumps([rows.name for rows in done])))
