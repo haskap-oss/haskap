@@ -972,12 +972,16 @@ class Conversation:
                 activity.end_turn(self.id, self.root, t, state)
 
     # Runs one turn of the agent with ``text`` (what the person said, already recorded).
-    # Inputs: ``opener`` a session opener (broker.session's signature) or None.
+    # Inputs: ``opener`` a session opener (broker.session's signature) or None; ``held``, whether the caller holds it
+    #   already (hold).
     # Returns: The view after the turn.
     # Errors: Busy while another turn runs; TurnStopped (an AgentError) when the turn did not
     #   finish or was not sent: kept as the conversation's "stop" with ``text`` to retry, and said
     #   as a Haskap message; the next turn opens a new session.
-    def run(self, text: str, opener=None, images: list[str] | None = None) -> dict:
+    def run(self, text: str, opener=None, images: list[str] | None = None, *,
+            held: bool = False) -> dict:
+        if held:
+            return self._run(text, opener, images)
         lock = _lock(self.id)
         if not lock.acquire(blocking=False):
             raise Busy("Someone is speaking in this conversation; wait for them to finish.")
@@ -1231,6 +1235,55 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
             raise AgentError(f"conversation {cid} is not one this version reads")
         return cls(doc, root)
     raise AgentError(f"conversation {cid} cannot be read: it was deleted")
+
+
+# Conversation ``cid`` of ``cls`` for a with-block that notes something and then runs its turn (Conversation.run, ``held``),
+#   however long the noting takes: read once nobody speaks in it, the block's alone, and open in this process until it ends
+#   (Conversation.at_work), so what is changed meanwhile is changed in it, never in a copy read from the disk.
+# Yields: It, or None when someone still speaks in it after ``wait`` seconds.  Errors: as load.
+@contextlib.contextmanager
+def hold(cls, cid: str, root: Path | None = None, *, wait: float = 0.0):
+    lock = _lock(cid)
+    if not lock.acquire(timeout=wait):
+        yield None
+        return
+    try:
+        conv = load(cls, cid, root)
+        with conv.at_work():
+            yield conv
+    finally:
+        # (A Stop of a block that ended before its turn reaches no later turn.)
+        with _STOP_MU:
+            _STOPS.pop(cid, None)
+        lock.release()
+
+
+# Applies ``fn(conv)`` to conversation ``cid`` of ``cls`` and saves it, also while someone speaks in it: then to the open one,
+#   which that turn writes too. Where neither can be had, someone holds it who has not opened it; waited for, at most ``wait``
+#   seconds.  Returns: Whether it was applied.  Errors: as load.
+def note_in(cls, cid: str, root: Path | None, fn, *, wait: float) -> bool:
+    lock, end = _lock(cid), time.monotonic() + wait
+    while True:
+        mine = lock.acquire(timeout=0.05)
+        try:
+            conv = load(cls, cid, root) if mine else open_now(cid)
+            if conv is not None:
+                # (Under ``mu`` an open conversation stays the open one: Conversation._rest.)
+                with conv.mu:
+                    here = mine or open_now(cid) is conv
+                    if here:
+                        fn(conv)
+                        conv.doc["updated"] = _now()
+                        wrote = conv._write()
+                if here:
+                    if wrote:
+                        conv._written()
+                    return True
+        finally:
+            if mine:
+                lock.release()
+        if time.monotonic() > end:
+            return False
 
 
 # Counts ``n`` model requests made beside conversation ``conv`` (its summary's) in its record as it is now: ``conv`` may
