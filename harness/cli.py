@@ -125,6 +125,9 @@ def ui_target_args(args: argparse.Namespace) -> list[str]:
 # revokes every session first.
 # Returns: 0 after the server stops (Ctrl+C).
 def cmd_ui(args: argparse.Namespace) -> int:
+    # (Its threads take turns five times as often as Python has them: a page waits for its turn again and again while
+    # something else in here calculates.)
+    sys.setswitchinterval(0.001)
     # (All that is made until it serves is kept as long as it runs: Python looks through none of it for
     # what can go, now or later.)
     gc.disable()

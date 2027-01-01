@@ -4,9 +4,11 @@
 #   and tens of megabytes on a weak computer and that only running a workflow or asking Haskap to recall something uses,
 #   nor pydantic, that is used only to say what is wrong with a document, nor Pillow, that only an agent's picture needs,
 #   nor asyncio, that only a run's own services need;
-#   and that a command loads what it needs itself, not the other commands' modules.
+#   and that a command loads what it needs itself, not the other commands' modules; and that while something in the server
+#   calculates, a page waits for its turn a fifth of the time Python has others wait.
 # Used by: pytest (scripts/run_tests.py collects it).
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -69,3 +71,26 @@ for line in ([], ["no-such-command"], ["--help"], ["ui", "--help"]):
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False,
                          cwd=Path(__file__).resolve().parents[2])
     assert (out.returncode, out.stdout) == (0, "1 cmd_ui []\n"), out.stderr
+
+
+# The window's own command has its threads take turns more often than Python does by itself, once it serves.
+def test_the_server_has_its_threads_take_turns_often(tmp_path):
+    code = """
+import sys
+from harness import cli
+from harness.ui import server
+
+class Serves:
+    server_address = ("127.0.0.1", 1)
+    def serve_forever(self):
+        print("turns of", sys.getswitchinterval())
+    def server_close(self):
+        pass
+
+server.serve = lambda **_: Serves()
+sys.exit(cli.main(["ui", "--port", "0"]))
+"""
+    root = Path(__file__).resolve().parents[2]
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False, cwd=root,
+                         env={**os.environ, "HASKAP_HOME": str(tmp_path / "home")})
+    assert out.returncode == 0 and "turns of 0.001" in out.stdout.splitlines(), out.stdout + out.stderr
