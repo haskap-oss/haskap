@@ -9,7 +9,8 @@
 #   jail starts, everything that is not a file of the manifest's pinned revisions is removed,
 #   and every file is checked against the sha256 Haskap recorded after it was first downloaded
 #   (a file that changed, or that Haskap never recorded, is deleted, so the run downloads it
-#   again); the folder is then bound read-write at INSIDE, the only writable place it adds, with
+#   again), and given the one time and permissions all have, and no extended attribute, so nothing there says
+#   anything of an earlier run but what the files hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
 #   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
 #   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
@@ -332,9 +333,10 @@ class Session:
             self.release()
             raise
 
-    # Returns: Its folder with only the files of its pinned revisions left in it.
-    def _seen(self):
-        return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions])
+    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: they are to be given to a run,
+    #   which finds no extended attribute, access list, permissions or time there that an earlier one set.
+    def _seen(self, given: bool = False):
+        return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions], given)
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
     # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
@@ -367,7 +369,8 @@ class Session:
         _make(self.where)
         pinned = tuple(_key(r, "") for r in self.cache.revisions)
         recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
-        seen = self._seen()
+        seen = self._seen(given=True)
+        os.chmod(self.files, 0o700)
         found, self._record = seen.begin(recorded, self._read(seen.files()))
         found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
         self._link_pinned()
