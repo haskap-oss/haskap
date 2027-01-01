@@ -809,7 +809,7 @@ impl Actions {
         }
         file.set_item("hunks", hunks)?;
         file.set_item("cut", cut)?;
-        file.set_item("path", path)?;
+        file.set_item("path", Text::part(&self.clean(py, path.as_ref())))?;
         Ok((file.into_any(), whole))
     }
 }
