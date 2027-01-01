@@ -378,6 +378,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::ui::step_details::part as step_details;
     #[pymodule_export]
+    use crate::ui::theme::part as theme_maker;
+    #[pymodule_export]
     use crate::ui::words::part as words;
     #[pymodule_export]
     use crate::voice::audio::part as voice_audio;

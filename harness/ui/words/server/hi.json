@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "इसके बैकग्राउंड shader ने #version, #extension या #include लाइन उपयोग की",
  "its background shader read a texture, and a background has none": "इसके बैकग्राउंड shader ने एक texture पढ़ा, और बैकग्राउंड में कोई texture नहीं होता",
  "its background shader reacted to the mouse, and a background never does": "इसका बैकग्राउंड shader माउस पर प्रतिक्रिया करता था, और बैकग्राउंड कभी ऐसा नहीं करता",
- "its background was not an object": "इसका बैकग्राउंड एक ऑब्जेक्ट नहीं था",
  "its background added keys Haskap does not use: {keys}": "इसके बैकग्राउंड में ऐसी keys जोड़ी गईं जिन्हें Haskap उपयोग नहीं करता: {keys}",
  "its background left out shader": "इसके बैकग्राउंड में shader नहीं था",
  "its background name was not a short text": "इसके बैकग्राउंड का नाम छोटा टेक्स्ट नहीं था",

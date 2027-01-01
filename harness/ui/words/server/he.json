@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "ה-shader של הרקע שלה השתמש בשורת #version, #extension או #include",
  "its background shader read a texture, and a background has none": "ה-shader של הרקע שלה קרא טקסטורה, ולרקע אין טקסטורות",
  "its background shader reacted to the mouse, and a background never does": "ה-shader של הרקע שלה הגיב לעכבר, ורקע אף פעם לא מגיב",
- "its background was not an object": "הרקע שלה לא היה אובייקט",
  "its background added keys Haskap does not use: {keys}": "הרקע שלה הוסיף מפתחות ש-Haskap לא משתמש בהם: {keys}",
  "its background left out shader": "הרקע שלה השמיט את ה-shader",
  "its background name was not a short text": "שם הרקע שלה לא היה טקסט קצר",

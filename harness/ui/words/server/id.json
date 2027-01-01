@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "shader latarnya menggunakan baris #version, #extension, atau #include",
  "its background shader read a texture, and a background has none": "shader latarnya membaca tekstur, padahal latar tidak memilikinya",
  "its background shader reacted to the mouse, and a background never does": "shader latarnya bereaksi terhadap mouse, padahal latar tidak pernah begitu",
- "its background was not an object": "latarnya bukan objek",
  "its background added keys Haskap does not use: {keys}": "latarnya menambahkan kunci yang tidak digunakan Haskap: {keys}",
  "its background left out shader": "latarnya tidak menyertakan shader",
  "its background name was not a short text": "nama latarnya bukan teks pendek",

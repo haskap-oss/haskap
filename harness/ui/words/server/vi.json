@@ -2044,7 +2044,6 @@
  "its background shader used a #version, #extension or #include line": "shader nền của nó dùng dòng #version, #extension hoặc #include",
  "its background shader read a texture, and a background has none": "shader nền của nó đọc một texture, mà nền thì không có texture",
  "its background shader reacted to the mouse, and a background never does": "shader nền của nó phản ứng với chuột, mà nền thì không bao giờ như vậy",
- "its background was not an object": "nền của nó không phải là một object",
  "its background added keys Haskap does not use: {keys}": "nền của nó thêm các key mà Haskap không dùng: {keys}",
  "its background left out shader": "nền của nó thiếu shader",
  "its background name was not a short text": "tên nền của nó không phải một đoạn văn bản ngắn",
