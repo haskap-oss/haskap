@@ -105,7 +105,7 @@ def test_an_editing_agent_works_in_the_runs_copy_and_a_lower_step_cap_stays(tmp_
     w.script = {"claude-code": lambda n: act(workspace={"app.py": "print('fixed')\n"})}
     from harness.host import modifiers as mods
 
-    monkeypatch.setattr(mods, "of", lambda r, kind, step: run["settings"]
+    monkeypatch.setattr(mods, "of", lambda r, kind, step="": run["settings"]
                         if kind == "spending_cap" and step == nid else None)
     w.host(data).start()
     call = w.calls[0]
