@@ -1756,8 +1756,9 @@ def set_memory(cid: str, use: bool, *, root: Path | None = None) -> dict:
     conv = _load(Planner, cid, root)
     with conv.mu:
         conv.doc["memory"] = bool(use)
-    conv.save()
+    # (First its session, so that no turn under way is sent as it was before.)
     conv.close()
+    conv.save()
     return conv.view()
 
 

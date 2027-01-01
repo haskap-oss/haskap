@@ -351,6 +351,9 @@ class Conversation:
         self.server: tools.Server | None = None
         self.opened = 0.0          # when its session opened (_clock), for the idle reaper
         self._this_turn: dict = {}
+        self._at_work = False      # whether a turn of it runs, which writes its record as it ends
+        self.moved_to = ""         # the model its turn moved to by itself (_fall_back), until the person chooses one
+        self._closes = 0           # how often it was closed, for one closed while its session opens
         self.given = Given()       # what its session was given
         self._counted = 0          # the requests made beside it (keeping) its record has
         with contextlib.suppress(keeping.Deleted), keeping.kept(self.id, self.root) as kept:
@@ -636,22 +639,34 @@ class Conversation:
         if self.session is not None:
             return False
         self._opener = opener
+        while self.session is None:
+            closes = self._closes
+            self._open_new(opener)
+            with self.mu:
+                if self._closes == closes:
+                    break
+            # (Closed while it opened: what it opened with, a model or the memory, is not what the person has now.)
+            self.close()
+        return True
+
+    # Opens a session with its tool server, on the record as it is now.
+    def _open_new(self, opener) -> None:
+        from harness import experiments
+
         self.experiments = experiments.on()
         self.given.forget()
-        self.server = tools.Server(self.specs(), recorder=activity.Recorder(
+        server = tools.Server(self.specs(), recorder=activity.Recorder(
             self.id, self.root, "haskap", AGENT_NAMES.get(self.AGENT, self.AGENT)), marked=self.key_marked)
         try:
-            self.session = hosting.open_session(self.doc["connection"], self.told(),
-                                                self.server.path, opener, place=self.place(),
-                                                limit=self.spend_allowance(), agent=self.KIND,
-                                                marked=self.key_marked)
+            session = hosting.open_session(self.doc["connection"], self.told(), server.path, opener, place=self.place(),
+                                           limit=self.spend_allowance(), agent=self.KIND, marked=self.key_marked)
         except BaseException:
-            self.server.close()
-            self.server = None
+            server.close()
             raise
-        self.opened = _clock()
-        _LIVE[self.id] = self
-        return True
+        with self.mu:
+            self.session, self.server = session, server
+            self.opened = _clock()
+            _LIVE[self.id] = self
 
     # Notes that an agent of this conversation was told a mark in the place of a key (workspace.Workspace.marked).
     def key_marked(self) -> None:
@@ -682,15 +697,19 @@ class Conversation:
             self.doc["connection"] = connection
             self.doc["host"] = hosting.host_of(connection)
             self.doc["effort"] = str(effort or "") or None
+            self.moved_to = ""
         if moved:
             self.close()
         self.save()
 
     # Ends the session (the record stays); its runtime is ended even when its tool server's
-    #   close raises (which is then raised).
+    #   close raises (which is then raised). While a turn runs the conversation stays among the open ones: that turn
+    #   writes the record, so what is changed meanwhile is changed here, never in a copy read from the disk.
     def close(self) -> None:
-        s, srv, self.session, self.server = self.session, self.server, None, None
-        _LIVE.pop(self.id, None)
+        with self.mu:
+            s, srv, self.session, self.server = self.session, self.server, None, None
+            self._closes += 1
+            self._rest()
         try:
             if srv is not None:
                 srv.close()
@@ -698,6 +717,25 @@ class Conversation:
             if s is not None:
                 with contextlib.suppress(Exception):   # closing never fails the conversation
                     s.close()
+
+    # Takes the conversation out of the open ones when it has neither a session nor a turn. (Hold ``mu``.)
+    def _rest(self) -> None:
+        if self.session is None and not self._at_work and _LIVE.get(self.id) is self:
+            del _LIVE[self.id]
+
+    # The conversation for a with-block that holds its lock and writes its record as it ends (a turn, a guest's): open
+    #   in this process until then, with a session or without.
+    @contextlib.contextmanager
+    def at_work(self):
+        with self.mu:
+            was, self._at_work = self._at_work, True
+            _LIVE[self.id] = self
+        try:
+            yield self
+        finally:
+            with self.mu:
+                self._at_work = was
+                self._rest()
 
     # Returns: How long this conversation's session has been idle (seconds on _clock): since
     #   the end of its last turn (anyone's: the conversation's lock was let go) or the session's
@@ -759,8 +797,7 @@ class Conversation:
     def _stop_of(self, r, stopping: bool) -> dict:
         fail = (r.get("failure") or {}) if isinstance(r, dict) else {}
         fail = fail if isinstance(fail, dict) else {"detail": str(fail)}
-        status = r.get("status") if isinstance(r, dict) else ""
-        if stopping or status == "interrupted":
+        if stopping:
             return self._stop("stopped", sent=True)
         kind = str(fail.get("kind") or "")
         if kind in LIMIT_KINDS:
@@ -868,6 +905,8 @@ class Conversation:
     def _fall_back(self, tried: list[str], why: str, to: str = "") -> bool:
         from harness.haskap_agents import spread
 
+        if self._chosen_since(tried):
+            return True
         if len(tried) >= MOST_TRIES:
             return False
         with self.mu:
@@ -883,20 +922,38 @@ class Conversation:
             rec.finish(a, str(why), False)
         self.close()
         with self.mu:
-            self.doc["connection"] = nxt
+            if self._chosen_since(tried):
+                return True
+            self.doc["connection"] = self.moved_to = nxt
             self.doc["host"] = hosting.host_of(nxt)
             self.doc["effort"] = None
         tried.append(nxt)
         return True
 
+    # Returns: Whether the person chose another model since the last of ``tried`` was: the turn goes to that one (now in
+    #   ``tried``), and to no other.
+    def _chosen_since(self, tried: list[str]) -> bool:
+        with self.mu:
+            chosen = str(self.doc["connection"])
+        if chosen == tried[-1]:
+            return False
+        tried.append(chosen)
+        return True
+
     # Opens the turn's session (see _open), moving to the next model while one does not open.
+    # Inputs: ``noted``, whether the turn is on the record already ("pending").
     # Returns: Whether the session is new.  Errors: as _open; TurnStopped when none opens.
-    def _open_or_fall_back(self, opener, tried: list[str], stop_ev, text: str, images) -> bool:
+    def _open_or_fall_back(self, opener, tried: list[str], stop_ev, text: str, images, noted: bool) -> bool:
         while True:
             try:
                 return self._open(opener)
-            except hosting.HostUnavailable:
-                raise
+            except hosting.HostUnavailable as exc:
+                if self._chosen_since(tried):
+                    continue
+                if not noted and len(tried) == 1:
+                    raise
+                # (The person chose it while this turn was on its way: their message is kept, and why is said.)
+                self._stopped(self._stop("failed", sent=False, why=str(exc)), text, images)
             except Exception as exc:  # noqa: BLE001 - a session that did not open is a stop too
                 fail = getattr(exc, "failure", None)
                 failure = (fail.view() if hasattr(fail, "view")
@@ -924,6 +981,14 @@ class Conversation:
         lock = _lock(self.id)
         if not lock.acquire(blocking=False):
             raise Busy("Someone is speaking in this conversation; wait for them to finish.")
+        try:
+            with self.at_work():
+                return self._run(text, opener, images)
+        finally:
+            lock.release()
+
+    # Runs the turn run says. (Hold the conversation's lock.)
+    def _run(self, text: str, opener, images: list[str] | None) -> dict:
         with _STOP_MU:
             stop_ev = _STOPS.setdefault(self.id, threading.Event())
         # What this turn does is recorded call by call while it runs (activity).
@@ -939,7 +1004,7 @@ class Conversation:
             # (_fall_back), said only as a step of its turn.
             tried = [str(self.doc["connection"])]
             # (One that declines to answer: by its own rules, harness.haskap_agents.declined.)
-            turned = declined.Turn(self, "haskap")
+            turned, self.moved_to = declined.Turn(self, "haskap"), ""
             while True:
                 held = self._held(stop_ev.is_set())
                 if held is not None and held["kind"] == "plan_limit" \
@@ -952,8 +1017,9 @@ class Conversation:
             if stop_ev.is_set():
                 # Stopped while it waited: nothing is sent.
                 self._stopped(self._stop("stopped", sent=False), text, images)
+            noted = False
             while True:
-                fresh = self._open_or_fall_back(opener, tried, stop_ev, text, images)
+                fresh = self._open_or_fall_back(opener, tried, stop_ev, text, images, noted)
                 session = self.session
                 spoken = [m for m in self.doc["messages"] if not m.get("stop")]
                 first = fresh and len(spoken) > 1
@@ -977,6 +1043,7 @@ class Conversation:
                                            "at": _now()}
                     self.doc["updated"] = _now()
                     self._write()
+                noted = True
                 prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
                           + (cards + "\n\n" if cards else "") + self.turn_note()
                           + self.memory_note() + crew_note + crew_chat.prompt_text(text)
@@ -991,14 +1058,15 @@ class Conversation:
                     self.save()
                 else:
                     self._written()
-                if session is None or self.session is not session:
-                    # Closed before anything was sent (the person chose another model, or gave it files to read): the
-                    # turn goes on in a new session, as the next one would.
+                chosen = self._chosen_since(tried)
+                closed = session is None or self.session is not session
+                if chosen or closed:
+                    # Before anything was sent the person chose another model, or closed its session (files to read, the
+                    # memory on or off): the turn goes on in a new session, as the next one would.
                     held = self._held(stop_ev.is_set())
                     if held is not None:
                         self._stopped(held, text, images)
-                    if self.doc["connection"] != tried[-1]:
-                        tried.append(str(self.doc["connection"]))
+                if closed:
                     continue
                 done = threading.Event()
                 threading.Thread(target=self._stop_watch, args=(stop_ev, done, session), daemon=True,
@@ -1026,17 +1094,20 @@ class Conversation:
                 if isinstance(r, dict) and (r.get("context") or {}).get("compactions"):
                     # Its client condensed the thread: what it was given is given again.
                     self.given.forget()
+                status = r.get("status") if isinstance(r, dict) else ""
+                if status != "completed" and not stop_ev.is_set():
+                    # Not the person's Stop, and no failure of its model's, which stays the one the person chose.
+                    why = ("its session was closed while it answered" if self.session is not session else
+                           "it was interrupted while it answered" if status == "interrupted" else "")
+                    if why:
+                        self._stopped(self._stop("failed", sent=True, why=f"{why}. Your message is kept."), text, images)
                 to = None if stop_ev.is_set() else turned.next(r, tried, acted=self._acted())
                 if to and self._fall_back(tried, "it declined to answer", to):
                     continue
-                if isinstance(r, dict) and r.get("status") == "completed":
+                if status == "completed":
                     break
                 # (A turn that completed as Stop was pressed keeps its answer.)
                 stop = self._stop_of(r, stop_ev.is_set())
-                if stop["kind"] == "failed" and self.session is not session:
-                    # (Closed while it answered: no failure of its model's, which stays the one the person chose.)
-                    self._stopped(self._stop("failed", sent=True, why="its session was closed while it answered. "
-                                             "Your message is kept."), text, images)
                 if to is not None:
                     # (Its provider gave no words to keep: what happened is said in their place.)
                     if declined.of(r) is not None:
@@ -1070,7 +1141,6 @@ class Conversation:
             self._end_turn("stopped")
             with _STOP_MU:
                 _STOPS.pop(self.id, None)
-            lock.release()
 
     # While a turn runs: once the person's Stop (``stop_ev``) is set, the runtime is asked to
     #   interrupt the turn (the session's ``cancelled``); a turn still running STOP_GRACE

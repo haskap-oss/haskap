@@ -188,18 +188,20 @@ class Turn:
         if say is not None:
             self.conv.add("system", saying_text(say, english=True), say=say, declined=True, **who)
 
-    # Puts the conversation back on the model it was on, when the answer came from another one.
+    # Puts the conversation back on the model it was on, when the answer came from another one; not when the person chose one
+    #   meanwhile.
     def back(self) -> None:
         from harness.haskap_agents import hosting
 
         conv = self.conv
-        if self.home is None or conv.doc.get("connection") == self.home[0]:
+        if self.home is None or conv.doc.get("connection") != conv.moved_to:
             return
         with contextlib.suppress(Exception):
             conv.close()
         with conv.mu:
-            conv.doc["connection"], conv.doc["effort"] = self.home
-            conv.doc["host"] = hosting.host_of(self.home[0])
+            if conv.doc.get("connection") == conv.moved_to:
+                conv.doc["connection"], conv.doc["effort"] = self.home
+                conv.doc["host"] = hosting.host_of(self.home[0])
 
 
 __all__ = ("CODES", "MOST_TRIES", "Declined", "Turn", "of")

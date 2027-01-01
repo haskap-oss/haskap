@@ -222,11 +222,12 @@ class Agents:
             if person:
                 conv.add("person", text, to=[gid], **({"spoken": True} if spoken else {}))
             cancel = fl.begin(gid)
-            card = groupchat._speak(conv, row, text, self.opener,
-                                    asked="person" if person else "haskap",
-                                    cancelled=cancel.is_set, joined=joined,
-                                    label=groupchat.JOIN_LABEL if joined else "")
-            conv.save()
+            with conv.at_work():
+                card = groupchat._speak(conv, row, text, self.opener,
+                                        asked="person" if person else "haskap",
+                                        cancelled=cancel.is_set, joined=joined,
+                                        label=groupchat.JOIN_LABEL if joined else "")
+                conv.save()
             return card
         finally:
             fl.end(gid)
