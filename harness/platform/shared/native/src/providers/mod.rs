@@ -8,6 +8,7 @@ pub mod client_models;
 pub mod fetch;
 pub mod http_errors;
 pub mod kept;
+pub mod key_answers;
 pub mod kimi_usage;
 pub mod limits;
 pub mod local_models;

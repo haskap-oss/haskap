@@ -245,6 +245,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::http_errors::part as http_errors;
     #[pymodule_export]
+    use crate::providers::key_answers::part as key_answers;
+    #[pymodule_export]
     use crate::providers::kimi_usage::part as kimi_usage;
     #[pymodule_export]
     use crate::providers::limits::part as limits;
