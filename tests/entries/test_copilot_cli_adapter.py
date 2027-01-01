@@ -788,6 +788,6 @@ def test_its_extensions_run_jailed_each_file_checked_as_it_loads(tmp_path, monke
 
 
 def oc_events(path: Path) -> list[dict]:
-    from adapters.copilot_cli_adapter import runner
+    from adapters._shared import run_events
 
-    return runner.events(path)
+    return list(run_events.each(path))

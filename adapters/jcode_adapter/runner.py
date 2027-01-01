@@ -67,7 +67,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters._shared import model_env, own_sessions, passed_on
+from adapters._shared import model_env, own_sessions, passed_on, run_events
 from adapters.jcode_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -834,18 +834,17 @@ class _Runner:
                 f"jcode's background cycle ended: {summary[:1000]}" if how else
                 f"jcode's background cycle did not end (status {returncode}).")
                            + withheld_said(ctx.scratch) + build_said(ctx.scratch))
-        seen = events(ctx.scratch / EVENTS)
-        done = next((e for e in reversed(seen) if e.get("type") == "done"), None)
-        sid = str((done or next((e for e in seen if e.get("type") == "start"), {}))
-                  .get("session_id") or "")
+        seen = run_events.Tally(ctx.scratch / EVENTS, "start", "done", "error")
+        done = seen.last("done")
+        sid = str((done or seen.first("start")).get("session_id") or "")
         settle(ctx, sid)
         said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
                 if _SESSION.match(sid) else "") + withheld_said(ctx.scratch) \
             + build_said(ctx.scratch)
-        if returncode == 0 and done is not None and not problems:
+        if returncode == 0 and done and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="jcode finished its task." + said)
-        error = next((e for e in reversed(seen) if e.get("type") == "error"), {})
+        error = seen.last("error")
         why = str(error.get("message") or error.get("error") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"jcode exited with status {returncode}"
@@ -946,13 +945,6 @@ def home_turn_job(home: Path, job_id: str, on: bool) -> str:
     from adapters.jcode_adapter import wakes
 
     return wakes.turn(Path(home) / HOME_DIR, job_id, on)
-
-
-# Returns: Its events, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    from adapters.qwen_code_adapter import runner as qwen
-
-    return qwen.events(path)
 
 
 RUNNER = _Runner()

@@ -413,16 +413,13 @@ def said(scratch: Path) -> str:
     return out
 
 
-# Returns: The extensions Copilot CLI reported failed to load, from its JSON events ``seen``
-#   (its last session.extensions_loaded event), as a sentence for the outcome ("" for none):
+# Returns: The extensions Copilot CLI reported failed to load, from ``loaded`` (its last
+#   session.extensions_loaded event, {} for none), as a sentence for the outcome ("" for none):
 #   one Haskap's check refused a file of, one denied a sensitive variable (the grant's) by its
 #   rule, one that failed of itself.
-def failed(seen: list[dict]) -> str:
-    loaded = [e for e in seen if e.get("type") == "session.extensions_loaded"]
-    if not loaded:
-        return ""
+def failed(loaded: dict) -> str:
     names = [str(x.get("name") or x.get("id") or "?")
-             for x in ((loaded[-1].get("data") or {}).get("extensions") or [])
+             for x in ((loaded.get("data") or {}).get("extensions") or [])
              if isinstance(x, dict) and x.get("status") == "failed"]
     return (" Its extensions that did not load (a file Haskap's check refused, a request for "
             "the grant's variable denied, or a failure of their own): " + ", ".join(names)

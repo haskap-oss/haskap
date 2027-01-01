@@ -21,25 +21,6 @@ def text_of(content) -> str:
                        if isinstance(p, dict) and p.get("type") == "text" and p.get("text"))
 
 
-# Returns: The text of the last of ``messages`` that ``mine`` says is the agent's, or "" when the
-#   agent's last one has none (it ended on a tool call).
-def last(messages: list[dict], mine) -> str:
-    return next((text_of(m.get("content")) for m in reversed(messages)
-                 if isinstance(m, dict) and mine(m)), "")
-
-
-# Returns: What ``events`` say after the last one that ``breaks`` the agent's words (a tool call):
-#   the pieces ``piece`` gives of each, joined; "" for none.
-def after(events: list[dict], breaks, piece) -> str:
-    out: list[str] = []
-    for e in events:
-        if breaks(e):
-            out = []
-        elif got := piece(e):
-            out.append(str(got))
-    return "".join(out).strip()
-
-
 # Returns: The text of the file an agent left its closing message in, or "".
 def of_file(path: Path) -> str:
     try:
