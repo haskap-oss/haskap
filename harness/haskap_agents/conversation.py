@@ -58,7 +58,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.haskap_agents import activity, declined, drafts, hosting, tools
+from harness.haskap_agents import activity, declined, drafts, hosting, keeping, tools
 from harness.platform import native
 from harness.record import redaction
 from harness.runtime.data_copy import deepcopy
@@ -275,12 +275,14 @@ def drop_stop(cid: str) -> None:
 # Deletes conversation ``cid``'s record file, its workspace (Haskap's own folder of files,
 #   harness.haskap_agents.workspace, with what is kept of it), and its ledger, its summary and
 #   its messages in the searchable archive (harness.haskap_agents.recall.forget): a permanent
-#   deletion, from Trash.
+#   deletion, from Trash. From its start on nothing of the conversation is kept any more
+#   (harness.haskap_agents.keeping), whatever still goes on for it.
 # Used by: harness.ui.conversation_care (Delete forever), so the UI itself writes nothing.
 # Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
 def delete(cid: str, root: Path | None = None) -> dict:
     from harness.haskap_agents import recall, workspace
 
+    keeping.delete(cid, root)
     try:
         had = workspace.remove(cid, root)
     except (OSError, ValueError):
@@ -296,6 +298,9 @@ def delete(cid: str, root: Path | None = None) -> dict:
         return {"conversation": True, "workspace": had}
     except FileNotFoundError:
         return {"conversation": False, "workspace": had}
+    except OSError:
+        keeping.back(cid, root)      # (it is still there, and may still be used)
+        raise
 
 
 # Returns: Whether session ``s`` was ended for good (its ``cut``: its connection was turned off
@@ -369,13 +374,12 @@ class Conversation:
         conv.save()
         return conv
 
-    # Writes the record (0600, atomically).
+    # Writes the record (0600, atomically); nothing of a conversation deleted for good.
     def save(self) -> None:
-        from harness.runtime import private_json
-
         with self.mu:
             self.doc["updated"] = _now()
-            private_json.write_json(self.root / f"{self.id}.json", self.doc)
+            if not self._write():
+                return
         self._sync_ledger()
         if self.doc.get("crew"):
             # A crew's conversation hosted here: what changed goes to its members
@@ -385,6 +389,18 @@ class Conversation:
             with self.mu:
                 doc = deepcopy(self.doc)
             hooks.saved(doc, self.root)
+
+    # Returns: Whether the record was written: not when the conversation was deleted for good.
+    def _write(self) -> bool:
+        from harness.runtime import private_json
+
+        with self.mu:
+            try:
+                with keeping.kept(self.id, self.root):
+                    private_json.write_json(self.root / f"{self.id}.json", self.doc)
+            except keeping.Deleted:
+                return False
+        return True
 
     # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
     #   a ledger that cannot be written never fails the conversation.

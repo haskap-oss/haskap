@@ -124,6 +124,43 @@ def test_no_turn_waits_for_a_summary_and_a_deleted_conversation_gets_none(tmp_pa
     assert recall.search(conv.id, "streaming", scope="all", root=root) == []
 
 
+# Deleted for good, nothing brings a conversation back: not its save, a run of it still going on, its ledger or its archive;
+#   one whose record could not be deleted goes on as before.
+def test_nothing_brings_back_a_conversation_deleted_for_good(tmp_path, monkeypatch):
+    conv, root = _long(tmp_path, 3), tmp_path / "c"
+    other = _long(tmp_path, 3)
+    run = {"run_id": "r1", "state": "completed", "steps": [{"entry": "aider", "state": "done"}],
+           "deliverables": [{"id": "d", "name": "Marzipan", "version": 1}]}
+
+    # Everything that is kept of conversation ``c`` as it goes on.
+    def go_on(c) -> None:
+        c.add("person", "The launch name is Marzipan")
+        c.save()
+        ledger.update(c.id, {"kind": "decision", "text": "Call it Marzipan", "by": "person"}, root=root)
+        recall.archive_run(c.id, run, root=root)
+        recall.archive(c.id, "summary", "rolling", "Marzipan", root=root)
+        recall.archive_new(c)
+
+    go_on(conv)
+    refused = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda p, **k: (_ for _ in ()).throw(PermissionError(13, "no")))
+    with pytest.raises(PermissionError):
+        conversation.delete(conv.id, root=root)
+    monkeypatch.setattr(Path, "unlink", refused)
+    go_on(conv)
+    assert planner.get(conv.id, root=root)["messages"][-1]["text"] == "The launch name is Marzipan"
+    assert recall.search(conv.id, "Marzipan", root=root)
+    conversation.delete(conv.id, root=root)
+    go_on(conv)
+    recall._archive(root).rest()
+    assert [p.name for p in root.iterdir() if conv.id in p.name] == []
+    assert all(b"Marzipan" not in p.read_bytes() for p in root.rglob("*") if p.is_file())
+    assert recall.search(conv.id, "Marzipan", scope="all", root=root) == [] or all(
+        h["cid"] == other.id for h in recall.search(conv.id, "Marzipan", scope="all", root=root))
+    go_on(other)
+    assert recall.search(other.id, "Marzipan", root=root)
+
+
 # Cut off after the answer and before that summary: the conversation is saved, and the next start makes the summary from it
 #   before the first turn of the new session, which is given it.
 def test_a_summary_cut_off_after_the_answer_is_made_at_the_next_start(tmp_path, monkeypatch):

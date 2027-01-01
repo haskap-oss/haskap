@@ -143,10 +143,13 @@ def _read(cid: str, root: Path | None) -> dict:
     return base
 
 
+# (Nothing is written of a conversation deleted for good: a run of it still going on brings nothing of it back.)
 def _write(cid: str, led: dict, root: Path | None) -> None:
+    from harness.haskap_agents import keeping
     from harness.runtime import private_json
 
-    private_json.write_json(_path(cid, root), led)
+    with contextlib.suppress(keeping.Deleted), keeping.kept(cid, root):
+        private_json.write_json(_path(cid, root), led)
 
 
 # ----------------------------------------------------------------- the API
