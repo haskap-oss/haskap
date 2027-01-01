@@ -125,6 +125,10 @@ def ui_target_args(args: argparse.Namespace) -> list[str]:
 # revokes every session first.
 # Returns: 0 after the server stops (Ctrl+C).
 def cmd_ui(args: argparse.Namespace) -> int:
+    # (It is settled while the rest is loaded, before anything is started.)
+    from harness.runtime import own_group
+
+    is_settled = own_group.own()
     # (All that is made until it serves is kept as long as it runs: Python looks through none of it for
     # what can go, now or later.)
     gc.disable()
@@ -138,6 +142,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
         if getattr(args, "sign_out_browsers", False):
             n = access_sessions.default_store().revoke_all()
             print(f"signed out {n} browser{'s' if n != 1 else ''}")
+        is_settled()
         httpd = serve(
             config=config, config_path=Path(args.config).resolve(),
             tickets_root=Path(args.tickets_root), port=args.port,
@@ -377,6 +382,11 @@ def cmd_entries(args: argparse.Namespace) -> int:
     from harness.entries.manifest import CONNECTIONS
     from harness.runtime.toolchain_install import InstallError
 
+    if args.action == "install":
+        # (What it builds runs in sandboxes too.)
+        from harness.runtime import own_group
+
+        own_group.own()()
     if args.action in ("moved", "apart"):
         from harness.entries import project_names
 

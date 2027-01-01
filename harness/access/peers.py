@@ -38,9 +38,11 @@
 # also with no sandbox running. And a program outside that is seen to hold the connection is the
 # caller only when it is in the group the connection was made in: to another, such as a display
 # server, which takes open files, one in a sandbox may have lent it, hiding its own.
-# What this leaves open: a run started from a terminal shares that terminal's group. What takes
-# open files there passes for the caller so; and when something of the person's that cannot be looked
-# into is there (an ssh-agent), so does a connection handed on by a sandbox that is gone.
+# So that none of the person's other programs is in the group of a run, Haskap leaves the one it was started in, such
+# as a terminal's, for one of its own (harness.runtime.own_group). What this leaves open: where it stays (no
+# systemd of the person's, over SSH with no lingering, a limit on the group), what takes open files in the same group
+# passes for the caller, and when something of the person's that cannot be looked into is there (an ssh-agent), so
+# does a connection handed on by a sandbox that is gone.
 # Haskap's own sockets take no open file, from Linux 6.16 on (harness.runtime.sock_compat.no_files).
 # A program of the person's that cannot be looked into and shares its group with a sandbox that
 # runs is in doubt, as above. Where the group is not told (before Linux 5.9, more than one tree

@@ -1084,6 +1084,11 @@ def cmd_host(args: argparse.Namespace) -> int:
     from harness.host import run_files
 
     act = args.host_action
+    if act in ("run", "resume", "back"):
+        from harness.runtime import own_group
+
+        # (Started by the window, it is in that one's.)
+        own_group.own()()
     if act == "run":
         return _run(args)
     if act == "resume":
