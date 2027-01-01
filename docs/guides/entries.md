@@ -2494,7 +2494,7 @@ entry ("scientific-skills/<part>"; a "no" keeps the plan from using the entry). 
 its own environment (deepspotm 1.0.0 on PyTorch on the CPU) and the histolab one for slide
 tiling; its weights are gated by their authors, so a run downloads them with your own approved
 Hugging Face token (connected in the Setup) at the revision its skill pins, kept in the entry's
-model cache and checked before each run against the sha256 recorded after the first download.
+model cache, each file checked, also the first time, against what Hugging Face lists for that revision.
 What its other skills download from the Hugging Face Hub (transformers', hugging-science's,
 esm's models and datasets) is kept there too, between runs on the same project, as your own
 Hugging Face cache keeps it (`cache: keep_other_downloads`): a run on one project is never given what
