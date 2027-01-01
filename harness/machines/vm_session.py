@@ -58,7 +58,7 @@ import uuid
 from collections import deque
 from pathlib import Path, PurePosixPath
 
-from harness.entries import remote
+from harness.entries import pack_kept, remote
 from harness.entries.remote import tree_digest
 from harness.machines import local_vm, vm_guest
 from harness.machines.registry import MachineError
@@ -630,7 +630,7 @@ class Session:
         def read() -> None:
             with contextlib.suppress(OSError, ValueError):
                 for raw in proc.stdout:
-                    with contextlib.suppress(ValueError):
+                    with contextlib.suppress(ValueError, RecursionError):
                         if isinstance(said := json.loads(raw), dict):
                             got.append(said)
                             return
@@ -681,7 +681,8 @@ class Session:
         except VmRefused as exc:
             return {"problem": f"what this run left for the next one may not be kept: {exc}"}
         self._let_go()
-        return {**got, "here": host_data(got.get("here") or {}, self.backend)}
+        # (A run there may have made them: they are looked at before anything goes through them.)
+        return {**got, "here": host_data(pack_kept.readable(got["here"]), self.backend)} if "here" in got else got
 
     # After the entry ended: brings its places (and the exec check's record) back here.
     # Returns: "" or what could not be brought back.

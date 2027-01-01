@@ -54,6 +54,8 @@ BY = "haskap-before.json"
 # In a project's folder in the guest: what the files of HERE said when they were last the same here and there. And the
 # longest such file, in bytes.
 SAME, MOST = "haskap-here.json", 8 << 20
+# How deep such a file's lists may be in one another: what goes deeper is no such file, and stops whoever reads on.
+NESTED = 40
 # Beside what those files say, between the computers: the counts. No such file has a name like it.
 COUNTS = "/counts"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
@@ -327,18 +329,40 @@ def _say(entry, project: str) -> dict:
     for rel in here(entry):
         with contextlib.suppress(OSError, ValueError, RecursionError):
             data = anchored.read_bytes(mine, rel, MOST + 1)
-            if data is not None and len(data) <= MOST:
-                out[rel] = json.loads(data)
+            if data is not None and len(data) <= MOST and _is_shallow(got := json.loads(data)):
+                out[rel] = got
     return out
 
 
+def _is_shallow(value) -> bool:
+    now = [value]
+    for _ in range(NESTED):
+        now = [x for v in now if isinstance(v, (dict, list)) for x in (v.values() if isinstance(v, dict) else v)]
+        if not now:
+            return True
+    return False
+
+
+# Returns: What the guest said of those files (back_there), None for one that cannot be read.
+def readable(said) -> dict:
+    return {rel: v if _is_shallow(v) else None for rel, v in said.items()} if isinstance(said, dict) else {}
+
+
 # Puts in ``project``'s files what was changed in them since they said ``was`` and until they said ``now``; what was changed
-#   here meanwhile stays. ``machine``: the computer that said it. Errors: as ``folder``'s.
-def brought(entry, project: str, was: dict, now: dict, machine: str = "") -> None:
+#   here meanwhile stays. ``machine``: the computer that said it. Returns: What the person is told: a file there that could
+#   not be read, or that was never heard of (the connection broke). Errors: as ``folder``'s.
+def brought(entry, project: str, was: dict, now: dict | None, machine: str = "") -> list[str]:
+    name, told = entry.manifest.name, readable(now)
     if machine:
-        _count_of(entry, machine, now.get(COUNTS))
+        _count_of(entry, machine, told.get(COUNTS))
     with alone(homes.home(entry.id)):
-        _merged(entry, project, was, now)
+        _merged(entry, project, was, {rel: v for rel, v in told.items() if v is not None})
+    if here(entry) and now is None:
+        return [(f"What this run changed of what {name} keeps was not heard of, as the connection ended first: a schedule it "
+                 "set or took away there is not known here. What is here stays as it was.")]
+    lost = [rel for rel in here(entry) if rel in told and told[rel] is None]
+    return [f"What this run made of {rel.rsplit('/', 1)[-1]}, which {name} keeps, cannot be read: what is here stays as it was."
+            for rel in lost]
 
 
 def _merged(entry, project: str, was: dict, now: dict) -> None:
@@ -373,9 +397,10 @@ def back_there(entry, project: str) -> dict:
     if not here(entry):
         return counts
     with alone(homes.home(entry.id)):
-        now = _say(entry, project)
-        anchored.put_bytes(folder(entry, project), SAME, json.dumps(now).encode(), mode=0o600)
-    return {**now, **counts}
+        now, mine = _say(entry, project), folder(entry, project)
+        anchored.put_bytes(mine, SAME, json.dumps(now).encode(), mode=0o600)
+    # (None for one a run there left so that it cannot be read.)
+    return {**{rel: None for rel in here(entry) if os.path.lexists(mine / rel)}, **now, **counts}
 
 
 # Looks at what the next run on ``project`` is given, before anything of it starts. ``run_dir``: the run's folder,

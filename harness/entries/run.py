@@ -1540,7 +1540,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             try:
                 if _vm is not None:
                     kept_said += [str(s) for s in (kept_there or {}).get("kept") or ()]
-                    pack_kept.brought(pack, project, kept_here, (kept_there or {}).get("here") or {}, getattr(_vm, "where", ""))
+                    there = kept_there or {}
+                    kept_said += pack_kept.brought(
+                        pack, project, kept_here, there.get("here", None if there.get("problem") else {}),
+                        getattr(_vm, "where", ""))
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None), ours=_vm is not None)
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")

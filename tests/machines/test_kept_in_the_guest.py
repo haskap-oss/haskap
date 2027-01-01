@@ -300,8 +300,11 @@ def test_its_outcome_says_what_is_kept_there():
 
 # A skill pack's run there: of what its scripts keep, the file that Haskap itself reads goes there as it is here, what the
 # run made of it comes back, its adapter looks at it here before and after, and what was said there is in the outcome. So
-# does a count that holds over all computers, which is not known from when the run starts there until it came back.
-def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, monkeypatch):
+# does a count that holds over all computers, which is not known from when the run starts there until it came back. What
+# cannot be read, or is never heard of, changes nothing here, ends no run, and is said.
+@pytest.mark.parametrize("how", ["heard", "nested", "unreadable there", "lost"])
+def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, monkeypatch, how):
+    nested = json.loads("[" * 3000 + "]" * 3000)
     looked, counted = [], []
 
     def look(mine, *_a):
@@ -359,8 +362,15 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
             return ""
 
         def over(self, _returncode):
-            return {"kept": ["Said as it ended there."], "here": {
-                ".cache/kp/table.json": {"old": 1, "new": 1}, "/counts": {"key_pack_adapter": 7}}}
+            if how == "lost":
+                return {"problem": "the connection was lost"}
+            said = {"kept": ["Said as it ended there."], "here": {"/counts": {"key_pack_adapter": 7}, ".cache/kp/table.json": {
+                "heard": {"old": 1, "new": 1}, "nested": {"old": nested}}.get(how)}}
+            # (As the session gives it.)
+            monkeypatch.setattr(vm_session, "_mapping", lambda _b=None: SimpleNamespace(host_path=str))
+            one = vm_session.Session.__new__(vm_session.Session)
+            one._keeps, one.backend, one._let_go, one._told = 1, None, lambda: None, lambda *_a: said
+            return one.over(0)
 
     try:
         outcome = run.run_entry(
@@ -372,7 +382,33 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
         close()
     assert outcome.status == "completed", outcome
     assert given == [("app-1", {".cache/kp/table.json": {"old": 1, "gone": 1}, "/counts": {"key_pack_adapter": 5}})]
-    assert counted == [("sent to", "my-machine"), ("starts on", "my-machine"), (7, "my-machine")]
-    assert looked == [{"old": 1, "gone": 1}, {"old": 1, "new": 1, "meanwhile": 1}]
-    for said in ("Looked 1.", "Said as it was made ready there.", "Said as it ended there.", "Looked 2."):
+    assert counted == [("sent to", "my-machine"), ("starts on", "my-machine"), *([] if how == "lost" else [(7, "my-machine")])]
+    assert looked == [{"old": 1, "gone": 1}, {"old": 1, "new": 1, "meanwhile": 1} if how == "heard" else {
+        "old": 1, "gone": 1, "meanwhile": 1}]
+    for said in ("Looked 1.", "Said as it was made ready there.", "Looked 2.", *(
+            ["Said as it ended there."] if how != "lost" else ["was not heard of"]), *(
+            ["table.json, which Key pack keeps, cannot be read"] if how in ("nested", "unreadable there") else [])):
         assert said in outcome.detail
+    assert ("cannot be read" in outcome.detail, "not heard of" in outcome.detail) == (
+        how in ("nested", "unreadable there"), how == "lost")
+
+
+# What a run there left so deep in itself that whoever reads it would stop is said to be unreadable, and is not what the
+# next run there begins with.
+def test_a_file_nested_too_deep_is_left_in_the_guest(monkeypatch, tmp_path):
+    from tests.support import agent_runs
+
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+    e = SimpleNamespace(id="kp", custom=False, manifest=SimpleNamespace(
+        name="Key pack", pack=SimpleNamespace(keeps=(".cache/kp",)), sandbox=SimpleNamespace(), accounts=()))
+    rel = ".cache/kp/table.json"
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=(".cache/kp",), HERE=(rel,), first=lambda _home, _making: None),))
+    pack_kept.given_there(e, "p", {rel: {"a": 1}})
+    at = pack_kept.folder(e, "p") / rel
+    assert json.loads(at.read_text()) == {"a": 1}
+    at.write_text('{"a": ' + "[" * 3000 + "]" * 3000 + "}")
+    assert pack_kept.there(e, "p") == {} and pack_kept.back_there(e, "p") == {rel: None}
+    pack_kept.given_there(e, "p", {rel: {"a": 1, "b": 2}})
+    assert json.loads(at.read_text()) == {"a": 1, "b": 2}
+
