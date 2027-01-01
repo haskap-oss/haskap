@@ -152,3 +152,13 @@ def test_a_run_with_skills_keeps_no_session(tmp_path, monkeypatch):
     c = _plan(tmp_path, monkeypatch, task="x\ncodex: --resume last\n", skills=(("s", skill),))
     with pytest.raises(ValueError, match="keeps no session"):
         runner.RUNNER.prepare(c)
+
+
+# A project whose last session it is to go on with has none: Haskap says so, before Codex starts.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="driven on Linux only")
+def test_no_session_to_go_on_with_is_said(tmp_path, monkeypatch):
+    from adapters._shared import own_sessions
+
+    for flag in ("--resume last", "--fork Last"):
+        with pytest.raises(own_sessions.NoSession):
+            runner.RUNNER.prepare(_plan(tmp_path, monkeypatch, task=f"x\ncodex: {flag}\n"))

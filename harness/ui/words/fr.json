@@ -5798,5 +5798,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "C’est conservé dans {folder}, où vous l’avez déplacé : tout ce que contient ce dossier est supprimé.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Cette valeur est courte, faite de mots ordinaires, ou est une adresse e-mail. Haskap masque la valeur d’une clé dans tout ce qu’il donne aux agents et aux relecteurs ; le même texte dans votre code et vos résultats est donc masqué aussi pour eux. Une valeur plus longue et aléatoire évite cela.",
  "What it starts itself:": "Ce qu’elle lance elle-même :",
- "What it says now:": "Ce qu’elle dit maintenant :"
+ "What it says now:": "Ce qu’elle dit maintenant :",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Est-ce ce projet ? Si vous dites oui, il reçoit les conversations de ce projet.",
+ "Yes, it is that project": "Oui, c’est ce projet"
 }

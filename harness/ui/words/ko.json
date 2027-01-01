@@ -5783,5 +5783,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "사용자가 옮긴 {folder}에 보관되어 있습니다. 그 폴더에 있는 모든 것이 삭제됩니다.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "이 값은 짧거나, 흔한 단어로 되어 있거나, 이메일 주소입니다. Haskap은 에이전트와 검토자에게 주는 모든 내용에서 키 값을 가리므로 코드와 결과에 있는 같은 텍스트도 가려집니다. 더 길고 무작위인 값을 쓰면 이를 피할 수 있습니다.",
  "What it starts itself:": "이 작업이 직접 시작하는 것:",
- "What it says now:": "현재 내용:"
+ "What it says now:": "현재 내용:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다.",
+ "Yes, it is that project": "예, 그 프로젝트입니다"
 }

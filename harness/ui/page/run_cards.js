@@ -428,11 +428,15 @@ function rcFailure(v, fl, ctx){
       rcFinish(v, {action: 'rerun', node: fl.node || '', note: 'The last round stopped: ' + (fl.reason || fl.title) + ' Fix that and finish the task.'}, ctx).then(rcFollow); }, {part: 'rc-rerun-as-is'}),
     rcButton(T('Show me what it printed'), 'ghost small', () => ctx.select('activity'), {part: 'rc-show-printed'}),
     rcButton(T('Stop here'), 'ghost small', () => rcFinish(v, {action: 'leave'}, ctx), {part: 'rc-stop-here'}));
+  // (Its folder may be a project the person moved: only they can say.)
+  const moved = fl.moved ? el('p', 'rc-text', fl.moved.words + ' ' + T('Is it that project? If you say yes, it gets that project’s conversations.')) : null;
+  if (moved) row.append(rcButton(T('Yes, it is that project'), 'ghost small', b => { b.disabled = true;
+    rcFinish(v, {action: 'moved', from: fl.moved.place, node: fl.node || ''}, ctx).then(rcFollow); }, {part: 'rc-moved'}));
   // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
   if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;
   if (explain) row.append(rcLink(T('Explain this'), '', () => explain.open(), 'rc-explain-open'));
-  return [lead, row, explain];
+  return [lead, moved, row, explain];
 }
 
 // What Haskap is asked when Fix it and try again is pressed: why the run failed (the card's

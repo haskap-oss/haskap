@@ -5783,5 +5783,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "它保存在你移动到的 {folder} 中：该文件夹中的所有内容都会被删除。",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短、由普通单词组成，或是一个电子邮件地址。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。",
  "What it starts itself:": "它自己会启动的内容：",
- "What it says now:": "它现在的内容："
+ "What it says now:": "它现在的内容：",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "是那个项目吗？如果回答“是”，它会得到那个项目的对话。",
+ "Yes, it is that project": "是的，就是那个项目"
 }

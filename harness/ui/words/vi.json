@@ -5783,5 +5783,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Nó được giữ ở {folder}, nơi bạn đã chuyển nó đến: mọi thứ trong thư mục đó sẽ bị xóa.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Giá trị này ngắn, gồm các từ thông thường, hoặc là một địa chỉ email. Haskap ẩn giá trị của khóa trong mọi thứ gửi cho các tác nhân và người đánh giá, nên cùng đoạn văn bản đó trong mã và kết quả của bạn cũng bị ẩn. Một giá trị dài hơn và ngẫu nhiên sẽ tránh được điều này.",
  "What it starts itself:": "Những gì nó tự khởi chạy:",
- "What it says now:": "Nội dung hiện tại:"
+ "What it says now:": "Nội dung hiện tại:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Đây có phải là dự án đó không? Nếu bạn trả lời có, thư mục này nhận các cuộc trò chuyện của dự án đó.",
+ "Yes, it is that project": "Đúng, đây là dự án đó"
 }

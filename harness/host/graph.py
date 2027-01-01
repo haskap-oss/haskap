@@ -725,6 +725,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
               "detail": str(rec.get("detail") or "")[:4000],
               **({"detail_say": rec["detail_say"]} if isinstance(rec.get("detail_say"), dict)
                  else {}),
+              **({"moved_from": str(rec["moved_from"])} if rec.get("moved_from") else {}),
               "outputs": list(rec.get("outputs") or []),
               "problems": list(rec.get("problems") or []), "entry": entry_id,
               "entry_point": point.id, "declared": declared, "shared": shared,
@@ -1545,6 +1546,7 @@ def _node_fn(run: HostRun, journal, node):
             outcome=str(result.get("outcome")), detail=str(result.get("detail") or "")[:4000],
             detail_say=result.get("detail_say") if isinstance(result.get("detail_say"), dict)
             else None,
+            moved_from=str(result.get("moved_from") or ""),
             next=nxt, taken_up=bool(result.get("taken_up")),
             outputs=[{"kind": str(o.get("kind")), "path": str(o.get("path")),
                       "sha256": str(o.get("sha256") or "")}

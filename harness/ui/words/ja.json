@@ -5783,5 +5783,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "移動先の {folder} に保存されています。そのフォルダーの中身はすべて削除されます。",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "この値は短いか、普通の単語でできているか、メールアドレスです。Haskap はエージェントとレビュアーに渡すすべての内容でキーの値を伏せるため、コードや結果にある同じ文字列も伏せられます。長くランダムな値にすると避けられます。",
  "What it starts itself:": "このジョブ自体が起動するもの:",
- "What it says now:": "現在の内容:"
+ "What it says now:": "現在の内容:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "そのプロジェクトですか？「はい」と答えると、そのプロジェクトの会話がこのフォルダーに引き継がれます。",
+ "Yes, it is that project": "はい、そのプロジェクトです"
 }

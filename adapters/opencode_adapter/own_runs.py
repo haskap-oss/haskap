@@ -256,7 +256,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> str:
     if sid and not place_of(data(at), sid):
         _fetch(at, sid)
     if not sid or not place_of(data(at), sid):
-        raise ValueError("there is no earlier session of OpenCode to go on with")
+        raise own_sessions.NoSession("there is no earlier session of OpenCode to go on with")
     return sid
 
 

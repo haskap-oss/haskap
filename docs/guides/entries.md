@@ -411,7 +411,15 @@ What a coding agent keeps between runs is each project's own: a run of Claude Co
 Pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI, Roo Code CLI, Aider or goose is given the
 sessions of the project it works on, and can neither read nor change another project's. A project is
 its folder on your computer, so two clones are two projects. To go on with another project's session,
-name it by its whole id: this project gets a copy of it.
+name it by its whole id: this project gets a copy of it. If you move or rename a project's folder, its
+sessions wait for you to say so: a run asked to go on with the last session says where the project
+was, and its page asks whether this folder is that project. **Yes, it is that project** gives the folder
+that project's conversations. Say it only for the project itself: Haskap asks about a copy with the
+same name too, and says whether it can tell that this is the same folder. It never decides by what is
+in the folder, since a fork holds the same as its original. Nothing may be at the earlier place only
+because its drive is not connected. The command is `harness entries moved <where it was> <where it is>`.
+`harness entries apart <folder>` takes it back: the conversations are those of the project at the
+earlier place again.
 
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
@@ -1210,6 +1218,7 @@ download. It has no text to select or search, and it shows the first 500 pages.
 harness entries list               # every entry, where it works, whether installed
 harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
+harness entries moved <old> <new>  # a project's folder was moved: its sessions go on there
 ./setup.sh install entry:<entry>   # the same, after checking there is room
 ./setup.sh install entries:all     # every entry not installed yet
 ```

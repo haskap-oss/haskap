@@ -5804,5 +5804,7 @@
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "محفوظ في {folder} حيث نقلته: سيُحذف كل ما في ذلك المجلد.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "هذه القيمة قصيرة، أو مكوّنة من كلمات عادية، أو عنوان بريد إلكتروني. يحجب Haskap قيمة المفتاح في كل ما يعطيه للوكلاء والمراجعين، لذا يُحجب عنهم النص نفسه في الكود والنتائج أيضًا. قيمة أطول وعشوائية تجنّب ذلك.",
  "What it starts itself:": "ما تشغّله بنفسها:",
- "What it says now:": "نصها الآن:"
+ "What it says now:": "نصها الآن:",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "هل هو ذلك المشروع؟ إذا أجبت بنعم، فسيحصل على محادثات ذلك المشروع.",
+ "Yes, it is that project": "نعم، إنه ذلك المشروع"
 }
