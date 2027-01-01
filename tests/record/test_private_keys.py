@@ -61,6 +61,24 @@ def test_what_an_encrypted_or_a_pgp_key_says_first_hides_nothing_of_it():
     assert redaction.redact("\n".join(["x", *pgp, "y"])) == f"x\n{MARK}\ny"
 
 
+# The private lines of a PuTTY key file (.ppk), which has no armour, whole, cut off and line by line; its other lines stay.
+@pytest.mark.parametrize("n", [1, 14])
+def test_the_private_lines_of_a_putty_key_are_taken_out_too(n):
+    top = ["PuTTY-User-Key-File-3: ssh-rsa", "Encryption: none", "Comment: me@work", "Public-Lines: 2", *key(2)[1:3]]
+    k = [f"Private-Lines: {n + 1}", *key(n)[1:-1], "Private-MAC: " + "0a1b2c3d" * 8]
+    said = ["$ cat key.ppk", *top, *k, "ok"]
+    assert redaction.redact("\n".join(said)) == "\n".join([*said[:7], MARK, "ok"])
+    for first in range(1, len(k) - 1):
+        for text in ("\n".join(k[first:]), "\r\n".join(k[first:]), json.dumps("\n".join(k[first:]))):
+            assert not read_in(k, redaction.redact(text + "\nok")), text
+        assert not read_in(k, redaction.redact("\n".join([*top, *k[:first + 1]])))
+    for part in (said, [*top, *k[:-1]], k[1:]):
+        assert not read_in(k, redaction.Redactor().free_text(part))
+    assert activity.tail("\n".join(said), "")["lines"][-2:] == [MARK, "ok"]
+    for text in ("Private-Lines: how many lines follow", "the Private-MAC: is checked", "Private-MAC: " + "0a1b2c3d" * 8):
+        assert redaction.redact(text) == text
+
+
 # What only speaks of a key, or looks like a part of one, stays as it is.
 def test_other_text_stays():
     k = key(6)

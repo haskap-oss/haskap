@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/record/private_key.rs
 // Purpose: Finds a private key in a text, also a part of one: a key whose first or last lines were cut off, or one that
 //   came a line or a piece at a time. Where it begins or ends, its armour says; how far it goes from there, what a key's own
-//   lines look like.
+//   lines look like. A key is one in PEM's armour (also PGP's), or the private lines of a PuTTY key file.
 // Used by: record/redaction.rs, haskap_agents/actions.rs, entries/signals.rs.
 
 use std::ops::Range;
@@ -25,6 +25,13 @@ const WIDTHS: [usize; 3] = [64, 70, 76];
 
 static ARMOUR: LazyLock<Finder> = LazyLock::new(|| Finder::new("PRIVATE KEY"));
 static MARKED: LazyLock<Finder> = LazyLock::new(|| Finder::new(MARK));
+// What a key file of PuTTY's (.ppk) says before its private lines and after them.
+static PUTTY: LazyLock<[(Kind, Finder); 2]> = LazyLock::new(|| {
+    [
+        (Kind::Begins, Finder::new("Private-Lines:")),
+        (Kind::Ends, Finder::new("Private-MAC:")),
+    ]
+});
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -41,7 +48,22 @@ struct Sign {
 
 // Returns: Whether ``text`` says anywhere that a private key is in it, or was.
 pub fn is_named(text: &[u8]) -> bool {
-    ARMOUR.find(text).is_some() || MARKED.find(text).is_some()
+    ARMOUR.find(text).is_some()
+        || MARKED.find(text).is_some()
+        || PUTTY.iter().any(|(_, said)| said.find(text).is_some())
+}
+
+// Returns: The words of a PuTTY key file at ``at`` of ``text``, ``long`` letters that are of ``kind``, with the number after them:
+//   of how many lines, or that the lines are checked by. None where no number of lines is there.
+fn putty(text: &[u8], kind: Kind, at: usize, long: usize) -> Option<Sign> {
+    let after = &text[at + long..];
+    let space = usize::from(after.first() == Some(&b' '));
+    let number = after[space..].iter();
+    let number = number.take_while(|c| c.is_ascii_hexdigit()).count();
+    (kind == Kind::Ends || number > 0).then(|| Sign {
+        kind,
+        at: at..at + long + space + number,
+    })
 }
 
 // Returns: The line of armour around the "PRIVATE KEY" at ``at`` of ``text`` ("-----BEGIN RSA PRIVATE KEY-----"), None where it
@@ -84,6 +106,11 @@ fn signs(text: &[u8]) -> Vec<Sign> {
         .find_iter(text)
         .filter_map(|at| sign(text, at))
         .collect();
+    for (kind, said) in &*PUTTY {
+        let long = said.needle().len();
+        let found = said.find_iter(text);
+        all.extend(found.filter_map(|at| putty(text, *kind, at, long)));
+    }
     all.extend(MARKED.find_iter(text).map(|at| Sign {
         kind: Kind::Gone,
         at: at..at + MARK.len(),
