@@ -179,7 +179,7 @@ def test_its_run_on_a_project_asks_for_the_decision(kept, tmp_path, monkeypatch)
     monkeypatch.setattr(host_runs, "project_test_command", lambda state, repo: "")
     (tmp_path / "ui" / "host-1").mkdir(parents=True)
     (tmp_path / "ui" / "host-1" / "started.json").write_text('{"protected": ["tests/**"]}', encoding="utf-8")
-    monkeypatch.setattr(ui_target, "protected", lambda folder: ["docs/**"])
+    monkeypatch.setattr(ui_target, "protected", lambda folder: ["tests/**", "docs/**"])
     for works, person in (("project", True), ("nothing", False)):
         code, got = host_runs.start(None, "jcode", {
             "entry_point": "wake", "purpose": "scheduled", "task": "wake: sched_1",
@@ -188,7 +188,9 @@ def test_its_run_on_a_project_asks_for_the_decision(kept, tmp_path, monkeypatch)
         wf = json.loads((tmp_path / "ui" / seen["run"] / "workflow.json").read_text("utf-8"))
         assert any(n["type"] == "person" for n in wf["nodes"]) is person
         assert seen["repo"] == (str(tmp_path / "project") if person else "")
-        assert seen["kept"] == ([{"from": "run", "entries": ["tests/**"]}] if person else None)
+        # (What the person named for the project since that run counts at once.)
+        assert seen["kept"] == ([{"from": "run", "entries": ["tests/**"]}, {"from": "project", "entries": ["docs/**"]}]
+                                if person else None)
 
 
 @pytest.mark.skipif(not jcode_world.ready(), reason=jcode_world.MISSING)

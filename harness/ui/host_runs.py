@@ -753,7 +753,8 @@ def _usd(value) -> tuple[float | None, str]:
 #   run that ends with what the entry made and asks for no decision, "quiet", with "files" (a Path:
 #   the folder it works on, for "works_on" "files"). Both folders become this run's. A Path never
 #   comes from a page, whose bodies are JSON. "protected": the files it may not change, and "from_run" (a scheduled
-#   job's): the id of the run it goes on from, whose files it may not change either (may_not_change).
+#   job's): the id of the run it goes on from, whose files it may not change either, nor those the person named for the
+#   project since (may_not_change).
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
 #   started then.
 # Side effects: Writes the workflow and copies the documents into this window's folder for the
@@ -912,10 +913,14 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     if tests:
         record["test_command"] = tests
     if works == "project" and _code(p):
-        # (Those the start names, those of the run it goes on from, else the person's last ones there.)
+        # (Those the start names; for a scheduled job, those of the run it goes on from and, as the person may have
+        # named more since, their last ones there; else their last ones.)
+        from harness.runtime import ui_target
+
         named, of = body.get("protected"), _read(_ui_dir(state, str(body.get("from_run") or "-")) / "started.json")
-        record.update(may_not_change(repo, ("start", named), *([("run", of["protected"])] if not isinstance(
-            named, list) and isinstance(of, dict) and of.get("protected") else [])))
+        record.update(may_not_change(repo, ("start", named), *(
+            [("run", of["protected"]), ("project", [x for x in ui_target.protected(repo) if x not in of["protected"]])]
+            if not isinstance(named, list) and isinstance(of, dict) and of.get("protected") else [])))
     from harness.entries import project_names
 
     # (A job one project's run set is done with what the entry keeps for that project.)
