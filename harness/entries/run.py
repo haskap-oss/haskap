@@ -1064,6 +1064,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if model_grants and steers and _search_bills(proxy_state, search_grant):
             proxy_state.cap_join(model_grants[0], search_grant)
         with contextlib.ExitStack() as stack:
+            if not machine and _vm is None and (gated or any(
+                    (host := registry.get(a.host, base)) is not None and _through_gate(host.manifest, a.connection)
+                    for a in plan.agent_jails)):
+                # (The sign-ins a person made in Claude Code to their tool servers are each project's own.)
+                from harness.subscription import tool_signins
+
+                stack.enter_context(tool_signins.during(project or project_names.of(workspace)))
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
                 stack.callback(proxy_state.cap, model_grants)

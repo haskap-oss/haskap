@@ -214,7 +214,7 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
             entry_id, point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider=via[0], workspace=ws,
             outputs_dir=tmp / "out", scratch=scratch_in(tmp),
-            inputs={"task": asked, **(inputs or {})}, connection="api_key", model=via[1],
+            inputs={"task": asked, **(inputs or {})}, connection=kw.pop("connection", "api_key"), model=via[1],
             checker=checker, broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
             **{"project": PROJECT, **kw})
     finally:

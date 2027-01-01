@@ -661,8 +661,13 @@ Code on the Claude plan, on this computer, uses its own sign-in, so the folder
 holding it (`state/claude-code/signin`) is bound into its jail, where commands
 it runs could read it or change it: a run could end your sign-in there, or put
 another account's in its place. The folder also holds the sign-ins you made in a
-run to its remote tool servers and the secrets you gave a plugin, which every run
-on the plan can read and change as well. It holds nothing else. Claude Code's
+run to its remote tool servers and the secrets you gave a plugin. Haskap keeps
+those for each project apart (`harness/subscription/tool_signins.py`) and puts them
+there only while a run on that project is at work. While runs on two projects are at
+work at once, each could read and change the other's, and one that both projects
+have under the same name is the first run's until it ends. Those made before
+Haskap kept them apart go to the project when it is the only one you had; otherwise they are
+put aside, and you sign in again once in each project. The folder holds nothing else. Claude Code's
 configuration, which can name programs to start, is each run's own; the one of
 Haskap's own sessions and the one of the sign-in in your terminal are folders no
 run can write (`harness/subscription/signin_home.py`). Before Claude Code next
