@@ -21,6 +21,11 @@ use crate::py::Text;
 // it finds a deeper one again from where it began.
 const HELD: usize = 32;
 
+// How long a path the system opens may be. A folder further in is not gone into: nothing in it can be opened by its path,
+// and the paths of folders put in one another for ever would take all of the memory there is.
+#[cfg(unix)]
+const PATH_BYTES: usize = 4096;
+
 // What the system says of a file, never of what a link names.
 pub struct About {
     pub mode: u32,
@@ -352,6 +357,21 @@ impl Folder {
     }
 }
 
+// Errors: The system's own, for folder ``name`` in the one at ``above`` whose path is too long to be opened. (Windows says so
+//   itself: there each is opened by its path.)
+#[cfg(unix)]
+fn short_enough(above: &Path, name: &OsStr) -> io::Result<()> {
+    if above.as_os_str().len() + name.len() + 1 < PATH_BYTES {
+        return Ok(());
+    }
+    Err(io::Error::from_raw_os_error(libc::ENAMETOOLONG))
+}
+
+#[cfg(not(unix))]
+fn short_enough(_: &Path, _: &OsStr) -> io::Result<()> {
+    Ok(())
+}
+
 // Returns: Name ``name`` as Python has it.
 pub fn text(name: &OsStr) -> Text {
     match name.to_str() {
@@ -437,9 +457,11 @@ impl Iterator for Walk {
         let (above, name, rel) = self.todo.pop()?;
         let at = match above {
             Above::None => Ok(self.root.clone()),
-            Above::Held(above) => above.folder(&name).map(Arc::new),
+            Above::Held(above) => short_enough(&above.path, &name)
+                .and_then(|()| above.folder(&name))
+                .map(Arc::new),
             Above::Far(path) => self.again(&path).and_then(|above| {
-                let at = above.folder(&name);
+                let at = short_enough(&path, &name).and_then(|()| above.folder(&name));
                 self.last = Some(above);
                 at.map(Arc::new)
             }),
