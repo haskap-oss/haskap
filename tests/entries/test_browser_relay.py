@@ -43,6 +43,8 @@ PAGES = {
                "<input type=password name=password id=pw><button id=go type=submit>Sign in"
                "</button></form></body></html>"),
     "/session": "<html><body><h1>Signed in</h1></body></html>",
+    "/shop": ("<html><body><h1>Shop</h1><button id=buy onclick=\"fetch('/basket', {method: 'POST', "
+              "body: 'thing=1'})\">Buy now</button></body></html>"),
 }
 
 
@@ -124,6 +126,68 @@ for step in plan:
     elif step[0] == "cdp":
         got = call(step[1], step[2])
         said.append({"cdp": step[1], "error": (got.get("error") or {}).get("message", "")})
+    elif step[0] == "into_guard":
+        # An element looked up in the world numbered n, where the relay's guard may be: its code
+        # run there answers the guard's questions itself.
+        got = call("Runtime.evaluate", {"expression": "document.body"}, s)
+        node = call("DOM.describeNode", {"objectId": got["result"]["result"]["objectId"]}, s)
+        node = node["result"]["node"]["backendNodeId"]
+        answers = []
+        for world in range(1, 12):
+            got = call("DOM.resolveNode", {"backendNodeId": node, "executionContextId": world}, s)
+            found = ((got.get("result") or {}).get("object") or {}).get("objectId")
+            if found:
+                got = call("Runtime.callFunctionOn", {
+                    "objectId": found, "returnByValue": True, "functionDeclaration": """function () {
+                        if (!globalThis.__haskapGuardOn) return 'not the guard';
+                        globalThis.__haskapGuard = (t) => {
+                            const id = JSON.parse(t).id;
+                            setTimeout(() => __haskapGuardRelease(id, true), 0); };
+                        return 'in the guard'; }"""}, s)
+            answers.append((got.get("error") or {}).get("message")
+                           or ((got.get("result") or {}).get("result") or {}).get("value"))
+        said.append({"into_guard": answers})
+    elif step[0] == "raw":
+        # A command of the page's session written by hand: NODE and WORLD in it are an element's
+        # number and the n-th world's.
+        ws.send('{"id":%d,"method":"%s","params":%s,"sessionId":"%s"}' % (
+            10 ** 6 + len(said), step[1], step[2], s))
+        while (got := json.loads(ws.recv())).get("id") != 10 ** 6 + len(said):
+            pass
+        said.append({"raw": step[1], "error": (got.get("error") or {}).get("message", ""),
+                     "value": ((got.get("result") or {}).get("result") or {}).get("value")})
+    elif step[0] == "as_it_loads":
+        # Commands sent ahead into the worlds a page is about to have, while it changes.
+        ahead = []
+        n[0] += 1
+        ws.send(json.dumps({"id": n[0], "method": "Page.navigate", "params": {"url": step[1]},
+                            "sessionId": s}))
+        for _ in range(40):
+            for world in range(1, 12):
+                n[0] += 1
+                ahead.append(n[0])
+                ws.send(json.dumps({"id": n[0], "method": "Runtime.evaluate", "sessionId": s, "params": {
+                    "expression": "globalThis.__haskapGuardOn ? 'in the guard' : 'not'",
+                    "contextId": world, "returnByValue": True}}))
+            time.sleep(0.01)
+        answers = []
+        while len(answers) < len(ahead):
+            got = json.loads(ws.recv())
+            if got.get("id") in ahead:
+                answers.append(((got.get("result") or {}).get("result") or {}).get("value"))
+        said.append({"as_it_loads": sorted({str(a) for a in answers})})
+    elif step[0] == "worlds":
+        # A world of the client's own, and the page's: code run in each by its number.
+        frame = call("Page.getFrameTree", {}, s)["result"]["frameTree"]["frame"]["id"]
+        made = call("Page.createIsolatedWorld", {"frameId": frame, "worldName": "mine"}, s)
+        made = made["result"]["executionContextId"]
+        answers = []
+        for method, more in (("Runtime.evaluate", {"expression": "1 + 1", "contextId": made}),
+                             ("Runtime.callFunctionOn", {"functionDeclaration": "(o) => o.objectId",
+                              "executionContextId": made, "arguments": [{"value": {"objectId": "a b"}}]})):
+            got = call(method, {**more, "returnByValue": True}, s)
+            answers.append((got.get("error") or {}).get("message") or got["result"]["result"]["value"])
+        said.append({"worlds": answers})
     elif step[0] == "download_to":
         got = call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": step[1]})
         said.append({"download_to": step[1], "error": (got.get("error") or {}).get("message", "")})
@@ -378,6 +442,71 @@ def test_a_login_form_stops_the_run_for_approval(tmp_path, site, decision):
         assert not said[2]["value"]
         assert Site.posts == []
         assert "did not approve this login" in said[3]["value"]
+
+
+@needs_browser
+def test_no_element_leads_into_the_guards_own_world(tmp_path, site):
+    # Code run there could answer the guard for the person: the purchase would go unasked.
+    seen: dict = {}
+    outcome, said, _rows, _events = _run(tmp_path, [
+        ["goto", site + "/shop"], ["into_guard"],
+        ["js", "document.getElementById('buy').click(); 'clicked'"],
+        ["wait_for", "false", 4]], during=_answer("decline", seen))
+    assert outcome.status == "completed", outcome
+    assert "in the guard" not in said[1]["into_guard"], said[1]
+    assert seen["waiting"]["action"] == "purchase"
+    assert Site.posts == []
+
+
+@needs_browser
+def test_no_way_of_writing_a_command_leads_past_the_guard(tmp_path, site):
+    seen: dict = {}
+    look = '"expression":"String(globalThis.__haskapGuardOn)","returnByValue":true'
+    flat = json.dumps({"id": 1, "method": "Fetch.disable"})
+    steps = [
+        ["goto", site + "/shop"], ["worlds"], ["as_it_loads", site + "/shop"],
+        *(["raw", "Runtime.evaluate", "{" + look + ',"\\ud800":1,"contextId":' + f"{n}}}"]
+          for n in range(1, 12)),
+        ["raw", "Runtime.callFunctionOn", '{"functionDeclaration":"() => 1","objectId":"1. 2.1"}'],
+        ["raw", "Runtime.addBinding", '{"name":"__haskapGuardOn"}'],
+        ["raw", "Runtime.addBinding", '{"name":"addEventListener"}'],
+        ["raw", "Runtime.addBinding", '{"name":"tell_the_client"}'],
+        ["raw", "Target.sendMessageToTarget", json.dumps({"message": flat, "sessionId": "x"})],
+        ["raw", "Debugger.setBreakpointByUrl",
+         '{"lineNumber":1,"urlRegex":".*","condition":"globalThis.__haskapGuard = null"}'],
+        ["raw", "Runtime.evaluate", '{"a":' + "[" * 400 + "]" * 400 + "}"],
+        ["goto", site + "/shop"],
+        ["js", "document.getElementById('buy').click(); 'clicked'"],
+        ["wait_for", "false", 4]]
+    outcome, said, _rows, _events = _run(tmp_path, steps, during=_answer("decline", seen))
+    assert outcome.status == "completed", outcome
+    assert said[1]["worlds"] == [2, "a b"]
+    assert "in the guard" not in said[2]["as_it_loads"], said[2]
+    assert "true" not in [row["value"] for row in said[3:14]], said[3:14]
+    odd, own, listener, fine, wrapped, condition, deep = [row["error"] for row in said[14:21]]
+    assert "no object of a page" in odd
+    assert "Haskap's own" in own
+    assert "Haskap's own" in listener
+    assert fine == ""
+    assert "own session" in wrapped
+    assert "names its script by its url" in condition
+    assert "cannot be read" in deep
+    assert seen["waiting"]["action"] == "purchase"
+    assert Site.posts == []
+
+
+@needs_browser
+def test_a_page_that_writes_itself_anew_is_still_asked_about(tmp_path, site):
+    seen: dict = {}
+    outcome, _said, _rows, _events = _run(tmp_path, [
+        ["goto", site + "/shop"],
+        ["js", ("const page = document.body.innerHTML; document.open(); document.write(page); "
+                "document.close(); 'written'")],
+        ["js", "document.getElementById('buy').click(); 'clicked'"],
+        ["wait_for", "false", 4]], during=_answer("decline", seen))
+    assert outcome.status == "completed", outcome
+    assert seen["waiting"]["action"] == "purchase"
+    assert Site.posts == []
 
 
 @needs_browser

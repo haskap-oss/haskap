@@ -78,15 +78,15 @@
     try { h.again(); } finally { passing -= 1; }
     return true;
   };
-  addEventListener('submit', (ev) => {
+  const submitted = (ev) => {
     if (passing || alone()) return;
     const form = ev.target instanceof HTMLFormElement ? ev.target : null;
     const by = ev.submitter || null;
     const kind = kindOf(form, by);
     if (!kind) return;
     hold(ev, kind, by, form, () => { if (form.requestSubmit) form.requestSubmit(by || undefined); else form.submit(); });
-  }, true);
-  addEventListener('click', (ev) => {
+  };
+  const clicked = (ev) => {
     if (passing || alone()) return;
     const el = ev.target && ev.target.closest ? ev.target.closest('button, input[type=submit], input[type=button], input[type=image], a, [role=button]') : null;
     if (!el) return;
@@ -97,13 +97,22 @@
     const kind = kindOf(form, el);
     if (!kind) return;
     hold(ev, kind, el, form, () => el.click());
-  }, true);
-  addEventListener('keydown', (ev) => {
+  };
+  const keyed = (ev) => {
     if (passing || alone() || ev.key !== 'Enter') return;
     const el = ev.target;
     if (!el || (el.type || '').toLowerCase() !== 'password' || el.form) return;
     const kind = kindOf(null, el);
     if (!kind) return;
     hold(ev, kind, el, null, () => el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
-  }, true);
+  };
+  // A page that writes itself anew (document.open, which also empties it) loses every listener it had,
+  // these too: they are put back each time the document's own children change (one that is there stays).
+  const listen = () => {
+    addEventListener('submit', submitted, true);
+    addEventListener('click', clicked, true);
+    addEventListener('keydown', keyed, true);
+  };
+  listen();
+  new MutationObserver(listen).observe(document, {childList: true});
 })();
