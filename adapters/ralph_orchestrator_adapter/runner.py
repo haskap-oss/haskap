@@ -579,9 +579,9 @@ class _Runner:
         # (A run on this same working copy that was stopped with Ralph's state in it: gone on with, or put where it belongs
         # first.)
         mark, before = kept_by_project.copy_mark(ctx.workspace), None
-        name, mine = kept_by_project.stopped_in(place, mark)
+        name, note = kept_by_project.stopped_in(place, mark)
         there = (ctx.workspace / ".ralph").is_dir()
-        left = kept_by_project.work_in(ctx.workspace, mine) if name else project_home.Work()
+        left = kept_by_project.work_in(ctx.workspace, note) if name else project_home.Work()
         kept, again = project_home.turn(ctx, place, kept_by_project.KIND, resume=asked["resume"], must=asked["must"],
                                         stopped=(name if there else "", left))
         if name and name != kept.name:

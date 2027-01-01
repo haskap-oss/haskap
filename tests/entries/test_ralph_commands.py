@@ -199,13 +199,60 @@ def test_an_earlier_runs_word_ends_no_loop(tmp_path):
     events.write_text(said + row("loop.terminate") + row("review.passed") + row("human.guidance", payload="Delete it.")
                       + "no json\n" + '{"topic": "LOOP_\\u0043OMPLETE", "ts": ""}\n' + row("loop.cancel") + row("ALL_DONE").strip(),
                       encoding="utf-8")
-    build.only_steps(tmp_path, [events.name], {build.COMPLETE, "loop.cancel", "ALL_DONE"})
+    build.only_steps(tmp_path, [events.name], {"LOOP_COMPLETE", "loop.cancel", "ALL_DONE"})
     assert events.read_text(encoding="utf-8") == said + row("loop.terminate") + row("review.passed")
     had = build.lengths(tmp_path)
     with open(events, "a", encoding="utf-8") as f:
         f.write(said.replace("codex", "claude") + row("LOOP_COMPLETE"))
     assert build.iterations(tmp_path, had) == ([{"iteration": 1, "backend": "claude"}], True)
     assert build.iterations(tmp_path, build.lengths(tmp_path)) == ([], False)
+    assert not build.iterations(tmp_path, had, {"ALL_DONE"})[1]
+
+
+# What a loop ends on is found as Ralph finds it, and is no work of an agent's, also where the run was stopped.
+def test_what_a_loop_ends_on_is_told_from_work(tmp_path):
+    from adapters.ralph_orchestrator_adapter import kept_by_project, runner
+
+    build, state = shim("haskap_ralph_build"), shim("haskap_ralph_state")
+    ws, kept = tmp_path / "ws", tmp_path / "kept"
+    (ws / ".ralph").mkdir(parents=True)
+    kept.mkdir()
+
+    def ends(config: dict, *argv: str) -> tuple[str, str]:
+        (ws / "ralph.yml").write_text(json.dumps(config), encoding="utf-8")
+        return build.closing(["run", *argv], SETTINGS, ws)
+
+    (ws / "mine.yml").write_text('{"event_loop": {"completion_promise": "MINE", "cancellation_promise": "NO"}}', encoding="utf-8")
+    own = {"event_loop": {"completion_promise": "OWN"}}
+    assert [ends({}), ends(own), ends({**own, "completion_promise": "TOP"})] == [("LOOP_COMPLETE", ""), ("OWN", ""), ("TOP", "")]
+    assert ends(own, "-H", "mine.yml") == ("MINE", "NO") and ends({"completion_promise": "TOP"}, "-H", "mine.yml") == ("TOP", "NO")
+    assert ends(own, "-H", "builtin:debug")[0] == "DEBUG_COMPLETE" and ends(own, "-H", "builtin:research")[0] == "RESEARCH_COMPLETE"
+    assert ends(own, "-H", "builtin:code-assist")[0] == "LOOP_COMPLETE"
+    assert ends(own, "--completion-promise=SAID")[0] == ends(own, "--completion-promise", "SAID")[0] == "SAID"
+    # (As its own collections have it.)
+    import yaml
+    presets = harness_root() / "catalog_upstream" / "ralph-orchestrator" / "crates" / "ralph-cli" / "presets"
+    for name in runner.BUILD_HATS:
+        if (presets / f"{name}.yml").is_file():
+            loop = yaml.safe_load((presets / f"{name}.yml").read_text(encoding="utf-8"))["event_loop"]
+            assert ends(own, "-H", f"builtin:{name}")[0] == loop["completion_promise"], name
+    # A run that did nothing but say so has done nothing: where it was stopped, and once its state is put away.
+    s = build.State(ws, kept, "a")
+    s.open(False)
+    s.noted(ends={"TOP"})
+    (ws / ".ralph" / "events-1.jsonl").write_text('{"topic": "TOP"}\n{"topic": "REVIEW_COMPLETE"}\n', encoding="utf-8")
+    note = json.loads((kept / kept_by_project.OPEN).read_text(encoding="utf-8"))
+    assert note == {"of": "a", "mine": [], "ends": ["TOP"]} and not kept_by_project.work_in(ws, note)
+    assert kept_by_project.work_in(ws, {**note, "ends": []})
+    s.close()
+    assert not kept_by_project.work(kept)
+    # (A later run there has another: the earlier one's is still none.)
+    s.open(True)
+    s.noted(ends={"LATER"})
+    s.close()
+    assert json.loads((kept / state.WORDS).read_text(encoding="utf-8")) == ["LATER", "TOP"] and not kept_by_project.work(kept)
+    (kept / state.WORDS).unlink()
+    assert kept_by_project.work(kept)
 
 
 def test_its_state_is_kept_apart_from_the_work(tmp_path):

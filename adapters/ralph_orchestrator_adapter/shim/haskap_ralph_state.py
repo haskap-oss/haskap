@@ -19,6 +19,13 @@ FILES = re.compile(r"current-events|current-loop-id|history\.jsonl|events(-[A-Za
 # The file that names the one its events are read from and written to, and what it may say.
 EVENTS, EVENTS_FILE = "current-events", re.compile(rb"\s*\.ralph/events(-[A-Za-z0-9_-]+)?\.jsonl\s*")
 
+# What an agent says when a loop is done: Ralph's own word, and those of its built-in hat collections that have another (presets/).
+COMPLETE = "LOOP_COMPLETE"
+BUILT_IN = {"debug": "DEBUG_COMPLETE", "research": "RESEARCH_COMPLETE", "review": "REVIEW_COMPLETE", "merge-loop": "MERGE_COMPLETE"}
+ENDS = frozenset({COMPLETE, *BUILT_IN.values()})
+# Beside a kept state, the words of its loops that are none of those, or are (haskap_ralph_build.py State).
+WORDS = "closing-words.json"
+
 
 # Returns: Whether ``name``, of kind ``mode``, in Ralph's state is for a later run.
 def is_data(name: str, mode: int) -> bool:
