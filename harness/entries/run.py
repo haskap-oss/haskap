@@ -50,6 +50,7 @@ from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
     pack_kept,
+    project_homes,
     project_names,
     proxy_grant_ttl,
     registry,
@@ -554,6 +555,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from harness.custom_entries import confined
 
         runner = confined.ConfinedRunner(entry, broker_path)
+        # What it sees as the home it keeps, made for this project.
+        if _vm is None:
+            try:
+                kept_said = project_homes.before(entry, project)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -1143,7 +1150,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     *(i for i in inputs.values() if Path(i).is_dir())) if p),
                 task=inputs.get("task"),
                 approval=lambda: approval or approval_settings.current()["mode"],
-                pages=_page_limit(proxy_state))
+                pages=_page_limit(proxy_state), project=project)
             # What they write there is written on this computer, outside its jail: its jail may
             # read that folder and not change it, so no link of its own leads them elsewhere.
             kept = senders.sealed(scratch / "senders", plan.rw) \
@@ -1493,7 +1500,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             from harness.ui import words
 
-            told = (*outcome.told, *(words.known_saying(s) for s in kept_said))
+            told = (*outcome.told, *(words.known_saying(s) for s in dict.fromkeys(kept_said)))
             outcome = _replace_kept(outcome, told=told, detail="\n".join(
                 [*([outcome.detail] if outcome.detail else []), *(words.saying_text(s, english=True) for s in told)]))
         if asking.reported:

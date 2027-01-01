@@ -129,6 +129,9 @@ def add_parser(sub) -> None:
     r.add_argument("--may-change-nothing", action="store_true",
                    help="the run may find nothing to change (a scheduled check): with no change "
                         "made, its last decision is about its results")
+    r.add_argument("--kept-for", default="", metavar="NAME",
+                   help="the project whose kept things its entries are given, for a run with no "
+                        "--repo (a scheduled job: harness.entries.project_names)")
     r.add_argument("--start-ref", default="", metavar="SHA",
                    help="the commit of --repo the working copy starts from (default its "
                         "checked-out commit): a follow-up round starts from the change it fixes")
@@ -724,7 +727,8 @@ def _run(args) -> int:
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 # What its entries keep between runs is this project's (harness.entries.project_names):
                 # named here, before any step runs, by the person's own folder.
-                "project": project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
+                "project": (str(getattr(args, "kept_for", "") or "") if not args.repo else "")
+                or project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),

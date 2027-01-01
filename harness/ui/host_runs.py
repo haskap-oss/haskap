@@ -905,9 +905,14 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     tests = project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
+    from harness.entries import project_names
+
+    # (A job one project's run set is done with what the entry keeps for that project.)
+    kept_for = body.get("kept_for") if scheduled and isinstance(body.get("kept_for"), project_names.KeptFor) else ""
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
                   second=second, machine=compute if where["kind"] == "machine" else "",
-                  search=record["search"], test_command=tests)
+                  search=record["search"], test_command=tests,
+                  extra=(f"--kept-for={kept_for}",) if kept_for and not repo else ())
 
 
 # Returns: The run id a start request request_id already started, or "".

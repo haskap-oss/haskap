@@ -308,7 +308,8 @@ def test_a_job_due_as_a_number_or_zulu_text_still_fires(hermes):
     # The jobs file may store the next time as a count of milliseconds, or as UTC with a Z.
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j-ms", "name": "Counted", "schedule": {},
-         "next_run_at": 1_767_225_600_000, "enabled": True},
+         "next_run_at": 1_767_225_600_000, "enabled": True, "waits": "changed", "before": True,
+         "kept_for": "x", "shows": {"says": "S"}, "why": [{"file": "f"}]},
         {"id": "j-z", "name": "Zulu", "schedule": {"expr": "0 9 * * *"},
          "next_run_at": "2026-01-01T09:00:00Z", "enabled": True}]}))
     schedules.tick(_State(), 1_800_000_000.0)
@@ -319,6 +320,9 @@ def test_a_job_due_as_a_number_or_zulu_text_still_fires(hermes):
     assert listed["j-z"]["schedule"] == "0 9 * * *"
     shown = {j["id"]: j for j in schedules.jobs_view(_State(), e)["jobs"]}
     assert shown["j-z"]["next"]
+    # What its file says in Haskap's place is not taken for it: Hermes Agent's jobs wait for nobody.
+    assert shown["j-ms"]["on"] and not shown["j-ms"]["waits"] and not shown["j-ms"]["shows"]
+    assert "waits for you" not in shown["j-ms"]["added"]
     assert schedules.plain_time(1e20) == ""
 
 

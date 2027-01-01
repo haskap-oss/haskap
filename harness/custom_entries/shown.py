@@ -80,6 +80,7 @@ def can(a: dict, licence: str = "") -> list[dict]:
                        n=max(1, a["minutes"])),
         tr("Also has: {what}", what=", ".join(dict.fromkeys(
             tr_known(NEEDS[n]) for n in a["needs"] if n in NEEDS))) if a["needs"] else "",
+        _kept_for(a),
         tr("Starts {agents}, each in a sandbox of its own", agents=names(a["agents"]))
         if a["agents"] else "",
         tr("Gives {agents} these tools: {tools}", agents=names(a["hosts_of_pack"]),
@@ -92,6 +93,20 @@ def can(a: dict, licence: str = "") -> list[dict]:
     row(tr("Licence"), licence, told=True)
     row(tr("What it does, its maker says"), *(p["summary"] for p in a["points"]), told=True)
     return out
+
+
+# Returns: For which projects an entry that can do ``a`` keeps what it keeps between its runs, "" for one that keeps
+#   nothing.
+def _kept_for(a: dict) -> str:
+    if "home" not in a["needs"]:
+        return ""
+    if "." in a["shared_home"]:
+        return tr("What it keeps is one folder for all your projects: a run on one can change what a run on another "
+                  "finds there")
+    if a["shared_home"]:
+        return tr("These folders of what it keeps are shared by all your projects: {folders}. A run on one can change "
+                  "what a run on another finds there", folders=", ".join(a["shared_home"]))
+    return tr("Each project has its own of what it keeps")
 
 
 # Returns: Account ``x`` (one of manifest.access's) in one line: its name, whether the entry needs it,

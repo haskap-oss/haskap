@@ -1296,6 +1296,14 @@ fn access<'py>(
         "accounts" => accounts,
         "needs" => Vec::from_iter(needs),
         "agents" => words(&m.agents),
+        // (What of its home every project's runs share: with no account of the person's, all of it.)
+        "shared_home" => if !sandbox.home {
+            vec![]
+        } else if m.accounts.is_empty() {
+            vec![".".to_owned()]
+        } else {
+            words(&sandbox.shared_home)
+        },
         "hosts_of_pack" => pack.map_or_else(Vec::new, |p| words(&p.hosts)),
         "skills" => pack.map_or_else(Vec::new, |p| p.skills.iter().map(|s| s.name.to_string()).collect()),
         "programs" => Vec::from_iter(programs),
@@ -1368,6 +1376,16 @@ fn grew(was: &Any<'_>, now: &Any<'_>) -> PyResult<Vec<&'static str>> {
     };
     if !ways(&now)?.is_subset(&ways(&was)?) {
         out.push("network");
+    }
+    let (had, has) = (
+        names(&at(&was, "shared_home")?),
+        names(&at(&now, "shared_home")?),
+    );
+    if !had.contains(".")
+        && names(&at(&was, "needs")?).contains("home")
+        && !has.is_subset(&had)
+    {
+        out.push("shared_home");
     }
     // (An account by its id, whether it is its own, the fields it has and the hosts its key is sent to.)
     type Use = (String, bool, Vec<String>, Vec<String>);
