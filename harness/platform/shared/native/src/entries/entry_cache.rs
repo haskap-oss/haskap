@@ -2,7 +2,7 @@
 // Purpose: What an entry's model cache holds, seen and put in order before and after a run that could write anything in
 //   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and the folders
 //   those are in (every project's runs see them: a folder left there could say something to another's, and so could the
-//   text of a link, or an extended attribute, an access list, the permissions or a time of anything), and of its other
+//   text of a link, or an extended attribute, an access list, a flag, the permissions, a time or the room of anything), and of its other
 //   downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
 //   nothing is too deep to be found, whatever a run left.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/entry_cache.py, which reads the files.
@@ -54,8 +54,8 @@ impl Seen {
 mod system {
     use super::*;
     use rustix::fs::{
-        AtFlags, Mode, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, mkdirat, renameat,
-        statat, unlinkat, utimensat,
+        AtFlags, Mode, OFlags, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, fstat,
+        ftruncate, mkdirat, openat, renameat, statat, unlinkat, utimensat,
     };
     use rustix::io::Errno;
     use std::os::fd::AsFd;
@@ -101,8 +101,13 @@ mod system {
     // The longest list of the names of a file's extended attributes (Linux's own bound).
     const NAMES: usize = 64 << 10;
 
-    // Gives ``name`` in ``at``, a link, a file or a folder of its own, the permissions and times all have, and no
-    //   extended attribute or access list. Returns: Whether it has only those now.
+    // The size of a folder that never held many names, in bytes: more stays, on some disks, when the names are gone.
+    const SMALL: i128 = 4096;
+    // What a folder is called while it is made anew.
+    const ANEW: &str = "haskap-anew";
+
+    // Gives ``name`` in ``at``, a link, a file or a folder of its own, the permissions and times all have, no extended
+    //   attribute, access list or flag, and no more room than it needs. Returns: Whether it has only those now.
     pub fn plain(at: &Folder, name: &OsStr) -> bool {
         let Some(is) = seen(at, name) else {
             return true;
@@ -117,8 +122,17 @@ mod system {
             // (One has neither.)
             Kind::Link => true,
             // (An access list is one of its attributes; without it the permissions are what they say.)
-            Kind::File => mode() && at.file(name).is_ok_and(|f| bare(&f)) && mode(),
-            Kind::Folder => mode() && at.folder(name).is_ok_and(|f| bare(&f)) && mode(),
+            Kind::File => {
+                let only = |f| unflagged(&f) && bare(&f);
+                mode() && at.file(name).is_ok_and(only) && cut(at, name) && mode()
+            }
+            Kind::Folder => {
+                let only = |f| unflagged(&f) && bare(&f);
+                (is.now[1] <= SMALL || anew(at, name))
+                    && mode()
+                    && at.folder(name).is_ok_and(only)
+                    && mode()
+            }
             Kind::Other => false,
         };
         let on = Timespec {
@@ -130,6 +144,56 @@ mod system {
             last_modification: on,
         };
         bare && utimensat(at, name, &times, AtFlags::SYMLINK_NOFOLLOW).is_ok()
+    }
+
+    // Gives back the room that was reserved for the plain file ``name`` in ``at`` after its end. Returns: Whether it is as
+    //   long as it was.
+    fn cut(at: &Folder, name: &OsStr) -> bool {
+        let how = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let Ok(file) = openat(at, name, how, Mode::empty()) else {
+            return false;
+        };
+        let size = || fstat(&file).map(|is| is.st_size as u64);
+        let Ok(had) = size() else { return false };
+        // (Some disks do nothing where the length stays the same.)
+        let _ = ftruncate(&file, had + 1);
+        ftruncate(&file, had).is_ok() && size() == Ok(had)
+    }
+
+    // Puts a new folder with all that is in it in the place of folder ``name`` in ``at``. Returns: Whether it is there.
+    fn anew(at: &Folder, name: &OsStr) -> bool {
+        remove(at, ANEW.as_ref());
+        let made = make(at, ANEW.as_ref()).and_then(|()| at.folder(ANEW.as_ref()));
+        let (Ok(new), Ok(old)) = (made, at.folder(name)) else {
+            return false;
+        };
+        let mut all: Vec<_> = super::names(&old).collect();
+        all.sort();
+        let moved = all.iter().all(|n| renameat(&old, n, &new, n).is_ok());
+        moved && renameat(at, ANEW, at, name).is_ok()
+    }
+
+    // Takes away the flags a program can give what is its own (no dump, no time of reading, sync, compressed and the like).
+    //   Returns: Whether none is left.
+    #[cfg(target_os = "linux")]
+    fn unflagged(of: impl AsFd) -> bool {
+        use rustix::fs::{IFlags, ioctl_getflags, ioctl_setflags};
+
+        const GIVEN: u32 = 0x0003_84cf;
+        let Ok(had) = ioctl_getflags(&of) else {
+            // (This disk keeps none.)
+            return true;
+        };
+        if had.bits() & GIVEN == 0 {
+            return true;
+        }
+        let _ = ioctl_setflags(&of, IFlags::from_bits_retain(had.bits() & !GIVEN));
+        ioctl_getflags(&of).is_ok_and(|now| now.bits() & GIVEN == 0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn unflagged(_of: impl AsFd) -> bool {
+        true
     }
 
     // Takes away the extended attributes of ``of``. Returns: Whether only the system's own are left.

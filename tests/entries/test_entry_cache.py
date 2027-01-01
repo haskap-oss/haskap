@@ -693,6 +693,67 @@ def test_nothing_a_run_says_beside_the_pinned_files_is_there_for_another_project
     assert os.readlink(config) == to
 
 
+# Nor in the room it takes: room reserved after a file's end, or the size a folder keeps when the many names it had are
+#   gone; nor in the flags a program can give its own files.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' flags, and its calls for room")
+def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_there_for_another_project(tc, hub):
+    import ctypes
+    import fcntl
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.fallocate.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_long, ctypes.c_long]
+
+    # Returns: The flags of ``p``, with ``more`` first given to it. (None on a disk that keeps none.)
+    def flags(p: Path, more: int = 0) -> int:
+        fd = os.open(p, os.O_RDONLY)
+        try:
+            had = bytearray(8)
+            fcntl.ioctl(fd, 0x80086601, had)        # FS_IOC_GETFLAGS
+            now = int.from_bytes(had[:4], sys.byteorder) | more
+            if more:
+                fcntl.ioctl(fd, 0x40086602, now.to_bytes(4, sys.byteorder) + bytes(4))      # FS_IOC_SETFLAGS
+            return now
+        finally:
+            os.close(fd)
+
+    def seen(s) -> dict:
+        return {p.relative_to(s.files).as_posix(): (p.stat().st_blocks, p.stat().st_size, flags(p) & 0xC8)
+                for p in (s.files, *s.files.rglob("*")) if not p.is_symlink()}
+
+    e = _deepspot()
+    s = entry_cache.Session(e, "theirs-1")
+    s.begin()
+    try:
+        flags(s.files)
+    except OSError:
+        pytest.skip("this disk keeps no flags")
+    _run_client(s.files, hub)
+    s.finish()
+    s.begin()
+    was = seen(s)
+    for p in (s.files, *s.files.rglob("*")):
+        if p.is_symlink():
+            continue
+        if p.is_dir():
+            for i in range(300):
+                (p / f"{i:0200}").write_bytes(b"")
+            for i in range(300):
+                (p / f"{i:0200}").unlink()
+        else:
+            fd = os.open(p, os.O_RDWR)
+            assert libc.fallocate(fd, 1, 1 << 20, 5 << 20) == 0, os.strerror(ctypes.get_errno())
+            os.close(fd)
+        flags(p, 0xC8)                              # no dump, no time of reading, sync
+    assert all(f == 0xC8 and (blocks, size) != was[n][:2] for n, (blocks, size, f) in seen(s).items())
+    s.finish()
+    s = entry_cache.Session(e, "mine-2")
+    found = s.begin()
+    assert found["missing"] == [] and found["unchanged"] == len(FILES), found
+    assert seen(s) == was and {f for *_n, f in was.values()} == {0}
+    _run_client(s.files, hub)
+    assert s.finish()["files"] == len(FILES)
+
+
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
     e = _deepspot()
     s = entry_cache.Session(e)
