@@ -23,7 +23,7 @@ from harness.ui.words import tr
 _LIST = native.part("conversation_list")
 
 
-# Returns: What a run's audit log says it is: {"start" (bool), "objective", "ticket_path",
+# Returns: What a run's audit log says it is: {"start" (bool), "title" (its request made concise), "ticket_path",
 #   "resumed_from", "origin", "revision_of", "revision" (the
 #   stored revision number, 0 when it revises nothing), "started", "copied" (its working copy
 #   was recorded: the start checks before it passed), "reattached" (another

@@ -19,6 +19,9 @@ import itertools
 import json
 import os
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -534,3 +537,52 @@ def test_a_related_conversation_inherits_use_context_and_a_damaged_store_is_kept
     assert conv.set_use_context(root, "spec-orig2", True)["use_context"] is True
 
 
+# While the folders of projects are looked at, which can be on a disk that does not answer, the rest of Haskap goes on.
+@pytest.mark.skipif(sys.platform == "win32", reason="Links take a right there that a test does not have")
+def test_other_work_goes_on_while_a_projects_folder_is_looked_at(state, tmp_path):
+    # (Folders behind links that each go a long way round: looking at them takes long on any disk.)
+    links, round_about = tmp_path / "links", "./" * 1900
+    links.mkdir()
+    _checkout(tmp_path / "work")
+    (links / "way0").symlink_to(tmp_path / "work")
+    for i in range(1, 36):
+        (links / f"way{i}").symlink_to(f"{round_about}way{i - 1}")
+    places = []
+    for i in range(400):
+        places.append(str(links / f"place{i}"))
+        Path(places[-1]).symlink_to(f"{round_about}way35")
+        _planner(state, f"planner-{i:08x}", "Look", places[-1])
+    began, ended, ticks = threading.Event(), threading.Event(), []
+
+    def work():
+        while not ended.is_set():
+            ticks.append(time.perf_counter())
+            began.set()
+            time.sleep(0.001)
+
+    other = threading.Thread(target=work, daemon=True)
+    other.start()
+    began.wait(10)
+    start = time.perf_counter()
+    known = {place: {"repo": "me/work"} for place in places}
+    rows = conversation_list._LIST.planners(conversation.store(), known, lambda _path: "")
+    took = time.perf_counter() - start
+    during = sum(start <= at <= start + took for at in ticks)
+    ended.set()
+    other.join(10)
+    assert {(r["repo"], r["workspace"]) for r in rows} == {("me/work", str((tmp_path / "work").resolve()))}
+    assert len(rows) == 400 and took > 0.05, "the folders are looked at too fast for this test to say anything"
+    assert during > took * 100, f"the other work went on {during} times in {took:.3f} s"
+
+
+# A named pipe in the place of a conversation's record is passed over: nobody waits for what is never written.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="There are no named pipes in folders here")
+def test_a_pipe_in_place_of_a_record_holds_no_list(state):
+    _planner(state, "planner-aaaaaaaa", "Look", "")
+    os.mkfifo(conversation.store() / "planner-bbbbbbbb.json")
+    got = []
+    asked = threading.Thread(target=lambda: got.append((conversation.listing("planner"), _listing(state)[0])), daemon=True)
+    asked.start()
+    asked.join(20)
+    assert got, "the lists wait for a pipe"
+    assert [r["id"] for r in got[0][0]] == ["planner-aaaaaaaa"] and list(got[0][1]) == ["planner-aaaaaaaa"]

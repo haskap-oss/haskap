@@ -106,6 +106,7 @@ def test_a_log_is_read_on_as_it_grows_and_a_headline_follows_its_ticket(state, t
         f.write('{"event": "run_failed", "outcome": "refused"}\nnot JSON "run_failed"\n')
     facts = conversation_list.run_facts(run)
     assert facts["refused"] is True and facts["ticket_path"] == str(ticket) and facts["unsupported"] is False
+    assert facts["title"] == "" and "objective" not in facts, "a long request is not kept for every run"
     log.write_text('{"event": "run_start", "schema_version": 1}\n', encoding="utf-8")
     facts = conversation_list.run_facts(run)
     assert facts["unsupported"] is True and facts["refused"] is False and facts["ticket_path"] == ""

@@ -96,8 +96,7 @@ impl<T: Clone> Held<T> {
 #[derive(Clone, Default)]
 struct Facts {
     start: bool,
-    objective: Text,
-    // (The objective made concise: what names the run in every list.)
+    // (Its request made concise: what names the run in every list. The request itself can be long, and is not kept.)
     title: Text,
     ticket: Text,
     resumed_from: Text,
@@ -121,8 +120,7 @@ impl Facts {
         match event {
             b"run_start" if !self.start => {
                 self.start = true;
-                self.objective = said("objective")?;
-                self.title = request_title(self.objective.as_ref())?;
+                self.title = request_title(said("objective")?.as_ref())?;
                 let version = e.get("schema_version");
                 self.unsupported = version.is_some_and(|v| !same(v, &Val::Int(schema)));
                 self.ticket = said("ticket_path")?;
@@ -162,7 +160,7 @@ impl Facts {
     fn python<'py>(&self, py: Python<'py>) -> PyResult<Dict<'py>> {
         Ok(dict!(py, {
             "start" => self.start,
-            "objective" => &self.objective,
+            "title" => &self.title,
             "ticket_path" => &self.ticket,
             "resumed_from" => &self.resumed_from,
             "origin" => &self.origin,
@@ -178,7 +176,6 @@ impl Facts {
 
     fn bytes(&self) -> usize {
         let texts = [
-            &self.objective,
             &self.title,
             &self.ticket,
             &self.resumed_from,
@@ -212,11 +209,22 @@ fn piece(path: &Path, from: u64, to: u64) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
-// Returns: What the log of run ``run`` says it is, None where there is no log: read once, then only as it grows.
-// Errors: Python's own.
-fn run_facts(py: Python<'_>, run: &Path, schema: i64) -> PyResult<Option<Arc<Facts>>> {
+// Returns: The log of the run in folder ``run``, and how long it is, None where there is none.
+fn log_of(run: &Path) -> (PathBuf, Option<u64>) {
     let log = run.join("audit.jsonl");
-    let Ok(size) = log.metadata().map(|m| m.len()) else {
+    let size = log.metadata().ok().map(|m| m.len());
+    (log, size)
+}
+
+// Returns: What a run's ``log`` of ``size`` says it is, None where there is no log: read once, then only as it grows.
+// Errors: Python's own.
+fn run_facts(
+    py: Python<'_>,
+    log: PathBuf,
+    size: Option<u64>,
+    schema: i64,
+) -> PyResult<Option<Arc<Facts>>> {
+    let Some(size) = size else {
         return Ok(None);
     };
     let (from, had) = match Held::get(&LOGS, &log) {
@@ -255,7 +263,7 @@ fn headline(py: Python<'_>, path: &Text) -> PyResult<Text> {
         return Ok(Text::default());
     }
     let now: PathBuf = call(py, "harness.paths", "recorded_file", (path,))?.extract()?;
-    let look = Look::at(&now);
+    let look = py.detach(|| Look::at(&now));
     if let (Some(look), Some((was, had))) = (&look, Held::get(&HEADLINES, &now))
         && *look == was
     {
@@ -273,7 +281,7 @@ fn headline(py: Python<'_>, path: &Text) -> PyResult<Text> {
     };
     let head = request_title(head.as_ref())?;
     if let Some(look) = look
-        && Look::at(&now).as_ref() == Some(&look)
+        && py.detach(|| Look::at(&now)).as_ref() == Some(&look)
     {
         let bytes = head.as_ref().len();
         Held::keep(&HEADLINES, now, (look, head.clone()), bytes);
@@ -283,6 +291,9 @@ fn headline(py: Python<'_>, path: &Text) -> PyResult<Text> {
 
 // ------------------------------------------------------------------ where each worked
 
+// What a folder is on the disk: as it is opened, and with its links followed; None for one that is gone.
+type There = Option<(PathBuf, std::io::Result<PathBuf>)>;
+
 // The folders conversations and runs worked in, each looked at once: {folder: (its GitHub repository or "", the folder
 // with its links followed, "" for one that is gone)}.
 struct Places<'a, 'py> {
@@ -290,20 +301,52 @@ struct Places<'a, 'py> {
     known: &'a Any<'py>,
     // (harness.ui.conversation_list.repo_of_path, for those not asked about yet and those that are gone.)
     ask: &'a Any<'py>,
+    there: HashMap<Text, There>,
     seen: HashMap<Text, (Text, Text)>,
 }
 
-impl Places<'_, '_> {
-    fn of(&mut self, path: &Text) -> PyResult<(Text, Text)> {
-        if path.is("") {
-            return Ok(Default::default());
+impl<'a, 'py> Places<'a, 'py> {
+    fn new(known: &'a Any<'py>, ask: &'a Any<'py>) -> Self {
+        let (there, seen) = Default::default();
+        Places {
+            known,
+            ask,
+            there,
+            seen,
         }
+    }
+
+    // Looks at ``folders``, for ``of``. (One can be on a disk that does not answer: the rest of Haskap goes on meanwhile.)
+    fn look(&mut self, folders: impl Iterator<Item = Text>) -> PyResult<()> {
+        let py = self.ask.py();
+        let mut new = Vec::new();
+        for folder in folders {
+            let is_known = self.seen.contains_key(&folder) || self.there.contains_key(&folder);
+            if folder.is("") || is_known {
+                continue;
+            }
+            let at = PathBuf::extract((&folder).into_pyobject(py)?.as_any().as_borrowed());
+            self.there.insert(folder.clone(), None);
+            new.extend(at.ok().map(|at| (folder, at)));
+        }
+        let look = |(folder, at): (Text, PathBuf)| {
+            let real = at.is_dir().then(|| at.canonicalize());
+            (folder, real.map(|real| (at, real)))
+        };
+        let found: Vec<(Text, There)> = py.detach(|| new.into_iter().map(look).collect());
+        self.there.extend(found);
+        Ok(())
+    }
+
+    // Returns: The repository and the folder of ``path``, which was looked at.
+    fn of(&mut self, path: &Text) -> PyResult<(Text, Text)> {
         if let Some(seen) = self.seen.get(path) {
             return Ok(seen.clone());
         }
         let py = self.ask.py();
-        let at = PathBuf::extract(path.into_pyobject(py)?.as_any().as_borrowed());
-        let there = at.ok().filter(|at| at.is_dir());
+        let Some(there) = self.there.remove(path) else {
+            return Ok(Default::default());
+        };
         let known = match (&there, self.known.cast::<PyDict>()) {
             (Some(_), Ok(known)) => known.get_item(path)?,
             _ => None,
@@ -313,7 +356,8 @@ impl Places<'_, '_> {
             _ => self.ask.call1((path,))?.extract()?,
         };
         let folder = match there {
-            Some(at) => files::shown(py, &files::resolve(py, &at)?)?,
+            Some((_, Ok(real))) => files::shown(py, &real)?,
+            Some((at, Err(_))) => files::shown(py, &files::resolve(py, &at)?)?,
             None => Text::default(),
         };
         let found = (repo, folder);
@@ -328,10 +372,15 @@ fn planners<'py>(
     from: &Path,
     places: &mut Places<'_, 'py>,
 ) -> PyResult<Vec<(Text, Text, Text)>> {
-    let mut out = Vec::new();
+    let mut all = Vec::new();
     for (file, head) in heads::of_kind(py, from, "planner")? {
         let path = heads::within(&head, "project", "path")?;
         let path = path.map_or_else(|| Ok(Text::default()), |p| string(&p))?;
+        all.push((file, head, path));
+    }
+    places.look(all.iter().map(|(.., path)| path.clone()))?;
+    let mut out = Vec::new();
+    for (file, head, path) in all {
         let mut id = text_at(&head, "id")?;
         if id.is("") {
             id = files::named(file.file_stem().unwrap_or_default());
@@ -452,16 +501,16 @@ pub mod part {
 
     #[pyfunction]
     fn run_facts(py: Python<'_>, run: PathBuf, schema: i64) -> PyResult<Dict<'_>> {
-        match super::run_facts(py, &run, schema)? {
+        let (log, size) = py.detach(|| log_of(&run));
+        match super::run_facts(py, log, size, schema)? {
             Some(facts) => facts.python(py),
             None => Ok(PyDict::new(py)),
         }
     }
 
-    // Returns: The task title of a run whose request is ``objective`` and whose ticket is at ``ticket``.
+    // Returns: The task title of a run that its request names ``title`` and whose ticket is at ``ticket``.
     #[pyfunction]
-    fn task_title(py: Python<'_>, objective: Text, ticket: Text) -> PyResult<Text> {
-        let title = request_title(objective.as_ref())?;
+    fn task_title(py: Python<'_>, title: Text, ticket: Text) -> PyResult<Text> {
         if title.is("") {
             headline(py, &ticket)
         } else {
@@ -484,8 +533,7 @@ pub mod part {
         known: &Bound<'py, PyAny>,
         ask: &Bound<'py, PyAny>,
     ) -> PyResult<Vec<Dict<'py>>> {
-        let seen = HashMap::new();
-        let found = super::planners(py, &from, &mut Places { known, ask, seen })?;
+        let found = super::planners(py, &from, &mut Places::new(known, ask))?;
         let row = |(id, repo, folder): (Text, Text, Text)| {
             Ok(dict!(py, {"id" => id, "kind" => "planner", "repo" => repo, "workspace" => folder}))
         };
@@ -508,8 +556,15 @@ pub mod part {
         untitled: Text,
     ) -> PyResult<Dict<'py>> {
         let mut runs: IndexMap<Text, Arc<Facts>> = IndexMap::new();
-        for (_, run) in py.detach(|| run_dirs::all(roots)) {
-            if let Some(facts) = super::run_facts(py, &run, schema)?
+        let found = py.detach(|| {
+            let logged = |(_, run): (Text, PathBuf)| (log_of(&run), run);
+            run_dirs::all(roots)
+                .into_iter()
+                .map(logged)
+                .collect::<Vec<_>>()
+        });
+        for ((log, size), run) in found {
+            if let Some(facts) = super::run_facts(py, log, size, schema)?
                 && facts.start
             {
                 runs.insert(files::named(run.file_name().unwrap_or_default()), facts);
@@ -519,8 +574,8 @@ pub mod part {
         let gone = trash::deleted(py, &journal)?;
         runs.retain(|id, _| !gone.contains(id));
 
-        let seen = HashMap::new();
-        let mut places = Places { known, ask, seen };
+        let mut places = Places::new(known, ask);
+        places.look(runs.values().map(|facts| facts.origin.clone()))?;
         let at: PathBuf = root.extract()?;
         let found = PyList::empty(py);
         let mut repos = Vec::new();

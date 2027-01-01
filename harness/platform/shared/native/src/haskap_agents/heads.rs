@@ -174,7 +174,7 @@ pub fn heads<'py>(
             let found = match (stamp(&path), had.remove(&path)) {
                 (None, _) => Found::Gone,
                 (Some(now), Some((was, head))) if now == was => Found::Kept(head),
-                (Some(now), _) => match fs::read(&path).map(String::from_utf8) {
+                (Some(now), _) => match crate::files::bytes(&path).map(String::from_utf8) {
                     Ok(Ok(text)) => Found::Read(now, head(&text).ok_or(text)),
                     _ => Found::Gone,
                 },

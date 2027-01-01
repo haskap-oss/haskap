@@ -31,7 +31,7 @@ UNTITLED = "Untitled conversation"
 # Returns: A run's task title from its facts: its request made concise, else its ticket's
 #   headline; "" when it has neither.
 def task_title(f: dict) -> str:
-    return _LIST.task_title(str(f.get("objective") or ""), str(f.get("ticket_path") or ""))
+    return _LIST.task_title(str(f.get("title") or ""), str(f.get("ticket_path") or ""))
 
 
 # Returns: title(cid), the title shown for conversation cid: the title its person gave, else a
