@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import socket
 import subprocess
@@ -147,7 +148,6 @@ def test_an_answer_in_haste_is_not_kept(monkeypatch):
 
 
 
-
 # A program of the person's that nobody can look into (an SSH tunnel's end is one) is told by its control group while a
 # sandbox runs in another one. A sandbox that has a group of its own is still one.
 def test_a_program_that_cannot_be_looked_into_is_told_by_its_control_group(monkeypatch):
@@ -162,6 +162,39 @@ def test_a_program_that_cannot_be_looked_into_is_told_by_its_control_group(monke
         group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
         assert _who([*group, *SANDBOX], "127.0.0.1", socket.AF_INET, way) == peers.GONE
         other.stdin.close()
+
+
+# A sandbox that hands its connection to a program outside, in a message which that has not read, and ends is still the one that
+# made it: whether its control group is gone with it or still has a program outside, and whether another sandbox runs or not.
+@pytest.mark.parametrize("another", [True, False])
+@pytest.mark.parametrize("after", ["", "sleep 30"])
+def test_a_sandbox_that_ends_cannot_hand_its_connection_on(monkeypatch, after, another):
+    if memory_limit.problem() or not _sandboxes():
+        pytest.skip(memory_limit.problem() or "bubblewrap cannot start a sandbox here")
+    for name, value in memory_limit.bus_env().items():
+        monkeypatch.setenv(name, value)
+    hands = HIDES + ("u = socket.socket(socket.AF_UNIX); u.connect(chr(0) + sys.argv[3])\n"
+                     "socket.send_fds(u, [b'q'], [s.fileno()]); os._exit(0)")
+    group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
+    with socket.create_server(("127.0.0.1", 0)) as server, socket.socket(socket.AF_UNIX) as busy, contextlib.ExitStack() as also:
+        name = f"haskap-peers-{os.getpid()}-{server.getsockname()[1]}"
+        busy.bind("\0" + name)
+        busy.listen()
+        server.settimeout(20)
+        if another:
+            other = also.enter_context(subprocess.Popen([*SANDBOX, "--die-with-parent", "cat"], stdin=subprocess.PIPE))
+            also.callback(other.stdin.close)
+        program = [*SANDBOX, sys.executable, "-c", hands, "127.0.0.1", str(server.getsockname()[1]), name]
+        with subprocess.Popen([*group, "sh", "-c", f'"$@"; echo; exec {after or "true"}', "sh", *program], stdout=subprocess.PIPE) as client:
+            conn, _ = server.accept()
+            with conn:
+                assert conn.recv(1) == b"x" and client.stdout.readline() == b"\n"
+                if not after:
+                    client.wait(20)
+                try:
+                    assert peers.of_connection(conn) == peers.GONE
+                finally:
+                    client.kill()
 
 
 # What runs in one of Haskap's own sandboxes cannot leave its control group: the folders of this computer's groups are not there

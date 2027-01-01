@@ -417,31 +417,54 @@ fn all(mine: Option<&str>, depth: usize, deadline: Instant) -> Option<All> {
 #[cfg(target_os = "linux")]
 const GROUPS: &str = "/sys/fs/cgroup";
 
-// Returns: The folder of control group ``number``, looked for until ``deadline``; None for the one all others are in (a
-//   kernel that does not keep a socket's group names that one), and where there are none.
+// What the control group that a socket was made in tells of who made it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Group {
+    // All in it are in this server's pid namespace, and one of them, the socket's user's, forbids to be looked into: it
+    // may be that one, and none in a sandbox.
+    Outside,
+    // None in it forbids to be looked into, so if none shows that it has the socket, whoever made it is gone; or there is
+    // a sandbox in it.
+    Boxed,
+    // Neither is known.
+    Untold,
+}
+
+// Returns: The processes in control group ``number`` and in those in it, looked for until ``deadline``: none once the group is
+//   gone. None where it cannot be told: for the group all others are in (a kernel that does not keep a socket's group names
+//   that one), and on a computer with more than one tree of groups, each of which has numbers of its own.
 #[cfg(target_os = "linux")]
-fn group_at(number: u64, deadline: Instant) -> Option<PathBuf> {
+fn group(number: u64, deadline: Instant) -> Option<Vec<u32>> {
     use std::os::unix::fs::{DirEntryExt, MetadataExt};
 
-    if number == 0 || fs::metadata(GROUPS).ok()?.ino() == number {
+    const CGROUP2: u64 = 0x6367_7270;
+    let kind = rustix::fs::statfs(GROUPS).ok()?.f_type;
+    let is_root = number == 0 || fs::metadata(GROUPS).ok()?.ino() == number;
+    if u64::try_from(kind).ok()? != CGROUP2 || is_root {
         return None;
     }
     let mut left = vec![PathBuf::from(GROUPS)];
-    while let Some(folder) = left.pop().filter(|_| Instant::now() <= deadline) {
+    while let Some(folder) = left.pop() {
         for one in fs::read_dir(folder).into_iter().flatten().flatten() {
+            if Instant::now() > deadline {
+                return None;
+            }
             if one.file_type().is_ok_and(|t| t.is_dir()) {
                 if one.ino() == number {
-                    return Some(one.path());
+                    return members(&one.path());
                 }
                 left.push(one.path());
             }
         }
     }
-    None
+    // (Only the group all are in has no such file. Where another one is the first to be seen, as in a container, it may be
+    // outside that.)
+    let all_seen = !Path::new(GROUPS).join("cgroup.events").exists();
+    all_seen.then(Vec::new)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn group_at(_: u64, _: Instant) -> Option<PathBuf> {
+fn group(_: u64, _: Instant) -> Option<Vec<u32>> {
     None
 }
 
@@ -467,17 +490,39 @@ fn members(folder: &Path) -> Option<Vec<u32>> {
     Some(all)
 }
 
-// Returns: Whether it is shown by control group ``number``, in which the caller's socket was made, that none in a sandbox
-//   made it: there are processes in that group, and all are in this server's pid namespace (``depth`` deep). The kernel
-//   tells the group whatever a program forbids, and none in a sandbox can leave its own (but for one it makes in it).
-fn is_outside(number: u64, depth: usize, deadline: Instant) -> bool {
-    let all = group_at(number, deadline).and_then(|folder| members(&folder));
-    let Some(all) = all else {
-        return false;
+// Returns: Whether process ``pid`` forbids to be looked into. (One that is just ending has nothing to look into, which is
+//   something else.)
+fn forbids(pid: u32) -> bool {
+    let no = |why: std::io::Error| why.kind() == ErrorKind::PermissionDenied;
+    fs::read_link(format!("/proc/{pid}/ns/pid")).is_err_and(no)
+        || fs::read_dir(format!("/proc/{pid}/fd")).is_err_and(no)
+}
+
+// Returns: What control group ``number`` tells of who made a socket of ``user`` in it. The kernel names the group whatever a
+//   program forbids, and none in a sandbox can leave its own (but for one it makes in it). That all in it are outside is
+//   not enough: one in a sandbox can hand the socket on, in a message nobody took yet, and end.
+fn told_by(number: u64, user: u32, depth: usize, deadline: Instant) -> Group {
+    let Some(all) = group(number, deadline) else {
+        return Group::Untold;
     };
-    let mut depths = all.into_iter().filter_map(|pid| Some(process(pid)?.depth));
-    let first = depths.next();
-    first.is_some_and(|n| n <= depth) && depths.all(|n| n <= depth && Instant::now() <= deadline)
+    let (mut outside, mut hides, mut boxed) = (true, false, false);
+    for pid in all {
+        if Instant::now() > deadline {
+            return Group::Untold;
+        }
+        let Some(one) = process(pid) else {
+            continue;
+        };
+        let is_here = one.depth <= depth;
+        outside = outside && is_here;
+        boxed = boxed || !is_here && elsewhere(pid, depth).is_some_and(|(_, boxed)| boxed);
+        hides = hides || one.users.contains(&user) && !one.ended && forbids(pid);
+    }
+    match hides && !boxed {
+        false => Group::Boxed,
+        true if outside => Group::Outside,
+        true => Group::Untold,
+    }
 }
 
 // Who holds a socket: a process here, one elsewhere, or none whose open files show it.
@@ -518,9 +563,16 @@ fn holder(wanted: &Path, all: &All, depth: usize, deadline: Instant, more: Durat
 //   sandbox if it can be in one; and whether that is sure. What runs in one has many ways to hide what it holds (it forbids
 //   to be looked into, leaves the socket in a message nobody took, waits on one it closed, takes up the time), so as long
 //   as a sandbox of this server's user is there, it may be in that one. (Which, is not told: what it does must not count
-//   against that one.) Another user's processes are hidden always (root's, as a gateway is): it is one of them unless none
+//   against that one.) Without one it may have been in one that ended, unless the group it was ``made_in`` has a program
+//   that may be it, or is not known. Another user's processes are hidden always (root's, as a gateway is): it is one of them unless none
 //   is here.
-fn hidden(user: u32, me: u32, all: &All, depth: usize) -> (Option<Elsewhere>, bool) {
+fn hidden(
+    user: u32,
+    me: u32,
+    all: &All,
+    made_in: Group,
+    depth: usize,
+) -> (Option<Elsewhere>, bool) {
     if user != me {
         let others = all.closed.iter().chain(&all.there).chain(&all.here);
         let mut outside = others.filter(|pid| {
@@ -528,6 +580,9 @@ fn hidden(user: u32, me: u32, all: &All, depth: usize) -> (Option<Elsewhere>, bo
             is_its && !elsewhere(**pid, depth).is_some_and(|(_, boxed)| boxed)
         });
         return (outside.next().is_none().then(somewhere), true);
+    }
+    if made_in == Group::Boxed {
+        return (Some(somewhere()), true);
     }
     let (mut boxed, mut ended) = (all.boxed, false);
     for pid in all.closed.iter().take_while(|_| !all.boxed) {
@@ -595,7 +650,8 @@ fn whereabouts(
         }
     }
     // (One that ended meanwhile is in no group any more: then the connection is closed.)
-    if is_outside(made_in, depth, deadline) && stands(server, peer, deadline) {
+    let made_in = told_by(made_in, user, depth, deadline);
+    if made_in == Group::Outside && stands(server, peer, deadline) {
         return (None, true);
     }
     let Some(all) = all(mine.as_deref(), depth, deadline) else {
@@ -607,7 +663,7 @@ fn whereabouts(
     let (found, is_sure) = match found {
         Holder::Here => (None, true),
         Holder::There(at) => (Some(at), true),
-        Holder::Hidden => match hidden(user, me, &all, depth) {
+        Holder::Hidden => match hidden(user, me, &all, made_in, depth) {
             // (A sandbox that ended before all were listed: then the connection is closed.)
             (None, _) if tells && !stands(server, peer, until) => (Some(somewhere()), true),
             found => found,

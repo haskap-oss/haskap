@@ -25,15 +25,21 @@
 # long as a sandbox of this user's is running. What is the person's own and cannot
 # be looked into either (the end of an SSH tunnel, a program with rights of its
 # own) is therefore taken for a sandboxed one while a run works; a browser can be
-# looked into. With no sandbox running it is SAME. Such a one has a name of its own ("pidns:?"),
+# looked into. Such a one has a name of its own ("pidns:?"),
 # never that of a sandbox, so that what the sandbox does is not counted against the person.
 # The sandboxes are listed before the holder is looked for, and the kernel is asked once more
 # at the end: a sandbox that ends meanwhile is not missed. All of it is held to a time, and an
 # answer for which that was not enough is not to be kept (Caller.hurried).
 # Before any of that the kernel is asked in which control group the caller's socket was made,
-# which it tells of every program: where all in that group are in this server's pid namespace,
-# none in a sandbox made it, and it is SAME. A program of the person's that was started from the
-# same terminal or service as a run shares its group, and then the above holds.
+# which it tells of every program. Where all in that group are in this server's pid namespace
+# and one of them cannot be looked into, it is that one, and SAME. Where none is, whoever hides
+# made the connection in a sandbox that ended, and handed it on (in a message that nobody has
+# read yet): in doubt again, also with no sandbox running. What this leaves open: a run started
+# from a terminal shares that terminal's group, and when something that cannot be looked into is
+# there too (an ssh-agent), a connection handed on so, by a sandbox that is gone, passes for its.
+# A program of the person's that cannot be looked into and shares its group with a sandbox that
+# runs is in doubt, as above. Where the group is not told (before Linux 5.9, more than one tree
+# of groups) and no sandbox runs, it is SAME.
 # What another user's process connected cannot be looked into at all, and is SAME when that
 # user has processes outside sandboxes, as root always has (a gateway that runs as root).
 # A container on this computer's own network counts as elsewhere when it can be seen that it holds
