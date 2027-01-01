@@ -63,6 +63,7 @@ def _room(size: int) -> bool:
 def _busy() -> bool:
     if os.getloadavg()[0] >= (os.cpu_count() or 1) or forker.at_work():
         return True
+    # (Its first line: "some avg10=0.12 avg60=0.10 avg300=0.05 total=123456".)
     with contextlib.suppress(OSError, ValueError, IndexError), open("/proc/pressure/io", encoding="ascii") as f:
         return float(f.readline().split("avg10=")[1].split()[0]) >= DISK_BUSY
     return False

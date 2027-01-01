@@ -316,6 +316,8 @@ class UIState:
     # How long after the start the first of them is: it reads the whole catalog, which a slow computer
     # would do at the same time as the first page.
     FIRST_SECONDS = 4.0
+    # How long after that the page, opened as Haskap starts, has all it asks for even from a slow disk (_keep_loaded).
+    LOADED_SECONDS = 25.0
 
     # Ticks catalog entries' long-lived services and the notifications FIRST_SECONDS from now, then every
     # TICK_SECONDS until stop_control, the saved workflows whose time has come, and the entries'
@@ -333,7 +335,7 @@ class UIState:
             from harness.entries import listening, schedules, services
             from harness.ui import workflow_schedules
 
-            fired = time.monotonic()
+            begun = fired = time.monotonic()
 
             # Catalog entries' long-lived services (a messaging gateway): started when what
             # they need is there, started again when they stop, stopped when turned off.
@@ -352,7 +354,11 @@ class UIState:
 
             run_services()
             watch()
+            kept = False
             while not self._control_stop.wait(self.TICK_SECONDS):
+                if not kept and time.monotonic() - begun >= self.LOADED_SECONDS:
+                    kept = True
+                    _keep_loaded()
                 run_services()
                 # The saved workflows that run at set times (harness.ui.workflow_schedules).
                 workflow_schedules.tick(self)
@@ -3507,6 +3513,20 @@ def _linux_vm():
     from harness.machines import kvm_vm, local_vm, windows_vm
 
     return {"darwin": local_vm, "win32": windows_vm}.get(sys.platform, kvm_vm)
+
+
+# Keeps which files Haskap has read since its start, the page's and the catalog's with them, so that they are read ahead the
+#   next time (harness.host.read_ahead).
+def _keep_loaded() -> None:
+    from harness.entries import registry, upstream
+    from harness.host import read_ahead
+
+    page = Path(__file__).parent
+    more = [page / "index.html", page / "start.js", *page.glob("page/*.js")]
+    with contextlib.suppress(Exception):       # (an entry that does not load: the catalog says so)
+        for e in registry.entries().values():
+            more += [e.adapter_dir / "manifest.yaml", *([e.source_dir / upstream.RECORD] if e.source_dir else [])]
+    read_ahead.keep(read_ahead.WINDOW, more)
 
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the

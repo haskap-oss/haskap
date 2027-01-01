@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import importlib.util
 import os
@@ -94,11 +95,26 @@ def library() -> Path:
     return built
 
 
+# Asks the system for all of file ``path`` at once: it is used from end to end as it is loaded, which a hard disk that
+#   has not read it yet would otherwise go back and forth for. (A request for more than a piece may be cut short unsaid.)
+def _read_ahead(path: str, piece: int = 128 * 1024) -> None:
+    if not hasattr(os, "posix_fadvise"):
+        return
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            for at in range(0, os.fstat(fd).st_size, piece):
+                os.posix_fadvise(fd, at, piece, os.POSIX_FADV_WILLNEED)
+        finally:
+            os.close(fd)
+
+
 # Returns: The module haskap_native, loaded once.
 # Errors: ImportError (see library), or the system's own when it cannot load the file.
 @functools.cache
 def _module():
     loader = ExtensionFileLoader(NAME, str(library()))
+    _read_ahead(loader.path)
     spec = importlib.util.spec_from_file_location(NAME, loader.path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
