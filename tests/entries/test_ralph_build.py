@@ -208,10 +208,12 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path, monkeypatch):
     assert all(r["authorized"] for r in stand.responses())
 
 
-# A run that is to go on, in the working copy where one was stopped, goes on from that one, not from an older one.
+# A run that is to go on, in the working copy where one was stopped, goes on from that one, not from an older one; also
+#   where an agent had taken the rights to Ralph's state away (``closed``), and a run that is not to go on starts there too.
+@pytest.mark.parametrize(("resume", "closed"), [("on", ""), ("on", ".ralph/agent"), ("on", ".ralph"), ("off", ".ralph")])
 @pytest.mark.skipif(not _jailed_ready("codex") or PWSH,
                     reason="Ralph or Codex is not installed here, or no sandbox")
-def test_a_run_goes_on_from_the_one_stopped_in_its_working_copy(tmp_path, monkeypatch):
+def test_a_run_goes_on_from_the_one_stopped_in_its_working_copy(tmp_path, monkeypatch, resume, closed):
     from adapters.ralph_orchestrator_adapter import kept_by_project
     from harness.entries import homes
     from tests.support.standin_responses import Responses, call, text
@@ -228,13 +230,16 @@ def test_a_run_goes_on_from_the_one_stopped_in_its_working_copy(tmp_path, monkey
     (ws / ".ralph" / "agent" / "memories.md").write_text("stopped", encoding="utf-8")
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "init", "-q"], cwd=ws, check=True)
 
+    if closed:
+        (ws / closed).chmod(0)
+
     def model(body: dict, n: int) -> dict:
         done = any(isinstance(i, dict) and i.get("type") == "function_call_output" for i in body.get("input") or [])
         return text("Done.") if done else call("exec_command", {
-            "cmd": f"cat .ralph/agent/memories.md >> {tmp_path}/scratch/seen; ralph emit LOOP_COMPLETE done"})
+            "cmd": f"echo it $(cat .ralph/agent/memories.md) >> {tmp_path}/scratch/seen; ralph emit LOOP_COMPLETE done"})
 
     task = tmp_path / "task.md"
-    task.write_text("iterations: 2\nhats: none\nresume: on\nGo on.\n", encoding="utf-8")
+    task.write_text(f"iterations: 2\nhats: none\nresume: {resume}\nGo on.\n", encoding="utf-8")
     stand = Responses(model)
     ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
@@ -249,7 +254,7 @@ def test_a_run_goes_on_from_the_one_stopped_in_its_working_copy(tmp_path, monkey
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
-    assert set((tmp_path / "scratch" / "seen").read_text(encoding="utf-8").split()) == {"stopped"}
+    assert set((tmp_path / "scratch" / "seen").read_text(encoding="utf-8").split()) == {"it", *(["stopped"] if resume == "on" else [])}
     # The older one is there still: this run did nothing more.
-    assert sorted(p.name for p in loops.iterdir() if p.is_dir()) == ["20270101-000000", "20270101-000001"]
+    assert sorted(p.name for p in loops.iterdir() if p.is_dir())[:2] == ["20270101-000000", "20270101-000001"]
     assert (loops / "20270101-000001" / "ralph" / "agent" / "memories.md").read_text(encoding="utf-8") == "stopped"

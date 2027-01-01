@@ -62,7 +62,7 @@ def work(turn: Path) -> project_home.Work:
 
 
 # Returns: The same of the state that a run stopped in working copy ``copy`` left there; ``mine``: what the note of its turn
-#   says is the project's own.
+#   says is the project's own. What cannot be looked at may be work.
 def work_in(copy: Path, mine) -> project_home.Work:
     return _work(copy, ".ralph", mine)
 
@@ -75,7 +75,7 @@ def _work(root: Path, state: str, said) -> project_home.Work:
             name = rel.removeprefix(f"{state}/")
             if name not in mine | SAID and look.read(rel, 4096).strip():
                 out[name] = size
-    for name in anchored.names_in(root, state):
+    for name in look.names_in(state):
         if name.startswith("events") and (n := sum(map(_reported, look.lines(look.read(f"{state}/{name}"), b'"topic"')))):
             out[name] = n
     return project_home.Work(out, look.whole)

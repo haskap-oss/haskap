@@ -564,6 +564,21 @@ def test_ralphs_stopped_run_is_known_by_its_working_copy(tmp_path):
     assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ("", [])
 
 
+# What cannot be looked at, as where an agent took the rights to it away, may be work: it is not passed over as none.
+@pytest.mark.skipif(sys.platform == "win32" or not os.getuid(), reason="rights that bind nobody here")
+@pytest.mark.parametrize("closed", [".ralph", ".ralph/agent", ".ralph/agent/notes.md"])
+def test_ralphs_state_that_nobody_may_read_counts_as_work(tmp_path, closed):
+    at = tmp_path / ".ralph" / "agent" / "notes.md"
+    at.parent.mkdir(parents=True)
+    at.write_text("much", encoding="utf-8")
+    (tmp_path / closed).chmod(0)
+    try:
+        left = kept_ralph.work_in(tmp_path, [])
+    finally:
+        (tmp_path / closed).chmod(0o700)
+    assert left and not left.whole
+
+
 # A run that goes on does so from the one stopped in its own working copy, where that did anything, before any other kept; what
 #   that one did is none of the later run's, so an idle one takes nothing away.
 def test_a_stopped_run_of_the_same_copy_is_gone_on_with_first(run):

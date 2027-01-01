@@ -183,6 +183,8 @@ class State:
                              "through one")
         if self.close():
             haskap_ralph_state.only_data(self.kept)
+        for at in (self.own, *((self.kept,) if resume else ())):
+            haskap_ralph_state.readable(at)
         mine = _files(self.own) if self.own.is_dir() else []
         # (Whole or not at all: a run can be stopped at any moment.)
         new = self.note.with_name(f"{self.NOTE}.new")
@@ -212,6 +214,9 @@ class State:
         if self.own.is_symlink():
             self.own.unlink()
         elif self.own.is_dir():
+            # (Both: what stayed of the last state would have this one put in it, not in its place.)
+            for at in (self.own, self.kept):
+                haskap_ralph_state.readable(at)
             shutil.rmtree(self.kept, ignore_errors=True)
             shutil.move(str(self.own), str(self.kept))
             moved = True

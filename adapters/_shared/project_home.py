@@ -70,12 +70,25 @@ class Look:
         self.root, self.names, self.size, self.rows = root, names, size, lines
         self.whole = True
 
+    # (What nobody may look at, as where a run took the rights to it away, was not looked at; what is gone, or a link, is nothing.)
+    def _missed(self, exc: OSError) -> None:
+        if not isinstance(exc, FileNotFoundError | anchored.UnsafePath):
+            self.whole = False
+
+    # Returns: The names in folder ``at``; none of one that cannot be looked at.
+    def names_in(self, at: str) -> list[str]:
+        try:
+            return anchored.names_in(self.root, at)
+        except OSError as exc:
+            self._missed(exc)
+            return []
+
     # Returns: (the place, the size) of each file in folder ``at``, and in those in it, ``deep`` of them in one another.
     def files(self, at: str, deep: int) -> Iterator[tuple[str, int]]:
         todo = [(at, deep)]
         while todo:
             where, deep = todo.pop()
-            for name in anchored.names_in(self.root, where):
+            for name in self.names_in(where):
                 if self.names <= 0:
                     self.whole = False
                     return
@@ -84,7 +97,8 @@ class Look:
                 try:
                     with anchored.parent_of(self.root, rel) as (d, last):
                         st = anchored.lstat_at(d, last)
-                except OSError:
+                except OSError as exc:
+                    self._missed(exc)
                     continue
                 if stat.S_ISDIR(st.st_mode):
                     if deep:
@@ -107,7 +121,8 @@ class Look:
                     return b""
                 self.size -= want
                 return f.read(want)
-        except OSError:
+        except OSError as exc:
+            self._missed(exc)
             return b""
 
     # Returns: Each line of ``data`` with ``word`` in it.
@@ -241,11 +256,12 @@ def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool, stopped: tup
     return new(ctx, place, kind), False
 
 
+# Returns: The work in turn ``at``. (What cannot be looked at may be some.)
 def _work(kind: Kind, at: Path) -> Work:
     try:
         return kind.work(at)
     except OSError:
-        return Work()
+        return Work(whole=False)
 
 
 # Returns: Whether work is in turn ``name`` of ``place``: as it was found when the last run in it ended, else looked at now.
