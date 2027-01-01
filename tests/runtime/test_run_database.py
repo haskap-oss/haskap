@@ -916,6 +916,25 @@ def test_a_log_that_was_done_with_is_not_written_again(what, then, unseen, home,
     assert _tidy(home)
 
 
+# An agent that closes it just after Haskap linked its log takes that log away: it was replaced, and is said to be when that
+# is all there is to say.
+@posix
+def test_a_log_that_was_taken_away_was_replaced(home, tmp_path, monkeypatch):
+    _made(home / "data", -1).close()
+    agents, told, said = [], run_database_change._told, []
+
+    def late(at, what, wait, same):
+        agents.append(_made(home / "data", len(agents)))
+        agents[-1].close()
+        said.append(told(at, what, wait, same))
+        return said[-1]
+
+    monkeypatch.setattr(run_database_change, "_told", late)
+    with pytest.raises(OSError, match="it was replaced meanwhile"):
+        run_database_change.add(_extra(tmp_path, 7), home / "data" / "s.db", wait=0)
+    assert set(said) == {"it was replaced meanwhile"} and _read(home / "data") == list(range(-1, len(agents)))
+
+
 # So many rows that SQLite would take the log into the database by itself as they are written.
 @posix
 def test_many_rows_in_a_log_that_was_done_with_change_nothing(home, tmp_path, monkeypatch):
