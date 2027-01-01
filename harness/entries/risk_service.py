@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import os
@@ -109,6 +108,10 @@ class RiskService:
         self._starting: list[tuple[str, float]] = []
         self._allowed_lock = threading.Lock()
         self._srv: socket.socket | None = None
+        # (Loaded by a run's service alone: the window, which asks this module what it can say, has no use for it.)
+        import asyncio
+
+        self._ask = asyncio.run_coroutine_threadsafe
         self._loop = asyncio.new_event_loop()
         self._loop_thread: threading.Thread | None = None
         self._closed = threading.Event()
@@ -148,7 +151,7 @@ class RiskService:
             action = risk_checker.ActionMetadata(kind="command", command=command[
                 :risk_checker.MAX_COMMAND_CHARS])
             self._know_fetched()
-            fut = asyncio.run_coroutine_threadsafe(
+            fut = self._ask(
                 self.checker.check(action, goal=self.goal, agent=self.agent,
                                    downloaded_files=downloaded), self._loop)
             decision = fut.result(timeout=risk_checker.MAX_MODEL_TIMEOUT_SECONDS + 30)

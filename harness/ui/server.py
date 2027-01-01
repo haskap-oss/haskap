@@ -3626,9 +3626,10 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     # (harness.experiments) and the person turned Crews on.
     try:
         from harness import experiments
-        from harness.crews import node as crews_node
 
         if experiments.on():
+            from harness.crews import node as crews_node
+
             crews_node.start_current(state=state)
     except Exception as exc:  # noqa: BLE001 - Settings, Crews says why it is not running
         print(f"starting Crews failed: {type(exc).__name__}: {exc}", file=sys.stderr)

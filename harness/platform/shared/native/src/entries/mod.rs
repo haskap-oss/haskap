@@ -19,6 +19,7 @@ pub mod kinds;
 pub mod manifest;
 pub mod manifest_checks;
 pub mod manifest_part;
+pub mod meter;
 pub mod overlaps;
 pub mod pack_parts;
 mod packed;

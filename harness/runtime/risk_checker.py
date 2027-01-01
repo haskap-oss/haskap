@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import inspect
 import json
 import os
@@ -454,7 +453,10 @@ class RiskChecker:
         self.timeout_seconds = max(0.001, min(float(timeout_seconds), MAX_MODEL_TIMEOUT_SECONDS))
         self.records: list[dict] = []
         self._requests = self._recorded_requests()
-        self._lock = asyncio.Lock()
+        # (Loaded by a run's checker alone: the window reads this module's rules and has no use for it.)
+        import asyncio
+
+        self._within, self._lock = asyncio.wait_for, asyncio.Lock()
 
     @property
     def requests_used(self) -> int:
@@ -527,7 +529,7 @@ class RiskChecker:
             try:
                 raw = self.model_caller(packet(action, found, goal, assignment))
                 if inspect.isawaitable(raw):
-                    raw = await asyncio.wait_for(raw, timeout=self.timeout_seconds)
+                    raw = await self._within(raw, timeout=self.timeout_seconds)
                 decision = _assessment(raw)
                 failure = decision.reason
                 assessed = True
