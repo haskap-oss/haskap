@@ -446,11 +446,12 @@ saying_text = _WORDS.saying_text
 
 # The crews refusals that keep their words as a saying (harness.crews.store), and an entry's
 #   Setup's (harness.entries.setup.SetupRefused), and the machines' (harness.machines.registry
-#   .MachineError), and going back to a step's (harness.host.go_back.GoBackError).
+#   .MachineError), and going back to a step's (harness.host.go_back.GoBackError), and a kept home's
+#   (harness.entries.homes.HomeAway).
 _SAYS_ERRORS = frozenset({"CrewsError", "CrewRefused", "CrewWrong", "NeedsInstall", "Blocked",
                           "ChangeRefused", "NoteRefused", "SetupRefused", "MachineError",
                           "NotAccepted", "EntryRefused", "Busy", "GoBackError",
-                          "CustomRefused"})
+                          "CustomRefused", "HomeAway"})
 
 
 # Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)
