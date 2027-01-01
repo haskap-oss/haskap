@@ -3270,5 +3270,6 @@
  "leads to": "यहाँ ले जाता है",
  "in a frame of": "इसके फ़्रेम में",
  "drag what it pressed": "जो दबाया है उसे खींचना",
- "drop what it dragged here": "जो खींचा है उसे यहाँ छोड़ना"
+ "drop what it dragged here": "जो खींचा है उसे यहाँ छोड़ना",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "ऑफ़लाइन डेटाबेस Haskap के पुराने संस्करण का है, जिसमें Rust कॉल विश्लेषण के लिए बनाया गया प्रोजेक्ट उसे बदल सकता था। उसे फिर से पाने के लिए, एक बार --download-offline-databases के साथ और Rust कॉल विश्लेषण के बिना स्कैन करें।"
 }

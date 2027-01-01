@@ -3273,5 +3273,6 @@
  "leads to": "lleva a",
  "in a frame of": "en un marco de",
  "drag what it pressed": "arrastrar lo que ha pulsado",
- "drop what it dragged here": "soltar aquí lo que ha arrastrado"
+ "drop what it dragged here": "soltar aquí lo que ha arrastrado",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "La base de datos sin conexión es de una versión anterior de Haskap, en la que un proyecto compilado para el análisis de llamadas de Rust podía cambiarla. Para obtenerla de nuevo, analiza una vez con --download-offline-databases y sin el análisis de llamadas de Rust."
 }

@@ -3267,5 +3267,6 @@
  "leads to": "dẫn đến",
  "in a frame of": "trong khung của",
  "drag what it pressed": "kéo thứ nó đã nhấn",
- "drop what it dragged here": "thả thứ nó đã kéo vào đây"
+ "drop what it dragged here": "thả thứ nó đã kéo vào đây",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "Cơ sở dữ liệu ngoại tuyến này là của một phiên bản Haskap trước đây, trong đó một dự án được dựng để phân tích lời gọi Rust có thể thay đổi nó. Để lấy lại từ đầu, hãy quét một lần với --download-offline-databases và không dùng phân tích lời gọi Rust."
 }

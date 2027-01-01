@@ -3267,5 +3267,6 @@
  "leads to": "şuraya götürür",
  "in a frame of": "şunun çerçevesinde",
  "drag what it pressed": "bastığı şeyi sürüklemek",
- "drop what it dragged here": "sürüklediğini buraya bırakmak"
+ "drop what it dragged here": "sürüklediğini buraya bırakmak",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "Çevrimdışı veritabanı, Rust çağrı analizi için derlenen bir projenin onu değiştirebildiği daha eski bir Haskap sürümünden kalmadır. Yeniden almak için --download-offline-databases ile ve Rust çağrı analizi olmadan bir kez tarayın."
 }

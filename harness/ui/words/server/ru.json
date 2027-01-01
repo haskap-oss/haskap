@@ -3597,5 +3597,6 @@
  "leads to": "ведёт на",
  "in a frame of": "во фрейме с",
  "drag what it pressed": "перетащить то, что нажато",
- "drop what it dragged here": "отпустить здесь то, что перетащено"
+ "drop what it dragged here": "отпустить здесь то, что перетащено",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "Автономная база данных создана более ранней версией Haskap, в которой проект, собираемый для анализа вызовов Rust, мог её изменить. Чтобы получить её заново, выполните одну проверку с --download-offline-databases и без анализа вызовов Rust."
 }

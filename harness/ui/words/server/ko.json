@@ -3267,5 +3267,6 @@
  "leads to": "이동할 곳",
  "in a frame of": "프레임 출처",
  "drag what it pressed": "누른 것을 끌기",
- "drop what it dragged here": "끌어온 것을 여기에 놓기"
+ "drop what it dragged here": "끌어온 것을 여기에 놓기",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "이 오프라인 데이터베이스는 이전 버전의 Haskap에서 만든 것으로, 그 버전에서는 Rust 호출 분석을 위해 빌드된 프로젝트가 데이터베이스를 바꿀 수 있었습니다. 새로 받으려면 --download-offline-databases를 사용하고 Rust 호출 분석 없이 한 번 스캔하세요."
 }

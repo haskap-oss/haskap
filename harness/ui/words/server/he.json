@@ -3273,5 +3273,6 @@
  "leads to": "מוביל אל",
  "in a frame of": "במסגרת של",
  "drag what it pressed": "לגרור את מה שנלחץ",
- "drop what it dragged here": "לשחרר כאן את מה שנגרר"
+ "drop what it dragged here": "לשחרר כאן את מה שנגרר",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "מסד הנתונים הלא מקוון הוא מגרסה קודמת של Haskap, שבה פרויקט שנבנה לניתוח קריאות של Rust היה יכול לשנות אותו. כדי לקבל אותו מחדש, סרוק פעם אחת עם --download-offline-databases ובלי ניתוח קריאות של Rust."
 }

@@ -3267,5 +3267,6 @@
  "leads to": "menuju ke",
  "in a frame of": "dalam bingkai dari",
  "drag what it pressed": "menyeret yang ditekannya",
- "drop what it dragged here": "melepaskan yang diseretnya di sini"
+ "drop what it dragged here": "melepaskan yang diseretnya di sini",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "Basis data offline ini berasal dari versi Haskap sebelumnya, di mana proyek yang dibangun untuk analisis panggilan Rust bisa mengubahnya. Untuk mendapatkannya lagi dari awal, pindai sekali dengan --download-offline-databases dan tanpa analisis panggilan Rust."
 }

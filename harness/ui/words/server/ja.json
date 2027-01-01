@@ -3267,5 +3267,6 @@
  "leads to": "移動先",
  "in a frame of": "フレームの元",
  "drag what it pressed": "押したものをドラッグする",
- "drop what it dragged here": "ドラッグしたものをここにドロップする"
+ "drop what it dragged here": "ドラッグしたものをここにドロップする",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "このオフラインデータベースは以前のバージョンの Haskap のもので、そのバージョンでは Rust の呼び出し解析のためにビルドされたプロジェクトがデータベースを変更できました。新しく取得するには、--download-offline-databases を付け、Rust の呼び出し解析なしで一度スキャンしてください。"
 }

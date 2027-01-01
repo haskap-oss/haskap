@@ -298,7 +298,8 @@ network:
   # --offline), the osv.dev vulnerability database's downloads: <ECOSYSTEM>/all.zip from
   # osv-vulnerabilities.storage.googleapis.com (pkg/osvscanner/scan.go: RemoteHost), kept in
   # the entry's home across runs (--local-db-path, the runner) so a later offline run reaches
-  # no host at all.
+  # no host at all. A run that builds the project for Rust call analysis cannot change
+  # that copy, which every project's offline scans read.
   hosts:
     - api.osv.dev
     - api.deps.dev

@@ -3267,5 +3267,6 @@
  "leads to": "指向",
  "in a frame of": "所在框架来自",
  "drag what it pressed": "拖动它按住的内容",
- "drop what it dragged here": "把它拖动的内容放在这里"
+ "drop what it dragged here": "把它拖动的内容放在这里",
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "该离线数据库来自较早版本的 Haskap，在那个版本中，为 Rust 调用分析而构建的项目可以更改它。要重新获取，请使用 --download-offline-databases 且不启用 Rust 调用分析扫描一次。"
 }
