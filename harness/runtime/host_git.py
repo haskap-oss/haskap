@@ -423,13 +423,14 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
 
 # Runs one git command for run_confined and run_confined_bytes, its output as bytes.
 def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env):
-    argv, how, may = _confined_start(repo, args, writable, hidden, readable, persons, extra_env)
-    got = subprocess.run(argv, capture_output=True, check=False, timeout=timeout, **how)
+    argv, cwd, may = _confined_start(repo, args, writable, hidden, readable, persons)
+    got = subprocess.run(argv, capture_output=True, check=False, timeout=timeout, cwd=cwd, env=_confined_env(extra_env))
     return _with_reason(got, repo, [*may, *writable], persons)
 
 
-# Returns: (the words that start git confined, what else its start is given, what it may read).
-def _confined_start(repo, args, writable, hidden, readable, persons, extra_env) -> tuple[list[str], dict, list[str]]:
+# Returns: (the words that start git confined, the folder it starts in or None for this process's own, what it may read).
+#   It is to be given _confined_env.
+def _confined_start(repo, args, writable, hidden, readable, persons) -> tuple[list[str], str | None, list[str]]:
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
@@ -438,8 +439,7 @@ def _confined_start(repo, args, writable, hidden, readable, persons, extra_env) 
     argv = confine.command([git, "-C", str(repo), *SAFE_CONFIG, *args],
                            [str(p) for p in writable], parent=os.getpid(), hidden=kept_out,
                            readable=may, ways_down=True)
-    where = {"cwd": str(Path(repo).resolve())} if sys.platform in ("darwin", "win32") else {}
-    return argv, {**where, "env": _confined_env(extra_env)}, may
+    return argv, str(Path(repo).resolve()) if sys.platform in ("darwin", "win32") else None, may
 
 
 # Runs git in ``repo`` and gives what it prints as it comes: for what may be too large to hold (a file's content of any
@@ -452,14 +452,16 @@ def _confined_start(repo, args, writable, hidden, readable, persons, extra_env) 
 def reading(repo: Path | str, *args: str, asked: bytes = b"", confined: bool = False,
             readable: Sequence[Path | str] = (), timeout: int = 600) -> Iterator[IO[bytes]]:
     if confined:
-        argv, how, _may = _confined_start(repo, args, (), (), readable, False, None)
+        argv, cwd, _may = _confined_start(repo, args, (), (), readable, False)
+        env = _confined_env(None)
     else:
         within_reach(repo)
-        argv, how = [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args], {"env": _own_env()}
+        argv, cwd = [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args], None
+        env = _own_env()
     with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as said:
         given.write(asked)
         given.seek(0)
-        proc = subprocess.Popen(argv, stdin=given, stdout=subprocess.PIPE, stderr=said, **how)
+        proc = subprocess.Popen(argv, stdin=given, stdout=subprocess.PIPE, stderr=said, cwd=cwd, env=env)
         late = threading.Timer(timeout, proc.kill)
         late.daemon = True
         late.start()
