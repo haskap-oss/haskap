@@ -1,14 +1,14 @@
 # harness/subscription/signin_home.py
 # Purpose: The folders of the Claude plan's sign-in, apart by who may write in them, and what is
 #   taken from one to another.
-# Used by: harness.cli, harness.runtime.root_move, harness.subscription.{claude_code,claude_relay};
+# Used by: harness.cli, harness.runtime.root_move, harness.subscription.{claude_code,claude_relay,tool_signins};
 #   tests/subscriptions/test_claude_signin_home.py.
 #
 # A run on the plan is given the stored sign-in to write in, because Claude Code renews it there.
 # Claude Code starts programs its configuration folder names (settings.json's hooks and BROWSER,
 # plugins, tool servers), so the two are never one folder. In Haskap's folder for Claude Code:
 # * STORED: the sign-in, those a person made in a run to their tool servers and what they gave its
-#   plugins to keep (TOOLS_KEPT), and Claude Code's mark of a renewal under way, nothing else
+#   plugins to keep (TOOLS_KEPT; only those of the projects at work: tool_signins.py), and Claude Code's mark of a renewal under way, nothing else
 #   (CLAUDE_SECURESTORAGE_CONFIG_DIR). The one folder a run on the plan shares with others. No
 #   Claude Code reads a setting there.
 # * OWN: the configuration of Haskap's own Claude Code sessions (CLAUDE_CONFIG_DIR). No run is
@@ -179,7 +179,7 @@ def taken(home: Path, mark: str) -> str:
         return ""
     placed = False
     try:
-        with _marked(home, mark, force=bool(new)):
+        with marked(home, mark, force=bool(new)):
             if list(new) == [home / EARLIER]:
                 # (Only a run may have said whose it is: at least not that of the one before it.)
                 _put(home / OWN, STATE, {k: v for k, v in _json(home / OWN, STATE).items() if k != "oauthAccount"})
@@ -280,6 +280,34 @@ def _fits(name: str, v) -> int:
     return size if size <= ENTRY_MOST else 0
 
 
+# Returns: The entries of TOOLS_KEPT stored now, by their kind, but what does not fit (_fits): that stays where it is
+#   until Claude Code next starts (taken). None when nothing is stored, or nothing that can be read.
+def tools(home: Path) -> dict[str, dict[str, dict]] | None:
+    if (doc := _stored_doc(home / STORED)) is None:
+        return None
+    found = {k: {n: e for n, e in doc[k].items() if _fits(n, e)} for k in TOOLS_KEPT if isinstance(doc.get(k), dict)}
+    return {k: v for k, v in found.items() if v}
+
+
+# Puts the entries ``now`` in place of those ``tools`` gives; the sign-in to Claude beside them, and all else, stays.
+#   The caller holds the renewal mark (marked).
+# Errors: OSError when it cannot be written; what is stored is then as it was.
+def set_tools(home: Path, now: dict[str, dict[str, dict]]) -> None:
+    at = home / STORED
+    if (doc := _stored_doc(at)) is None:
+        return
+    for k in TOOLS_KEPT:
+        had = doc.get(k, {})
+        if isinstance(had, dict):
+            entries = {**{n: e for n, e in had.items() if not _fits(n, e)}, **now.get(k, {})}
+            if entries or k in doc:
+                doc[k] = entries
+    data = json.dumps(doc).encode()
+    if len(data) > MOST:
+        raise OSError(errno.EFBIG, "it would be too long")
+    anchored.put_bytes(at, CREDENTIALS, data, mode=0o600)
+
+
 # Returns: The bytes of the sign-in ``doc``, which is read back as it is; of its Claude account's part alone
 #   when it would not be.
 def _written(doc: dict) -> bytes:
@@ -295,7 +323,7 @@ def _written(doc: dict) -> bytes:
 #   meanwhile. ``force``: after MARK_WAIT seconds, whatever has its name is taken away.
 # Errors: FileExistsError when one is renewing for longer than that, and not ``force``; other OSError.
 @contextlib.contextmanager
-def _marked(home: Path, mark: str, *, force: bool):
+def marked(home: Path, mark: str, *, force: bool = False):
     until, made = time.monotonic() + MARK_WAIT, False
     while not made:
         try:

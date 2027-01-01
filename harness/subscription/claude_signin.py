@@ -610,6 +610,10 @@ def disconnect() -> dict:
         if still is False:
             _save_account(None)
             removed = True
+            # (Claude Code forgets the sign-ins to tool servers stored beside its own.)
+            from harness.subscription import tool_signins
+            with contextlib.suppress(OSError):
+                tool_signins.forget()
         elif still:
             # Claude Code's sign-out removes its own sign-in; a key or helper
             # set up another way stays, and Claude Code goes on using it.

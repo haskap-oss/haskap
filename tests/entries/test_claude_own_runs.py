@@ -572,6 +572,35 @@ def test_what_was_learned_of_the_person_on_the_plan_stays(tmp_path, monkeypatch)
     assert [p.name for p in config("two").iterdir()] == ["old.md"]
 
 
+# A run on the plan is given its own project's sign-ins to tool servers, for as long as it is at work, and one on a key
+# none: that one reaches no sign-in (harness/subscription/tool_signins.py).
+@jailed
+def test_a_run_on_the_plan_has_its_projects_sign_ins_to_tool_servers(tmp_path, monkeypatch):
+    import contextlib
+
+    from harness.subscription import claude_runtime, tool_signins
+
+    class Given(Exception):
+        pass
+
+    @contextlib.contextmanager
+    def during(project):
+        raise Given(project)
+        yield
+
+    monkeypatch.setattr(claude_code, "auth_status", lambda *a, **k: {
+        "loggedIn": True, "authMethod": claude_code.SUBSCRIPTION_METHOD})
+    monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
+    monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
+    monkeypatch.setattr(tool_signins, "during", during)
+    (tmp_path / "signin").mkdir()
+    with pytest.raises(Given, match="^mine$"):
+        agent_runs.run("claude-code", "change", tmp_path, "Go.\n", agent_runs.Stand([]), connection="claude_sub",
+                       via=("anthropic", "claude-code/claude-haiku-5-5"), project="mine")
+    out, _ = agent_runs.run("claude-code", "change", tmp_path, "Go.\n", agent_runs.Stand([]), project="mine")
+    assert out.status == "completed", out
+
+
 # What a run left there of another kind than it was, or one nobody can read, stops no start; and of runs
 # that start at once, one copies.
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
