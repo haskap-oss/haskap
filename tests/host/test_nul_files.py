@@ -134,21 +134,46 @@ def test_the_change_page_shows_it_before_any_check(repo, tmp_path):
 @pytest.mark.parametrize("how", [{}, {"confined": True}])
 def test_a_change_of_such_files(repo, how):
     was = PNG + b"\0" + KEY.encode() + b"\0"
-    a = repo({"é y.js": b"\0\n1\n2\n3\n", "pic.png": was, "q\"t.js": b"\0x", "turns.js": PNG, "same.txt": b"x\n"})
+    a = repo({"é y.js": b"\0\n1\n2\n3\n", "pic.png": was, "q\"t.js": b"\0x", "turns.dat": PNG, "same.txt": b"x\n"})
     # (What was there already is not the change's.)
-    b = repo({"é y.js": b"\0\n1\n2\nthree\n", "pic.png": NOISE + was, "q\"t.js": None, "turns.js": b"\0now()\n",
+    b = repo({"é y.js": b"\0\n1\n2\nthree\n", "pic.png": NOISE + was, "q\"t.js": None, "turns.dat": b"\0now()\n",
               "no end.js": b"\0end"})
     d = git_ops.diff_between(repo.at, a, b, **how)
-    assert set(d.files) == {"é y.js", "pic.png", "q\"t.js", "turns.js", "no end.js"}
+    assert set(d.files) == {"é y.js", "pic.png", "q\"t.js", "turns.dat", "no end.js"}
     by = dict(blind.split_patch_by_file(d.patch))
     assert by["é y.js"].endswith("--- a/é y.js\t\n+++ b/é y.js\t\n@@ -1,4 +1,4 @@\n \0\n 1\n 2\n-3\n+three\n")
-    assert by["turns.js"].endswith("+++ b/turns.js\n@@ -0,0 +1 @@\n+\0now()\n")
+    assert by["turns.dat"].endswith("+++ b/turns.dat\n@@ -0,0 +1 @@\n+\0now()\n")
     assert by["no end.js"].endswith("--- /dev/null\n+++ b/no end.js\t\n@@ -0,0 +1 @@\n+\0end\n\\ No newline at end of file\n")
     assert "+++ /dev/null\n" in by["q\"t.js"] and by["pic.png"].endswith("Binary files a/pic.png and b/pic.png differ\n")
     assert not secrets.scan_change(d) and d.lines_changed == 2 + 2 + 1 + 1 + 1
     more = git_ops.diff_between(repo.at, b, repo({"pic.png": was + b"\n\0ghp_" + b"a1B2" * 10}), **how)
     assert [(f.kind, f.file) for f in secrets.scan_change(more)] == [("github_token", "pic.png")]
     assert "ghp_" not in more.patch and "ghp_" not in str(more.model_dump()) and "ghp_" not in repr(more)
+
+
+# A name is taken as it is, with a space at its end.
+def test_a_name_that_ends_in_a_space(repo):
+    a = repo({"x ": PNG, "a b\t": PNG})
+    d = git_ops.diff_between(repo.at, a, repo({"x ": PNG + b"\0" + KEY.encode(), "a b\t": None, "y.js ": b"\0\n"}))
+    assert set(d.files) == {"x ", "a b\t", "y.js "} == {p for p, _ in blind.split_patch_by_file(d.patch)}
+    assert [f.kind for f in secrets.scan_change(d)] == ["aws_access_key_id"]
+    left, withheld = blind.diff_for_review(d, ["x*"])
+    assert withheld == ("x ",) and "'x '" not in blind.told(left.patch)
+
+
+# A program is shown however little of it can be read: Node runs one with thousands of odd characters in a comment. So is
+# what begins as a script. What Python made of a program is none to read, and is looked through for keys.
+def test_a_program_is_always_shown(repo):
+    odd = bytes(range(1, 9)) * 750
+    a = repo({"a.txt": b"x\n"})
+    d = git_ops.diff_between(repo.at, a, repo({
+        "t.js": b"//\0" + odd + b"\nrun();\n", "start": b"#!/bin/sh\n#\0" + odd + b"\ngo\n", "data.bin": b"\0" + odd + b"\nno\n",
+        "m.cpython-312.pyc": b"\xcb\x0d\r\n" + b"\0" * 12 + b"some_name another_name " * 9 + KEY.encode() + b"\0"}))
+    assert "\n+run();\n" in d.patch and "\n+go\n" in d.patch and "\n+no\n" not in d.patch and "some_name" not in d.patch
+    told = blind.told(d.patch)
+    assert [p for p in ("t.js", "start", "data.bin", "m.cpython-312.pyc") if f"The file '{p}' was added." in told] == [
+        "data.bin", "m.cpython-312.pyc"]
+    assert [(f.kind, f.file) for f in secrets.scan_change(d)] == [("aws_access_key_id", "m.cpython-312.pyc")]
 
 
 # The settings of the repository itself cannot hide a file either, nor change how a path is written.

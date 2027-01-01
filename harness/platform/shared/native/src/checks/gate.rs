@@ -175,14 +175,15 @@ fn outside(files: &[String], declared: &[String]) -> Vec<String> {
 fn denylisted(files: &[String], denylist: &[String]) -> Result<Vec<(String, usize)>, String> {
     let globs = denylist.iter().map(|g| matcher(g));
     let globs = globs.collect::<Result<Vec<_>, _>>()?;
-    let paths = files.iter().map(|f| normalised(f));
-    let hit = |path: String| {
+    // (The file is given back as it was named: its part of the patch is left out by that name.)
+    let hit = |file: &String| {
+        let path = Some(normalised(file)).filter(|p| !p.is_empty())?;
         let at = globs
             .iter()
             .position(|g| g.may_be_in(&path) != Some(false))?;
-        Some((path, at))
+        Some((file.clone(), at))
     };
-    Ok(paths.filter(|p| !p.is_empty()).filter_map(hit).collect())
+    Ok(files.iter().filter_map(hit).collect())
 }
 
 // What harness/checks/gate.py calls.

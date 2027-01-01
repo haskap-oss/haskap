@@ -23,9 +23,10 @@ from harness.runtime.host_git import GitError
 _native = native.part("changed")
 
 PIECE = 1024 * 1024
-# The most of one content, and of all of a change together, that git calls binary and is shown as text all the same: it is
-# held in memory, and compared. What is longer is looked through for keys as what is no text is, and its lines are counted.
-# (A file of packages is read whatever its length, as one without a NUL is.)
+# The most of one content, and of all of a change together, that git calls binary and is shown as text all the same (what
+# is mostly text, a program, and what its name says is text): it is held in memory, and compared. What is longer is
+# looked through for keys as what is no text is, and its lines are counted. (A file of packages is read whatever its
+# length, as one without a NUL is.)
 MOST_SHOWN, MOST_TOGETHER = 16 * PIECE, 64 * PIECE
 
 
@@ -96,11 +97,10 @@ def read(patch: str, contents: Contents, ids: dict[str, tuple[str, str]] | None 
     together = 0
     # (The contents come first: they are read to their end, where git says whether it failed.)
     for (size, pieces), i, (_id, path, new) in zip(contents.each(wanted), of, wanted, strict=False):
-        sure = _native.names_packages(path)
-        if sure or (size <= MOST_SHOWN and together + size <= MOST_TOGETHER):
+        if _native.names_packages(path) or (size <= MOST_SHOWN and together + size <= MOST_TOGETHER):
             data = b"".join(pieces)
             pieces = [data]
-            if (got := _native.as_text(data, sure)) is not None:
+            if (got := _native.as_text(path, data)) is not None:
                 texts[i][new], otherwise = got
                 together += size
                 if not otherwise:

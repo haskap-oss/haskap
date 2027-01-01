@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
+use crate::checks::deps::is_read;
 use crate::checks::secrets::Scanner;
+use crate::documents::file_kinds::named_text;
 use crate::host::deliverables::{both, path_of};
 use crate::py::Text;
 
@@ -219,21 +221,61 @@ fn wide(data: &[u8]) -> Option<String> {
     Some(text)
 }
 
-// Returns: Content ``data``, which git holds for no text, as the text it mostly is, and whether that is another reading of
-//   it than byte by byte; None for what is no text. ``sure``: it is read as text whatever is in it.
+// Endings of programs beside those documents/file_kinds.rs knows for text.
+const PROGRAMS: [&str; 18] = [
+    ".mts",
+    ".cts",
+    ".pyw",
+    ".psm1",
+    ".cmd",
+    ".vbs",
+    ".awk",
+    ".tcl",
+    ".ksh",
+    ".csh",
+    ".command",
+    ".phtml",
+    ".zig",
+    ".nim",
+    ".coffee",
+    ".wsf",
+    ".hta",
+    ".applescript",
+];
+
+// Returns: Whether ``data``, the content of file ``path``, is shown whatever is in it: a file read for packages, a program,
+//   or one that says by its name that it is text. (A program runs with any number of odd characters in a comment of it.)
+fn is_shown(path: &str, data: &[u8]) -> bool {
+    let low = path.to_lowercase();
+    data.starts_with(b"#!")
+        || named_text(path)
+        || PROGRAMS.iter().any(|end| low.ends_with(end))
+        || is_read(path)
+}
+
+// Returns: Content ``data`` of file ``path``, which git holds for no text, as the text it mostly is, and whether that is
+//   another reading of it than byte by byte; None for what is no text and not shown all the same (is_shown).
 // (It is what its bytes say as long as they say something: a file that calls itself one of two bytes a character and is not
-// would be shown as something else than what a program reads in it.)
-fn as_text(data: &[u8], sure: bool) -> Option<(Vec<u8>, bool)> {
+// would be shown as something else than what a program reads in it. So a program is read that way only when half of it is
+// plain then.)
+fn as_text(path: &str, data: &[u8]) -> Option<(Vec<u8>, bool)> {
+    // (What Python keeps of a program it has read: its first bytes are a number of two and a line end. It is none to read,
+    // though the names and texts in a small one are most of it.)
+    if path.to_lowercase().ends_with(".pyc") && data.get(2..4) == Some(b"\r\n") {
+        return None;
+    }
     if measured(data).is_text() {
         return Some((data.to_vec(), false));
     }
+    let shown = is_shown(path, data);
     let read = wide(data).filter(|t| {
         let odd = t.matches('\u{fffd}').count() * 10;
-        odd <= t.len() && measured(t.as_bytes()).is_text()
+        let plain = t.bytes().filter(u8::is_ascii).count() * 2;
+        odd <= t.len() && measured(t.as_bytes()).is_text() && (!shown || plain >= t.len())
     });
     match read {
         Some(text) => Some((text.into_bytes(), true)),
-        None => sure.then(|| (data.to_vec(), false)),
+        None => shown.then(|| (data.to_vec(), false)),
     }
 }
 
@@ -473,18 +515,18 @@ pub mod part {
     #[pyfunction]
     fn as_text<'py>(
         py: Python<'py>,
+        path: &str,
         data: &Bound<'py, PyBytes>,
-        sure: bool,
     ) -> Option<(Bound<'py, PyBytes>, bool)> {
         let data = data.as_bytes();
-        let (text, other) = py.detach(|| super::as_text(data, sure))?;
+        let (text, other) = py.detach(|| super::as_text(path, data))?;
         Some((PyBytes::new(py, &text), other))
     }
 
     // Returns: Whether the changed lines of file ``path`` are read for packages.
     #[pyfunction]
     fn names_packages(path: &str) -> bool {
-        crate::checks::deps::is_read(path)
+        is_read(path)
     }
 }
 
@@ -572,7 +614,7 @@ mod tests {
     #[test]
     fn a_file_is_text_by_what_most_of_it_is() {
         let of =
-            |d: &[u8]| as_text(d, false).map(|(t, _)| String::from_utf8_lossy(&t).into_owned());
+            |d: &[u8]| as_text("a.dat", d).map(|(t, _)| String::from_utf8_lossy(&t).into_owned());
         assert_eq!(
             of(b"// \0\0\0\0\0\0\nrun()"),
             Some("// \0\0\0\0\0\0\nrun()".into())
@@ -582,11 +624,20 @@ mod tests {
         assert_eq!(of(b"\0h\0i\0 \0y\0o\0u"), Some("hi you".into()));
         // (It says it has two bytes a character, and has not.)
         let lie = b"\xff\xfe\nimport os\nos.system('x')\n";
-        assert!(as_text(lie, false).is_some_and(|(t, other)| t == lie && !other));
+        assert!(as_text("a.dat", lie).is_some_and(|(t, other)| t == lie && !other));
         let png: Vec<u8> = (0..4000u32)
             .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
             .collect();
-        assert_eq!(as_text(&png, false), None);
-        assert!(as_text(&png, true).is_some());
+        assert_eq!(as_text("a.png", &png), None);
+        for name in ["a.JS", "b/run.ps1", "x.mts", "Makefile", "requirements.txt"] {
+            assert_eq!(as_text(name, &png), Some((png.clone(), false)), "{name}");
+        }
+        assert!(as_text("run", &[b"#!/bin/sh\n", &png[..]].concat()).is_some());
+        // (A script that says it has two bytes a character: read so, its lines would be signs of China.)
+        let sh = [&b"\xff\xfe\n"[..], &[1, 2].repeat(900), b"\nrm -rf x\n"].concat();
+        assert_eq!(as_text("a.sh", &sh), Some((sh.clone(), false)));
+        let pyc = b"\xcb\x0d\r\n\0\0\0\0 a_name another_name and some words of it";
+        assert_eq!(as_text("a.cpython-312.pyc", pyc), None);
+        assert!(as_text("a.dat", pyc).is_some());
     }
 }

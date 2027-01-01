@@ -358,8 +358,8 @@ def _working_patch(ws: Path, base: str) -> str:
         if got is None:
             continue
         data, cut = got
-        # (One with a NUL in it is text all the same where most of it is.)
-        read = native.part("changed").as_text(data, False) if b"\0" in data else (data, False)
+        # (One with a NUL in it is shown all the same where most of it is text, or it is a program.)
+        read = native.part("changed").as_text(rel, data) if b"\0" in data else (data, False)
         if read is None:
             body = f"diff --git a/{rel} b/{rel}\nnew file mode 100644\nBinary files /dev/null and b/{rel} differ\n"
         else:

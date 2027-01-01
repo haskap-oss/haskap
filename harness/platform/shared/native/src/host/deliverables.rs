@@ -81,7 +81,8 @@ fn unquoted(text: &[u8]) -> Vec<u8> {
 
 // Returns: The path a patch names as ``text``, without the ``prefix`` git gives it.
 pub fn path_of<'a>(text: &'a [u8], prefix: &str) -> Cow<'a, [u8]> {
-    let text = strip(text);
+    // (Git puts a tab behind a name with a space in it; a space at its end is the name's own.)
+    let text = text.strip_suffix(b"\t").unwrap_or(text);
     let prefix = prefix.as_bytes();
     if text.len() > 1 && text.starts_with(b"\"") && text.ends_with(b"\"") {
         let within = &text[1..text.len() - 1];
@@ -396,6 +397,8 @@ mod tests {
         let same = |t: &str| (t.to_string(), t.to_string());
         assert_eq!(of("a/x.py b/x.py"), same("x.py"));
         assert_eq!(of("a/an b/in it b/an b/in it"), same("an b/in it"));
+        assert_eq!(of("a/x  b/x "), same("x "));
+        assert_eq!(path_of(b"b/x \t", "b/").as_ref(), b"x ");
         assert_eq!(of("\"a/\\303\\251\" \"b/\\303\\251\""), same("é"));
         assert_eq!(of("\"a/q\\\"\\\\\\t\" \"b/q\\\"\\\\\\t\""), same("q\"\\\t"));
         assert_eq!(of("a/one b/two"), ("one".into(), "two".into()));
