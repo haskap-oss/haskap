@@ -247,6 +247,11 @@ GIVEN = ("config.toml", "hooks.json", ".env", "AGENTS.md")
 EMPTY = ("agents", "rules", "plugins")
 # Its folders each run has empty and to itself (each_own): of helper programs, first on its commands' PATH,
 # and the state of the shell each command starts with. Codex makes both anew at each start.
+# Each is bound (broker._own_folders) from the run's own scratch over the one in the kept home, so
+# what a run writes there is never read by a later run or by a run of another project. A command
+# cannot rename or unmount the bind away to reach the shared folder under it: the jail holds no
+# capability and bubblewrap locks its binds (proved against the real jail in
+# tests/entries/test_private_shell_folders.py, which also checks this run is the only kind given the kept home).
 EACH_OWN = ("tmp", "shell_snapshots")
 # Pictures it made in a session are in the run's results too; the home's copies go after a day.
 PICTURES_KEPT_S = 24 * 3600

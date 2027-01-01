@@ -105,6 +105,11 @@ KEPT = re.compile(r"projects|sessions|todos|tasks|teams|plans|file-history"
 # What its shell runs before each command (what the session's hooks set, how the shell was at its start):
 # each run has these empty and to itself (``each_own``), and Claude Code makes them anew at each start. The
 # two in the folder itself stay, empty: a run at work has its own over them.
+# Each is bound (broker._own_folders) from the run's own scratch over the one in the kept config, so what a
+# run writes there is never read by a later run or by a run of another project. A command cannot rename or
+# unmount the bind away to reach the shared folder under it: the jail holds no capability and bubblewrap
+# locks its binds (proved against the real jail in tests/entries/test_private_shell_folders.py, which also checks this
+# run is the only kind given the kept config).
 EACH_OWN = ("session-env", "shell-snapshots")
 # A session's name (its transcript's file).
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
