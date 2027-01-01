@@ -245,6 +245,11 @@ class Session:
         # The guest in a sentence's middle ("the Linux VM", "the machine lab-box").
         self.where = name(backend) if backend is not None else "the Linux VM"
         self.places: list[Path] = []
+        # What the person should know of what came back (remote.mirror).
+        self.told: list[str] = []
+        # The project the run works in, and all that was sent.
+        self._project: Path | None = None
+        self._sent: set[Path] = set()
         self.id = uuid.uuid4().hex[:10]
         self._ssh: subprocess.Popen | None = None
         self._made: list[str] = []
@@ -447,20 +452,23 @@ class Session:
         for p in dict.fromkeys(Path(x) for x in paths if x):
             if not os.path.lexists(p):
                 continue
+            self._sent.add(p)
             # (Each account key in it taken out first: remote._without_keys.)
             with remote._without_keys(p, self.keys) as sent:
                 digest = tree_digest(sent)
                 if self.m._agent("have", digest, self.there(p), ok=(0, 3, 4)).returncode != 0:
                     self.m._ship(sent, digest, self.there(p))
 
-    # Brings ``paths`` back from the guest and makes each place here what it is there.
+    # Brings ``paths`` back from the guest and makes each place here what it is there, but for links that lead out of it
+    #   (remote.mirror): what the person should know of that is added to ``told``. ``project``: the one of them the run worked
+    #   in, once it is over.
     # Errors: remote.RemoteRefused for an archive that is unsafe or could not be fetched.
-    def pull(self, paths) -> None:
+    def pull(self, paths, project: Path | None = None) -> None:
         paths = [Path(p) for p in dict.fromkeys(paths) if p]
         if not paths:
             return
         with file_lock.temporary_folder(prefix="hx-vm-back-", dir=remote.spool_dir()) as d:
-            self.m.fetch([self.there(p) for p in paths], Path(d))
+            left, lost = self.m.fetch([self.there(p) for p in paths], Path(d)) or {}, []
             for i, here in enumerate(paths):
                 got = Path(d) / str(i)
                 if os.path.lexists(got):
@@ -472,8 +480,15 @@ class Session:
 
                         self.keys.resigned.extend(intercept.resign_outputs(got, self.keys))
                     remote._unscrub(got, here, self.keys)
-                    here.parent.mkdir(parents=True, exist_ok=True)
-                    remote.mirror(got, here)
+                    try:
+                        here.parent.mkdir(parents=True, exist_ok=True)
+                        said = remote.mirror(got, here, left=left.get(i, ()), sent=self._sent if here == project else None)
+                    except (remote.RemoteRefused, OSError) as exc:
+                        lost.append(f"{getattr(exc, 'strerror', None) or exc}{remote.kept_copy(got)}")
+                        continue
+                    self.told += [s for s in said if s not in self.told]
+            if lost:
+                raise remote.RemoteRefused("; ".join(lost))
 
     # Has the entry's adapter prepare the run in the guest (its places shipped first, and what
     # the adapter wrote into them brought back after).
@@ -482,6 +497,7 @@ class Session:
     def prepare(self, ctx, extra=()) -> object:
         self.places = [p for p in dict.fromkeys(
             (ctx.workspace, ctx.outputs_dir, ctx.scratch)) if p]
+        self._project = Path(ctx.workspace) if ctx.workspace else None
         inside = lambda p: any(Path(p) == w or w in Path(p).parents
                                for w in self.places)
         self.push([*self.places,
@@ -587,7 +603,7 @@ class Session:
     # Returns: "" or what could not be brought back.
     def finish(self) -> str:
         try:
-            self.pull(self.places)
+            self.pull(self.places, self._project)
             if self._record:
                 with file_lock.temporary_folder(prefix="hx-vm-rec-",
                                                 dir=remote.spool_dir()) as d:
