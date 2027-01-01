@@ -103,7 +103,8 @@ def patch_problem(patch: bytes) -> str:
 def pack_result(dest: Path, meta: dict, patch: bytes, outputs: list[dict], root: Path) -> None:
     listed = []
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(dest, "w", format=tarfile.PAX_FORMAT) as tar:
+    # (Two names of one file are packed as two files: a link is no output where it is unpacked.)
+    with tarfile.open(dest, "w", format=tarfile.PAX_FORMAT, dereference=True) as tar:
         for k, o in enumerate(outputs[:MAX_OUTPUTS]):
             file = f"outputs/{k}-{_plain(Path(o['path']).name)}"
             try:
