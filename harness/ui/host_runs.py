@@ -78,6 +78,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import logging
 import os
 import re
 import secrets
@@ -100,6 +101,7 @@ from harness.ui.words import (
     tr_known,
 )
 
+_log = logging.getLogger(__name__)
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 # Where this window keeps what it started, under the host runs folder.
@@ -2282,13 +2284,28 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         was = run_changes.workflow_of(folder, version)
         return (200, plan_graph.of_workflow(was)) if was is not None \
             else (404, {"error": tr("That version of the plan is not kept.")})
-    settings = _read(folder / "host" / "run.json")
+
+    # Returns: What ``read`` gives; ``other`` where a damaged file of the run stops it: the graph is drawn without it.
+    def part(read, other):
+        try:
+            return read()
+        except Exception as why:  # noqa: BLE001 - one damaged file never takes the run's page
+            left_out(why)
+            return other
+
+    settings = part(lambda: _read(folder / "host" / "run.json"), None)
+    started = part(lambda: _plan_of(_read(_ui_dir(state, run_id) / "started.json")), None) or {}
     return 200, _graphs().of_run({
-        "folder": folder, "root": root_of(state), "wf": wf, "rows": _STEPS.rows(folder),
-        "live": signals.now(folder), "now": _describe(folder) or {},
+        "folder": folder, "root": root_of(state), "wf": wf, "rows": part(lambda: _STEPS.rows(folder), []),
+        "live": part(lambda: signals.now(folder), {}), "now": part(lambda: _describe(folder), None) or {},
         "settings": settings if isinstance(settings, dict) else {},
-        "groups": deliverables.of_run(folder)["groups"], "busy": _busy(run_id), "still": go_back.STILL,
-        "conversation": (_plan_of(_read(_ui_dir(state, run_id) / "started.json")) or {}).get("conversation", "")})
+        "groups": part(lambda: deliverables.of_run(folder)["groups"], []), "busy": _busy(run_id),
+        "still": go_back.STILL, "conversation": str(started.get("conversation") or "")})
+
+
+# Notes that a run's page is shown without a part of it, for ``why``: a file of the run that is damaged.
+def left_out(why: BaseException) -> None:
+    _log.debug("a part of a run's page is left out: a file of the run cannot be used", exc_info=why)
 
 
 # The run's proposals (harness.ui.run_changes): Haskap's to put an agent in after a step, to move

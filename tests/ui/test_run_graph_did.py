@@ -3,7 +3,8 @@
 #   (harness.ui.host_runs.run_graph's "did" and its cards' "can" and "held"): each only from the run's own records
 #   (what Haskap said as it drove it, notes left for a step, steps held, a change to the plan and its answer,
 #   work sent back), nothing for a run with none; and a note or a hold offered only for a step still to come, of a
-#   run that is running.
+#   run that is running. And that a damaged file of a run takes its own part from the run's page and from the lists of
+#   runs and notifications, never the page or the lists.
 # Used by: pytest (scripts/run_tests.py collects it). What the page draws of it: tests/ui/test_flow_graph_ui.py.
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pytest
 
 from harness.entries import steering
 from harness.host import live_driving
-from harness.ui import host_runs, run_changes
+from harness.ui import host_runs, notifications_routes, run_changes
 from tests.ui.test_routes_ui import _add, _run
 from tests.ui.test_run_questions_ui import _running
 
@@ -107,3 +108,69 @@ def test_only_a_step_still_to_come_takes_a_note_or_is_held(run):
     _add(d, {"ts": "2026-12-26T10:00:00+00:00", "event": "host_step", "node": "end", "node_type": "end", "outcome": "completed"})
     (d / "host" / "live.json").unlink()
     assert not any("can" in n or "held" in n for n in graph()["nodes"])
+
+
+# What a value of a file is replaced by: another kind of thing, and one nested as deep as no reader goes.
+DEEP = json.loads("[" * 900 + "]" * 900)
+ODD = [[], {"a": []}, 7, "\ud800", DEEP]
+
+
+# Every place of JSON value ``v`` in turn, with ``other`` there. Yields: The whole value each time.
+def _with(v, other):
+    yield other
+    if isinstance(v, dict | list):
+        for k in v if isinstance(v, dict) else range(len(v)):
+            was = v[k]
+            for one in _with(was, other):
+                v[k] = one
+                yield v
+            v[k] = was
+
+
+# A file of a run that is damaged, whole or in any value of it: its page is drawn with every step that its workflow has.
+def test_a_damaged_file_takes_its_own_part_from_a_runs_page(run):
+    d, graph = run
+    live_driving.log(d, {"at": "s1-superpowers", "kind": "note", "to": "s2-superpowers", "note": "Mind it."})
+    steering.post(d, "Scan the tests too.", step="s3-gitleaks")
+    steering.hold(d, "s6-superpowers", True)
+    (d / "host" / "run.json").write_text(json.dumps({**json.loads((d / "host" / "run.json").read_text()), "modifiers": [
+        {"kind": "model", "step": "s1-superpowers", "settings": {"model": "openai/gpt-6-luna"}}]}), encoding="utf-8")
+    cards = [n["id"] for n in graph()["nodes"]]
+    files = [p for p in sorted(d.rglob("*.json*")) if p.name != "workflow.json"]
+    assert {"run.json", "status.json", "audit.jsonl", "log.jsonl"} <= {p.name for p in files}, files
+    for path in files:
+        kept = path.read_bytes()
+        for damaged in (b"\xff\xfe{", b"", b"{", b"[]", b"[" * 100000, b'{"a":' * 5000 + b"1" + b"}" * 5000):
+            path.write_bytes(damaged)
+            assert [n["id"] for n in graph()["nodes"]] == cards, (path, damaged[:9])
+        lines = kept.decode().splitlines() if path.suffix == ".jsonl" else [kept.decode()]
+        for k, line in enumerate(lines[:5]):
+            for other in ODD:
+                for one in _with(json.loads(line), other):
+                    path.write_text("\n".join([*lines[:k], json.dumps(one), *lines[k + 1:]]) + "\n", encoding="utf-8")
+                    assert [n["id"] for n in graph()["nodes"]] == cards, (path, line, one)
+        path.write_bytes(kept)
+    assert [x["kind"] for x in graph()["did"]], "all of it is there again"
+
+
+# One run's damaged file: the others are listed and looked over as ever, and nothing is opened for that run on a guess.
+@pytest.mark.parametrize("name", ["host/publish/journal.jsonl", "host/publish/watch.json", "host/status.json", "host/run.json",
+                                  "host/live.json", "audit.jsonl"])
+def test_one_damaged_file_never_empties_the_list_of_runs(tmp_path, monkeypatch, name):
+    from harness.ui import run_finish
+
+    watched = []
+    monkeypatch.setattr(run_finish, "watch", lambda _s, rid: watched.append(rid))
+    bad, good = "host-20261226-100000-aaaaaa", "host-20261226-110000-bbbbbb"
+    for rid in (bad, good):
+        _run(tmp_path, rid)
+        (tmp_path / ".ui" / rid).mkdir(parents=True)
+        (tmp_path / ".ui" / rid / "finish.json").write_text('{"open_pr": true}', encoding="utf-8")
+    state = types.SimpleNamespace(host_runs_root=tmp_path)
+    (tmp_path / bad / name).parent.mkdir(exist_ok=True)
+    for damaged in (b"\xff\xfe{", b"[" * 100000, b'{"number": [], "phase": {}, "status": [], "pid": [], "pr": 7, "before": 3}'):
+        (tmp_path / bad / name).write_bytes(damaged)
+        watched.clear()
+        assert good in [r["run_id"] for r in host_runs.listing(state)["runs"]], damaged[:9]
+        assert good in watched and (bad in watched) is (name != "host/publish/journal.jsonl" or damaged[:1] != b"\xff")
+        assert good in notifications_routes._runs(state)

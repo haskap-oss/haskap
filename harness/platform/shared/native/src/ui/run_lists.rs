@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList};
 
@@ -77,7 +78,8 @@ fn object(path: &Path) -> PyResult<Val> {
         .unwrap_or_default())
 }
 
-// Returns: Whether journal ``path`` tells of a pull request that was opened.
+// Returns: Whether journal ``path`` tells of a pull request that was opened. Errors: Python's UnicodeDecodeError for one
+//   that is no text.
 fn opened(path: &Path) -> PyResult<Val> {
     let mut any = false;
     publish::rows(path, "pr_opened", |_| {
@@ -110,7 +112,6 @@ struct Own {
 }
 
 impl Own {
-    // Errors: Python's UnicodeDecodeError for a journal that is no text.
     fn of(root: &Path, run: &Run) -> PyResult<Own> {
         let own = root
             .join(OWN)
@@ -118,10 +119,13 @@ impl Own {
         let publish = run.folder.join("host").join("publish");
         let intent = kept(own.join("finish.json"), object)?;
         let pull = kept(publish.join("watch.json"), object)?;
-        let is_open = *kept(publish.join("journal.jsonl"), opened)? == Val::Bool(true);
-        let pending = has(&intent, "open_pr") && !has(&intent, "error") && !is_open;
+        // (A journal that cannot be read says neither that one was opened nor that one is still to open: this run is
+        // then not looked after, and the others are listed as ever.)
+        let is_open = kept(publish.join("journal.jsonl"), opened).ok();
+        let is_open = is_open.map(|o| *o == Val::Bool(true));
+        let pending = has(&intent, "open_pr") && !has(&intent, "error") && is_open == Some(false);
         let watch = pending
-            || is_open && !is_any(pull.get("phase"), &DONE)
+            || is_open == Some(true) && !is_any(pull.get("phase"), &DONE)
             || *kept(own.join("scheduled.json"), object)? != Val::None;
         let stopped = kept(own.join("stopped.json"), object)?;
         let is_stopped = match stopped.get("at").and_then(Val::number) {
@@ -177,8 +181,9 @@ fn described<'py>(py: Python<'py>, run: &Run, own: &Own) -> PyResult<Dict<'py>> 
     if crate::ui::data::is(&out, "state", "running")? {
         let drives = match pid {
             Some(pid) => {
-                let pid = py.get_type::<PyInt>().call1((pid,))?;
-                call(py, HOST, "_drives", (pid, name.clone()))?.is_truthy()?
+                let pid = py.get_type::<PyInt>().call1((pid,));
+                let drives = pid.and_then(|pid| call(py, HOST, "_drives", (pid, name.clone())));
+                or(py, drives.and_then(|d| d.is_truthy()), false)?
             }
             None => false,
         };
@@ -205,6 +210,18 @@ fn entry_name(py: Python<'_>, entry: &Val) -> PyResult<Text> {
         return Ok(Text::default());
     }
     call(py, HOST, "_entry_named", (entry,))?.extract()
+}
+
+// Returns: ``made``, ``other`` where a damaged file of the run stops it: one run never empties the list of all.
+// Errors: what is no Exception (a program being stopped).
+fn or<T>(py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
+    match made {
+        Err(why) if why.is_instance_of::<PyException>(py) => {
+            call(py, HOST, "left_out", (why,))?;
+            Ok(other)
+        }
+        made => made,
+    }
 }
 
 // Returns: What a list says of the pull request last read as ``pull`` (harness.ui.run_finish.listing_pr), None for none.
@@ -279,12 +296,16 @@ pub mod part {
                 row.set_item("entry_name", entry_name(py, entry)?)?;
             }
             if ["running", "waiting", "paused"].iter().any(|s| state.is(s)) {
-                row.set_item("step", call(py, HOST, "_step_now", (&run.folder,))?)?;
+                let none = dict!(py, {"n" => 0, "of" => 0}).into_any();
+                let step = call(py, HOST, "_step_now", (&run.folder,));
+                row.set_item("step", or(py, step, none)?)?;
             }
             if state.is("running") {
-                row.set_item("asking", call(py, HOST, "_waits_on_you", (&run.folder,))?)?;
+                let asking = call(py, HOST, "_waits_on_you", (&run.folder,));
+                let none = PyInt::new(py, 0).into_any();
+                row.set_item("asking", or(py, asking, none)?)?;
             }
-            if let Some(pull) = pull_of(py, &own.pull)? {
+            if let Some(pull) = or(py, pull_of(py, &own.pull), None)? {
                 row.set_item("pr", pull)?;
             }
             if own.watch {
@@ -318,8 +339,9 @@ pub mod part {
                     "harness.ui.notifications_routes",
                     "_asked",
                     (&run.folder,),
-                )?;
-                (question, browser) = asked.extract()?;
+                );
+                let asked = asked.and_then(|a| a.extract());
+                (question, browser) = or(py, asked, Default::default())?;
             }
             let row = dict!(py, {
                 "state" => state,
@@ -332,7 +354,7 @@ pub mod part {
                 "entry_name" => name,
                 "question" => question,
                 "browser" => browser,
-                "pr" => pull_of(py, &own.pull)?,
+                "pr" => or(py, pull_of(py, &own.pull), None)?,
                 "schedule" => has(&own.started, "schedule"),
                 "outdated" => has(&own.intent, "outdated"),
             });

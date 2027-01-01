@@ -5,8 +5,9 @@
 // Used by: lib.rs (harness/ui/host_runs.py run_graph, whose GRAPH_WORDS are the sentences; harness/ui/go_back.py).
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet};
 
@@ -68,6 +69,19 @@ fn number(d: &Dict<'_>, key: &str) -> PyResult<f64> {
     some(d, key)?.map_or(Ok(0.0), |v| float.call1((v,))?.extract())
 }
 
+// Returns: What ``made`` is, ``other`` where it could not be made: a file of the run that an agent or a bad disk left
+//   another than Haskap writes takes its own part from the graph, never the graph.
+// Errors: what is no Exception (a program being stopped).
+fn or<T>(py: Python<'_>, made: PyResult<T>, other: T) -> PyResult<T> {
+    match made {
+        Err(why) if why.is_instance_of::<PyException>(py) => {
+            call(py, "harness.ui.host_runs", "left_out", (why,))?;
+            Ok(other)
+        }
+        made => made,
+    }
+}
+
 // Returns: {step: how many times it finished} in a run with records ``rows``.
 fn times<'py>(rows: &[Dict<'py>]) -> PyResult<HashMap<Text, usize>> {
     let mut all: HashMap<Text, Bound<'py, PySet>> = HashMap::new();
@@ -78,7 +92,7 @@ fn times<'py>(rows: &[Dict<'py>]) -> PyResult<HashMap<Text, usize>> {
                 std::collections::hash_map::Entry::Vacant(new) => new.insert(PySet::empty(r.py())?),
             };
             match some(r, "visit")? {
-                Some(visit) => of.add(visit)?,
+                Some(visit) => or(r.py(), of.add(visit), ())?,
                 None => of.add(format!("row {k}"))?,
             }
         }
@@ -286,9 +300,10 @@ impl Graph {
         let (py, states) = (run.wf.py(), PyDict::new(run.wf.py()));
         let tries = Tries::of(&run.wf)?;
         let rows = folded(&run.rows, &tries)?;
-        let (back, again): (Vec<Dict<'py>>, HashSet<Text>) =
-            call(py, "harness.ui.plan_graph", "sent_back", (&run.wf, rows))?.extract()?;
-        let mut again = again;
+        type Back<'py> = (Vec<Dict<'py>>, HashSet<Text>);
+        let sent = call(py, "harness.ui.plan_graph", "sent_back", (&run.wf, rows));
+        let sent: PyResult<Back<'py>> = sent.and_then(|sent| sent.extract());
+        let (back, mut again) = or(py, sent, Back::default())?;
         let too: Vec<Text> = tries
             .ids()
             .filter(|a| again.contains(tries.step_of(a)))
@@ -343,10 +358,9 @@ impl Graph {
             states.set_item(text(&run.wf, "start")?, "planned")?;
         }
         // (A step two agents try is at work while they are, and until one is picked.)
-        let races = self
-            .races
-            .get()
-            .of(&run.folder, &run.wf, &run.rows, on, model)?;
+        let races = self.races.get();
+        let races = races.of(&run.folder, &run.wf, &run.rows, on, model);
+        let races = or(py, races, PyDict::new(py))?;
         for step in &again {
             if races.contains(step)? {
                 races.del_item(step)?;
@@ -381,7 +395,7 @@ impl Graph {
             }
         }
         let held = if on {
-            self.held(run, &states)?
+            or(py, self.held(run, &states), PyDict::new(py))?
         } else {
             PyDict::new(py)
         };
@@ -408,7 +422,7 @@ impl Graph {
         let (py, all) = (held.py(), self.words.get());
         let (live, recent) = (dict_at(&run.live, "steps")?, dict_at(&run.live, "doing")?);
         let times = times(&run.rows)?;
-        for n in nodes {
+        let say = |n: &Dict<'py>| -> PyResult<()> {
             let id = step_of(n)?;
             let step = dict_at(&live, &id)?;
             let own = dicts(n, "own")?;
@@ -470,10 +484,14 @@ impl Graph {
                 }
             };
             n.set_item("round", round)?;
-            let Some(d) = some(made, &id)? else { continue };
+            let Some(d) = some(made, &id)? else {
+                return Ok(());
+            };
             let d: Dict<'py> = d.cast_into()?;
             let done = items(&d, "items")?;
-            let Some(last) = done.last() else { continue };
+            let Some(last) = done.last() else {
+                return Ok(());
+            };
             let result = if has(&d, "set")? {
                 let kind = raw(&d, "kind_name")?.call_method0("lower")?;
                 say!(all, py, "so_far", n = done.len(), kind = kind)?
@@ -482,30 +500,19 @@ impl Graph {
                 let said = joined(&[&named(&d, "name")?, &": ", &last]);
                 said.into_pyobject(py)?.into_any()
             };
-            n.set_item("result", result)?;
-        }
-        Ok(())
+            n.set_item("result", result)
+        };
+        nodes.iter().try_for_each(|n| or(py, say(n), ()))
     }
 
-    // Returns: What Haskap did between the steps of run ``run`` (now in ``state``), from its own records, the oldest first,
-    //   for the graph's lines: [{"kind" (note: it passed one on | yours: a note of the person's is on its way or given |
-    //   plan: it changed the plan | stop: it stopped the run | hold: it waits for the person | back: work was sent back |
-    //   now: it looks at it), "after" or "before" (the card the line leaves or leads to), "text" (the note, or why)}].
-    //   ``holds`` are the steps the person stopped the run before.
-    fn did<'py>(
-        &self,
-        run: &Run<'py>,
-        back: &[Dict<'py>],
-        state: &Text,
-        holds: &Dict<'py>,
-    ) -> PyResult<Bound<'py, PyList>> {
-        let (py, folder) = (holds.py(), run.folder.as_path());
+    // Returns: What Haskap said and did as it drove the run in ``folder``, each with when.
+    fn drove<'py>(py: Python<'py>, folder: &Path) -> PyResult<Vec<(f64, Dict<'py>)>> {
         let asked = PyDict::new(py);
         for p in call(py, "harness.ui.run_changes", "proposals_shown", (folder,))?.try_iter()? {
             let p: Dict<'py> = p?.cast_into()?;
             asked.set_item(raw(&p, "id")?, p)?;
         }
-        let mut out: Vec<(f64, Dict<'py>)> = Vec::new();
+        let mut out = Vec::new();
         for r in call(py, DRIVING, "rows", (folder,))?.try_iter()? {
             let r: Dict<'py> = r?.cast_into()?;
             let card = joined(&[&"wf:", &text(&r, "at")?]);
@@ -532,6 +539,12 @@ impl Graph {
                 out.push((number(&r, "ts")?, line));
             }
         }
+        Ok(out)
+    }
+
+    // Returns: The notes of the person's that are on their way in the run in ``folder`` or given, each with when.
+    fn yours<'py>(py: Python<'py>, folder: &Path) -> PyResult<Vec<(f64, Dict<'py>)>> {
+        let mut out = Vec::new();
         let steering = py.import(STEERING)?;
         for place in ["PENDING", "TAKEN", "DELIVERED"] {
             let notes = call(py, STEERING, "notes", (folder, steering.getattr(place)?))?;
@@ -544,7 +557,25 @@ impl Graph {
                 }
             }
         }
-        out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(out)
+    }
+
+    // Returns: What Haskap did between the steps of run ``run`` (now in ``state``), from its own records, the oldest first,
+    //   for the graph's lines: [{"kind" (note: it passed one on | yours: a note of the person's is on its way or given |
+    //   plan: it changed the plan | stop: it stopped the run | hold: it waits for the person | back: work was sent back |
+    //   now: it looks at it), "after" or "before" (the card the line leaves or leads to), "text" (the note, or why)}].
+    //   ``holds`` are the steps the person stopped the run before.
+    fn did<'py>(
+        &self,
+        run: &Run<'py>,
+        back: &[Dict<'py>],
+        state: &Text,
+        holds: &Dict<'py>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let (py, folder) = (holds.py(), run.folder.as_path());
+        let mut out = or(py, Self::drove(py, folder), Vec::new())?;
+        out.extend(or(py, Self::yours(py, folder), Vec::new())?);
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
         let did = PyList::new(py, out.into_iter().map(|(_, line)| line))?;
         // (Sent back: the latest of each, once.)
         for (i, b) in back.iter().enumerate() {
@@ -570,8 +601,9 @@ impl Graph {
             }
         }
         if state.is("running") {
-            for at in call(py, DRIVING, "looks", (folder,))?.try_iter()? {
-                let at = at?;
+            let looks = call(py, DRIVING, "looks", (folder,)).and_then(|l| l.extract());
+            let looks: Vec<Any<'py>> = or(py, looks, Vec::new())?;
+            for at in looks {
                 if at.is_truthy()? {
                     let card = joined(&[&"wf:", &string(&at)?]);
                     did.append(dict!(py, {"kind" => "now", "after" => card, "text" => ""}))?;
@@ -766,32 +798,47 @@ impl Graph {
                 rows.push(r.clone());
             }
         }
-        let routes = route_states(py, &rows, on)?;
-        let drawn = (
-            &run.wf,
-            states,
-            routes,
-            py.None(),
-            raw(&run.settings, "modifiers")?,
-            races,
-            &model,
-        );
-        let g: Dict<'py> = call(py, "harness.ui.plan_graph", "of_workflow", drawn)?.cast_into()?;
-        let sent = back.iter().map(carded).collect::<PyResult<Vec<_>>>()?;
-        g.set_item("sent_back", sent)?;
+        let routes = or(py, route_states(py, &rows, on), PyDict::new(py))?;
+        let draw = |modifiers: Any<'py>, races: &Dict<'py>| -> PyResult<Dict<'py>> {
+            let drawn = (
+                &run.wf,
+                states,
+                &routes,
+                py.None(),
+                modifiers,
+                races,
+                &model,
+            );
+            Ok(call(py, "harness.ui.plan_graph", "of_workflow", drawn)?.cast_into()?)
+        };
+        let g = or(
+            py,
+            draw(raw(&run.settings, "modifiers")?, races).map(Some),
+            None,
+        )?;
+        let g = g.map_or_else(|| draw(py.None().into_bound(py), &PyDict::new(py)), Ok)?;
+        let sent = back.iter().map(carded).collect::<PyResult<Vec<_>>>();
+        g.set_item("sent_back", or(py, sent, Vec::new())?)?;
         let nodes = dicts(&g, "nodes")?;
         let (made, all) = (PyDict::new(py), PyDict::new(py));
         for group in &run.groups {
-            for d in dicts(group, "deliverables")? {
-                made.set_item(raw(&d, "node")?, d)?;
-            }
-            all.set_item(raw(group, "node")?, items(group, "deliverables")?)?;
+            let named = || -> PyResult<()> {
+                for d in dicts(group, "deliverables")? {
+                    made.set_item(raw(&d, "node")?, d)?;
+                }
+                all.set_item(raw(group, "node")?, items(group, "deliverables")?)
+            };
+            or(py, named(), ())?;
         }
-        self.follow(&run, &nodes, held, &made)?;
+        or(py, self.follow(&run, &nodes, held, &made), ())?;
         // What each step shows when it is clicked: with the graph, so the details of the step working now follow it.
         let wf: Dict<'py> = match races.is_empty() && Tries::of(&run.wf)?.is_empty() {
             true => run.wf.clone(),
-            false => call(py, "harness.host.workflow", "with_attempts", (&run.wf,))?.cast_into()?,
+            false => {
+                let all = call(py, "harness.host.workflow", "with_attempts", (&run.wf,));
+                let all = all.and_then(|wf| Ok(wf.cast_into()?));
+                or(py, all, run.wf.clone())?
+            }
         };
         let of = step_details::Run {
             folder: &run.folder,
@@ -804,11 +851,12 @@ impl Graph {
             made: &all,
             conversation: &run.conversation,
         };
-        self.details.get().add(&g, &of)?;
-        race_times(&run.rows, &nodes, races)?;
+        or(py, self.details.get().add(&g, &of), ())?;
+        or(py, race_times(&run.rows, &nodes, races), ())?;
         // The cards of steps that finished offer going back to them (their "back": the step).
         let is_still = !run.busy && run.still.contains(&state);
-        let can = offered(py, &run.rows, is_still, &Tries::of(&run.wf)?)?;
+        let can = offered(py, &run.rows, is_still, &Tries::of(&run.wf)?);
+        let can = or(py, can, PyDict::new(py))?;
         for n in &nodes {
             let id = step_of(n)?;
             if can.contains(&id)? {
@@ -846,11 +894,16 @@ impl Graph {
         about.set_item("preview", false)?;
         g.set_item("run", about)?;
         let holds: Dict<'py> = match GOES_ON.iter().any(|s| state.is(s)) {
-            true => call(py, STEERING, "holds", (run.folder.as_path(),))?.cast_into()?,
+            true => {
+                let holds = call(py, STEERING, "holds", (run.folder.as_path(),));
+                let holds = holds.and_then(|h| Ok(h.cast_into()?));
+                or(py, holds, PyDict::new(py))?
+            }
             false => PyDict::new(py),
         };
-        g.set_item("did", self.did(&run, back, &state, &holds)?)?;
-        self.ways(&run, &nodes, &state, &holds)?;
+        let did = self.did(&run, back, &state, &holds);
+        g.set_item("did", or(py, did, PyList::empty(py))?)?;
+        or(py, self.ways(&run, &nodes, &state, &holds), ())?;
         Ok(g)
     }
 }
