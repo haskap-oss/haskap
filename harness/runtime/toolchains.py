@@ -529,7 +529,7 @@ def antigravity() -> dict | None:
 
 # The installed file's own digest, by its identity on disk: a 250 MB binary is hashed again only when
 # the file is replaced or changed, and once a day. {path: [identity, digest, when it was hashed, when a run last
-# asked for it]}.
+# asked for it, the computer's id from when it was last switched on (_boot)]}.
 _DIGESTS: dict = {}
 # Those of large files are kept in this file of Haskap's state folder for the next process: each run is
 # one of its own. No sandbox can write there.
@@ -552,28 +552,29 @@ _WAIT_SECONDS = 60
 def file_sha256(path: Path, *, ahead: bool = False) -> str:
     # (Windows gives the time the file was made in place of its last change: nothing is kept there.)
     keeps = os.name == "posix" and _identity(path)[2] >= _KEPT_FROM_BYTES
-    row = _known(path, keeps)
+    row = _known(path, keeps, ahead)
     if row is None:
         with _alone(path) if keeps else contextlib.nullcontext():
             # (Another process may just have hashed it.)
-            row = (_known(path, keeps) if keeps else None) or _hashed(path, keeps, ahead)
+            row = (_known(path, keeps, ahead) if keeps else None) or _hashed(path, keeps, ahead)
     if not ahead and row[3] < row[2]:
         # (Hashed ahead, and now asked for: kept, so that it is hashed ahead the next day too.)
-        row = [*row[:3], max(time.time(), row[2])]
+        row = [*row[:3], max(time.time(), row[2]), row[4]]
         _DIGESTS[str(path)] = row
         if keeps:
             _keep_digest(str(path), row)
     return row[1]
 
 
-# Returns: What is known of the file as it is now (a row of _DIGESTS); None when it must be hashed.
-def _known(path: Path, keeps: bool) -> list | None:
+# Returns: What is known of the file as it is now (a row of _DIGESTS); None when it must be hashed: for ``ahead`` also when
+# the computer was switched on since it was.
+def _known(path: Path, keeps: bool, ahead: bool = False) -> list | None:
     name, now, ident = str(path), time.time(), _identity(path)
     rows = [_DIGESTS.get(name)]
     if keeps and not _fresh(rows[0], ident, now):
         rows.append(_kept_digests().get(name))
     for row in rows:
-        if _fresh(row, ident, now):
+        if _fresh(row, ident, now) and not (ahead and _before_this_start(row)):
             _DIGESTS[name] = row
             return row
     return None
@@ -582,6 +583,20 @@ def _known(path: Path, keeps: bool) -> list | None:
 # Returns: Whether ``row`` tells of a file that is ``ident`` now, and was hashed less than a day before ``now``.
 def _fresh(row: list | None, ident: list[int], now: float) -> bool:
     return row is not None and row[0] == ident and 0 <= now - row[2] < _KEPT_SECONDS
+
+
+# Returns: The id Linux gives the time since this computer was switched on; "" where there is none.
+@lru_cache(maxsize=1)
+def _boot() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+# Returns: Whether the file of ``row`` was hashed before the computer was last switched on: none of it is in memory then.
+def _before_this_start(row: list) -> bool:
+    return bool(row[4] and _boot()) and row[4] != _boot()
 
 
 # Hashes the file and keeps its digest. Returns: its row of _DIGESTS. Errors: OSError.
@@ -593,7 +608,7 @@ def _hashed(path: Path, keeps: bool, ahead: bool) -> list:
     with open(path, "rb") as fh:
         for block in iter(lambda: fh.read(1 << 20), b""):
             h.update(block)
-    row = [ident, h.hexdigest(), now, 0.0 if ahead else now]
+    row = [ident, h.hexdigest(), now, 0.0 if ahead else now, _boot()]
     # (Changed while it was read: not known yet.)
     if _identity(path) == ident:
         _DIGESTS[name] = row
@@ -630,13 +645,16 @@ def _alone(path: Path):
             os.close(fd)
 
 
-# Returns: The programs that must be hashed again before they next run, and which a run used since they last were: each
-# path with its size. (One that is another file now is left to the run that starts it.)
+# Returns: The programs worth hashing before a run asks: a run used them since they last were, and either they must be
+# hashed again, or the computer was switched on since, so that a run would read them from the disk anyway. Each path with
+# its size. (One that is another file now is left to the run that starts it.)
 def due() -> dict[Path, int]:
     out, now = {}, time.time()
-    for name, (ident, _digest, at, asked) in _kept_digests().items():
+    for name, row in _kept_digests().items():
+        ident, _digest, at, asked, _started = row
         with contextlib.suppress(OSError):
-            if asked >= at and not 0 <= now - at < _KEPT_SECONDS and _identity(Path(name)) == ident:
+            if (asked >= at and _identity(Path(name)) == ident
+                    and (not _fresh(row, ident, now) or _before_this_start(row))):
                 out[Path(name)] = ident[2]
     return out
 
@@ -659,8 +677,9 @@ def _kept_digests() -> dict:
                 return {}
             doc = json.loads(fh.read(1 << 20))
         # (Haskap once kept three things of each: a run had asked for them all.)
-        return {str(k): [[int(n) for n in ident], str(digest), float(at), float((*asked, at)[0])]
-                for k, (ident, digest, at, *asked) in doc.items()}
+        return {str(k): [[int(n) for n in ident], str(digest), float(at), float(asked), str(started)]
+                for k, row in doc.items()
+                for ident, digest, at, asked, started in [row if len(row) == 5 else [*row, row[2], ""]]}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 

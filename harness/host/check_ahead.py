@@ -1,6 +1,6 @@
 # harness/host/check_ahead.py
 # Purpose: Once a day Haskap reads an agent's whole program to check it against its publisher's digest before it runs (400
-#   MB for Claude Code, several seconds on a slow disk). When that is due, it is done while the person types, not once
+#   MB for Claude Code, several seconds on a slow disk). When that is due, or the computer was switched on since, it is done while the person types, not once
 #   they have pressed the button. The check is the same, and a run judges what it found as before: nothing is said here.
 # Used by: harness.ui.host_runs (ahead), tests/host/test_check_ahead.py.
 #

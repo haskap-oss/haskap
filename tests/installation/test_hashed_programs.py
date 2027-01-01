@@ -178,3 +178,19 @@ def test_a_change_found_ahead_is_what_the_run_is_told(program):
     path.write_bytes(b"THE published build")
     changed = toolchains.file_sha256(path, ahead=True)
     assert _afresh(path) == changed != first and seen["hashes"] == [2]
+
+
+# The computer was switched on since it was hashed: nothing of it is in memory, so it is hashed ahead then too. A run does
+# not wait for that: what is known is still good.
+def test_a_program_is_due_once_the_computer_was_switched_on_again(program, monkeypatch):
+    path, seen, kept = program
+    first = toolchains.file_sha256(path)
+    monkeypatch.setattr(toolchains, "_boot", lambda: "the next start")
+    assert list(toolchains.due()) == [path]
+    assert _afresh(path) == first and seen["hashes"] == [1]
+    assert toolchains.file_sha256(path, ahead=True) == first and seen["hashes"] == [2] and toolchains.due() == {}
+    assert _afresh(path) == first and seen["hashes"] == [2]
+    assert json.loads(kept.read_text())[str(path)][4] == "the next start" and toolchains.due() == {}
+    # Where the system does not say when it was switched on, only the day counts.
+    monkeypatch.setattr(toolchains, "_boot", lambda: "")
+    assert toolchains.due() == {}
