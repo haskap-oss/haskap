@@ -510,9 +510,14 @@ class _Runner:
                                  f"{ctx.search_refusal}") from None
             raise
         papers = web_papers_dir(ctx, given) if web or given is None else given
-        from harness.entries import homes
+        from harness.entries import homes, project_names
+        from harness.runtime import anchored
 
-        kept = homes.home(ctx.entry.id)
+        # What it keeps for the person's project the run is on, apart from every other's: an index and a local
+        # Qdrant collection hold pickles, which run as they are read, and the answers runs gave. (Earlier
+        # versions kept them for every project together: they are not used.)
+        whose = getattr(ctx, "project", "") or project_names.of(ctx.workspace)
+        kept = anchored.folder(homes.home(ctx.entry.id), f"projects/{whose}")
         # Its index: kept in its home for a folder of papers of the person's own (PaperQA
         # brings it up to date with the folder, as its own does), so a later question or
         # search reads it again; in the run's scratch when the run's web pages are among its
@@ -520,7 +525,7 @@ class _Runner:
         index = ctx.scratch / "index" if papers.is_relative_to(ctx.scratch) else kept / "indexes"
         index.mkdir(parents=True, exist_ok=True)
         # Where ZoteroDB keeps the PDFs it downloads (its own default is ~/.paperqa/zotero) and
-        # where Qdrant's local mode keeps its collections: both in its home, across runs.
+        # where Qdrant's local mode keeps its collections: both in its home, across the project's runs.
         writable: list[Path] = []
         if zotero is not None:
             writable.append(kept / ("zotero-desktop" if zotero.get("desktop") else "zotero"))
