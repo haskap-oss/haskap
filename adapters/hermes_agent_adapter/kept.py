@@ -251,7 +251,7 @@ def _projects(home: Path) -> list[Path]:
 def _project(name: str) -> str:
     from harness.entries import project_names
 
-    return "runs without a project" if name == project_names.NONE else name.rpartition("-")[0] or name
+    return project_names.shown(name)
 
 
 # Returns: The rest it keeps: its packages and its Python extras (Forget only while idle).
