@@ -515,9 +515,13 @@ class _Back:
                         # (One that was made here a moment ago stays; a log without its database is of no use to it.)
                         if any(here[1:]):
                             self._alone(db)
-                        with contextlib.suppress(PermissionError, NotImplementedError):
+                        try:
                             os.link(new, name, src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
                             return True
+                        except (OSError, NotImplementedError):
+                            # (A disk that gives no file a second name says so in many ways. A full one fails below too.)
+                            if name in anchored.names_at(d):
+                                return False
                     self._alone(db)
                     os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
             except FileExistsError:

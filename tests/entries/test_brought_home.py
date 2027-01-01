@@ -689,6 +689,30 @@ def test_what_a_program_writes_as_the_database_is_put_back_is_never_lost(home, t
         assert (db.execute("SELECT count(*) FROM mine").fetchone()[0] if "mine" in there else 0) == wrote, said
 
 
+# A disk that gives no file a second name says so in many ways: a new database is put in its place there as well, but not over
+# one made here just then.
+@pytest.mark.parametrize("made_here", [False, True])
+@pytest.mark.parametrize("says", [errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL, errno.EMLINK])
+def test_a_new_database_has_its_place_on_any_disk(home, trip, tmp_path, monkeypatch, says, made_here):
+    t = trip(databases=[_how(home)])
+    _db(t.there, "a")
+    (tmp_path / "other").mkdir()
+    _db(tmp_path / "other", "b")
+    link = os.link
+
+    def refused(*a, **k):
+        if Path(a[1]).name != Path(SESSIONS).name:
+            return link(*a, **k)
+        if made_here and not (home / SESSIONS).exists():
+            shutil.copy(tmp_path / "other" / SESSIONS, home / SESSIONS)
+        raise OSError(says, os.strerror(says))
+
+    monkeypatch.setattr(brought_home.os, "link", refused)
+    assert t.back() == ""
+    monkeypatch.undo()
+    assert _said(home) == {"a": ["first"], **({"b": ["first"]} if made_here else {})}
+
+
 # What a program that was ended left beside it says nothing of one at work.
 def test_a_database_a_program_was_ended_with_is_replaced(home, trip):
     _db(home, "a")
