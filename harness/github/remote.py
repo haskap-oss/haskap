@@ -52,10 +52,14 @@ def origin_url(checkout: Path) -> str | None:
 
 
 # Returns: The "owner/name" a local checkout's origin points at, or None.
+def repo_of(checkout: Path, *, base: str = GITHUB_WEB) -> str | None:
+    return repo_at(origin_url(checkout), base=base)
+
+
+# Returns: The "owner/name" the origin URL (origin_url's answer) names, or None.
 #   With a non-default base (a test's local stand-in for GitHub), an origin
 #   under that base is read back the way git_url() wrote it.
-def repo_of(checkout: Path, *, base: str = GITHUB_WEB) -> str | None:
-    url = origin_url(checkout)
+def repo_at(url: str | None, *, base: str = GITHUB_WEB) -> str | None:
     if not url:
         return None
     if base != GITHUB_WEB:
