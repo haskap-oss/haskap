@@ -162,6 +162,7 @@
  "Plan proposed": "계획 제안됨",
  "step {n} of {total}": "{total}단계 중 {n}단계",
  "Conversation with Haskap": "Haskap과의 대화",
+ "Part of this conversation’s record cannot be read.": "이 대화 기록의 일부를 읽을 수 없습니다.",
  "service": "서비스",
  "scheduled jobs": "예약된 작업",
  "adding an extra": "추가 기능 추가 중",

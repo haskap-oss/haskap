@@ -586,3 +586,59 @@ def test_a_pipe_in_place_of_a_record_holds_no_list(state):
     asked.join(20)
     assert got, "the lists wait for a pipe"
     assert [r["id"] for r in got[0][0]] == ["planner-aaaaaaaa"] and list(got[0][1]) == ["planner-aaaaaaaa"]
+
+
+# Returns: The sidebar's lists: the conversations with Haskap by id, and every conversation's and run's title by id.
+def _sidebar(state) -> tuple[dict, dict]:
+    rows = conversation.listing("planner")
+    json.dumps(rows, allow_nan=False)
+    return {r["id"]: r for r in rows}, {cid: c["title"] for cid, c in _listing(state)[0].items()}
+
+
+# A conversation whose record holds something of another type than Haskap writes there loses that part, and its row says so;
+# the others are listed as ever.
+@pytest.mark.parametrize("wrong", [
+    '"project": "x"', '"project": {"path": 7}', '"task": "x"', '"task": {"title": ["x"]}', '"workflow": 5', '"updated": "x"',
+    '"updated": NaN', '"updated": 1e300', '"updated": {"a": 1}', '"created": "x"', '"created": -1e999', '"runs": 5',
+    '"runs": ["x"]', '"runs": [{"run_id": "r", "at": "x"}]', '"messages": 5', '"messages": {"a": 1}', '"guests": "x"', '"state": 5', '"kind": ["x"]',
+    '"connection": {"a": NaN}', '"request": {"a": 1}', '"id": 5',
+])
+def test_a_wrong_type_in_one_record_takes_away_only_that_part(state, tmp_path, wrong):
+    _planner(state, "planner-aaaaaaaa", "Look", _checkout(tmp_path / "work", "https://github.com/me/work.git"))
+    before = _sidebar(state)
+    whole = {"id": '"planner-bbbbbbbb"', "kind": '"planner"', "request": '"Hello"', "messages": "[]", "runs": "[]",
+             "created": "1.0", "updated": "2.0", "state": '"open"', "damaged": "true"}
+    record = conversation.store() / "planner-bbbbbbbb.json"
+    record.write_text("{" + ", ".join(f'"{k}": {v}' for k, v in whole.items()) + "}", encoding="utf-8")
+    rows, _ = _sidebar(state)
+    assert list(rows) == ["planner-bbbbbbbb", "planner-aaaaaaaa"] and not any("damaged" in r for r in rows.values())
+    key = wrong.split('"')[1]
+    parts = [f'"{k}": {v}' for k, v in whole.items() if k not in (key, "damaged")]
+    record.write_text("{" + ", ".join([*parts, wrong]) + "}  ", encoding="utf-8")
+    rows, titles = _sidebar(state)
+    hurt = rows.pop("planner-bbbbbbbb")
+    assert rows == before[0] and titles.pop("planner-bbbbbbbb") == "" and titles == before[1]
+    assert hurt["damaged"] is True and hurt["title"] == ("" if key == "request" else "Hello")
+    assert all(hurt[k] is None or isinstance(hurt[k], float) for k in ("created", "updated"))
+
+
+# A record too deep to be read, and runs whose logs name files and folders no system has, do not take the list away either.
+def test_records_no_system_could_use_leave_the_list_whole(state):
+    _planner(state, "planner-aaaaaaaa", "Look", "")
+    (conversation.store() / "planner-bbbbbbbb.json").write_text('{"state": ' + "[" * 200_000 + "]" * 200_000 + "}", encoding="utf-8")
+    _run(state, "run-good", "Add a theme")
+    odd = {"run-half": {"ticket_path": "/x/\ud800"}, "run-zero": {"ticket_path": "/x/\0"}, "run-number": {"ticket_path": 7},
+           "run-request": {"objective": {"a": [1, None]}, "ticket_path": ""}}
+    for rid, told in odd.items():
+        folder = Path(state.runs_root) / rid
+        folder.mkdir()
+        lines = [json.dumps({"event": "run_start", "objective": "", **told}), '{"event": "working_copy", "origin": "/x/\\ud800"}',
+                 '{"event": "revision_started", "parent_run_id": "run-good", "revision": 1e999}',
+                 '{"event": "run_failed", "a": ' + "[" * 200_000 + "]" * 200_000 + "}", '{"event": "control_reattached"}']
+        (folder / "audit.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rows, titles = _sidebar(state)
+    assert list(rows) == ["planner-aaaaaaaa"] and titles["run-good"] == "Add a theme"
+    assert set(titles) == {"planner-aaaaaaaa", "run-good", *odd}
+    assert titles["run-half"] == titles["run-zero"] == titles["run-number"] == "Untitled conversation"
+    facts = conversation_list.run_facts(Path(state.runs_root) / "run-half")
+    assert facts["revision_of"] == "run-good" and facts["revision"] == 0 and facts["reattached"] is True

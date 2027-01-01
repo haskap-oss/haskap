@@ -171,6 +171,7 @@
  "Open{#a conversation’s status: not finished}": "Открыта",
  "step {n} of {total}": "шаг {n} из {total}",
  "Conversation with Haskap": "Беседа с Haskap",
+ "Part of this conversation’s record cannot be read.": "Часть записи этой беседы не читается.",
  "service": "сервис",
  "scheduled jobs": "задания по расписанию",
  "adding an extra": "добавление дополнения",

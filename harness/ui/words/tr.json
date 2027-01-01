@@ -161,6 +161,7 @@
  "Open{#a conversation’s status: not finished}": "Açık",
  "step {n} of {total}": "adım {n}/{total}",
  "Conversation with Haskap": "Haskap ile konuşma",
+ "Part of this conversation’s record cannot be read.": "Bu konuşmanın kaydının bir bölümü okunamıyor.",
  "service": "hizmet",
  "scheduled jobs": "zamanlanmış işler",
  "adding an extra": "bir ek ekleniyor",

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::{fs, io};
 
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::PyException;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
@@ -96,6 +96,7 @@ impl<'de> Visitor<'de> for &'static Part {
 
     fn visit_map<A: MapAccess<'de>>(self, mut all: A) -> Result<Value, A::Error> {
         let keys = if let Keys(keys) = self { keys } else { &[][..] };
+        let mut is_empty = true;
         let mut out = Map::new();
         while let Some(key) = all.next_key::<String>()? {
             // (How serde_json gives a number; head() has seen that no object has this name.)
@@ -103,6 +104,7 @@ impl<'de> Visitor<'de> for &'static Part {
                 let number: String = all.next_value()?;
                 return serde_json::from_str(&number).map_err(Error::custom);
             }
+            is_empty = false;
             match keys.iter().find(|(k, _)| *k == key) {
                 Some((_, part)) => {
                     let value = all.next_value_seed(part)?;
@@ -112,6 +114,10 @@ impl<'de> Visitor<'de> for &'static Part {
                     all.next_value::<IgnoredAny>()?;
                 }
             }
+        }
+        // (An object where a list belongs: whether it has anything, for mend to take it out.)
+        if let Each(_) = self {
+            return Ok((!is_empty).into());
         }
         Ok(out.into())
     }
@@ -126,6 +132,85 @@ fn head(text: &str) -> Option<Value> {
     let mut from = serde_json::Deserializer::from_str(text);
     let head = (&HEAD).deserialize(&mut from).ok()?;
     from.end().is_ok().then_some(head)
+}
+
+// The latest time a page can show, in seconds (the most milliseconds a JavaScript Date takes).
+const LAST: f64 = 8.64e12;
+
+fn is_time(value: &Any<'_>) -> bool {
+    value.extract::<f64>().is_ok_and(|at| at.abs() <= LAST)
+}
+
+fn is_text(value: &Any<'_>) -> bool {
+    value.is_instance_of::<PyString>()
+}
+
+fn is_dict(value: &Any<'_>) -> bool {
+    value.is_instance_of::<PyDict>()
+}
+
+fn is_list(value: &Any<'_>) -> bool {
+    value.is_instance_of::<PyList>()
+}
+
+// Whether a value is of the type that Haskap writes there.
+type Is = fn(&Any<'_>) -> bool;
+
+// What a head has to be made of, where it has something.
+const RIGHT: [(&str, Is); 12] = [
+    ("kind", is_text),
+    ("state", is_text),
+    ("connection", is_text),
+    ("request", is_text),
+    ("created", is_time),
+    ("updated", is_time),
+    ("task", is_dict),
+    ("workflow", is_dict),
+    ("project", is_dict),
+    ("runs", is_list),
+    ("guests", is_list),
+    ("messages", is_list),
+];
+
+// Takes out of ``head``, the head of the record in file ``path``, what is of another type than Haskap writes there (somebody
+//   wrote over it, a disk failed), and says so in its "damaged": one such record never takes the lists of all away.
+fn mend(head: &Dict<'_>, path: &Path) -> PyResult<()> {
+    let wrong = |held: &Dict<'_>, key: &str, is_right: Is| -> PyResult<bool> {
+        let is_wrong = some(held, key)?.is_some_and(|v| !is_right(&v));
+        if is_wrong {
+            held.del_item(key)?;
+        }
+        Ok(is_wrong)
+    };
+    let mut is_damaged = wrong(head, "id", is_text)?;
+    if is_damaged {
+        head.set_item(
+            "id",
+            crate::files::named(path.file_stem().unwrap_or_default()),
+        )?;
+    }
+    for (key, is_right) in RIGHT {
+        is_damaged |= wrong(head, key, is_right)?;
+    }
+    for (key, name) in [("task", "title"), ("workflow", "name"), ("project", "path")] {
+        if let Some(held) = some(head, key)?.as_ref().and_then(as_dict) {
+            is_damaged |= wrong(&held, name, is_text)?;
+        }
+    }
+    for run in items_at(head, "runs")? {
+        is_damaged |= match as_dict(&run) {
+            Some(run) => wrong(&run, "at", is_time)?,
+            None => true,
+        };
+    }
+    if is_damaged {
+        head.set_item("damaged", true)
+    } else if head.contains("damaged")? {
+        // (One Python read has all its record has.)
+        head.del_item("damaged")
+    } else {
+        Ok(())
+    }
 }
 
 type Stamp = (Id, u64, Option<std::time::SystemTime>);
@@ -197,13 +282,16 @@ pub fn heads<'py>(
                 let head = match head {
                     Ok(head) => Some(py::object(py, &head)?),
                     Err(text) => match py::loads(PyString::new(py, &text).as_any()) {
-                        Err(e) if e.is_instance_of::<PyValueError>(py) => None,
+                        // (None, or one too deep for Python: that one is left out, not all.)
+                        Err(e) if e.is_instance_of::<PyException>(py) => None,
                         read => Some(read?),
                     },
                 };
-                let head = head
-                    .and_then(|h| h.cast_into::<PyDict>().ok())
-                    .map(Bound::unbind);
+                let head = head.and_then(|h| h.cast_into::<PyDict>().ok());
+                if let Some(head) = &head {
+                    mend(head, &path)?;
+                }
+                let head = head.map(Bound::unbind);
                 let mut all = HEADS
                     .lock_py_attached(py)
                     .unwrap_or_else(|e| e.into_inner());
@@ -263,20 +351,15 @@ pub fn of_kind<'py>(
     Ok(all.filter_map(|(file, head)| Some((file, head?))).collect())
 }
 
-// Returns: ``(head.get(key) or {}).get(name)``, None where Python takes it for false. Errors: Python's own, for what is no
-//   dict.
+// Returns: ``(head.get(key) or {}).get(name)``, None where Python takes it for false.
 pub fn within<'py>(head: &Dict<'py>, key: &str, name: &str) -> PyResult<Option<Any<'py>>> {
-    let Some(held) = some(head, key)? else {
-        return Ok(None);
-    };
-    match as_dict(&held) {
+    match some(head, key)?.as_ref().and_then(as_dict) {
         Some(held) => some(&held, name),
-        None => held.call_method1("get", (name,)).map(Some),
+        None => Ok(None),
     }
 }
 
-// Puts ``rows`` in the order of what they are ``updated``, the last first (sorted(key=-updated)). Errors: Python's own,
-// for what is no number.
+// Puts ``rows`` in the order of what they are ``updated``, the last first (sorted(key=-updated)).
 fn newest_first<'py>(rows: Vec<(Option<Any<'py>>, Dict<'py>)>) -> PyResult<Vec<Dict<'py>>> {
     let is_plain = |v: &Any<'_>| v.cast_exact::<PyFloat>().is_ok_and(|f| !f.value().is_nan());
     if rows.iter().all(|(at, _)| at.as_ref().is_none_or(is_plain)) {
@@ -394,6 +477,9 @@ pub mod part {
                 intern!(py, "stop") => stop,
                 intern!(py, "runs") => runs,
             });
+            if head.contains("damaged")? {
+                row.set_item("damaged", true)?;
+            }
             rows.push((some(&head, "updated")?, row));
         }
         newest_first(rows)

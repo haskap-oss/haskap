@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use indexmap::IndexMap;
 use memchr::memmem;
-use pyo3::exceptions::{PyOSError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyException, PyOSError, PyOverflowError, PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -90,6 +90,16 @@ impl<T: Clone> Held<T> {
     }
 }
 
+// Returns: What was ``made`` of one record, None where it is damaged so that Python cannot use it: that never takes the list
+//   of all away. Errors: What is no Exception (the program is to end).
+fn sound<T>(py: Python<'_>, made: PyResult<T>) -> PyResult<Option<T>> {
+    match made {
+        Ok(made) => Ok(Some(made)),
+        Err(e) if e.is_instance_of::<PyException>(py) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 // ------------------------------------------------------------------ what a run is
 
 // What a run's log says it is (harness/ui/conversation_list.py, run_facts).
@@ -140,7 +150,8 @@ impl Facts {
                     Ok(n) => Some(n.extract()?),
                     Err(e)
                         if e.is_instance_of::<PyTypeError>(py)
-                            || e.is_instance_of::<PyValueError>(py) =>
+                            || e.is_instance_of::<PyValueError>(py)
+                            || e.is_instance_of::<PyOverflowError>(py) =>
                     {
                         None
                     }
@@ -243,10 +254,9 @@ fn run_facts(
         if !WANTED.iter().any(says) {
             continue;
         }
-        if let Some(e) = loaded(String::from_utf8_lossy(line).as_bytes())?
-            && e.dict().is_some()
-        {
-            facts.take(py, &e, schema)?;
+        let e = sound(py, loaded(String::from_utf8_lossy(line).as_bytes()))?.flatten();
+        if let Some(e) = e.filter(|e| e.dict().is_some()) {
+            sound(py, facts.take(py, &e, schema))?;
         }
     }
     let (facts, bytes) = (Arc::new(facts.clone()), facts.bytes());
@@ -257,8 +267,13 @@ fn run_facts(
 static HEADLINES: Mutex<Option<Held<(Look, Text)>>> = Mutex::new(None);
 
 // Returns: The title that the headline (the H1) of the ticket a record names at ``path`` gives a run, "" where it cannot be
-//   read or has none. Errors: harness.paths.recorded_file's.
+//   read or has none, or no file can be called so.
 fn headline(py: Python<'_>, path: &Text) -> PyResult<Text> {
+    Ok(sound(py, headline_of(py, path))?.unwrap_or_default())
+}
+
+// Returns: headline's. Errors: harness.paths.recorded_file's.
+fn headline_of(py: Python<'_>, path: &Text) -> PyResult<Text> {
     if path.is("") {
         return Ok(Text::default());
     }
@@ -353,11 +368,17 @@ impl<'a, 'py> Places<'a, 'py> {
         };
         let repo = match known.as_ref().map(|k| k.cast::<PyDict>()) {
             Some(Ok(known)) => text_at(known, "repo")?,
-            _ => self.ask.call1((path,))?.extract()?,
+            _ => {
+                let asked = self.ask.call1((path,)).and_then(|repo| repo.extract());
+                sound(py, asked)?.unwrap_or_default()
+            }
         };
         let folder = match there {
             Some((_, Ok(real))) => files::shown(py, &real)?,
-            Some((at, Err(_))) => files::shown(py, &files::resolve(py, &at)?)?,
+            Some((at, Err(_))) => {
+                let real = files::resolve(py, &at).and_then(|real| files::shown(py, &real));
+                sound(py, real)?.unwrap_or_default()
+            }
             None => Text::default(),
         };
         let found = (repo, folder);

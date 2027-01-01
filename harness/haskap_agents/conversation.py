@@ -147,6 +147,7 @@ def record_files(kind: str, root: Path | None = None) -> list[Path]:
 #   "started_on_call", "stop", "pending" (empty), "task"'s title, "workflow"'s name, "project"'s
 #   path, each of "runs", the ids of "guests" and the "guest" of each message), read again only when its
 #   file changed (harness/platform/shared/native/src/haskap_agents/heads.rs). Not to be changed: they are kept.
+#   What is of another type than Haskap writes there is left out of it, and "damaged" then says so.
 def heads(kind: str, root: Path | None = None) -> list[tuple[Path, dict]]:
     return _HEADS.of_kind(store(root), kind)
 
@@ -1340,7 +1341,8 @@ def await_requests(conv: Conversation) -> None:
 # Returns: Every saved conversation of ``kind`` (newest first): id, kind, title, state,
 #   connection, created, updated, speaking (a turn runs in this process now), stop (the kind of
 #   the turn kept to retry, or ""),
-#   runs (the runs started from its plan: [{run_id, at}]).
+#   runs (the runs started from its plan: [{run_id, at}]), and damaged (True) when a part of its record
+#   cannot be used and is left out.
 def listing(kind: str, root: Path | None = None) -> list[dict]:
     return _HEADS.rows(store(root), kind, speaking)
 

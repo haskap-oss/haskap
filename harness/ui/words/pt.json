@@ -162,6 +162,7 @@
  "Plan proposed": "Plano proposto",
  "step {n} of {total}": "etapa {n} de {total}",
  "Conversation with Haskap": "Conversa com o Haskap",
+ "Part of this conversation’s record cannot be read.": "Não é possível ler uma parte do registro desta conversa.",
  "service": "serviço",
  "scheduled jobs": "tarefas agendadas",
  "adding an extra": "adicionando um extra",

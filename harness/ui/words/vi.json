@@ -161,6 +161,7 @@
  "Open{#a conversation’s status: not finished}": "Đang mở",
  "step {n} of {total}": "bước {n} / {total}",
  "Conversation with Haskap": "Cuộc trò chuyện với Haskap",
+ "Part of this conversation’s record cannot be read.": "Không đọc được một phần bản ghi của cuộc trò chuyện này.",
  "service": "dịch vụ",
  "scheduled jobs": "tác vụ theo lịch",
  "adding an extra": "đang thêm tiện ích bổ sung",

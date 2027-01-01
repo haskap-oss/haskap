@@ -162,6 +162,7 @@
  "Plan proposed": "خطة مقترحة",
  "step {n} of {total}": "الخطوة {n} من {total}",
  "Conversation with Haskap": "محادثة مع Haskap",
+ "Part of this conversation’s record cannot be read.": "تعذّرت قراءة جزء من سجل هذه المحادثة.",
  "service": "خدمة",
  "scheduled jobs": "مهام مجدولة",
  "adding an extra": "إضافة عنصر إضافي",

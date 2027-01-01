@@ -162,6 +162,7 @@
  "Plan proposed": "プランを提案済み",
  "step {n} of {total}": "ステップ {n}/{total}",
  "Conversation with Haskap": "Haskap との会話",
+ "Part of this conversation’s record cannot be read.": "この会話の記録の一部を読み取れません。",
  "service": "サービス",
  "scheduled jobs": "スケジュールされたジョブ",
  "adding an extra": "追加機能を追加中",

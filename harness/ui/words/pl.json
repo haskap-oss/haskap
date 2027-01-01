@@ -176,6 +176,7 @@
  "Open{#a conversation’s status: not finished}": "Otwarta",
  "step {n} of {total}": "krok {n} z {total}",
  "Conversation with Haskap": "Rozmowa z Haskap",
+ "Part of this conversation’s record cannot be read.": "Nie można odczytać części zapisu tej rozmowy.",
  "service": "usługa",
  "scheduled jobs": "zaplanowane zadania",
  "adding an extra": "dodawanie dodatkowego",

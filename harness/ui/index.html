@@ -257,6 +257,7 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .conv .l.l-state > span:last-child{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .conv .m{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;
   text-overflow:ellipsis;margin-top:1px}
+.conv .m-all{white-space:normal;overflow-wrap:anywhere}
 .chip{display:inline-block;font-size:12.5px;font-weight:500;padding:0;
   border:0;color:var(--dim);
   margin-inline-start:6px;vertical-align:1px}
@@ -2764,6 +2765,8 @@ function rowFor(it, nested, shortcut){
   t.append(l, el('div', 'm', meta));
   // The whole title and state, which the narrow sidebar may cut.
   row.title = [(shortcut && it.parent ? it.parent.label : it.full || it.label) + (it.labelState ? ' · ' + it.labelState : ''), meta].filter(Boolean).join('\n');
+  // (Somebody wrote over its record, or a disk failed: what cannot be read of it is left out of this row.)
+  if (it.recordDamaged) { const d = el('div', 'm m-all', T('Part of this conversation’s record cannot be read.')); d.dataset.part = 'side-record-damaged'; t.append(d); }
   // The dot's shape says the state too (page/status.js); `st` names it where the tone alone would not.
   // A row with no state at all keeps the mark's place (titles stay in line) but shows no mark,
   // never the hollow ring, which would say nothing; an open conversation has its own (st-open).
@@ -2823,7 +2826,7 @@ function plannerItem(r){
     // mark (page/status.js), never a bare ring.
     st: r.speaking ? 'running' : asking ? 'waiting' : runSt || (!r.stop && !runDot && r.state !== 'proposed' ? 'open' : ''),
     meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
-    runs: []};
+    recordDamaged: !!r.damaged, runs: []};
   if (runWord && !own) item.runState = at;
   return item;
 }

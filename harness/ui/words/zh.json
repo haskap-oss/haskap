@@ -162,6 +162,7 @@
  "Plan proposed": "已提出计划",
  "step {n} of {total}": "第 {n} 步，共 {total} 步",
  "Conversation with Haskap": "与 Haskap 的对话",
+ "Part of this conversation’s record cannot be read.": "无法读取此对话的部分记录。",
  "service": "服务",
  "scheduled jobs": "定时任务",
  "adding an extra": "添加附加组件",
