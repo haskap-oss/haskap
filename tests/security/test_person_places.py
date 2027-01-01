@@ -227,6 +227,21 @@ def test_a_program_or_a_link_that_changed_counts_at_once(home, tmp_path):
     assert str(kept) in person_places.scope(project, str(own))[0]
 
 
+# A place that is a link to "/" makes no program one that lies in a closed place: what is beside it stays as it was.
+@linux
+def test_a_place_that_links_to_the_root_opens_nothing(home, tmp_path):
+    other, own, project = tmp_path / "other", home / "bin", tmp_path / "project"
+    for folder in (other, own, project):
+        folder.mkdir()
+    (other / "package.json").write_text("{}", encoding="utf-8")
+    (other / "program").write_text("#!/bin/sh\n", encoding="utf-8")
+    (other / "program").chmod(0o755)
+    (own / "p").symlink_to(other / "program")
+    assert _usable(str(own), project) == []
+    (home / ".aws").symlink_to("/")
+    assert _usable(str(own), project) == []
+
+
 # Haskap may be started with the project's environment active, and the test runs in a copy or in a folder of it.
 @linux
 @pytest.mark.parametrize("bins", [".venv/bin", "node_modules/.bin", "bin"])

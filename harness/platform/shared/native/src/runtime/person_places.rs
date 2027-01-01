@@ -200,10 +200,14 @@ impl Found {
             || homes.iter().any(|h| *h == real || is_in(h, &real))
     }
 
-    // Returns: Those of ``closed`` that are folders, links resolved.
+    // Returns: Those of ``closed`` that are folders, links resolved. ("/" is none: a place that links to it closes nothing, and
+    //   no program lies beside a sign-in because of it.)
     fn folders<'a>(&mut self, closed: impl Iterator<Item = &'a Path>) -> HashSet<PathBuf> {
         let reals: HashSet<PathBuf> = closed.map(|p| self.real(p)).collect();
-        reals.into_iter().filter(|r| r.is_dir()).collect()
+        reals
+            .into_iter()
+            .filter(|r| r.parent().is_some() && r.is_dir())
+            .collect()
     }
 }
 
