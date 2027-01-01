@@ -388,6 +388,41 @@ def test_two_runs_that_remember_too_much_together(at, tmp_path, monkeypatch):
     assert kept.startswith("tea\n") and "a 599" in kept and "b 1\n" not in kept
 
 
+# One so deep that it can be read and not written again is none: that is said, it stays beside what is put in its place,
+# and the next run starts.
+@pytest.mark.parametrize("deep", [900, 1500, 3000, 8000, 60_000])
+@pytest.mark.parametrize("known", ['{"likes": "tea"}', ""])
+def test_a_memory_too_deep_to_be_written(at, deep, known):
+    from adapters.openhands_adapter import own_runs
+
+    place = at("openhands")
+    if known:
+        own_sessions.put(place.home, own_runs.MODEL, known)
+    own_runs.folder(place)
+    mine, left = own_sessions.own_folder(place), '{"name": "Ann", "x": %s}' % ("[" * deep + "]" * deep)
+    own_sessions.put(mine, own_runs.MODEL, left)
+    own_runs.person(place)
+    got = _said("openhands_adapter", place)
+    if deep > 1000:
+        assert "was not taken over from this run" in got
+    own_runs.folder(place)
+    own_runs.person(place)
+    if deep > 1000 and known:
+        assert _said("openhands_adapter", place) == "" and (mine / (own_runs.MODEL + own_sessions.ASIDE)).read_text() == left
+        assert json.loads((mine / own_runs.MODEL).read_text())["likes"] == "tea"
+
+
+# One that an earlier version left so in the home, where every project's were: a project new to it starts as well.
+def test_a_kept_memory_too_deep_to_be_written(at):
+    from adapters.openhands_adapter import own_runs
+
+    place, deep = at("openhands"), '{"x": %s}' % ("[" * 5000 + "]" * 5000)
+    own_sessions.put(place.home, own_runs.MODEL, deep)
+    own_runs.folder(place)
+    assert "was not given to this run" in _said("openhands_adapter", place)
+    assert (place.home / own_runs.MODEL).read_text() == deep
+
+
 # A kept memory that cannot be read any more is not told to say nothing now.
 def test_a_memory_that_cannot_be_read_any_more_is_not_gone(at):
     place = at("jcode")
