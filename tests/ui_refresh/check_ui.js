@@ -300,7 +300,7 @@ async function checkLibrarySelection() {
   const requests = [];
   Object.assign(context, {
     URLSearchParams, view: {kind: 'library'}, api: async () => ({items: [a, b]}),
-    uiLogoLoader: () => new Element('div'), uiLoading: parent => ({swap: child => parent.append(child)}),
+    uiLogoLoader: () => new Element('div'), uiSay: (node, words) => { node.textContent = words; }, uiLoading: parent => ({swap: child => parent.append(child)}),
     plural: (n, one, many) => n === 1 ? one : many, confirm: () => true,
     post: async (url, body) => { requests.push([...body.ids]); return {ok: false}; },
   });

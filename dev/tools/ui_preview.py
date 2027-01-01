@@ -82,6 +82,8 @@ def page_bytes(ui: Path = UI) -> bytes:
     page = (ui / "index.html").read_bytes()
     # Preview status stays readable without borrowing the real error banner tone.
     page = page.replace(b"</style>", b".demo-banner:not(.offline){background:var(--panel);color:var(--dim);font-size:12px;font-weight:400;line-height:1.5;padding:7px 16px;border-bottom:1px solid var(--line-soft)}\n</style>", 1)
+    # (What runs before anything is drawn, which the page as it is served names as a file.)
+    page = page.replace(b"<script>", b"<script>\n" + (ui / "start.js").read_bytes() + b"\n</script>\n<script>", 1)
     extra = b"".join(b"<script>\n" + b"<\\/script".join(path.read_bytes().split(b"</script"))
                      + b"\n</script>\n" for path in sorted((ui / "page").glob("*.js")))
     at = page.rfind(b"</body>")
