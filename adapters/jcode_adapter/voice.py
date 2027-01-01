@@ -10,7 +10,8 @@
 #     this run's that no command of its model's, and no tool of it, can read); what is heard goes
 #     nowhere but to jcode;
 #   * the person's keys (their speech service, TypeSafe's Jev) are added;
-#   * always-on listening records nothing while the computer is locked, and goes on afterwards.
+#   * always-on listening records nothing while the computer is locked, and goes on afterwards;
+#   * the talk key, the icon and the status bar meter reach the screen that is open (talk.py).
 #   Nari Labs is not among them: jcode connects to the address written into it and checks its
 #   certificate itself, so the run's one way out passes that connection on as it is (LaunchPlan.direct)
 #   and jcode adds the person's key itself, which only the screen's own process holds (fenced.py).
@@ -41,7 +42,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
-from adapters.jcode_adapter import asking
+from adapters.jcode_adapter import asking, talk
 
 NARI, SPEECH, JEV = "jcode-nari", "jcode-speech", "jcode-typesafe"
 RECORD = "voice.jsonl"
@@ -55,7 +56,7 @@ WORD_ENV, SERVER_ENV = "HASKAP_JCODE_VOICE", "HASKAP_JCODE_VOICE_SERVER"
 WORDS = (WORD_ENV, SERVER_ENV, "NARI_API_KEY", "LAYA_API_KEY")
 # What a word may open: all of it, or, where jcode is one it built itself, no microphone and no windows.
 SOUND = ("speakers", "say", "speech", "jev", "session")
-ALL = (*SOUND, "microphone", "windows")
+ALL = (*SOUND, "microphone", "windows", "talk")
 # Nari's host in jcode (crates/jcode-voice/src/nari.rs, URL).
 NARI_HOST = "api.narilabs.com"
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
@@ -179,10 +180,18 @@ def session() -> dict[str, str]:
         return {}
 
 
+# Returns: What the person said to ``what`` ("microphone", "speakers" or "windows") in this run: True, False, or
+#   None while they were not asked, or did not answer.
+def allowed(ctx, what: str) -> bool | None:
+    with _LOCK:
+        return _ALLOWED.get(str(ctx.folder), {}).get(what)
+
+
 # Asks the person whether jcode may use ``what`` ("microphone", "speakers" or "windows") in this run,
-# once: a yes holds for the run, and so does a no (its next use then is refused).
+# once: a yes holds for the run, and so does a no (its next use then is refused). ``lasts``: not by a tool that
+# waits for it (harness.entries.senders.Context.ask).
 # Returns: Whether it may.
-def _may(ctx, what: str, always: bool) -> bool:
+def _may(ctx, what: str, always: bool, lasts: bool = False) -> bool:
     from harness.ui.words import tr
 
     key = str(ctx.folder)
@@ -204,14 +213,14 @@ def _may(ctx, what: str, always: bool) -> bool:
                       "TypeSafe on your account, which decides whether they were meant for jcode. It "
                       "hears nothing while the computer is locked.") if always else \
                 tr("jcode wants to use this computer's microphone each time you start speaking to it "
-                   "(/voice or Ctrl+Space). What you say goes to Nari Labs on your account, which "
-                   "turns it into words.")
+                   "(/voice, Ctrl+Space or the talk key you switched on). What you say goes to Nari Labs "
+                   "on your account, which turns it into words.")
         elif what == "speakers":
             said = tr("jcode wants to speak to you through this computer's speakers.")
         else:
             said = tr("jcode wants to know which windows you have open: their names, their titles and "
                       "where they are, while its screen is open. It does not see what is in them.")
-        got = ctx.ask(said, [tr("Allow for this run"), tr("No")])
+        got = ctx.ask(said, [tr("Allow for this run"), tr("No")], **({"lasts": True} if lasts else {}))
         yes = bool(got.get("answered")) and got.get("choice") == 0
         asking.keep(ctx, RECORD, {"asked": what, "always": always,
                                   "decision": "yes" if yes else "no"
@@ -230,7 +239,7 @@ _ASKED = {"microphone": "microphone", "speakers": "speakers", "say": "speakers",
 
 
 # What jcode's voice asks of this computer: {"what": "microphone", "speakers", "windows", "session",
-# "say", "speech" or "jev", "word": the run's word for it, ...}.
+# "say", "speech", "jev" or "talk" (talk.py), "word": the run's word for it, ...}.
 # Returns: {"sent": whether it may, "text": the ticket its sound goes through the run's socket with,
 #   or what the service answered, or why not}.
 def ask_voice(req: dict, ctx) -> dict:
@@ -253,7 +262,8 @@ def ask_voice(req: dict, ctx) -> dict:
             with _LOCK:
                 door = _DOORS.get(str(tools))
                 if door is None:
-                    door = _DOORS[str(tools)] = _Door(ctx, tools, always)
+                    door = _DOORS[str(tools)] = _Door(
+                        ctx, tools, always, any("talk" in w for w in said["words"].values()))
             return {"sent": True, "text": door.ticket(what)}
         return {"sent": False, "text": "that is nothing of jcode's voice"}
     except (OSError, ValueError, KeyError) as exc:
@@ -344,21 +354,15 @@ def say(text: str) -> bytes:
 # gave out and is then that one thing (``WAYS``) until either side ends it.
 class _Door:
 
-    def __init__(self, ctx, tools: Path, always: bool) -> None:
+    # ``hears``: whether it may hear the person at all.
+    def __init__(self, ctx, tools: Path, always: bool, hears: bool = False) -> None:
         self.ctx, self.always, self.at = ctx, always, Path(tools) / SOCKET
         self.tickets: dict[str, str] = {}
         self.open: set[socket.socket] = set()
         self.lock = threading.Lock()
+        self.talk = talk.Talk(self) if hears else None
         self.at.unlink(missing_ok=True)
-        self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        # (By its folder's descriptor: a Unix socket's path is capped at 108 bytes.)
-        folder = os.open(self.at.parent, os.O_PATH | os.O_DIRECTORY)
-        try:
-            self.listener.bind(f"/proc/self/fd/{folder}/{SOCKET}")
-        finally:
-            os.close(folder)
-        self.at.chmod(0o600)
-        self.listener.listen(16)
+        self.listener = talk.listening(self.at, 16)
         threading.Thread(target=self._accept, daemon=True, name="jcode-voice").start()
 
     # Returns: A ticket for one connection that does ``what``.
@@ -378,6 +382,8 @@ class _Door:
             with contextlib.suppress(OSError):
                 c.shutdown(socket.SHUT_RDWR)
         self.at.unlink(missing_ok=True)
+        if self.talk is not None:
+            self.talk.close()
 
     def _accept(self) -> None:
         while True:
@@ -409,6 +415,11 @@ class _Door:
                 conn.shutdown(socket.SHUT_RDWR)
             conn.close()
 
+    # Whether the microphone may not record now: the person paused it (talk.py), or, with always-on
+    # listening, is not at the computer.
+    def _quiet(self) -> bool:
+        return (self.talk is not None and self.talk.held) or (self.always and not at_the_computer())
+
     # The microphone's sound, as long as the other side reads it. With always-on listening it records
     # only while the person is at the computer: locked, nothing records and jcode hears silence, so it
     # goes on by itself once they are back (a sound that ended would be a broken microphone to it).
@@ -419,11 +430,18 @@ class _Door:
         while self._record(conn, argv) and self._silence(conn):
             pass
 
-    # Records with ``argv`` for ``conn`` until its end or, with always-on listening, the computer is
-    # locked. Returns: Whether it was that.
+    # Records with ``argv`` for ``conn`` until its end, or until it may not (_quiet).
+    # Returns: Whether it was that.
     def _record(self, conn, argv: list[str]) -> bool:
-        if self.always and not at_the_computer():
+        if self._quiet():
             return True
+        try:
+            return self._recorded(conn, argv)
+        finally:
+            if self.talk is not None:
+                self.talk.sound(None)
+
+    def _recorded(self, conn, argv: list[str]) -> bool:
         with _started(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as p, \
                 selectors.DefaultSelector() as ready:
             ready.register(conn, selectors.EVENT_READ)
@@ -436,21 +454,28 @@ class _Door:
                     data = os.read(p.stdout.fileno(), 65536)
                     if not data:
                         return False
+                    # (What is said to a push-to-talk, this one's or another jcode's of theirs, is not for it.)
+                    if self.always and talk.dictating():
+                        data = bytes(len(data))
+                    elif self.talk is not None:
+                        self.talk.sound(data)
                     conn.sendall(data)
+                if self.talk is not None and self.talk.held:
+                    return True
                 if self.always and time.monotonic() - looked > 2:
                     if not at_the_computer():
                         return True
                     looked = time.monotonic()
 
-    # Gives ``conn`` silence while the computer is locked. Returns: Whether it is no longer; False at
-    # the end of ``conn``.
+    # Gives ``conn`` silence while nothing may record. Returns: Whether it may again; False at the end
+    # of ``conn``.
     def _silence(self, conn) -> bool:
         with selectors.DefaultSelector() as ready:
             ready.register(conn, selectors.EVENT_READ)
             looked = 0.0
             while True:
                 if time.monotonic() - looked > 1:
-                    if at_the_computer():
+                    if not self._quiet():
                         return True
                     looked = time.monotonic()
                 if ready.select(0.1):
@@ -518,8 +543,13 @@ class _Door:
             while conn.recv(1):
                 pass
 
+    # What the talk key, the icon and the meter go through, as long as the screen's helper is there.
+    def _talk(self, conn, f) -> None:
+        if self.talk is not None:
+            self.talk.run(conn, f)
+
     WAYS = {"microphone": _microphone, "speakers": _speakers, "say": _say,  # noqa: RUF012
-            "session": _session, "windows": _windows}
+            "session": _session, "windows": _windows, "talk": _talk}
 
 
 # ``argv`` running, in a group of its own, for as long as the block is in it.

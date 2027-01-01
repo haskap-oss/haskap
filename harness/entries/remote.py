@@ -52,7 +52,8 @@
 #   * afterwards: what the entry wrote (its writable places) is brought back (in an instance:
 #     Incus's file pull, checked against the fingerprints the instance gave), checked as an
 #     archive (tarfile's "data" filter: no absolute or escaping links, no devices), mirrored
-#     into the same places here, and its outputs are checked here as always
+#     into the same places here (what it keeps between runs is not: only what the run changed
+#     of it is put there, harness.entries.brought_home), and its outputs are checked here as always
 #     (harness.entries.run); pause, resume and stop go to the machine over the same session,
 #     and a lost connection stops the jail there.
 # Used by: harness.machines.placement (a launch placed on a machine), harness.entries.broker,
@@ -81,6 +82,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from adapters._shared.injail import unix_client
+from harness.entries import brought_home
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
 from harness.runtime import file_lock, no_core, plain_copy
@@ -124,6 +126,7 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
                            "harness/runtime/credentials.py", "harness/runtime/file_lock.py",
                            "harness/runtime/jail.py", "harness/runtime/jail_tie.py",
                            "harness/runtime/legacy_names.py", "harness/runtime/memory_limit.py",
+                           "harness/runtime/once.py",
                            "harness/runtime/run_env.py", "harness/runtime/served.py",
                            "harness/runtime/service_stack.py", "harness/runtime/stack_holder.py",
                            "harness/platform/linux/netjail_forward.py", "harness/runtime/sock_compat.py",
@@ -316,6 +319,13 @@ class Launch:
     argv: list[str]
     env: dict[str, str]
     writable: list[Path]
+    # What its entry keeps between runs, which other runs may write in meanwhile: its home (the first) and the folders
+    # beside it; and what its plan says of the databases in it (contract.KeptDatabase).
+    shared: list[Path] = field(default_factory=list)
+    # Whether those are its project's own, some with what is every project's among them (harness.entries.project_homes):
+    # what comes back to one of them is put in place under its own lock, and not the first one's.
+    apart: bool = False
+    databases: list = field(default_factory=list)
     proxy: Path | None = None          # the way out here (relay or gate), or None
     risk: Path | None = None           # the risk service here, or None
     gpu: str = "none"
@@ -497,17 +507,18 @@ class Machine:
 
     # Sends ``real`` as an archive; the agent there checks its sha256 and tree digest.
     def _ship(self, real: Path, digest: str, dest: str) -> None:
+        with tempfile.TemporaryFile(dir=spool_dir()) as fh:
+            _pack(real, fh)
+            fh.seek(0)
+            self._send(fh, digest, dest)
+
+    # Sends the archive ``fh``, open at its start, of a tree with digest ``digest``.
+    def _send(self, fh, digest: str, dest: str) -> None:
         import hashlib
 
-        with tempfile.TemporaryFile(dir=spool_dir()) as fh:
-            with tarfile.open(fileobj=fh, mode="w") as tar:
-                tar.add(str(real), arcname="t", filter=_shippable)
-            fh.seek(0)
-            h = hashlib.sha256()
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
-            fh.seek(0)
-            self._agent("unpack", h.hexdigest(), digest, dest, stdin=fh, timeout=SHIP_TIMEOUT)
+        whole = hashlib.file_digest(fh, "sha256").hexdigest()
+        fh.seek(0)
+        self._agent("unpack", whole, digest, dest, stdin=fh, timeout=SHIP_TIMEOUT)
 
     # Runs ``command`` there with a POSIX shell (mkdir and the like).
     def sh(self, command: str) -> None:
@@ -602,6 +613,12 @@ def covered_filter(covered: dict[int, list[str]] | None):
     return keep
 
 
+# Writes ``real`` to the open file ``fh`` as an archive.
+def _pack(real: Path, fh) -> None:
+    with tarfile.open(fileobj=fh, mode="w") as tar:
+        tar.add(str(real), arcname="t", filter=_shippable)
+
+
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,
 # folders, files and links only).
 def _shippable(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
@@ -672,6 +689,12 @@ class _Plan:
     # Per ``back`` index: the places in it the jail binds read-only over it (it could not
     # change them: not brought back).
     covered: dict[int, list[str]] = field(default_factory=dict)
+    # Per ``back`` index: what was sent of a place the entry keeps (brought_home.Sent), and where what is needed of it
+    # afterwards is kept meanwhile.
+    sent: dict[int, brought_home.Sent] = field(default_factory=dict)
+    old: tempfile.TemporaryDirectory | None = None
+    # What the person should know of what came back.
+    told: list[str] = field(default_factory=list)
 
 
 # Returns: The jail's mounts with every source here replaced by its copy there: the
@@ -729,11 +752,18 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
         elif src in launch.tunnels:
             there = f"{run_dir}/tunnel-{i}.sock"
             plan.forwards.append((there, str(src)))
-        elif any(src == w or w in src.parents for w in launch.writable):
+        elif (home := brought_home.home_of(src, launch.shared)) or brought_home.home_of(src, launch.writable):
             there = f"{run_dir}/places/{i}"
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
-            with _without_keys(src, launch.keys) as sent:
-                m._ship(sent, tree_digest(sent), there)
+            if home:
+                if plan.old is None:
+                    plan.old = tempfile.TemporaryDirectory(prefix="hx-sent-", dir=spool_dir())
+                old = Path(plan.old.name) / str(i)
+                old.mkdir()
+                plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
+            else:
+                with _without_keys(src, launch.keys) as sent:
+                    m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
                                if g[0] == "--ro-bind" and len(g) == 3
@@ -753,6 +783,17 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
             there = m.tree(src, digest)
         plan.mounts.append((op, there, *group[2:]))
     return plan
+
+
+# Sends ``src``, a place in ``home``, which the entry keeps between runs, to ``there``. Returns: What was sent.
+# Errors: RemoteRefused when it cannot be read or sent.
+def _send_kept(m: Machine, launch: Launch, home: Path, src: Path, there: str, old: Path) -> brought_home.Sent:
+    try:
+        return brought_home.send(home, src, launch.databases, _pack, lambda fh, digest: m._send(fh, digest, there),
+                                 lambda p: _without_keys(p, launch.keys), home if launch.apart else launch.shared[0], old,
+                                 spool_dir())
+    except (OSError, tarfile.TarError) as exc:
+        raise RemoteRefused(f"what {launch.entry_name} keeps could not be sent to the machine: {exc}") from None
 
 
 # Returns: ``env`` with every account key of ``keys`` (harness.entries.intercept.KeyPlan, or
@@ -1099,7 +1140,11 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         # connections here since it started.
         exited = {**exited, "stack_events": [*(exited.get("stack_events") or []),
                                              *records[told:]]}
-    problem = _bring_back(m, plan, launch, run_dir, guard)
+    try:
+        problem = _bring_back(m, plan, launch, run_dir, guard)
+    finally:
+        if plan.old is not None:
+            plan.old.cleanup()
     gate = getattr(launch.keys, "gate", None)
     signed = list(getattr(launch.keys, "resigned", None) or ())
     if (gate is not None and gate.records) or signed:
@@ -1112,6 +1157,8 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         # A presigned URL that could not be signed again here, or a password the gate did not
         # give a server (key_wire), said in the run's outcome.
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
+    if plan.told:
+        exited = {**exited, "problems": [*(exited.get("problems") or ()), *plan.told]}
     if problem:
         exited = {**exited, "returncode": -1,
                   "output": (str(exited.get("output") or "") + "\n" + problem).strip()}
@@ -1139,7 +1186,10 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
         try:
             for i, (_there, here) in enumerate(plan.back):
                 got = Path(d) / str(i)
+                sent, kept = plan.sent.get(i), tuple(covered.get(i, ()))
                 if os.path.lexists(got):
+                    # (Before the keys are back in it: compared with what was sent.)
+                    made, gone = brought_home.changed(got, sent, kept) if sent is not None else ([], [])
                     if getattr(launch.keys, "swaps", None):
                         # Presigned URLs its jail made with an account's placeholder, signed
                         # again with the key here (harness.entries.intercept.resign_outputs).
@@ -1147,7 +1197,18 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
 
                         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
                     _unscrub(got, here, launch.keys)
-                    mirror(got, here, tuple(covered.get(i, ())))
+                    if sent is None:
+                        mirror(got, here, kept)
+                    else:
+                        try:
+                            said = brought_home.put_back(got, sent, made, gone, launch.entry_name)
+                        except OSError as exc:
+                            # (A full disk: what came back is not taken away with this folder.)
+                            kept_in = Path(tempfile.mkdtemp(prefix="hx-kept-", dir=spool_dir())) / got.name
+                            os.rename(got, kept_in)
+                            return (f"what {launch.entry_name} keeps could not all be put back here: {exc.strerror or exc}. "
+                                    f"All that came back is in {kept_in}")
+                        plan.told += [said] if said else []
             if record and launch.guard and launch.guard.get("record"):
                 got = Path(d) / str(len(plan.back))
                 if got.is_file():

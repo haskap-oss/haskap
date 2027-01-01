@@ -17,9 +17,13 @@
 #     run's gate over its one Unix socket: the gate looks up and connects only the hosts the
 #     manifest names, recording each connection; anything else reaches nowhere;
 #   * on {"op": "end"} runs the stack's end jobs, then tears everything down; on its stdin's
-#     end, a SIGTERM or a step's failure, tears down at once: every step's bubblewrap is ended
-#     (each dies with this process too, --die-with-parent, and takes its whole container with
-#     it).
+#     end (Haskap is gone, however it ended, also while the steps still start), a SIGTERM or a
+#     step's failure, tears down at once: every step's bubblewrap is ended, and then whatever
+#     is left of them. A bubblewrap killed in the first milliseconds of its start leaves its
+#     container running (only once all is mounted does that end with it): the system hands it
+#     to this process, which ends it too. (Were this process itself killed in such a moment,
+#     that one container could go on, in the stack's memory scope: harness.runtime.jail_tie
+#     closes this for other jails with a shell, which these images need not have.)
 #   bubblewrap makes a user namespace of its own inside this one (--unshare-user), so no step
 #   holds any capability over this namespace: none can add an interface or a route.
 # Used by: harness.runtime.service_stack (started in a memory-limited scope of its own),
@@ -34,9 +38,11 @@
 # "ended", ...}; its stdin, one per line: {"op": "end"}.
 
 import contextlib
+import ctypes
 import fcntl
 import json
 import os
+import select
 import signal
 import socket
 import struct
@@ -48,12 +54,15 @@ import time
 _LOCK = threading.Lock()
 _PROCS = []
 _DOWN = threading.Event()
+# prctl's request that what loses its parent below this process becomes a child of it.
+_PR_SET_CHILD_SUBREAPER = 36
 # The ioctls that read and set an interface's flags, and IFF_UP.
 _SIOCGIFFLAGS, _SIOCSIFFLAGS, _IFF_UP = 0x8913, 0x8914, 0x1
 
 
 def _say(**event) -> None:
-    with _LOCK:
+    # (Once Haskap is gone nobody hears it.)
+    with _LOCK, contextlib.suppress(OSError, ValueError):
         sys.stdout.write(json.dumps(event) + "\n")
         sys.stdout.flush()
 
@@ -102,15 +111,15 @@ def _tail(path: str) -> str:
 # Starts ``step``: a job is waited for to its end, a service until it is ready.
 # Returns: "" when it is done or ready, else why not.
 def _run_step(step: dict, state: str) -> str:
-    log = open(step["log"], "ab")  # noqa: SIM115 - the step's own output, kept while it runs
-    try:
-        p = subprocess.Popen(step["argv"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                             env={}, start_new_session=True)
-    except OSError as exc:
-        log.close()
-        return f"it could not start ({exc})"
-    log.close()
-    with _LOCK:
+    # (None is started, unseen, while the others are ended.)
+    with open(step["log"], "ab") as log, _LOCK:
+        if _DOWN.is_set():
+            return "the stack is being ended"
+        try:
+            p = subprocess.Popen(step["argv"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                 env={}, start_new_session=True)
+        except OSError as exc:
+            return f"it could not start ({exc})"
         _PROCS.append((step["name"], p, bool(step.get("job"))))
     deadline = time.monotonic() + float(step.get("timeout_s") or 120)
     if step.get("job"):
@@ -144,6 +153,46 @@ def _end(p) -> None:
             os.killpg(p.pid, signal.SIGKILL)
         with contextlib.suppress(subprocess.TimeoutExpired):
             p.wait(timeout=5)
+
+
+# Returns: The processes whose parent is this one.
+def _children() -> list[int]:
+    found = []
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            with contextlib.suppress(OSError, ValueError, IndexError), open(f"/proc/{name}/stat", "rb") as f:
+                # (After the program's name, which may hold anything: its state, its parent.)
+                if int(f.read().rpartition(b")")[2].split()[1]) == os.getpid():
+                    found.append(int(name))
+    return found
+
+
+# Ends what is left of the steps once each was ended: the containers of those whose bubblewrap is gone, by
+#   the first process of each, which takes all others in it along.
+def _rest_ended() -> None:
+    until = time.monotonic() + 10
+    while (left := _children()) and time.monotonic() < until:
+        for pid in left:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+            with contextlib.suppress(OSError):
+                os.waitpid(pid, os.WNOHANG)
+        time.sleep(0.01)
+
+
+# Tears the stack down and ends this process: Haskap is gone, or asks for it.
+def _gone(relays) -> None:
+    _teardown(relays)
+    os._exit(0)
+
+
+# Waits until nobody can write to stdin any more: Haskap closed it, or ended. (What it wrote there stays to be
+#   read: only the end is asked for.)
+def _tied(relays) -> None:
+    end = select.poll()
+    end.register(0, 0)
+    end.poll()
+    _gone(relays)
 
 
 def _pump(a: socket.socket, b: socket.socket) -> None:
@@ -219,6 +268,7 @@ def _teardown(relays) -> None:
         procs = list(reversed(_PROCS))
     for _name, p, _job in procs:
         _end(p)
+    _rest_ended()
     _say(event="ended")
 
 
@@ -271,10 +321,13 @@ def main() -> None:
         plan = json.load(f)
     state = str(plan.get("state") or "")
     _namespaces()
+    ctypes.CDLL(None).prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
+    relays = []
+    # (Each in a thread of its own: what this one holds at that moment is not waited for in vain.)
+    signal.signal(signal.SIGTERM, lambda *_a: threading.Thread(target=_gone, args=(relays,)).start())
+    threading.Thread(target=_tied, args=(relays,), daemon=True).start()
     if plan.get("egress"):
         _egress(plan["egress"])
-    relays = []
-    signal.signal(signal.SIGTERM, lambda *_a: (_teardown(relays), os._exit(0)))
     for step in plan.get("steps") or []:
         why = _run_step(step, state)
         if why:

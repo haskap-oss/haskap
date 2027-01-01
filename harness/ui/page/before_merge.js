@@ -90,6 +90,9 @@ async function bmDialog(w){
   const other = el('p', 'dim'); other.dataset.part = 'before-merge-other'; body.append(other);
   const boxes = (w.inputs || []).map((i, k) => { const b = el('input'); b.type = 'text'; b.id = 'before-merge-input-' + k; b.maxLength = 500; b.dataset.name = i.name;
     field(i.name, b, i.hint); return b; });
+  const kept = protectedPick([], 'before-merge', entries => post('/api/before-merge', {repo: pick.value, press: 'look', protected: entries}), {});
+  const too = el('p', 'dim', T('What the run that made the pull request may not change, this workflow may not change either.')); too.dataset.part = 'before-merge-protected-too';
+  kept.node.append(too); body.append(kept.node);
   const lab = el('label', 'check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'before-merge-pushes';
   lab.append(cb, ' ' + T('Also on pull requests I push myself')); body.append(lab);
   body.append(el('p', 'dim', T('Haskap’s own Merge waits. The merge button on GitHub does not.')));
@@ -103,6 +106,7 @@ async function bmDialog(w){
     other.textContent = c && !own ? T('It takes the place of “{name}”.', {name: c.name}) : ''; other.hidden = !other.textContent;
     boxes.forEach((b, k) => { b.value = (own && (c.inputs || {})[b.dataset.name]) || w.inputs[k].default || ''; });
     cb.checked = own ? !!c.pushes : true; stop.hidden = !own;
+    kept.begin((own && c.protected) || (d.repos.find(r => r.repo === pick.value) || {}).protected || []);
   };
   // Sends body; the server's refusal stays in the pop-up.
   const send = async (what, said) => {
@@ -114,7 +118,7 @@ async function bmDialog(w){
     if (view.kind === 'profiles') render();
   };
   pick.onchange = show;
-  save.onclick = () => send({workflow: w.id, pushes: cb.checked, inputs: Object.fromEntries(boxes.map(b => [b.dataset.name, b.value]))},
+  save.onclick = () => send({workflow: w.id, pushes: cb.checked, protected: kept.chosen(), inputs: Object.fromEntries(boxes.map(b => [b.dataset.name, b.value]))},
     T('“{name}” runs before merging in {project}.', {name: w.name, project: pick.value}));
   stop.onclick = () => send({off: true}, T('No workflow runs before merging in {project} now.', {project: pick.value}));
   show(); pick.focus();

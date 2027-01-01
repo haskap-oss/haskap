@@ -135,11 +135,11 @@ def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
 # Returns: The folders of a person's sign-in in their terminal, empty: after the bind of the profile home
 #   they are in, which would show them again.
 def empty(prof_home: Path) -> list[str]:
-    return ["--tmpfs", str(prof_home / "terminal"), "--tmpfs", str(prof_home / "config")]
+    return [x for d in ("terminal", "config", "tool-sign-ins", "put-aside") for x in ("--tmpfs", str(prof_home / d))]
 
 
 # Claude Code, plain profile: empty home, the installed package read-only, its profile
-# home writable but for those of a sign-in in the terminal, then the sockets; no network forwarder.
+# home writable but for the sign-ins kept from every session, then the sockets; no network forwarder.
 @pytest.mark.skipif(sys.platform == "darwin",
                     reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
                            "policy (test_claude_code_adapter)")

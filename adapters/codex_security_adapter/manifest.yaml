@@ -252,7 +252,7 @@ account_use:
   github-enterprise: {why: "Import code-scanning alerts and security advisories from your own GitHub Enterprise Server (a github: enterprise line, or when it is your only GitHub), on your token there."}
 sandbox:
   workspace: ro
-  # Its scan history, kept across runs (harness.entries.homes).
+  # Its scan history, kept across runs, each project's own (kept_by_project.py).
   home: true
   # On Windows its Codex names the pipes of the MCP server it starts (its plugin's own) itself.
   windows_pipes: true

@@ -9,11 +9,14 @@
 #   word; a Chinese, Japanese or Korean one anywhere, since those are written without spaces or
 #   with endings joined on), and text made plain for it (``plain``). And how many words a text
 #   has in any script (``word_count``), and a Latin word without its accents (``latin_folded``).
+#   And a name that an agent's run chose, as a sentence the person reads can carry it (``named``).
 #   The words themselves are found in Rust (harness/platform/shared/native/src/runtime/text_words.rs).
 # Used by: harness.haskap_agents.tool_search, harness.context.project_index,
 #   harness.context.project_sources,
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
-#   harness.haskap_agents.standing, harness.haskap_agents.recall, harness.memory.
+#   harness.haskap_agents.standing, harness.haskap_agents.recall, harness.memory,
+#   harness.entries.brought_home, harness.entries.entry_cache, harness.host.routes,
+#   harness.record.reclaim, harness.runtime.rust_tests, adapters.strix_adapter.runner.
 
 from __future__ import annotations
 
@@ -64,6 +67,21 @@ def ascii_folded(text) -> str:
 #   apostrophes straight ("n’oublie" -> "n'oublie").
 def plain(text) -> str:
     return unicodedata.normalize("NFKC", str(text or "")).replace("’", "'").replace("‘", "'")
+
+
+# A name that needs no quotes: nothing in it ends a word.
+_ONE_WORD = re.compile(r"[A-Za-z0-9_./+@~=#%-]+")
+
+
+# Returns: ``name`` of a file, a folder or the like, which a run may have chosen, for a sentence the person reads: one line, what
+#   is not seen in it marked, shortened in the middle, and in quotes it cannot end itself unless it is one plain word; so none
+#   of it reads as Haskap's own words.
+def named(name, most: int = 120) -> str:
+    text = "".join(c if c.isprintable() else " " if c.isspace() else "\ufffd" for c in str(name))
+    text = " ".join(text.split()).replace("“", '"').replace("”", '"')
+    if len(text) > most:
+        text = f"{text[:most // 2]}…{text[most // 2 + 1 - most:]}"
+    return text if _ONE_WORD.fullmatch(text) else f"“{text}”"
 
 
 # One pattern of phrases(), made when it is first looked for: making one of a few hundred phrases takes longer than

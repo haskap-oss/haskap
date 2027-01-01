@@ -35,6 +35,7 @@
 #                                           started it for in the background, and what it waits
 #                                           on: questions and browser approvals)
 # GET  /api/entry-runs/<id>               one run's page
+# POST /api/entry-runs/ahead              one may be started soon: what it needs is loaded
 # POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
 # POST /api/entry-runs/<id>/pause         pause before its next step
 # POST /api/entry-runs/<id>/resume {max_usd, compute}           resume a paused or stopped run,
@@ -48,7 +49,9 @@
 #                                           stands, with the pull request as GitHub
 #                                           reports it now (?method= for a merge's checks)
 # GET  /api/entry-runs/<id>/live?after=  its live signals since the cursor given
-#                                           (harness.entries.signals.stream)
+#                                           (harness.entries.signals.stream); ?want=newest: the
+#                                           last of them first; ?before=: those before them;
+#                                           ?want=notes: what a conversation's notes are made of
 # POST /api/entry-runs/<id>/site {node}  the address the page a step built is shown at (harness.ui.site_view)
 # GET  /api/entry-runs/<id>/deliverables  its deliverables by entry (harness.host.deliverables)
 # GET  /api/entry-runs/<id>/change        its code change as a diff, from what the run recorded
@@ -116,6 +119,8 @@ AGENT_PURPOSE = "agent"
 # The model given to the host for an entry that calls no model: the host admits every step
 # on the run's allowance by a priced model, and such an entry has no way out to use it.
 NO_MODEL = "anthropic/claude-haiku-4-5"
+# The file of a run's folder here that says which of its steps' tasks are the person's own words (launch).
+ASKED = "asked.json"
 # The rounds the person may ask for changes before the run ends.
 REVISIONS = 3
 # The events shown on a run's page, at most.
@@ -630,11 +635,36 @@ def working(run_id: str) -> bool:
         return _alive(run_id)
 
 
+# Returns: The folder and environment a process of ``kind`` is started with.
+def _where(kind: str) -> dict:
+    from harness.custom_entries import registry as custom_registry
+    from harness.runtime.run_env import subprocess_env
+
+    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
+    # (A run that began while custom entries were on uses its own to its end, resumed too. With none there it is told
+    # nothing, so that it is forked from the same process as those that start: harness.host.forker.)
+    if custom_registry.on() or (kind != "start" and custom_registry.entries(hidden=True)):
+        how["env"][custom_registry.GOING] = "1"
+    return how
+
+
+# Has what a run needs loaded, and its agent's program checked where that is due, before one is started (POST /api/entry-runs/ahead, when the page shows that one may be:
+#   page/run_ahead.js), so that its start does not wait for it.
+# Returns: (200, {"ok"}), whether or not there is anything to do.
+def ahead(state) -> tuple[int, dict]:
+    from harness.host import check_ahead, forker
+
+    if getattr(state, "host_spawn", None) is None:
+        forker.ahead(**_where("start"))
+        # (It waits until that has loaded.)
+        check_ahead.begin()
+    return 200, {"ok": True}
+
+
 # Starts the process for _spawn.
 def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
     from harness.host import forker
     from harness.runtime import child_reaper
-    from harness.runtime.run_env import subprocess_env
 
     # What it is for, kept in this window's folder for the run (which this makes); its output,
     # 0600 and never through a link, beside it, as UIState.spawn_run keeps a run's.
@@ -643,12 +673,7 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600)
     spawn, proc = getattr(state, "host_spawn", None), None
-    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
-    from harness.custom_entries import registry as custom_registry
-
-    if kind != "start" or custom_registry.on():
-        # (A run that began while custom entries were on uses its own to its end, resumed too.)
-        how["env"][custom_registry.GOING] = "1"
+    how = _where(kind)
     try:
         if spawn is None:
             # Beside the runs going on already, sharing what they have loaded (Linux).
@@ -727,7 +752,9 @@ def _usd(value) -> tuple[float | None, str]:
 #   "given" ({input: path in what it works on, or "@files/<path>"}) with "kept" (a Path: the folder of those files), and, for a
 #   run that ends with what the entry made and asks for no decision, "quiet", with "files" (a Path:
 #   the folder it works on, for "works_on" "files"). Both folders become this run's. A Path never
-#   comes from a page, whose bodies are JSON.
+#   comes from a page, whose bodies are JSON. "protected": the files it may not change, and "from_run" (a scheduled
+#   job's): the id of the run it goes on from, whose files it may not change either, nor those the person named for the
+#   project since (may_not_change).
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
 #   started then.
 # Side effects: Writes the workflow and copies the documents into this window's folder for the
@@ -861,6 +888,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
             tools.take(files, Path(repo))
         if agents and isinstance(body.get("kept"), Path):
             tools.take(body["kept"], ui / "files")
+        from harness.host import asked
         from harness.host import workflow as hw
 
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
@@ -884,9 +912,44 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     tests = project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
+    if works == "project" and _code(p):
+        # (Those the start names; for a scheduled job, those of the run it goes on from and, as the person may have
+        # named more since, their last ones there; else their last ones.)
+        from harness.runtime import ui_target
+
+        named, of = body.get("protected"), _read(_ui_dir(state, str(body.get("from_run") or "-")) / "started.json")
+        record.update(may_not_change(repo, ("start", named), *(
+            [("run", of["protected"]), ("project", [x for x in ui_target.protected(repo) if x not in of["protected"]])]
+            if not isinstance(named, list) and isinstance(of, dict) and of.get("protected") else [])))
+    from harness.entries import project_names
+
+    # (A job one project's run set is done with what the entry keeps for that project.)
+    kept_for = body.get("kept_for") if scheduled and isinstance(body.get("kept_for"), project_names.KeptFor) else ""
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
                   second=second, machine=compute if where["kind"] == "machine" else "",
-                  search=record["search"], test_command=tests)
+                  search=record["search"], test_command=tests,
+                  # (Another's task is no word of the person's: an agent's, a scheduled job's.)
+                  asked=asked.of(wf) if not purpose else None,
+                  extra=(f"--kept-for={kept_for}",) if kept_for and not repo else ())
+
+
+# What the files a run may not change come from, as its record says and its page shows: written on its plan's card,
+# set for the schedule, for the workflow before a merge, by a start itself, the list of the run it goes on from, of
+# the run that made the pull request it changes, or the one the person gave last for the project.
+PROTECTED_FROM = ("plan", "schedule", "workflow", "start", "run", "pull_request", "project")
+
+
+# Returns: What the record of a run on the project at ``path`` keeps of the files it may not change, for launch to give
+#   it: {"protected": [entry], "protected_from": [{"from" (PROTECTED_FROM), "entries"}]}, {} for none. ``lists``: what
+#   is set for it, each (from, entries, or None where nothing was set); all that were set hold together, and with
+#   none of them the person's last list for the project does.
+def may_not_change(path: str, *lists: tuple[str, list[str] | None]) -> dict:
+    from harness.runtime import ui_target
+
+    given = [(k, x) for k, x in lists if isinstance(x, list)] or [("project", ui_target.protected(path))]
+    rows = [{"from": k, "entries": x} for k, x in ((k, [e for e in x if isinstance(e, str) and e]) for k, x in given) if x]
+    return {"protected": list(dict.fromkeys(e for r in rows for e in r["entries"])), "protected_from": rows} \
+        if rows else {}
 
 
 # Returns: The run id a start request request_id already started, or "".
@@ -906,7 +969,9 @@ def new_run_id() -> str:
 # repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new). test_command is the test command
-# Haskap's checks run on a code change (project_test_command of the project; "" for none);
+# Haskap's checks run on a code change (project_test_command of the project; "" for none), and
+# record's "protected" the files, folders and patterns the run may not change;
+# asked are the steps' tasks that are the person's own words (harness.host.asked; None: no step's is known to be);
 # extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 # Returns: The models a run's modifiers give its steps ("route/model" refs; Mix).
@@ -944,15 +1009,19 @@ def may_spend(models, bills: bool = False) -> bool:
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
            second: str = "", machine: str = "", search: bool = True,
            modifiers: list | None = None, test_command: str = "",
-           extra: tuple[str, ...] = ()) -> tuple[int, dict]:
+           asked: dict[str, str] | None = None, extra: tuple[str, ...] = ()) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
+    _write(ui / ASKED, asked or {})
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
                       # that looks like a flag ("--no-search") is the goal, never an option.
                       "--max-usd", f"{usd:g}", f"--goal={goal}", "--run-id", run_id,
+                      "--asked", str(ui / ASKED),
                       *(["--repo", repo] if repo else []),
                       # Bound to its flag, as the goal is: the command is never an option.
                       *([f"--test-command={test_command}"] if repo and test_command else []),
+                      # (The files it may not change, as its record has them: a run started again keeps them.)
+                      *([f"--protected={p}" for p in record.get("protected") or []] if repo else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
                       *([] if search else ["--no-search"]),
@@ -1396,7 +1465,7 @@ def _entry_node(wf) -> dict:
 #   "compute" (where a resume may run its steps still to run:
 #   harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
-#   or null before a change was approved), "asking" (the questions its entry asked you and
+#   or null before a change was approved), "protected" (_protected_said), "asking" (the questions its entry asked you and
 #   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
 #   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
@@ -1427,6 +1496,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
                                     state_now),
                    plan=_plan_of(started))
         out["connect"] = _connect(None, started.get("entry"), [out["output"]])
+        out["protected"] = _protected_said(started)
         _money_said(out, started)
         return 200, out
     status = desc.get("status") or {}
@@ -1537,8 +1607,19 @@ def view(state, run_id: str) -> tuple[int, dict]:
 
     out["back"] = go_back.view_part(state, run_id, folder, "running" if busy else st)
     _note_ledger(out.get("plan"), folder)
+    out["protected"] = _protected_said(started)
     _money_said(out, started)
     return 200, out
+
+
+# Returns: The files a run may not change as its page says them, from its record ``started``: [{"from" (PROTECTED_FROM),
+#   "entries", "number" (of the pull request)}], [] for none. (A record from before their source was kept says "plan".)
+def _protected_said(started) -> list[dict]:
+    if not isinstance(started, dict) or not started.get("protected"):
+        return []
+    number = (started.get("follow_up") or {}).get("number")
+    return [{**r, "number": number} for r in started.get("protected_from")
+            or [{"from": "plan", "entries": started["protected"]}]]
 
 
 # A run that cannot spend money (on plans and local models alone: started.json's "spends",
@@ -2566,14 +2647,17 @@ def plan_of(state, run_id: str) -> dict | None:
 
 
 # Returns: (status, GET /api/entry-runs/<id>/live): the run's live signals since cursor
-#   ``after`` (harness.entries.signals.stream), with its state.
-def live(state, run_id: str, after: str = "") -> tuple[int, dict]:
+#   ``after`` (harness.entries.signals.stream), with its state; or for ``want`` "newest" the last of them first
+#   (signals.newest), for "notes" only {"events"} a conversation's notes are made of.
+def live(state, run_id: str, after: str = "", want: str = "") -> tuple[int, dict]:
     from harness.entries import signals
 
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": tr("There is no such run.")}
-    out = signals.stream(folder, after)
+    if want == "notes":
+        return 200, {"events": signals.noted(folder)}
+    out = signals.newest(folder) if want == "newest" else signals.stream(folder, after)
     out["state"] = (_describe(folder) or {}).get("state", "")
     return 200, out
 
@@ -2724,6 +2808,20 @@ def _cleaned(handler, status: int, payload) -> tuple[int, object]:
     return status, clean(payload, session=session)
 
 
+# Answers GET /api/entry-runs/<id>/live?before=: the signals before those the page has (signals.older), secrets removed
+#   as in _cleaned; written as text at once, since nearly all a long run did is given so.
+def _live_before(handler, run_id: str, before: str) -> None:
+    from harness.entries import signals
+
+    folder = run_dir(handler.state, run_id)
+    if folder is None:
+        return handler._json(404, {"error": tr("There is no such run.")})
+    clean = None
+    if getattr(handler.state, "page_cleaned", None) is not None:
+        clean = handler.state.page_cleaner(getattr(handler, "_session_header", lambda: "")() or "")
+    return handler._send(200, signals.older(folder, before, clean), "application/json")
+
+
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == "/api/entry-runs":
@@ -2739,9 +2837,13 @@ def get(handler, path: str, query: dict) -> bool:
         handler._json(*_cleaned(handler, *view(handler.state, m.group(1))))
         return True
     if m and m.group(2) == "live":
-        got = query.get("after") if isinstance(query, dict) else ""
-        after = (got[0] if isinstance(got, list) and got else got) or ""
-        handler._json(*_cleaned(handler, *live(handler.state, m.group(1), str(after)[:400])))
+        q = query if isinstance(query, dict) else {}
+        after, before, want = (str((x[0] if isinstance(x, list) and x else x) or "")[:400]
+                               for x in (q.get("after"), q.get("before"), q.get("want")))
+        if before:
+            _live_before(handler, m.group(1), before)
+        else:
+            handler._json(*_cleaned(handler, *live(handler.state, m.group(1), after, want)))
         return True
     if m and m.group(2) == "deliverables":
         handler._json(*_cleaned(handler, *deliverables(handler.state, m.group(1))))
@@ -2784,6 +2886,9 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
+    if path == "/api/entry-runs/ahead":
+        handler._json(*ahead(handler.state))
+        return True
     m = _RUN.match(path)
     if m and m.group(2):
         rid, act = m.group(1), m.group(2)

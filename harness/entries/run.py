@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import dataclasses
 import importlib.util
 import json
 import os
@@ -49,6 +50,7 @@ from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
     pack_kept,
+    project_homes,
     project_names,
     proxy_grant_ttl,
     registry,
@@ -371,7 +373,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
               key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
-              _vm=None) -> Outcome:
+              approval: str = "", person_asked: str = "", _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -425,6 +427,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
     kept_said: list[str] = []
+    kept_common = False
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -471,6 +474,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             briefed = scratch / "pack-task.md"
             # (A task that starts one of its slash commands is what that command says.)
             asked = Path(inputs["task"]).read_text(encoding="utf-8")
+            if pack_kept.in_common(pack, asked) and not pack_kept.in_common(pack, person_asked):
+                # (Words of another step's, or of an agent's that leads this one, give it no more than its project's own.)
+                kept_said.append(pack_kept.not_asked(pack))
+            elif pack_kept.in_common(pack, asked):
+                kept_common = not machine and _vm is None
+                # (The other machine has the project's own alone.)
+                kept_said.append(pack_kept.means(pack) if kept_common else pack_kept.not_in_common(pack))
             briefed.write_text(brief + "\n" + packs.command_task(
                 pack, asked, "" if _vm is None else "the pack's source"), encoding="utf-8")
             inputs = {**inputs, "task": briefed}
@@ -490,7 +500,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 raise refused_as(exc) from exc
             # What its scripts keep, apart for each project, as this run is given it.
             try:
-                kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -553,6 +563,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from harness.custom_entries import confined
 
         runner = confined.ConfinedRunner(entry, broker_path)
+        # What it sees as the home it keeps, made for this project.
+        if _vm is None:
+            try:
+                kept_said += project_homes.before(entry, project)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -746,6 +762,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from adapters._shared import terminal as _terminal
 
             terminal_words.begin(scratch, _terminal.PORT)
+        if pack is None and _vm is None and not entry.custom:
+            # What its own runs keep apart for each project (an entry that is a pack as well), as this one is given it.
+            try:
+                kept_said = pack_kept.before(entry, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -1079,7 +1101,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (The sign-ins a person made in Claude Code to their tool servers are each project's own.)
                 from harness.subscription import tool_signins
 
-                signed = stack.enter_context(tool_signins.during(project or project_names.of(workspace)))
+                signed = stack.enter_context(tool_signins.during(
+                    project or project_names.of(workspace), getattr(checker, "run_dir", None)))
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
                 stack.callback(proxy_state.cap, model_grants)
@@ -1120,6 +1143,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
             from harness.entries import ask_person, senders
+            from harness.runtime import approval_settings
 
             # Its tools' senders on this computer (harness.entries.senders: browser-use's
             # browser_feedback), asked through the same socket.
@@ -1131,7 +1155,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (And the folders it was given to read, its documents or Library files.)
                 places=tuple(p for p in (
                     workspace, workdir if pack else None, outputs_dir,
-                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p),
+                task=inputs.get("task"),
+                approval=lambda: approval or approval_settings.current()["mode"],
+                pages=_page_limit(proxy_state), project=project)
             # What they write there is written on this computer, outside its jail: its jail may
             # read that folder and not change it, so no link of its own leads them elsewhere.
             kept = senders.sealed(scratch / "senders", plan.rw) \
@@ -1198,6 +1225,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             if plan.swapped else {}),
                          **({"own_folders": [[str(o), str(d)] for o, d in plan.own_folders]}
                             if plan.own_folders else {}),
+                         **({"kept_databases": [{**dataclasses.asdict(s), "db": str(s.db)}
+                                               for s in plan.kept_databases]}
+                            if plan.kept_databases else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({"exec_check_marked": True} if plan.exec_check_marked else {}),
                          # (The host agents an orchestrator runs in its own jail.)
@@ -1230,6 +1260,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 "pack": pack.id if pack else "",
                 # The project it works on, whose own part of what the pack keeps it is given.
                 "project": project,
+                # Whether it has, of some of that, the one that every project's runs have (pack_kept.in_common).
+                **({"kept_common": True} if kept_common else {}),
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),
@@ -1473,11 +1505,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
-        if kept_said:
+        if kept_said or outcome.told:
             # What was done with what its scripts keep, before it started, and what is still asked of it.
             from dataclasses import replace as _replace_kept
 
-            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *kept_said]))
+            from harness.ui import words
+
+            told = (*outcome.told, *(words.known_saying(s) for s in dict.fromkeys(kept_said)))
+            outcome = _replace_kept(outcome, told=told, detail="\n".join(
+                [*([outcome.detail] if outcome.detail else []), *(words.saying_text(s, english=True) for s in told)]))
         if asking.reported:
             from dataclasses import replace as _replace_cannot
 
@@ -1502,7 +1538,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # (An adapter may have cut them in the middle of one.)
     hide = redaction.hiding(ends=True)
     outcome = _replace_words(outcome, **{k: redaction.hidden_in(getattr(outcome, k), hide)
-                                         for k in ("detail", "said", "problems", "cannot")})
+                                         for k in ("detail", "said", "problems", "cannot", "told")})
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
@@ -2701,6 +2737,17 @@ class _BrowserRun:
         file_lock.rmtree(src, ignore_errors=True)
 
 
+# Returns: The run's page-visit limit (``proxy_state.page_limit``, set by the run, else
+#   browser_relay.PAGE_LIMIT).
+def _page_limit(proxy_state) -> int:
+    from harness.runtime import browser_relay
+
+    limit = getattr(proxy_state, "page_limit", None)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        limit = browser_relay.PAGE_LIMIT
+    return min(limit, browser_relay.MAX_PAGE_LIMIT)
+
+
 # Returns: The _BrowserRun of an entry run whose manifest (or its pack's) needs a browser, or
 #   None: its record is the run's browser.jsonl (beside its other records, else in the
 #   scratch), its downloads go to a folder of its own beside it, and it may visit the pages
@@ -2731,10 +2778,7 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
             plan = dataclasses.replace(
                 plan, browser_profile=homes.home(pack.id) / "browser-profiles" / "sign-in")
     folder = Path(getattr(checker, "run_dir", None) or scratch)
-    limit = getattr(proxy_state, "page_limit", None)
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
-        limit = browser_relay.PAGE_LIMIT
-    left = max(0, min(limit, browser_relay.MAX_PAGE_LIMIT) - browser_relay.pages_visited(folder))
+    left = max(0, _page_limit(proxy_state) - browser_relay.pages_visited(folder))
     downloads = folder / "browser-downloads" / uuid.uuid4().hex[:12]
     downloads.mkdir(parents=True, exist_ok=True)
     request = {"record": str(folder / browser_relay.RECORD), "downloads": str(downloads),
@@ -2947,8 +2991,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
     with winsock_unix.unix_connect(broker_path) as s:
-        f = s.makefile("rwb", buffering=0)
-        f.write(json.dumps(request).encode() + b"\n")
+        f = s.makefile("rb")
+        s.sendall(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
@@ -3043,7 +3087,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     taken += 1
                 said = browser.tick(grant_id)
                 if said is not None:
-                    f.write(json.dumps(said).encode() + b"\n")
+                    s.sendall(json.dumps(said).encode() + b"\n")
             if asking is not None:
                 # Its questions to the person: asked, answered, unanswered (each recorded).
                 for ev in asking.drain():
@@ -3064,7 +3108,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 if paused and hold is not None:
                     # Its way out first, so nothing new leaves as its processes stop.
                     hold(True)
-                f.write(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
                 if also is not None:
                     # Its agents in jails of their own are held and go on with it.
                     also.control("pause" if paused else "resume")
@@ -3093,7 +3137,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 why = f"stopped at its time limit ({timeout_s} s)"
             if why and not stop_sent:
                 stop_sent = True
-                f.write(json.dumps({"op": "stop"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
                 if also is not None:
                     also.control("stop")
                 emit({"event": "adapter_control", "control": "stop", "reason": why,

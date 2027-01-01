@@ -1,0 +1,487 @@
+# harness/entries/brought_home.py
+# Purpose: What an entry keeps between its runs (harness.entries.homes), sent to another machine for a run there and put
+#   back here after it. Other runs, here or on a third machine, keep things in the same home meanwhile, so the home is not
+#   made what came back: only what the run there changed is put in it, told by what was sent compared with what came back,
+#   never by dates. What came here meanwhile stays:
+#   * what the run there made, changed or took away is that here too, where nothing else changed it here;
+#   * a file of lines that grew on both sides (a session, a list of them) gets the lines of both;
+#   * a JSON file changed on both sides gets each change of both (own_sessions.merged), of one value the one here;
+#   * a database (a SQLite file, and LaunchPlan.kept_databases says what is in it) gets the sessions or rows that the run
+#     there changed, whoever has it open here (harness.runtime.run_database_change, in a jail); a session that went on on
+#     both sides is there twice, where the agent's can have another id;
+#   * of anything else changed on both sides, the one here stays and the one from there is kept in FROM, which the run's
+#     outcome says. What the run there deleted and another changed here stays.
+#   All that came back is there, and was judged (harness.entries.remote, Machine.fetch), before the first file is put in
+#   place, each whole or not at all, through no link that a run here could have put in the way (harness.runtime.anchored).
+# Used by: harness.entries.remote; tests/entries/test_brought_home.py.
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
+import stat
+import tarfile
+import tempfile
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO
+
+from adapters._shared import own_sessions
+from harness.entries.contract import KeptDatabase
+from harness.entries.pack_kept import LOCK
+from harness.entries.remote_agent import SKIP
+from harness.platform import native
+from harness.runtime import (
+    anchored,
+    file_lock,
+    plain_copy,
+    run_database,
+    run_database_change,
+)
+from harness.runtime.text_words import named
+
+_PLACES = native.part("places")
+# The folder of a home for what could not be put in place, one folder a run.
+FROM = "from-machines"
+# How often a home that runs here keep changing is packed before a copy of it is sent, and how long after the first time
+# the second is, in seconds (then twice as long, ...).
+TRIES, PAUSE = 4, 0.3
+# The longest JSON file that is put together of both sides, in bytes.
+MAX_JSON = 8 << 20
+# The most that is added to a file of lines, which is done at once, in bytes.
+MAX_MORE = 64 << 20
+# What SQLite keeps beside a database: what was not yet written in it, and its memory of that (never sent for a change).
+LOGS, SHARED = ("-wal", "-journal"), "-shm"
+# One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
+# (of a link, what it leads to).
+Thing = tuple[str, int, str]
+# What is no thing that is sent: a pipe, or something on the way that is no folder.
+OTHER: Thing = ("other", 0, "")
+
+
+# What was sent of a place in a home: a folder of it, or one file.
+@dataclass
+class Sent:
+
+    # The home, where it truly is, and the place's name in it ("" for all of it).
+    home: Path
+    at: str
+    # What was sent, and what was here then (the same but for the account keys taken out), by its name in the home.
+    was: dict[str, Thing]
+    own: dict[str, Thing]
+    # What is known of the databases in it, by their names in the home.
+    databases: dict[str, KeptDatabase]
+    # The entry's home, whose lock is held when things are put back, and where what was sent of the databases and JSON
+    # files is, by their names in the home, until the run is over.
+    lock: Path
+    old: Path
+
+
+# Returns: The home of ``homes`` that ``place`` is in, None for none.
+def home_of(place: Path, homes: Iterable[Path]) -> Path | None:
+    return next((h for h in homes if place == h or h in place.parents), None)
+
+
+def _joined(at: str, rel: str) -> str:
+    return "/".join(p for p in (at, "" if rel == "." else rel) if p)
+
+
+# Returns: The database that file ``rel`` is, or is kept beside.
+def _base(rel: str) -> str:
+    return next((rel.removesuffix(end) for end in (*LOGS, SHARED) if rel.endswith(end)), rel)
+
+
+# ---- To the machine
+
+# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive; ``go`` sends that, with the tree's
+#   digest. ``without_keys`` gives a place as it may be sent, without account keys (a context manager). ``lock``: the
+#   entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as long as the run;
+#   ``spool``: where a large file may be meanwhile.
+# Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
+# Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
+def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Callable[[Path, IO[bytes]], None],
+         go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None) -> Sent:
+    at = "" if place == home else place.relative_to(home).as_posix()
+    which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
+    for n in range(TRIES + 1):
+        last = n == TRIES
+        with tempfile.TemporaryDirectory(prefix="hx-home-", dir=spool) as room, tempfile.TemporaryFile(dir=spool) as fh:
+            try:
+                mark, own, real = _PLACES.mark(place), _PLACES.seen(place)[1], place
+                if last:
+                    # (Runs here never rest: a copy, each file as it is when its turn comes, and each database whole.)
+                    real = Path(room) / "t"
+                    dbs = _copied(place, real)
+                    here, own = own, _PLACES.seen(real)[1]
+                    for name in [db + end for db in dbs for end in ("", *LOGS)]:
+                        own.pop(name, None)
+                        if name in here:
+                            own[name] = here[name]
+                with without_keys(real) as it:
+                    digest, was = _PLACES.seen(it)
+                    pack(it, fh)
+                settled = last or _PLACES.mark(place) == mark
+            except (OSError, tarfile.TarError):
+                if last:
+                    raise
+                settled = False
+            if settled:
+                sent = Sent(home, at, {_joined(at, r): v for r, v in was.items()},
+                            {_joined(at, r): v for r, v in own.items()}, which, lock, old)
+                _put_by(fh, sent)
+                fh.seek(0)
+                go(fh, digest)
+                return sent
+        time.sleep(PAUSE * 2 ** n)
+    raise AssertionError("the last time is always sent")
+
+
+# Copies ``place`` to ``to``, each database whole, with what is in its log. Returns: Those databases, by their names in it.
+# Errors: OSError.
+def _copied(place: Path, to: Path) -> list[str]:
+    if not place.is_dir():
+        plain_copy.copy_file(place.parent, place.name, to)
+        return []
+    plain_copy.copy_tree(place, to, leave_out=[os.fsdecode(n) for n in SKIP])
+    out = []
+    for log in sorted(p for p in to.rglob("*-wal") if p.is_file() and not p.is_symlink()):
+        db = log.with_name(_base(log.name))
+        rel = db.relative_to(to).as_posix()
+        # (One that is no sound database goes as its files are. One that never rests for a moment is not sent torn.)
+        with contextlib.suppress(run_database.Damaged, FileNotFoundError):
+            run_database_change.whole(place / rel, db)
+            out.append(rel)
+            for end in (*LOGS, SHARED):
+                db.with_name(db.name + end).unlink(missing_ok=True)
+    return out
+
+
+# Keeps in ``sent.old`` what the archive ``fh`` has of those databases and of JSON files (but those an account
+#   key was taken out of), by their names in the home.
+def _put_by(fh: IO[bytes], sent: Sent) -> None:
+    fh.seek(0)
+    with tarfile.open(fileobj=fh, mode="r:") as tar:
+        for m in tar:
+            name = _joined(sent.at, m.name.partition("/")[2])
+            is_json = name.endswith(".json") and m.size <= MAX_JSON and sent.was.get(name) == sent.own.get(name)
+            if m.isreg() and (is_json or _base(name) in sent.databases):
+                to = sent.old / name
+                to.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(m) or contextlib.nullcontext() as src, open(to, "wb") as out:
+                    shutil.copyfileobj(src, out)
+
+
+# ---- And back
+
+# Returns: (what the run there made or changed of ``sent``, what it took away), by the names in the home; ``got`` is what
+#   came back, without what is in its places ``covered``, which it could not change.
+def changed(got: Path, sent: Sent, covered: Iterable[str] = ()) -> tuple[list[str], list[str]]:
+    now = {_joined(sent.at, r): v for r, v in _PLACES.seen(got)[1].items()}
+    shut = [_joined(sent.at, c) for c in covered]
+    gone = [r for r in sent.was if r not in now and not any(r == c or r.startswith(c + "/") for c in shut)]
+    return [r for r, v in now.items() if v != sent.was.get(r)], gone
+
+
+# Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back.
+# Returns: What the person should know of it, "" for nothing.
+# Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
+def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str) -> str:
+    if not made and not gone:
+        return ""
+    held = anchored.lock_file(sent.lock, LOCK)
+    try:
+        file_lock.flock(held, file_lock.LOCK_EX)
+        back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
+        back.all(made, gone)
+    finally:
+        os.close(held)
+    if not back.beside:
+        return ""
+    what = ", ".join(named(rel) for rel in back.beside[:3]) + (f" and {len(back.beside) - 3} more" if len(back.beside) > 3 else "")
+    return (f"While this run was on the machine, another run changed {what} of what {name} keeps too. What is here stays as "
+            f"it is; what came from the machine is in {sent.home / back.apart}.")
+
+
+# Errors: ``exc`` when it is that the disk takes nothing more, which is no fault of what a run left.
+def _ours(exc: OSError) -> None:
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EROFS):
+        raise exc
+
+
+# Returns: What is at ``rel`` in folder ``root`` now, a link as itself; None for nothing.
+def _thing(root: Path, rel: str) -> Thing | None:
+    try:
+        with anchored.parent_of(root, rel) as (d, name):
+            st = anchored.lstat_at(d, name)
+            if stat.S_ISDIR(st.st_mode):
+                return "folder", 0, ""
+            if stat.S_ISLNK(st.st_mode):
+                return "link", 0, os.readlink(name, dir_fd=d)
+            if stat.S_ISREG(st.st_mode):
+                with anchored.opened(root, rel) as fh:
+                    digest = hashlib.file_digest(fh, "sha256").hexdigest()
+                runs = st.st_mode & 0o111 and os.name != "nt"
+                return "program" if runs else "file", st.st_size, digest
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        _ours(exc)
+    return OTHER
+
+
+# Returns: Whether a program has database ``db`` of ``home``, one with a log, open: each holds a lock on a byte of what
+#   SQLite keeps beside it. (Haskap itself never opens one where it is, so looking takes no lock from it.)
+def _is_open(home: Path, db: str) -> bool:
+    there = _thing(home, db + SHARED)
+    if there is None or os.name == "nt":
+        return there is not None
+    import fcntl
+
+    with anchored.parent_of(home, db + SHARED) as (d, name):
+        fd = os.open(name, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=d)
+    try:
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 128)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+@dataclass
+class _Back:
+
+    got: Path
+    sent: Sent
+    # The folder of the home for what cannot be put in place, and what is in it.
+    apart: str
+    beside: list[str] = field(default_factory=list)
+
+    @property
+    def home(self) -> Path:
+        return self.sent.home
+
+    # Returns: Where ``rel`` of the home is in what came back: (a folder, a name in it).
+    def _there(self, rel: str) -> tuple[Path, str]:
+        if rel == self.sent.at:
+            return self.got.parent, self.got.name
+        return self.got, rel.removeprefix(self.sent.at + "/") if self.sent.at else rel
+
+    def all(self, made: list[str], gone: list[str]) -> None:
+        dbs = self._databases(made, gone)
+        for db in sorted(dbs):
+            if any(db + end in names for end in ("", *LOGS) for names in (made, gone)):
+                self._tried(db, self._database)
+        rest = [r for r in made if _base(r) not in dbs]
+        # (A file where a folder was: once what was in that is gone.)
+        late = [r for r in sorted(rest) if not self._tried(r, self._file)]
+        for rel in sorted((r for r in gone if _base(r) not in dbs), reverse=True):
+            with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+                self._gone(rel)
+        for rel in late:
+            self._tried(rel, lambda r: self._file(r, last=True))
+
+    # Returns: The databases among what was made, changed and taken away.
+    def _databases(self, made: list[str], gone: list[str]) -> set[str]:
+        out, there = set(), {*made, *self.sent.was}
+        for rel in (*made, *gone):
+            db = _base(rel)
+            if db in self.sent.databases or db != rel and db in there:
+                out.add(db)
+            elif rel in made and _thing(*self._there(rel)) not in (None, OTHER):
+                with contextlib.suppress(OSError), anchored.opened(*self._there(rel)) as fh:
+                    if fh.read(16) == b"SQLite format 3\0":
+                        out.add(rel)
+            elif any(rel + end in self.sent.was for end in (*LOGS, SHARED)):
+                out.add(rel)
+        return out
+
+    # Has ``do`` put ``rel`` in place, or keeps it beside. Returns: What ``do`` gave; True when it could not.
+    def _tried(self, rel: str, do: Callable[[str], bool]) -> bool:
+        try:
+            return do(rel)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            if isinstance(exc, OSError):
+                _ours(exc)
+            self._apart(rel)
+            return True
+
+    # Keeps file or link ``rel`` as it came back (a database with its log) in the folder for that.
+    def _apart(self, rel: str) -> None:
+        for name in (rel, *(rel + end for end in LOGS)):
+            root, at = self._there(name)
+            if (thing := _thing(root, at)) is not None and thing[0] in ("file", "program"):
+                anchored.put_file(root, at, self.home, f"{self.apart}/{name}")
+                if name == rel:
+                    self.beside.append(rel)
+            elif thing is not None and thing[0] == "link":
+                with anchored.own_way(self.home, f"{self.apart}/{name}") as (d, last):
+                    anchored.symlink_at(d, last, thing[2])
+                self.beside.append(name)
+
+    # Puts ``rel``, no database, in its place.
+    # Returns: False when a folder is there, which may be gone in a moment (not when this is the ``last`` time).
+    def _file(self, rel: str, last: bool = False) -> bool:
+        root, at = self._there(rel)
+        new, here, had = _thing(root, at), _thing(self.home, rel), self.sent.own.get(rel)
+        if new is None or here == new:
+            return True
+        free = here is None or here == had
+        if had is not None and here is not None and had[0] == here[0] == new[0] and new[0] in ("file", "program") \
+                and self._lines(rel, had, here, new):
+            # (Also where nothing else changed it: a run here may have it open to go on with.)
+            return True
+        if here == ("folder", 0, "") and not last:
+            return False
+        if not free and new[0] != "folder":
+            return self._both(rel, had, here, new) or self._apart(rel) is None
+        # (A link on the way that another run made here is no way for it.)
+        with contextlib.suppress(FileNotFoundError), anchored.parent_of(self.home, rel):
+            pass
+        # (What another run has put there since it was looked at, or in the folder that is there, is never taken away: then
+        # this cannot be put there, and is kept beside.)
+        if here is not None and (new[0] == "link" or "folder" in (here[0], new[0])):
+            self._gone(rel)
+        if new[0] == "folder":
+            if free:
+                anchored.folder(self.home, rel)
+        elif new[0] == "link":
+            with anchored.own_way(self.home, rel) as (d, name):
+                anchored.symlink_at(d, name, new[2])
+        else:
+            anchored.put_file(root, at, self.home, rel)
+        return True
+
+    # Puts file ``rel``, changed on both sides, together of both. Returns: Whether that could be done.
+    def _both(self, rel: str, had: Thing | None, here: Thing, new: Thing) -> bool:
+        if here[0] not in ("file", "program") or new[0] not in ("file", "program"):
+            return False
+        return self._json(rel) if rel.endswith(".json") else self._lines(rel, had, here, new)
+
+    # Gives file of lines ``rel`` those that the run there added at its end. Returns: False when that is not what it did.
+    def _lines(self, rel: str, had: Thing | None, here: Thing, new: Thing) -> bool:
+        size = had[1] if had is not None and had[0] in ("file", "program") else 0
+        if had is None and not rel.endswith(".jsonl") or had is not None and min(here[1], new[1]) < size \
+                or new[1] - size > MAX_MORE:
+            return False
+        root, at = self._there(rel)
+        with anchored.opened(root, at) as there, anchored.opened(self.home, rel) as mine:
+            if size and not (_begins(there, size) == _begins(mine, size) == had[2] and _ends(there, size)):
+                return False
+            there.seek(size)
+            more = there.read()
+            # (A line that is being written here at this moment is waited for.)
+            for _ in range(20):
+                if whole := _ends(mine, os.fstat(mine.fileno()).st_size):
+                    break
+                time.sleep(0.1)
+        if not whole or b"\0" in more:
+            return False
+        anchored.append(self.home, rel, more if more.endswith(b"\n") or not more else more + b"\n")
+        return True
+
+    def _json(self, rel: str) -> bool:
+        root, at = self._there(rel)
+        was, mine = anchored.read_bytes(self.sent.old, rel), anchored.read_bytes(root, at, MAX_JSON + 1) or b""
+        if was is None and rel in self.sent.was or len(mine) > MAX_JSON:
+            return False
+
+        def put(now: bytes) -> bytes:
+            if len(now) > MAX_JSON:
+                raise ValueError("too long")
+            there, here = json.loads(mine), json.loads(now)
+            if not isinstance(here, dict | list) or type(here) is not type(there):
+                raise ValueError("no two of a kind")
+            out = own_sessions.merged(json.loads(was) if was else None, here, there)
+            return json.dumps(out, ensure_ascii=False, indent=2 if b"\n" in now.strip() else None).encode("utf-8", "surrogatepass")
+
+        try:
+            anchored.rewrite(self.home, rel, put, mode=0o600)
+        except (ValueError, RecursionError):
+            return False
+        return True
+
+    # Takes ``rel`` away where it is as it was when it was sent; a folder only when nothing is in it.
+    def _gone(self, rel: str) -> None:
+        here = _thing(self.home, rel)
+        if here is None or here != self.sent.own.get(rel):
+            return
+        if here[0] != "folder":
+            anchored.unlink(self.home, rel)
+            return
+        try:
+            anchored.rmdir(self.home, rel)
+        except OSError as exc:
+            _ours(exc)
+
+    # Puts database ``db`` in its place, or what the run there did of it in the one here.
+    def _database(self, db: str) -> bool:
+        root, at = self._there(db)
+        new = [_thing(root, at + end) for end in ("", *LOGS)]
+        here = [_thing(self.home, db + end) for end in ("", *LOGS)]
+        free = here == [self.sent.own.get(db + end) for end in ("", *LOGS)]
+        how = self.sent.databases.get(db)
+        if new[0] is None:
+            # (One that somebody has open here stays: what they write then would be in a file without a name.)
+            if free and here[0] is not None and not _is_open(self.home, db):
+                self._alone(db)
+                anchored.unlink(self.home, db)
+            return True
+        if here == new:
+            return True
+        # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
+        if here[0] is None or free and not _is_open(self.home, db):
+            with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
+                if any(new[1:]):
+                    run_database_change.whole(root / at, Path(room) / "whole")
+                    root, at = Path(room), "whole"
+                ready = f"{db}.{os.urandom(4).hex()}"
+                anchored.put_file(root, at, self.home, ready)
+                try:
+                    with anchored.parent_of(self.home, db) as (d, name):
+                        self._alone(db)
+                        os.replace(ready.rpartition("/")[2], name, src_dir_fd=d, dst_dir_fd=d)
+                finally:
+                    # (Not there any more, unless a folder is in its place.)
+                    anchored.unlink(self.home, ready)
+            return True
+        if how is None:
+            self._apart(db)
+            return True
+        with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
+            there, was = Path(room) / "there.db", None
+            run_database_change.whole(root / at, there)
+            if (self.sent.old / db).is_file():
+                was = Path(room) / "was.db"
+                run_database_change.whole(self.sent.old / db, was)
+            if not run_database_change.join(there, was, self.home / db, how.columns, how.counted, how.links) and not how.files:
+                self._apart(db)
+        return True
+
+    # Takes away what SQLite kept beside database ``db`` here.
+    def _alone(self, db: str) -> None:
+        for end in (SHARED, *LOGS):
+            anchored.unlink(self.home, db + end)
+
+
+# Returns: The digest of the first ``size`` bytes of ``file``.
+def _begins(file: IO[bytes], size: int) -> str:
+    digest = hashlib.sha256()
+    file.seek(0)
+    while size and (data := file.read(min(size, 1 << 20))):
+        digest.update(data)
+        size -= len(data)
+    return digest.hexdigest()
+
+
+# Returns: Whether the first ``size`` bytes of ``file`` are whole lines.
+def _ends(file: IO[bytes], size: int) -> bool:
+    file.seek(max(size - 1, 0))
+    return not size or file.read(1) == b"\n"

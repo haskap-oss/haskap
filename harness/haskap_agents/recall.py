@@ -34,10 +34,10 @@
 # turns: a session of the conversation's connection opened by harness.haskap_agents.hosting
 # (a plan's own client, or Haskap's proxy on a key, under the conversation's spending limit),
 # held back by the same checks as a turn (the plan's usage limit, the request allowance, the
-# spending limit), its requests added to the conversation's own. LangMem is given no provider
-# of its own (its model is ``_SessionModel``, a LangChain runnable over that session), its
-# search's embeddings are made on this computer, and LangSmith tracing is off around every call: nothing here sends
-# anything anywhere else.
+# spending limit), its requests added to the conversation's own. LangMem works in a process of its
+# own that ends with the work (harness.haskap_agents.langmem_work), is given no provider of its own
+# (its model asks that session), its search's embeddings are made on this computer, and LangSmith
+# tracing is off around every call: nothing here sends anything anywhere else.
 #
 # Stored: <conversations>/<cid>.memory/summary.json (0600), and
 # <conversations>/archive.sqlite3 (0600; namespaces ("haskap", cid, kind)).
@@ -52,7 +52,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from harness.haskap_agents import ledger, tools
+from harness.haskap_agents import langmem_work, ledger, tools
 from harness.haskap_agents.archive import Archive
 from harness.runtime import file_lock
 
@@ -78,18 +78,8 @@ _WHO = {"person": "Person", "planner": "Haskap", "haskap": "Haskap (system)",
 _MU = threading.Lock()
 _ARCHIVES: dict[str, Archive] = {}
 _FOLDING: dict[str, threading.Lock] = {}
-
-
-# Returns: The langmem package, imported once (without the deprecation notice its dependency
-#   trustcall prints for an import LangGraph 1.x moved).
-def _langmem():
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message="Importing Send from langgraph.constants")
-        import langmem
-        import langmem.short_term
-    return langmem
+# LangMem's search tool, in a process kept for a moment after a search.
+_SEARCHER = langmem_work.Searcher()
 
 
 # Returns: ArchiveStore, imported when it is first asked for: it loads LangGraph, which no page waits for.
@@ -210,13 +200,18 @@ def forget(cid: str, *, root: Path | None = None) -> None:
 #   score}], found with LangMem's memory search tool over the archive.
 def search(cid: str, query: str, *, scope: str = "conversation", limit: int = 8,
            root: Path | None = None) -> list[dict]:
-    create_search_memory_tool = _langmem().create_search_memory_tool
-
     namespace = ("haskap", cid) if scope != "all" else ("haskap",)
-    tool = create_search_memory_tool(namespace=namespace, store=store(root))
-    with _no_tracing():
-        raw = tool.invoke({"query": str(query or ""), "limit": max(1, min(int(limit), 20))})
-    found = json.loads(raw) if isinstance(raw, str) else []
+    kept = _archive(root)
+
+    # What the tool asks of its store (harness.haskap_agents.archive_store has the same for LangGraph).
+    def answer(_name: str, given: dict) -> list:
+        near = kept.near(given["prefix"], given["query"]) if given["query"] else None
+        with kept.held() as db:
+            return [list(got) for got in kept.search(db, given["prefix"], given["query"], near, only=given["only"],
+                                                     limit=given["limit"], offset=given["offset"])]
+
+    found = _SEARCHER.work({"do": "search", "namespace": namespace, "query": str(query or ""),
+                            "limit": max(1, min(int(limit), 20))}, answer)
     out = []
     for m in found:
         v = m.get("value") or {}
@@ -296,53 +291,10 @@ def _spoken(conv) -> list[tuple[int, dict]]:
             if m.get("who") != "guest" and not m.get("stop") and str(m.get("text") or "").strip()]
 
 
-def _lc(i: int, m: dict):
-    from langchain_core.messages import AIMessage, HumanMessage
-
+# Returns: Message ``m`` at place ``i`` as a fold is given it: [place, whether Haskap said it, its words].
+def _line(i: int, m: dict) -> list:
     who = m.get("who")
-    text = f"[{ledger.said(m.get('at'))} {_WHO.get(who, who)}] {m['text']}"
-    if who == "planner":
-        return AIMessage(content=text, id=f"m{i}")
-    return HumanMessage(content=text, id=f"m{i}")
-
-
-@contextlib.contextmanager
-def _no_tracing():
-    import langsmith
-
-    with langsmith.tracing_context(enabled=False):
-        yield
-
-
-_INITIAL = ("Summarise the conversation above between the person and Haskap for Haskap to "
-            "read later. Keep every decision, every request the person made (above all those "
-            "meant to hold from now on), every fact they gave and every question still open, "
-            "each with the date it was said. Plain sentences, at most 350 words.")
-_EXTEND = ("This is the summary of the conversation so far: {existing_summary}\n\nExtend it "
-           "with the messages above: keep everything it holds that still matters, and add "
-           "every new decision, request, fact and open question with the date it was said. "
-           "Plain sentences, at most 350 words.")
-
-
-def _prompts():
-    from langchain_core.prompts.chat import ChatPromptTemplate
-
-    return (ChatPromptTemplate.from_messages([("placeholder", "{messages}"), ("user", _INITIAL)]),
-            ChatPromptTemplate.from_messages([("placeholder", "{messages}"), ("user", _EXTEND)]))
-
-
-# The summarizer's model for LangMem: a LangChain runnable whose each call is one turn of a
-# session on the conversation's own connection (``ask``: text -> text).
-def _session_model(ask):
-    from langchain_core.messages import AIMessage
-    from langchain_core.runnables import RunnableLambda
-
-    def call(value) -> AIMessage:
-        msgs = value.to_messages() if hasattr(value, "to_messages") else list(value)
-        body = "\n\n".join(str(getattr(m, "content", m)) for m in msgs)
-        return AIMessage(content=ask(body))
-
-    return RunnableLambda(call)
+    return [i, who == "planner", f"[{ledger.said(m.get('at'))} {_WHO.get(who, who)}] {m['text']}"]
 
 
 # Folds the messages of conversation ``conv`` that slid out of the recent window into its kept
@@ -373,24 +325,9 @@ def fold(conv, opener=None, *, force: bool = False) -> dict:
             return summary(conv.id, root=conv.root)
 
 
-# Returns: The approximate tokens of ``msgs``, each message counted on its own and summed (so
-#   the count of a list is the sum of its parts' counts, as _fold's chunks need).
-def _tokens(msgs) -> int:
-    from langchain_core.messages.utils import count_tokens_approximately
-
-    return sum(count_tokens_approximately([m]) for m in msgs)
-
-
 def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
-    from langchain_core.messages import SystemMessage
-    _langmem()
-    from langmem.short_term import RunningSummary, summarize_messages
-
     from harness.haskap_agents import conversation, hosting
 
-    lc = [_lc(i, m) for i, m in spoken]
-    pos = next(k for k, (i, _m) in enumerate(spoken) if i > kept["through"])
-    initial, extend = _prompts()
     server = tools.Server([])
     session = None
     used = {"requests": 0}
@@ -412,43 +349,23 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
             raise RuntimeError("the summary was not written")
         return str(r["text"]).strip()
 
-    model = _session_model(ask)
-    rs = None
-    if kept["text"]:
-        ids = {f"m{i}" for i, _m in spoken if i <= kept["through"]}
-        rs = RunningSummary(summary=kept["text"], summarized_message_ids=ids,
-                            last_summarized_message_id=f"m{kept['through']}")
-    folded = 0
+    # What the fold asks (harness.haskap_agents.langmem_work): the model's words, and to keep the summary so far.
+    def answer(name: str, given: dict):
+        nonlocal kept
+        if name == "model":
+            return ask(given["text"])
+        _save_summary(conv.id, {
+            "version": 1, "text": given["text"], "through": given["through"],
+            "folded": sum(1 for i, _m in spoken if i <= given["through"]),
+            "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
+            "updated": time.time()}, conv.root)
+        kept = summary(conv.id, root=conv.root)
+        return True
+
     try:
-        with _no_tracing():
-            while pos < n_older:
-                # A chunk: at most FOLD_CHUNK messages that fit what LangMem passes the model.
-                have = _tokens([SystemMessage(content=rs.summary)]) if rs else 0
-                stop = pos + 1
-                while (stop < min(pos + FOLD_CHUNK, n_older)
-                       and _tokens(lc[pos:stop + 1]) <= _tokens(lc[stop + 1:]) + SUMMARY_TOKENS
-                       - have):
-                    stop += 1
-                # Everything after the chunk is kept as it is (LangMem's remaining budget), so
-                # it summarises exactly the chunk.
-                res = summarize_messages(lc, running_summary=rs, model=model,
-                                         max_tokens=_tokens(lc[stop:]) + SUMMARY_TOKENS + 1,
-                                         max_tokens_before_summary=1,
-                                         max_summary_tokens=SUMMARY_TOKENS,
-                                         token_counter=_tokens,
-                                         initial_summary_prompt=initial,
-                                         existing_summary_prompt=extend)
-                if res.running_summary is None or res.running_summary is rs:
-                    break
-                rs = res.running_summary
-                done = int(rs.last_summarized_message_id[1:])
-                folded = sum(1 for i, _m in spoken if i <= done)
-                pos = next((k for k, (i, _m) in enumerate(spoken) if i > done), n_older)
-                _save_summary(conv.id, {
-                    "version": 1, "text": rs.summary, "through": done, "folded": folded,
-                    "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
-                    "updated": time.time()}, conv.root)
-                kept = summary(conv.id, root=conv.root)
+        langmem_work.work({"do": "fold", "messages": [_line(i, m) for i, m in spoken],
+                           "older": n_older, "text": kept["text"], "through": kept["through"],
+                           "chunk": FOLD_CHUNK, "tokens": SUMMARY_TOKENS}, answer)
     finally:
         server.close()
         if session is not None:
@@ -462,8 +379,8 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
                                              + used["requests"])
             with contextlib.suppress(OSError):
                 conv.save()
-    if rs is not None:
-        archive(conv.id, "summary", "rolling", rs.summary, {"who": "Haskap"}, root=conv.root)
+    if kept["text"]:
+        archive(conv.id, "summary", "rolling", kept["text"], {"who": "Haskap"}, root=conv.root)
     return summary(conv.id, root=conv.root)
 
 

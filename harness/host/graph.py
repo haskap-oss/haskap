@@ -61,11 +61,15 @@ import json
 import os
 import secrets
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypedDict
 
+import harness.runtime.late_parts  # noqa: F401 - before LangGraph, which then loads less
+
+# isort: split
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END as GRAPH_END
 from langgraph.graph import START, StateGraph
@@ -152,12 +156,16 @@ class HostRun:
     base: str = ""
     # The name of that repository in what entries keep between runs (harness.entries.project_names).
     project: str = ""
+    # {step: its task as it stood in the plan the person started} (harness.host.asked).
+    asked: dict = field(default_factory=dict)
     # Run-wide settings of Haskap's candidate checks (harness.host.checks), beside each
     # check node's own: the test command, the fail-to-pass test ids, the protected paths
     # and the independent reviewers' "route/model".
     tests: str = ""
     fail_to_pass: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
+    # {a protected link of the project: the files and folders in the project it leads to} (harness.host.protected_links).
+    protected_links: dict[str, list[str]] = field(default_factory=dict)
     reviewers: tuple[str, ...] = ()
     # The machine (Settings, Machines) every entry step runs on, or "" for this computer.
     machine: str = ""
@@ -401,7 +409,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                _moved: dict | None = None, team=None, aside=None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
-    from harness.host import evidence, subcycle
+    from harness.host import asked, evidence, subcycle
     from harness.host import journal as journal_mod
     from harness.record.budget import BudgetExceeded
     from harness.runtime import proxy as proxy_mod
@@ -504,9 +512,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # link stays a link (never what it points to), so nothing outside the copy is copied in.
         from harness.runtime import plain_copy
 
+        began = time.time()
         try:
             # (Never the keys for runs in its .env: harness.host.run_key_files.)
             plain_copy.copy_tree(Path(run.workspace), workspace, leave_out=(".env",) if run.run_keys else ())
+            plain_copy.settle_indexes([(run.workspace, workspace, began)])
         except OSError as exc:
             return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     if aside is not None and aside.fill is not None and not workspace.exists():
@@ -645,8 +655,10 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     entry_point=point.id, workspace=workspace, task_text=words,
                     route=route, model=model, config=run.config, ticket_id=run.run_id,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
-                    project=run.project,
+                    project=run.project, asked=asked.in_task(run.asked, node.id, node.task),
                     stage="build", controls=controls, machine=where,
+                    # The run's own approval mode, where it was given one (its modifier).
+                    **({"approval": mode} if (mode := mods.approval_mode(run, "")) else {}),
                     **({"second_model": run.second_model}
                        if run.second_model
                        and getattr(m.models, "max_connections", 1) > 1 else {}),
@@ -752,7 +764,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         result["verdict"], result["note"] = _verdict(workspace, node.verdict_file)
         result["outcome"] = result["verdict"]
     if as_check is not None:
-        _decide_as_check(run, node, visit, point, result)
+        _decide_as_check(run, node, visit, point, result, [t for t in rec.get("told") or () if isinstance(t, dict)])
     journal.finish(oid, result)
     return result
 
@@ -815,8 +827,10 @@ def _copy_results(run: HostRun, of, results: dict, dest: Path) -> str:
 # manifest names (harness.checks.findings), at the node's threshold: its result's outcome
 # becomes passed or failed, with the findings and why; an entry that did not complete, or
 # findings that cannot be read, fail it. Records host_result_check (check findings).
-def _decide_as_check(run: HostRun, node, visit: int, point, result: dict) -> None:
+#   ``told``: what its entry tells the person of the run (sayings), which the check says after what was found.
+def _decide_as_check(run: HostRun, node, visit: int, point, result: dict, told: list[dict]) -> None:
     from harness.checks import findings as fnd
+    from harness.ui import words
 
     result["as_check"] = True
     fail_at = node.check.fail_at
@@ -844,12 +858,17 @@ def _decide_as_check(run: HostRun, node, visit: int, point, result: dict) -> Non
                    + (f"; {decided['unread']} were not read, so they count against it"
                       if decided.get("unread") else ""))
             result["findings"] = found[:200]
-    result.update(outcome=status, detail=why[:4000],
+    say = {}
+    if told:
+        why = why[:2000] + "."
+        say = {"detail_say": {"t": "{all}", "v": {"all": [words.known_saying(why), *told]}}}
+        why = words.saying_text(say["detail_say"], english=True)
+    result.update(outcome=status, detail=why[:4000], **say,
                   check={"fail_at": fail_at, **({k: decided[k] for k in ("counts", "unread")}
                                                 if decided else {}),
                          "failing": (decided.get("failing") or [])[:100]})
     run.record(events.HostResultCheck(
-        node=node.id, visit=visit, check="findings", status=status, detail=why[:4000],
+        node=node.id, visit=visit, check="findings", status=status, detail=why[:4000], **say,
         items=[{k: str(f.get(k) or "") for k in ("rule", "level", "where", "message")}
                for f in (decided.get("failing") or [])[:100]]))
 

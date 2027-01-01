@@ -4,9 +4,9 @@
 #   declares (its requirements files, its pyproject.toml's dependencies and test extras, read
 #   as data by harness.runtime.run_python.declared; its lockfile's exact pins instead when it
 #   has one, harness.runtime.dep_set.lock_pins) installed for the entry's own Python into a
-#   folder of the entry's home (harness.entries.homes), one per set of declarations, so a later
-#   run with the same declarations reuses it; and the settings that make the entry's Python
-#   (and every Python it starts) find them after its own packages.
+#   folder of the entry's home (harness.entries.homes), one per project and set of declarations,
+#   so a later run on it with the same declarations reuses it; and the settings that make the
+#   entry's Python (and every Python it starts) find them after its own packages.
 # Used by: adapters/pynguin_adapter/runner.py, adapters/mutmut_adapter/runner.py,
 #   adapters/crewai_adapter/runner.py, tests/entries/test_project_deps.py.
 #
@@ -14,9 +14,10 @@
 # confined as untrusted code (harness.runtime.untrusted, kind INSTALLS: Landlock and seccomp,
 # the package registries only, through Haskap's allow-listing proxy; writable only the target,
 # its cache and a scratch folder; the project read-only), its index the one named to Haskap
-# (python_index). A package's build runs inside that confinement too. Nothing the project
-# declares runs outside it. A failed install does not stop the run: the entry runs without
-# them, and its outcome says why.
+# (python_index). A package's build runs inside that confinement too, and can write what the
+# install can: so the cache is its project's alone, as no project is given what another's build
+# left. Nothing the project declares runs outside it. A failed install does not stop the run: the
+# entry runs without them, and its outcome says why.
 
 from __future__ import annotations
 
@@ -32,6 +33,9 @@ from adapters._shared.injail import plain_file
 INJAIL = Path(__file__).resolve().parent / "injail" / "project_site"
 ENV = "HASKAP_PROJECT_DEPS"
 FOLDER = "project-deps"
+# In there: a folder for each project with its sets and their installs' cache. (What an earlier version had there was
+#   every project's, and is not used.)
+PROJECTS, CACHE = "projects", "cache"
 # The sets kept in an entry's home (the newest first); older ones are removed.
 KEEP = 3
 INSTALL_SECONDS = 900
@@ -81,7 +85,7 @@ def _digest(project: Path, manifests: list[str], python: Path) -> str:
 #   which).
 # Side effects: Runs uv confined (see the header); removes sets beyond KEEP.
 def install(ctx, python: Path, project: Path) -> Deps:
-    from harness.entries import homes
+    from harness.entries import homes, project_names
     from harness.runtime import anchored, python_index, run_python, untrusted
 
     project = Path(project)
@@ -89,7 +93,9 @@ def install(ctx, python: Path, project: Path) -> Deps:
     if not args:
         return Deps(None, note="")
     root = homes.home(ctx.entry.id) / FOLDER
-    folder = root / _digest(project, manifests, Path(python))[:16]
+    whose = getattr(ctx, "project", "") or project_names.of(getattr(ctx, "workspace", "") or project)
+    ours = anchored.folder(root, f"{PROJECTS}/{whose}")
+    folder = ours / _digest(project, manifests, Path(python))[:16]
     if (folder / DONE).is_file():
         return Deps(folder, tuple(names), f"its project's dependencies ({len(names)}), "
                                           "installed before, are used")
@@ -98,7 +104,7 @@ def install(ctx, python: Path, project: Path) -> Deps:
         return Deps(None, tuple(names), "its project's dependencies were not installed: uv "
                                         "is not installed")
     shutil.rmtree(folder, ignore_errors=True)
-    target, cache = folder / "site", root / "cache"
+    target, cache = folder / "site", ours / CACHE
     target.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     try:
@@ -128,10 +134,17 @@ def install(ctx, python: Path, project: Path) -> Deps:
                                                                   else "") + ") were installed")
 
 
+# Removes the sets beyond KEEP, the folder of a project that has none, and what an earlier version left.
 def _prune(root: Path, keep: Path) -> None:
-    sets = sorted((p for p in root.iterdir() if p.is_dir() and not p.is_symlink() and p.name != "cache"),
+    def folders(at: Path) -> list[Path]:
+        return [p for p in at.iterdir() if p.is_dir() and not p.is_symlink()]
+
+    sets = sorted((s for p in folders(root / PROJECTS) for s in folders(p) if s.name != CACHE),
                   key=lambda p: p.stat().st_mtime, reverse=True)
     for old in [p for p in sets if p != keep][KEEP - 1:]:
+        shutil.rmtree(old, ignore_errors=True)
+    for old in [*(p for p in folders(root / PROJECTS) if all(s.name == CACHE for s in folders(p))),
+                *(p for p in folders(root) if p.name != PROJECTS)]:
         shutil.rmtree(old, ignore_errors=True)
 
 

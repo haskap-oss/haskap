@@ -20,8 +20,10 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import contextlib
+import inspect
 import json
 import os
 import re
@@ -36,7 +38,13 @@ from pathlib import Path
 
 from harness.custom_entries.manifest import is_call
 from harness.custom_entries.refusals import CustomRefused
-from harness.entries.contract import AgentJail, LaunchPlan, Outcome, RunContext
+from harness.entries.contract import (
+    AgentJail,
+    KeptDatabase,
+    LaunchPlan,
+    Outcome,
+    RunContext,
+)
 
 # How long one call may take, and the most it may answer.
 CALL_S = 300
@@ -45,11 +53,13 @@ MAX_ENV_BYTES = 4 << 20
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.()-]{0,199}$")
 # What stands for the entry's own Python in a plan's command.
 PYTHON = ("python", "python3")
+# The variable that tells its helper where the home it keeps is (adapters/_shared/injail/custom_runner.py).
+HOME_ENV = "HASKAP_ENTRY_HOME"
 # The kind of each field of a LaunchPlan, and of an AgentJail, as the helper's answer holds it.
 _PLAN = {
     "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
     "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
-    "own_folders": "pairs",
+    "own_folders": "pairs", "kept_databases": "databases",
     "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
     "agent_jails": "jails",
     "model_names": "names", "role_models": "names", "browser_uploads": "paths",
@@ -59,6 +69,10 @@ _PLAN = {
     "gemini_client": "flag", "plan_rehosted": "flag", "direct": "flag", "offline": "flag",
     "accounts": "flag", "keys_outside": "text", "hosted": "texts",
     "hosts": "texts", "http_hosts": "texts", "host_patterns": "texts",
+}
+_DATABASE = {
+    "db": "path", "columns": "names", "counted": "texts",
+    "links": "lists", "files": "flag",
 }
 _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
@@ -196,17 +210,19 @@ def _accounts_file(entry, folder: Path) -> Path | None:
 
 # Calls the adapter of ``entry`` in the helper with ``request``, through the entry broker at
 #   ``broker_path``: ``ro`` and ``rw`` are what it sees beside its own folder and installation,
-#   ``scratch`` a writable folder of the run's. ``on_ask`` answers a sender's questions.
+#   ``scratch`` a writable folder of the run's. ``on_ask`` answers a sender's questions. Of the home
+#   it keeps it sees ``project``'s (harness.entries.project_homes).
 # Returns: its answer (a mapping).
 # Errors: CustomRefused when its sandbox did not start, or what it says it refuses.
 def called(entry, broker_path: str, request: dict, *, scratch: Path, ro=(), rw=(),
-           seconds: int = CALL_S, on_ask=None) -> dict:
+           seconds: int = CALL_S, on_ask=None, project: str = "") -> dict:
     from harness.entries import homes, install
 
     reads, argv = _program()
     scratch.mkdir(parents=True, exist_ok=True)
     installed = install.installed(entry)
-    folders = [scratch, *([homes.home(entry.id)] if entry.manifest.sandbox.home else []), *rw]
+    home = homes.home(entry.id) if entry.manifest.sandbox.home else None
+    folders = [scratch, *([home] if home is not None else []), *rw]
     readable = [*reads, entry.adapter_dir.parent, *ro]
     for one in (installed, *_agents_folders(entry)):
         if one is not None:
@@ -215,8 +231,9 @@ def called(entry, broker_path: str, request: dict, *, scratch: Path, ro=(), rw=(
     given = _accounts_file(entry, scratch)
     try:
         out, err, code = run_jailed(
-            entry, broker_path, list(argv), env=_environment(scratch), ro=readable, rw=folders,
-            chdir=entry.adapter_dir, helper=True, seconds=seconds, on_ask=on_ask,
+            entry, broker_path, list(argv),
+            env={**_environment(scratch), **({HOME_ENV: str(home)} if home is not None else {})}, ro=readable,
+            rw=folders, chdir=entry.adapter_dir, helper=True, seconds=seconds, on_ask=on_ask, project=project,
             given=json.dumps({"slug": entry.slug, "digest": entry.digest,
                               "where": str(entry.adapter_dir.parent),
                               "install_dir": str(installed or ""),
@@ -254,7 +271,8 @@ def _agents_folders(entry) -> list[Path]:
 
 # Runs ``argv`` in a jail of entry ``entry``'s through the entry broker, with no network at all:
 #   ``ro`` and ``rw`` are what it sees, ``given`` its stdin. ``helper``: it is the entry's
-#   adapter helper, which also reads Haskap's own code. With ``on_ask``, a line of its stdout
+#   adapter helper, which also reads Haskap's own code. ``project`` is the one whose part of the
+#   entry's home it sees. With ``on_ask``, a line of its stdout
 #   that is {"ask": ...} is answered on its stdin by on_ask(line). With ``on_line``, each line of
 #   its stdout is given to on_line, which returns the messages to send next, or None once it has
 #   all it wants: the jail is ended then.
@@ -262,11 +280,11 @@ def _agents_folders(entry) -> list[Path]:
 # Errors: CustomRefused when its jail did not start, or it wrote too much or took too long.
 def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str], ro: list,
                rw: list, chdir: Path, given: bytes = b"", seconds: int = CALL_S,
-               helper: bool = False, on_ask=None, on_line=None) -> tuple[str, str, int]:
+               helper: bool = False, on_ask=None, on_line=None, project: str = "") -> tuple[str, str, int]:
     from harness.runtime import winsock_unix
 
     launch = {"op": "launch", "entry": entry.id, "sender": True, "no_way_out": True,
-              "stream": True, "proxy_socket": "", **({"helper": True} if helper else {}),
+              "stream": True, "proxy_socket": "", "project": project, **({"helper": True} if helper else {}),
               "plan": {"argv": [str(a) for a in argv], "env": env, "chdir": str(chdir),
                        "ro": list(dict.fromkeys(str(p) for p in ro if Path(p).exists())),
                        "rw": [str(p) for p in rw], "hidden": [], "sealed": []}}
@@ -278,10 +296,10 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
             late.daemon = True
             late.start()
             try:
-                f = s.makefile("rwb", buffering=0)
+                f = s.makefile("rb")
 
                 def send(obj: dict) -> None:
-                    f.write(json.dumps(obj).encode() + b"\n")
+                    s.sendall(json.dumps(obj).encode() + b"\n")
 
                 def feed(data: bytes) -> None:
                     for i in range(0, len(data), 1 << 16):
@@ -412,7 +430,7 @@ class ConfinedRunner:
               *(p for _n, p in ctx.skills)]
         return called(self.entry, self.broker_path,
                       {"op": op, "ctx": vm_guest.context_data(ctx), **more},
-                      scratch=ctx.scratch, ro=ro, rw=[p for p in rw if p != ctx.scratch])
+                      scratch=ctx.scratch, ro=ro, rw=[p for p in rw if p != ctx.scratch], project=ctx.project)
 
 
 # Where the way of working "call" (manifest.CALL) reads its call and says what went wrong, in the
@@ -513,6 +531,8 @@ def _typed(v, kind: str):
         return rows
     if kind == "names" and isinstance(v, dict) and len(v) <= 1000:
         return {_typed(k, "text"): _typed(x, "text") for k, x in v.items()}
+    if kind == "lists" and isinstance(v, dict) and len(v) <= 1000:
+        return {_typed(k, "text"): _typed(x, "texts") for k, x in v.items()}
     if isinstance(v, list) and len(v) <= 20_000:
         if kind in ("texts", "paths", "numbers"):
             return tuple(_typed(x, kind[:-1]) for x in v)
@@ -520,6 +540,8 @@ def _typed(v, kind: str):
             return tuple((_typed(a, "path"), _typed(b, "path")) for a, b in v)
         if kind == "jails" and all(isinstance(x, dict) for x in v):
             return tuple(AgentJail(**_fields(x, _JAIL)) for x in v)
+        if kind == "databases" and all(isinstance(x, dict) for x in v):
+            return tuple(KeptDatabase(**_fields(x, _DATABASE)) for x in v)
     raise ValueError(f"a value is not {kind}")
 
 
@@ -722,14 +744,19 @@ class Hooks:
     def __getattr__(self, name: str):
         from adapters._shared.injail.custom_runner import HOOKS
 
-        if name not in HOOKS or not self._defines(name):
+        if name not in HOOKS or self._defines(name) is None:
             raise AttributeError(name)
 
         def call(*args):
+            from harness.entries import project_homes
+
+            # (A home it is asked about is a project's own: harness.entries.setup.)
+            project = next((v for a in args if isinstance(a, Path)
+                            if (v := project_homes.view_of(self._entry, a))), "")
             with _own_broker() as (sock, scratch):
                 got = called(self._entry, sock, {"op": "hook", "name": name,
                                                  "args": [self._sent(a) for a in args]},
-                             scratch=scratch)
+                             scratch=scratch, project=project)
             value = got.get("value")
             if name == "accounts_needed" and isinstance(value, list):
                 # (An account of its own by the name its manifest has for it.)
@@ -738,20 +765,28 @@ class Hooks:
                          for r in value if isinstance(r, list) and len(r) == 2]
             return value
 
+        # (What it takes, as its runner.py says: harness.entries.schedules.turn_job asks.)
+        call.__signature__ = inspect.Signature([inspect.Parameter(n, inspect.Parameter.POSITIONAL_ONLY)
+                                                for n in self._defines(name) or ()])
         return call
 
-    # Returns: Whether its runner.py defines function ``name`` (read, never run).
-    def _defines(self, name: str) -> bool:
+    # Returns: The names of what function ``name`` of its runner.py takes (read, never run), None when it defines none.
+    def _defines(self, name: str) -> tuple[str, ...] | None:
         try:
-            text = (self._entry.adapter_dir / "runner.py").read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            return False
-        return re.search(rf"^def {name}\(", text, re.MULTILINE) is not None
+            tree = ast.parse((self._entry.adapter_dir / "runner.py").read_bytes())
+        except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        return next((tuple(a.arg for a in (*x.args.posonlyargs, *x.args.args)) for x in tree.body
+                     if isinstance(x, ast.FunctionDef) and x.name == name), None)
 
     # Returns: Argument ``v`` as the helper reads it back.
     def _sent(self, v):
         if isinstance(v, Path):
-            return {"$path": str(v)}
+            from harness.entries import homes, project_homes
+
+            mine = self._entry.manifest.sandbox.home and (
+                v == homes.home(self._entry.id) or project_homes.view_of(self._entry, v))
+            return {"$home": 1} if mine else {"$path": str(v)}
         if v is self._entry:
             return {"$entry": 1}
         if isinstance(v, dict):
@@ -795,7 +830,7 @@ def senders(entry, context_of) -> dict:
 
             got = called(entry, ctx.broker_path, {
                 "op": "send", "name": name, "request": req, "folder": str(ctx.folder)},
-                scratch=ctx.folder, seconds=24 * 3600, on_ask=on_ask).get("value")
+                scratch=ctx.folder, seconds=24 * 3600, on_ask=on_ask, project=ctx.project).get("value")
             return got if isinstance(got, dict) else {"sent": False, "text": ""}
 
         return handler

@@ -990,6 +990,13 @@ models! {
         // it learns, its memory and the skills it writes), held by Haskap under its data root
         // (harness.entries.homes), bound read-write by the broker, which names the folder itself.
         home: bool = false;
+        // Of a custom entry's home, what the runs on every project share: folders in it (a model it
+        // downloaded, a cache), or "." for all of it. With an account among its own, each project has
+        // the rest to itself (harness.entries.project_homes); without one all of it is every project's.
+        // A run on any project can change what is shared, and a run on any other reads it then: name
+        // no folder here whose files say where a key is sent, or which hold a program it starts.
+        // "." is also for an adapter that keeps the projects apart in its home itself.
+        shared_home: List<Str> = ();
         // Windows only: its programs make named pipes by names of their own (a terminal's, those a
         // runtime makes for what it starts), which a Windows sandbox refuses outside
         // \\.\pipe\LOCAL\: each such name is then the sandbox's own pipe of that name, for every

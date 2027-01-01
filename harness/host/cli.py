@@ -129,6 +129,12 @@ def add_parser(sub) -> None:
     r.add_argument("--may-change-nothing", action="store_true",
                    help="the run may find nothing to change (a scheduled check): with no change "
                         "made, its last decision is about its results")
+    r.add_argument("--kept-for", default="", metavar="NAME",
+                   help="the project whose kept things its entries are given, for a run with no "
+                        "--repo (a scheduled job: harness.entries.project_names)")
+    r.add_argument("--asked", default=None, metavar="FILE",
+                   help="a JSON file {step: its task} of the tasks that are the person's own words "
+                        "(harness.host.asked; default: every step's, as the workflow given here is yours)")
     r.add_argument("--start-ref", default="", metavar="SHA",
                    help="the commit of --repo the working copy starts from (default its "
                         "checked-out commit): a follow-up round starts from the change it fixes")
@@ -534,9 +540,11 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         workspace=Path(ws) if ws else None, goal=settings.get("goal", ""),
                         repo=Path(repo) if repo else None,
                         project=str(settings.get("project") or project_names.of(repo)), base=str(settings.get("base") or ""),
+                        asked=settings.get("asked") or {},
                         tests=str(settings.get("test_command") or ""),
                         fail_to_pass=tuple(settings.get("fail_to_pass") or ()),
                         protected=tuple(settings.get("protected") or ()),
+                        protected_links=settings.get("protected_links") or {},
                         reviewers=tuple(settings.get("reviewers") or ()),
                         machine=str(settings.get("machine") or ""),
                         second_model=str(settings.get("second_model") or ""),
@@ -589,7 +597,7 @@ def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
 def _run(args) -> int:
     from harness.entries import project_names
-    from harness.host import run_files
+    from harness.host import asked, run_files
     from harness.record import events
     from harness.record.audit import AuditLog
 
@@ -656,7 +664,7 @@ def _run(args) -> int:
             print(f"note: left out of the run's copy, as files that look like secrets: "
                   f"{', '.join(left[:20])}{f' and {len(left) - 20} more' if len(left) > 20 else ''}",
                   file=sys.stderr)
-    base = ""
+    base, links = "", {}
     start_ref = str(getattr(args, "start_ref", "") or "")
     if start_ref:
         from harness.runtime import host_git
@@ -704,6 +712,7 @@ def _run(args) -> int:
             return 2
     if workspace is not None and (workspace / ".git").is_dir():
         from harness.checks import gate
+        from harness.host import protected_links
         from harness.runtime import git_ops
 
         # Read before any step runs in the copy: the commit every change is judged against.
@@ -711,8 +720,10 @@ def _run(args) -> int:
         protected = list(dict.fromkeys([*args.protected, *(
             p for n in wf.nodes for p in getattr(n, "protected", ()))]))
         # (One with a slip of the pen would protect nothing, and nobody would hear of it.)
-        if protected and base and (idle := gate.unmatched(git_ops.files_at(workspace, base, confined=True), protected)):
+        there = git_ops.files_at(workspace, base, confined=True) if protected and base else []
+        if there and (idle := gate.unmatched(there, protected)):
             print(f"note: {idle}", file=sys.stderr)
+        links = protected_links.links_of(workspace, there, protected)
     settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
                 "max_searches": int(getattr(args, "max_searches", 0) or 0),
                 "max_fetches": int(getattr(args, "max_fetches", 0) or 0),
@@ -724,10 +735,14 @@ def _run(args) -> int:
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 # What its entries keep between runs is this project's (harness.entries.project_names):
                 # named here, before any step runs, by the person's own folder.
-                "project": project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
+                "project": (str(getattr(args, "kept_for", "") or "") if not args.repo else "")
+                or project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
                 "workspace": str(workspace) if workspace else "", "base": base,
+                "asked": asked.of(wf.dump()) if getattr(args, "asked", None) is None else asked.read(args.asked),
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),
+                # What the protected ones among the project's links lead to, which is protected with them.
+                "protected_links": links,
                 "reviewers": list(args.reviewer),
                 "plan_accounts": plan_accounts(wf, {"model": args.model,
                                                     "reviewers": args.reviewer,
@@ -765,6 +780,12 @@ def _run(args) -> int:
                   int(getattr(args, "max_pages", 0) or 0),
                   int(getattr(args, "max_web", 0) or 0),
                   search=not getattr(args, "no_search", False)) as p:
+        if base:
+            from harness.host import own_view
+            from harness.runtime import git_ops
+
+            git_ops.settle_index(workspace)
+            own_view.begin(host_dir, workspace)
         status = _host(run_dir, settings, wf, p, audit).start()
     _print(status)
     return 0 if status.get("outcome", "completed") == "completed" else 1

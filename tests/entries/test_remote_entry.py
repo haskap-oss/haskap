@@ -1198,6 +1198,30 @@ def test_this_computer_stands_in_for_a_machine_only_where_haskap_takes_it_as_one
     assert p.returncode == 2 and b"runs only on a Linux machine" in p.stderr
 
 
+# What the machine is sent of Haskap has all that it imports as it starts: a module left out stops every entry that needs
+# the container engine there.
+def test_what_a_machine_is_sent_imports_nothing_it_has_not():
+    import ast
+
+    sent = {dest for _src, dest in remote._KIT} | {f"{pkg}/__init__.py" for pkg in remote._KIT_PACKAGES}
+    missing = set()
+
+    # (An import that may fail, or that only Windows or a Mac makes, is the module's own to answer for.)
+    def look(file: str, body) -> None:
+        for node in body:
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("harness", "adapters"):
+                at = node.module.replace(".", "/")
+                if f"{at}.py" not in sent:
+                    missing.update((file, f"{at}/{a.name}.py") for a in node.names if f"{at}/{a.name}.py" not in sent)
+            elif isinstance(node, ast.ClassDef):
+                look(file, node.body)
+
+    root = Path(remote.__file__).resolve().parents[2]
+    for src, _dest in remote._KIT:
+        look(src, ast.parse((root / src).read_text(encoding="utf-8")).body)
+    assert missing == set()
+
+
 # The machine stand-in runs a command line with this computer's sh: /bin/sh, or on Windows,
 # which has none, Haskap's pinned BusyBox's sh (a missing /bin/sh was WinError 2 there).
 def test_the_machine_stand_in_runs_its_commands_with_this_computers_sh():
@@ -2478,7 +2502,7 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     launch = SimpleNamespace(
         spec=SimpleNamespace(mounts=[("--bind", str(here), str(here)),
                                      ("--ro-bind", str(here / "conf"), str(here / "conf"))]),
-        writable=[here], risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
+        writable=[here], shared={}, risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
     shipped = []
     m = SimpleNamespace(sh=lambda *_a: None, _ship=lambda sent, d, there: shipped.append(there))
     plan = remote._map_mounts(m, launch, "/run")

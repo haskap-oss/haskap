@@ -74,19 +74,36 @@ function paAsk(o){
   if (o.node || paSt.node) paSt = {...paSt, filter: 'all', q: '', find: false, node: o.node || '', name: o.name || ''};
 }
 
-// The live signals of run id, read with a cursor so only what is new is fetched. Returns {read()
-// (resolves to {count, files, notes, same: nothing is new since the last read}), all (every event, oldest first), steps, notes}.
-function paReader(id){
-  const me = {all: [], steps: {}, notes: [], cursor: ''}, path = '/api/entry-runs/' + encodeURIComponent(id) + '/live';
-  let last = null;
+// The live signals of run id, read with a cursor so only what is new is fetched. The last of them come first, with the few
+// before them that the notes and each step's times are made of; all before them then come by themselves, a part at a time
+// (loading: they are still to come), and are put in their place at once when they are whole. alive(): whether the run is still
+// shown; whole(): they are all here. Returns {read() (resolves to {count, last (the last event's id), notes, same: nothing is new
+// since the last read}), all (the events there are, oldest first), steps, notes, loading}.
+function paReader(id, {alive, whole}){
+  const me = {all: [], steps: {}, notes: [], cursor: '', loading: false}, path = '/api/entry-runs/' + encodeURIComponent(id) + '/live';
+  let last = null, seen = null;
+  const older = async (before, early) => {
+    const parts = [];
+    while (before && alive()) {
+      const got = await api(path + '?before=' + encodeURIComponent(before)).catch(e => ({lost: e.message}));
+      if (got.lost === 'locked') return;
+      // (Not reached: asked again in a while, from where it was.)
+      if (!got.events) { await new Promise(r => setTimeout(r, CR_POLL * 3)); continue; }
+      parts.unshift(got.events); before = got.earlier;
+    }
+    if (before) return;
+    me.all = [].concat(...parts, me.all.slice(early)); me.loading = false; whole();
+  };
   me.read = async () => {
     let got; const was = last;
     do {
-      got = last = await api(me.cursor ? asking(path + '?after=' + encodeURIComponent(me.cursor), path) : path);
+      got = last = await api(me.cursor ? asking(path + '?after=' + encodeURIComponent(me.cursor), path) : path + '?want=newest');
+      if (!me.cursor && got.earlier) { me.all = got.early.slice(); me.loading = true; older(got.earlier, got.early.length); }
       me.cursor = got.next; me.steps = got.steps || {}; me.notes = got.notes || [];
       me.all.push(...(got.events || []));
     } while (got.more);
-    return {count: me.all.length, files: me.all.filter(e => e.kind === 'file').length, notes: me.notes, same: got === was};
+    const same = got === was && seen === me.all; seen = me.all;
+    return {count: me.all.length, last: (me.all[me.all.length - 1] || {}).id, notes: me.notes, same};
   };
   return me;
 }
@@ -210,7 +227,8 @@ function paDraw(box, on){
   for (const g of lines) { n.all += g.rows.length || 1; for (const k of ['searches', 'model', 'problems']) n[k] += g.rows.filter(r => paUnder(k, r, !!g.turn)).length + (g.text && paUnder(k, g) ? 1 : 0); if (g.why && !g.rows.some(paBad)) n.problems += 1; }
   // (The run's searches and pages are listed with what they found.)
   if (rv) n.searches += (rv.searches || []).length + (rv.browser || []).length - on.run.act.all.filter(e => e.web).length;
-  const sig = JSON.stringify([of, st, lines.map(g => [g.key, g.state, g.rows.length, g.ended, g.why, g.turn]), n, rv && [rv.searches, rv.browser, rv.estimate, rv.state]]);
+  const loading = !!on.run && on.run.act.loading;
+  const sig = JSON.stringify([of, st, loading, lines.map(g => [g.key, g.state, g.rows.length, g.ended, g.why, g.turn]), n, rv && [rv.searches, rv.browser, rv.estimate, rv.state]]);
   const only = st.filter === 'commands', commands = () => chCommands(b.cmds, on, lines, {text, node: st.node, bar: b.chips});
   if (b.sig === sig) { if (only) commands(); return; }
   b.sig = sig; b.list.hidden = only; b.cmds.hidden = !only;
@@ -245,6 +263,8 @@ function paDraw(box, on){
   const opens = st.filter === 'all' && !text ? under.slice(i).filter(g => g.rows.length) : [];
   if (opens.length > 1) { const isOpen = g => st.open[g.key] == null ? !!st.node : st.open[g.key], every = opens.every(isOpen), a = el('button', 'link small ws-fold-all', every ? T('Collapse all') : T('Expand all'));
     a.type = 'button'; a.dataset.part = 'fold-all'; a.dataset.key = 'fold-all'; a.onclick = () => { for (const g of opens) st.open[g.key] = !every; again(); }; b.chips.append(a); }
+  // (What it did before that is on its way: its counts are not whole yet, and it can hold what is looked for.)
+  if (loading) { const w = uiWorkingLine('p', T('Loading…')); w.dataset.part = 'activity-loading'; b.list.append(w); }
   if (story.childElementCount) b.list.append(story);
   if (!b.list.childElementCount) b.list.append(el('p', 'ws-facts', lines.length ? T('Nothing here matches.') : T('Nothing yet. Each call Haskap or a guest makes is listed here as it runs.')));
   refocus();

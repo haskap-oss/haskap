@@ -171,7 +171,7 @@ def project_folder(at: Place, parent: Path, named=str) -> Path:
             anchored.folder(top, making)
             found = [p for p in (parent / named(n) for n in at.before)
                      if p.is_dir() and not p.is_symlink()]
-            for old in sorted(found, key=_changed):
+            for old in sorted(found, key=lambda p: changed(top, f"{within}/{p.name}")):
                 anchored.put_tree(top, top, making, f"{within}/{old.name}")
             file_lock.replace(top / making, folder)
     return folder
@@ -445,11 +445,11 @@ def shared_again(mine: Path, shared: Path, rel: str) -> None:
 
 # Returns: The JSON value ``now`` with what was changed in a copy of it made when it was ``was`` and is
 #   ``mine`` now: each key of an object and each item of a list by itself, so that what others added
-#   since stays.
+#   since stays, and so does what was taken out of that copy and changed since.
 def merged(was, mine, now):
     if isinstance(mine, dict) and isinstance(now, dict):
         was = was if isinstance(was, dict) else {}
-        out = {k: v for k, v in now.items() if k in mine or k not in was}
+        out = {k: v for k, v in now.items() if k in mine or k not in was or was[k] != v}
         for k, v in mine.items():
             if k not in now:
                 if k not in was or was[k] != v:
@@ -489,17 +489,32 @@ def elsewhere(at: Place, mine: Path) -> list[Path]:
     return [at.home, *(p for p in others if p != mine and not p.name.startswith(MAKING))]
 
 
-# Returns: When something of ``rels`` (files or folders) was changed last in ``place``; 0.0 when nothing of them
-#   is there.
+# How many folders in one another are looked through for what was changed last, each held open meanwhile: no agent keeps
+# a session as deep, and a run could make them without an end.
+DEEPEST = 64
+
+
+# Returns: When something of ``rels`` (files or folders, which a run may be changing now) was changed last in ``place``;
+#   0.0 when nothing of them is there. No link is followed, whatever a run puts in a folder's place meanwhile.
 def changed(place: Path, *rels: str) -> float:
     times = [0.0]
-    for p in (place / rel for rel in rels):
+
+    def look(d: int, name: str, deep: int = 0) -> None:
         with contextlib.suppress(OSError):
-            st = p.lstat()
+            st = anchored.lstat_at(d, name)
             if stat.S_ISREG(st.st_mode):
                 times.append(st.st_mtime)
-            elif stat.S_ISDIR(st.st_mode):
-                times.append(_changed(p))
+            elif stat.S_ISDIR(st.st_mode) and deep < DEEPEST:
+                here = anchored.descend(d, name)
+                try:
+                    for n in anchored.names_at(here):
+                        look(here, n, deep + 1)
+                finally:
+                    os.close(here)
+
+    for rel in rels:
+        with contextlib.suppress(OSError), anchored.parent_of(place, rel) as (d, name):
+            look(d, name)
     return max(times)
 
 
@@ -563,18 +578,6 @@ def rows(db: Path, of: str, query: str, values: tuple = ()) -> list[tuple]:
         return run_database.rows(db, of, query, values, None)
     except (FileNotFoundError, run_database.Damaged, sqlite3.Error):
         return []
-
-
-# Returns: When something in ``folder`` was changed last.
-def _changed(folder: Path) -> float:
-    times = [0.0]
-    for p in folder.rglob("*"):
-        try:
-            if not p.is_symlink() and p.is_file():
-                times.append(p.stat().st_mtime)
-        except OSError:
-            continue
-    return max(times)
 
 
 # Returns: The models ``names`` (each bare or after its provider) as a LaunchPlan's role_models: the

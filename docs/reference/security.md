@@ -95,6 +95,12 @@ entry's browser is about to make stops the entry until you answer it, whatever
 the approval mode (`harness/entries/browser_approval.py`). The request's body is
 read as its Content-Type says, and a body that cannot be read counts as a login.
 An approval covers the same kind of action to the same origin for 30 seconds.
+One entry can work in a browser of your own: browser-use, for a task whose first
+lines say `browser: chrome`. Its jail still does not reach that browser: a relay on
+your computer (`adapters/browser_use_adapter/person_chrome.py`) judges each command,
+asks you before each change unless your approval mode is Full auto, and asks before a
+login, a payment, a purchase or any use of the browser's cookies in every mode. It
+can read every page open there, and what the page's own scripts can, so text on such a page can reach the run's model.
 See [What every entry gets](../guides/entries.md#what-every-entry-gets).
 
 **Network access is a named permission.** A jail has no network of its own,
@@ -366,19 +372,31 @@ git configuration, a model's commands, a downloaded package.
 | A Git publishing step (push, pull request, merge) | no | your account; it holds the GitHub token |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt` | no (pinned digests) | your shell, when you run `./setup.sh` |
 | The UI server, the demo | no | your account |
+| jcode's talk key, icon and status bar meter (Linux, off unless you turn them on) | what jcode says of itself, read field by field and shown as plain text | your account, in Haskap's own process. Nothing in the jail can begin a recording, hide one, learn a key you press or name a file: the recorder, its state and your Nari key are Haskap's. It records only while the key is held, with a notification shown, on your yes of that run, and never on a locked computer. A key your desktop cannot give is read from `/dev/input` only if your account already may; Haskap never changes that right, and keeps no key but the chosen one |
 
 ### Protected paths and the denylist
 
-A run's protected paths (`harness host run --protected`, or a check step's own)
+A run's protected paths (**Files it may not change** on a plan's card, `harness host run
+--protected`, or a check step's own)
 and the gate's denylisted paths (`gate.denylist_paths` in
 `config/pipeline.yaml`: CI files, Dockerfiles, deployment definitions, keys)
 are checked on the change: a change that touches, deletes or moves one is
 refused by the final check `protected_files` or `denylist_paths`. Path matching
 fails closed: an ambiguous pattern matches. A protected path is a file, a folder
 (with all that is in it) or a pattern (`tests/**`, `*.lock`, `data/[ab].csv`; a
-file of just that name is protected too); capitals make no difference. One that
+file of just that name is protected too); capitals make no difference, nor does the
+way an accent is stored (as one character or as two). Only `*`, `**`, `?` and `[ab]`
+are signs: braces and backslash escapes are not. A name without one of them is the
+file at the top (`**/package-lock.json` is the one in every folder), and `.` or `/` is
+the whole project. What a protected link leads to inside the project is protected with
+it (`harness.host.protected_links`, read before the first step); what is outside the
+project is not in the run's copy. One that
 matches no file the run begins with is named when the run starts and in the
-check's result. These paths are not read-only while
+check's result. A run nobody presses Start for has
+them too: a schedule and a workflow before a merge have a list of their own, such a workflow
+also keeps the list of the run that made the pull request, an entry that starts by itself keeps
+the one of the run it goes on from, and where none was set the person's last list for the
+project holds (`host_runs.may_not_change`). These paths are not read-only while
 the work is done: an entry can change them in its copy, and the check then
 refuses the change.
 
@@ -390,7 +408,8 @@ is started only once that is settled (`harness/runtime/jail_tie.py`). Stop ends 
 (new requests wait unsent), then stops the jail's whole process tree; a pause
 is capped at one hour, and past it the entry is ended. A confined process, and
 any process that carries its token, is killed when its command ends or when the
-process that started it is gone (`confine.py --parent`).
+process that started it is gone (`confine.py --parent`). The containers of a
+service stack end with Haskap as well, also while the stack still starts.
 
 A run outlives the page that started it. **Stop** sends the run's process
 SIGTERM, so it can write its record, and kills its whole tree 10 seconds later.
@@ -686,7 +705,10 @@ have under the same name is the first run's until it ends: the second run uses t
 account meanwhile, and its outcome says so. A sign-in that is changed then goes to the
 project that had it when it was only renewed. When both projects have one and
 Haskap cannot tell in which run it was changed, each keeps what it had, and both
-outcomes say so. What a run on an untrusted project puts in place of another
+outcomes say so. When neither had one, a new sign-in could be of either: both runs can
+use it until they end, and no project keeps it until you say whose it is. Both outcomes say
+so, and Haskap asks you on the page of each project's next run. A run can also end the
+other project's sign-in; that project's outcome says so, and you sign in again. What a run on an untrusted project puts in place of another
 project's sign-in while both are at work can still pass for a renewal, and it
 lasts: that project's later runs would use an account somebody else chose. Claude Code
 keeps the sign-ins to tool servers in one file with the sign-in to Claude itself,

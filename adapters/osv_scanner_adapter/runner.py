@@ -38,12 +38,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 from pathlib import Path
 
 from adapters._shared import said, scanner
 from adapters.osv_scanner_adapter import registries
+from harness.runtime import anchored, plain_copy
 
 CONFIG = Path(__file__).resolve().parent / "osv-scanner.toml"
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_osv_reports.py"
@@ -84,6 +86,9 @@ CHECK_REFUSED = ("--config", "--no-ignore", "--experimental-exclude", "--ignore-
 # Haskap keeps that database in the entry's home so it is downloaded once and reused.
 OFFLINE = ("--offline", "--offline-vulnerabilities", "--download-offline-databases")
 OFFLINE_DB = "offline-db"
+DOWNLOADS = "--download-offline-databases"
+# Haskap's note in the home that its offline database was made since no project's build can change it.
+DB_OWN = "haskap-offline-db"
 # What its fix remediates, at the top of the working copy, by its strategy.
 LOCKFILES = ("package-lock.json",)
 MANIFESTS = ("package.json", "pom.xml")
@@ -225,8 +230,6 @@ def _holds(root: Path, name: str) -> bool:
 def _build_copy(root: Path, dest: Path) -> Path:
     import shutil
 
-    from harness.runtime import plain_copy
-
     if dest.exists():
         shutil.rmtree(dest)
     plain_copy.copy_tree(Path(root).resolve(), dest, beside=[("Cargo.toml", "target")])
@@ -285,19 +288,55 @@ def call_analysis_plan(ctx, targets: list[str], options: list[str]):
     return out, env, tuple(ro), copies
 
 
-# Returns: (its --local-db-path option pointing at the entry's home, the folder to bind
-#   read-write) when the task asks for offline mode (OFFLINE), else ([], None). The database is
-#   kept in the entry's home across runs (sandbox.home), downloaded once from
-#   osv-vulnerabilities.storage.googleapis.com and reused, so a later --offline run reaches no
-#   host.
-def offline_db(ctx, options: list[str]):
-    if not any(a.split("=", 1)[0] in OFFLINE for a in options):
-        return [], None
+# Returns: (its --local-db-path option, the plan with that folder bound for ``plan``) when the task asks for offline
+#   mode (OFFLINE), else ([], the plan as it is). The database is kept in the entry's home across runs (sandbox.home),
+#   downloaded once from osv-vulnerabilities.storage.googleapis.com and reused, so a later --offline run reaches no
+#   host. Every project's scans and checks read it, so a run that ``builds`` the project, whose build scripts run beside
+#   the scan, is given it read-only, or, where it downloads, a copy of its own.
+def offline_db(ctx, options: list[str], builds: bool = False):
+    if not _offline(options):
+        return [], lambda plan: plan
     from harness.entries import homes
 
-    db = homes.home(ctx.entry.id) / OFFLINE_DB
-    db.mkdir(parents=True, exist_ok=True)
-    return ["--local-db-path", str(db)], db
+    home = homes.home(ctx.entry.id)
+    downloads = any(a.split("=", 1)[0] == DOWNLOADS for a in options)
+    _old_db(home, downloads and not builds)
+    db = anchored.folder(home, OFFLINE_DB)
+    # (It makes this one itself where it is not there: not in a folder it may only read.)
+    anchored.folder(home, f"{OFFLINE_DB}/osv-scalibr")
+    if builds and not downloads:
+        return ["--local-db-path", str(db)], lambda plan: dataclasses.replace(plan, ro=(*plan.ro, db))
+    if builds:
+        own = ctx.scratch / OFFLINE_DB
+        plain_copy.copy_tree(db, own, links=False, over=True)
+        db = own
+    return ["--local-db-path", str(db)], lambda plan: dataclasses.replace(plan, rw=(*plan.rw, db))
+
+
+def _offline(options: list[str]) -> bool:
+    return any(a.split("=", 1)[0] in OFFLINE for a in options)
+
+
+# Deletes the offline database earlier versions kept in home ``home``, which a project's build could change, where this
+#   run downloads it ``anew``; without one there, notes that what comes is not theirs (DB_OWN).
+def _old_db(home: Path, anew: bool) -> None:
+    if anchored.read_bytes(home, DB_OWN) is None and (
+            anew or not any(p.is_file() for p in (home / OFFLINE_DB).rglob("*"))):
+        anchored.remove(home, OFFLINE_DB)
+        anchored.put_bytes(home, DB_OWN, b"")
+
+
+# Returns: What the person is told (sayings) of a scan that read an offline database an earlier version kept.
+def _told(ctx) -> tuple[dict, ...]:
+    from harness.entries import homes
+    from harness.ui.words import saying
+
+    if not _offline(scanner.task_options(ctx, "osv-scanner")) \
+            or anchored.read_bytes(homes.home(ctx.entry.id), DB_OWN) is not None:
+        return ()
+    return (saying("The offline database is from an earlier version of Haskap, in which a project "
+                   "built for Rust call analysis could "
+                   "change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis."),)
 
 
 class _Runner:
@@ -334,7 +373,7 @@ class _Runner:
             from adapters.trivy_adapter.runner import library_file
 
             image = library_file(ctx, IMAGE_SUFFIXES, "image archive (docker save)")
-            db_opt, db = offline_db(ctx, options)
+            db_opt, with_db = offline_db(ctx, options)
             argv = [scanner.program(ctx), "scan", "image", "--archive", *config, *db_opt,
                     *options, "--format", "sarif",
                     "--output-file", str(ctx.outputs_dir / scanner.FINDINGS),
@@ -343,13 +382,13 @@ class _Runner:
             plan = said.plan(scanner.plan(ctx, argv, scanner.env(ctx),
                                           ro=(CONFIG, image.parent, *shim)),
                              ["OSV-Scanner reads the image"], CHECKED, RAN)
-            return plan if db is None else dataclasses.replace(plan, rw=(*plan.rw, db))
+            return with_db(plan)
         # It names each file it read, which shows whether it works out what a requirements.txt or
         # a pom.xml pulls in (its graph's step), so only where it does.
         resolves = not any(o.lstrip("-").split("=", 1)[0] == "no-resolve" or o in OFFLINE
                            for o in options)
         targets, env, more, copies = call_analysis_plan(ctx, scanner.targets(ctx), options)
-        db_opt, db = offline_db(ctx, options)
+        db_opt, with_db = offline_db(ctx, options, builds=bool(copies))
         argv = [scanner.program(ctx), "scan", "source", *config, *db_opt,
                 "--allow-no-lockfiles", "--recursive", *options,
                 "--format", "sarif",
@@ -365,7 +404,7 @@ class _Runner:
                          [FINDS], CHECKED, RAN)
         if own_hosts is not None:
             plan = own_hosts.on(plan)
-        return plan if db is None else dataclasses.replace(plan, rw=(*plan.rw, db))
+        return with_db(plan)
 
     # Returns: Completed when the scan ran (findings or none) and wrote a SARIF log;
     #   failed otherwise (adapters._shared.scanner.interpret).
@@ -380,8 +419,12 @@ class _Runner:
                                       "which).")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"OSV-Scanner's fix exited with status {returncode}.")
-        return scanner.interpret(ctx, returncode, outputs, problems, name="OSV-Scanner",
-                                 noun="known vulnerabilities", ran=RAN, failed_why=FAILED)
+        # (Its own copy of the database is of no more use.)
+        with contextlib.suppress(OSError):
+            anchored.remove(ctx.scratch, OFFLINE_DB)
+        got = scanner.interpret(ctx, returncode, outputs, problems, name="OSV-Scanner",
+                                noun="known vulnerabilities", ran=RAN, failed_why=FAILED)
+        return dataclasses.replace(got, told=_told(ctx))
 
 
 RUNNER = _Runner()

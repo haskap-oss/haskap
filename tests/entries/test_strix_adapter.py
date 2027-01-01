@@ -326,7 +326,7 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
                      install_dir=tmp_path / "inst", workspace=ws,
                      outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
                      inputs={"target": task}, connection="api_key",
-                     model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-x")
+                     model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-x", project="one-1")
     (tmp_path / "s").mkdir()
     plan = runner.RUNNER.prepare(ctx)
     argv = list(plan.argv)
@@ -335,12 +335,13 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
         assert copy.stat().st_mode & 0o777 == 0o600
     assert plan.env["DEDUPE_LLM_API_BASE"] == plan.env["LLM_API_BASE"]
-    assert plan.chdir == tmp_path / "home" / "runs" and plan.chdir in plan.rw
+    mine = tmp_path / "home" / "by-project" / "one-1" / "runs"
+    assert plan.chdir == mine and mine in plan.rw and not [p for p in plan.rw if mine.is_relative_to(p) and p != mine]
     ns = _strix_scan_parser().parse_args(argv[2:])
     assert ns.config == str(copy) and ns.target == ["https://app.example"]
     # A run kept in its home, resumed by name: no target of the task's, its words the
     # instruction; what it wrote there is this run's outputs.
-    runs = tmp_path / "home" / "runs" / "strix_runs"
+    runs = mine / "strix_runs"
     (runs / "app-example_1a2b").mkdir(parents=True)
     task.write_text("Now check the password reset too.\nstrix: --resume app-example_1a2b\n", encoding="utf-8")
     plan = runner.RUNNER.prepare(ctx)
@@ -352,6 +353,8 @@ def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
     (runs / "app-example_1a2b" / "findings.sarif").write_text(
         json.dumps({"version": "2.1.0", "runs": [{"results": []}]}), encoding="utf-8")
     (runs / "other_9z").mkdir()
+    # (Strix's own process says which run it is: shim/haskap_strix.py.)
+    Path(plan.env["HASKAP_STRIX_RUN"]).write_text("app-example_1a2b", encoding="utf-8")
     out = runner.RUNNER.interpret(ctx, 0, (), ())
     assert (tmp_path / "out" / "strix" / "app-example_1a2b" / "findings.sarif").is_file()
     assert not (tmp_path / "out" / "strix" / "other_9z").exists()
@@ -551,7 +554,7 @@ def test_its_interactive_mode_runs_live_with_its_container(tmp_path, monkeypatch
     target = tmp_path / "target.md"
     target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nstrix: --mcp-config "
                       "servers.json\nLook at it.\n", encoding="utf-8")
-    runs = tmp_path / "home" / "strix" / "runs" / "strix_runs"
+    runs = tmp_path / "home" / "strix" / "by-project" / preview_run.PROJECT / "runs" / "strix_runs"
     # (Its options are read from its target; the helper's own empty task would hide them.)
     with preview_run.serving("strix", "interactive", tmp_path, "", terminal.PORT,
                              inputs={"task": target, "target": target}, model=_model_handler(seen, REACH)) as page:

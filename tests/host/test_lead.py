@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from harness.host import graph, lead
+from harness.host import asked, graph, lead
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import pause_request
@@ -106,13 +106,15 @@ def test_the_agent_starts_its_team_at_once_and_brings_its_work_in(world):
         assert "Work brought in" in do("team")
 
     world.lead, world.script["left"], world.script["right"] = boss, left, right
-    out = world.host(_wf()).start()
+    out = world.host(_wf(), asked=asked.of(_wf())).start()
     assert (out["status"], out["outcome"]) == ("ended", "completed"), out
     assert seen["shared"] and (world.workspace / "page.html").exists()
     task = next(c["task"] for c in world.calls if c["entry"] == "claude-code")
     assert "Build it" in task and "## Your team" in task and "Makes p1 (left); then Makes p2 (third)" in task
     p1, p2 = (next(c["task"] for c in world.calls if c["entry"] == e) for e in ("left", "third"))
     assert "do p1" in p1 and "Build the page. It calls GET /api." in p1 and "Build the page." in p2
+    # (What the leader asks of a member is not the person's.)
+    assert {c["kw"]["person_asked"] for c in world.calls if c["entry"] in ("left", "right")} == {"do p1", "do a1"}
     assert "GET /api" in next(c["task"] for c in world.calls if c["entry"] == "coder")
     assert out["trail"][-2:] == ["boss", "last"] and set(out["trail"][:3]) == {"p1", "p2", "a1"}
     got = world.host(_wf()).results()

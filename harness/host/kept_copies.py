@@ -8,12 +8,16 @@
 #
 # Files, in the folder it is given (<run>/host/steps/files):
 #   objects/<aa>/<sha256>   a file's content, or a list, compressed (zlib)
-#   index-<id>.gz           what each file of one working copy was when it was last read (size, times,
-#                           inode, sha256), so only a file that changed is read again
+#   index-<id>.gz           what each file of one working copy was when it was read (size, times, inode,
+#                           sha256), so only a file that changed is read again; the program that keeps the
+#                           copy knows it itself, and writes it again once enough of it is another
 #   git-objects.gz          the names of the project's own Git objects, which are never kept
 # A list (its name is its sha256): {"files": {path: [mode, size, mtime_ns, sha256, how]}, "links":
 #   {path: target}, "dirs": {path: mode}, "groups": {folder: sha256 of its own list}, "base",
 #   "unread": [path]}. how: "s" (kept here), "g" (as commit ``base`` has it), "l" (only listed).
+#   One that is much as an earlier whole one tells only what is another: {"on": the sha256 of that one,
+#   "changed": {path: its row}, "gone": [path]} in place of "files", and "links" and "dirs" only where
+#   they are not as there (Kept.list_of puts it together).
 #
 # A working copy is written by agents, so nothing in it decides what runs: Git reads it confined
 # (harness.runtime.host_git.run_confined), no link is followed, and what is put back is checked
@@ -124,6 +128,16 @@ class Kept:
         except ValueError as exc:
             raise KeptError("a kept list cannot be read") from exc
 
+    # Returns: List ``sha``, whole, also when it tells only what is another than in an earlier one. Errors: KeptError.
+    def list_of(self, sha: str) -> dict:
+        doc = self.get_json(sha)
+        if "on" not in doc:
+            return doc
+        on, gone = self.get_json(doc["on"]), set(doc["gone"])
+        files = {p: row for p, row in on["files"].items() if p not in gone} | doc["changed"]
+        return {**on, **{k: v for k, v in doc.items() if k not in ("on", "changed", "gone")},
+                "files": dict(sorted(files.items()))}
+
     # ---------------------------------------------------------------- what was read before
 
     def _index(self, ws: Path) -> Path:
@@ -218,10 +232,12 @@ class Kept:
         ws, began = Path(ws), time.time_ns()
         tree, own, index = self._tree(ws, base), self._own_objects(ws), self._index(ws)
         sha, read = _native.keep(self.folder / "objects", {
-            "ws": ws, "base": base, "index": index, "tree": tree, "own": own, "ignored": self._ignored(ws),
+            "ws": ws, "base": base, "index": index, "tree": tree, "own": own,
+            "ignored": lambda: self._ignored(ws),
             "limits": {"group_bytes": GROUP_BYTES, "group_files": GROUP_FILES, "file_bytes": FILE_BYTES},
             "began": began}, list((instead or {}).items()))
-        self._zip(index, read)
+        if read is not None:
+            self._zip(index, read)
         return sha
 
     # ---------------------------------------------------------------- putting back
@@ -230,7 +246,7 @@ class Kept:
     #   {"files": [a path of the project], "folders": [a folder .gitignore names, only listed]}.
     # Errors: KeptError when the list itself is gone.
     def missing(self, sha: str, sources) -> dict:
-        doc = self.get_json(sha)
+        doc = self.list_of(sha)
         sources, out = [Path(s) for s in sources], {"files": list(doc["unread"]), "folders": []}
         copies = [(s, self._index(s)) for s in sources]
         gone, lost = _native.missing(self.folder / "objects", doc["files"], True, copies), []
@@ -239,7 +255,7 @@ class Kept:
         if lost and not self._has_commit(sources, doc["base"]):
             out["files"] += lost
         for g, part in doc["groups"].items():
-            if _native.missing(self.folder / "objects", self.get_json(part)["files"], False, copies):
+            if _native.missing(self.folder / "objects", self.list_of(part)["files"], False, copies):
                 out["folders"].append(g)
         return out
 
@@ -259,13 +275,13 @@ class Kept:
         lost = self.missing(sha, sources)
         if lost["files"]:
             raise KeptError("not kept: " + ", ".join(sorted(lost["files"])[:5]))
-        doc = self.get_json(sha)
+        doc = self.list_of(sha)
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.mkdir()
         try:
             with tempfile.TemporaryDirectory(prefix=".base-", dir=dest.parent) as tmp:
                 own = _BaseTree(Path(tmp), sources, doc["base"])
-                parts = [doc, *(self.get_json(p) for g, p in doc["groups"].items()
+                parts = [doc, *(self.list_of(p) for g, p in doc["groups"].items()
                                 if g not in lost["folders"])]
                 for part in parts:
                     for rel in sorted(part["dirs"]):
@@ -344,11 +360,11 @@ class Kept:
             done.add(sha)
             self.link(other, sha)
             doc = self.get_json(sha)
-            for row in doc["files"].values():
+            for row in (doc["changed"] if "on" in doc else doc["files"]).values():
                 if row[4] == "s" and row[3] not in done:
                     done.add(row[3])
                     self.link(other, row[3])
-            todo += list((doc.get("groups") or {}).values())
+            todo += [*(doc.get("groups") or {}).values(), *([doc["on"]] if "on" in doc else [])]
         other.folder.mkdir(parents=True, exist_ok=True)
         for p in (*self.folder.glob("base-*.gz"), self.folder / "git-objects.gz"):
             if p.is_file():

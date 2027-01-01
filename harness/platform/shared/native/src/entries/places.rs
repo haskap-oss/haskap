@@ -122,7 +122,19 @@ fn walk(top: &Path, each: &mut impl FnMut(&[u8], &Path) -> PyResult<()>) -> PyRe
 // What a tree is now, told without reading its files, or None when something in it changed only just now (it could
 // change again and look the same).
 fn state(py: Python<'_>, top: &Path) -> PyResult<Option<String>> {
-    let said = py.detach(|| -> PyResult<Option<Vec<u8>>> {
+    let (said, is_settled) = look(py, top)?;
+    Ok(is_settled.then_some(said))
+}
+
+// Returns: What a tree is now, told without reading its files. Errors: OSError.
+#[pyfunction]
+fn mark(py: Python<'_>, top: PathBuf) -> PyResult<String> {
+    Ok(look(py, &top)?.0)
+}
+
+// Returns: (what a tree is now, told without reading its files; whether nothing in it changed only just now).
+fn look(py: Python<'_>, top: &Path) -> PyResult<(String, bool)> {
+    py.detach(|| {
         let now = SystemTime::now();
         let mut is_settled = true;
         let mut said = Vec::new();
@@ -148,47 +160,93 @@ fn state(py: Python<'_>, top: &Path) -> PyResult<Option<String>> {
             said.extend(format!("\0{} {:o} {at:?} {own}\0", is.len(), mode_of(&is)).bytes());
             Ok(())
         })?;
-        Ok(is_settled.then_some(said))
-    })?;
-    Ok(said.map(|said| hash::hex(&hash::sha256(&said))))
+        Ok((hash::hex(&hash::sha256(&said)), is_settled))
+    })
 }
 
-// Returns: The digest of the tree at ``top``. Errors: OSError.
-fn digest(top: &Path) -> PyResult<String> {
-    // (What is said of each thing in the tree; for a file, its digest comes after.)
-    let mut said: Vec<(Vec<u8>, bool)> = Vec::new();
+// What a tree that is sent holds, in the order its digest has it.
+enum Held {
+    Folder,
+    // What it leads to.
+    Link(Vec<u8>),
+    // Whether it may be run, how long it was when it was looked at, and the digest of what was read.
+    File(bool, u64, String),
+}
+
+// Returns: Every folder, file and link of the tree at ``top`` that is sent, by its name in the tree. Errors: OSError.
+fn held(top: &Path) -> PyResult<Vec<(Vec<u8>, Held)>> {
+    let mut all = Vec::new();
     let mut files = Vec::new();
     walk(top, &mut |rel, path| {
         let is = fs::symlink_metadata(path).map_err(|e| refused_at(&e, path))?;
         if is.is_symlink() {
-            said.push((
-                [&b"L\0"[..], rel, b"\0", &link_of(path)?, b"\0"].concat(),
-                false,
-            ));
+            all.push((rel.to_vec(), Held::Link(link_of(path)?)));
         } else if is.is_dir() {
-            said.push(([&b"D\0"[..], rel, b"\0"].concat(), false));
+            all.push((rel.to_vec(), Held::Folder));
         } else if is.is_file() {
-            let runs = if mode_of(&is) & 0o111 != 0 {
-                b"x"
-            } else {
-                b"-"
-            };
-            said.push(([&b"F\0"[..], rel, b"\0", runs].concat(), true));
+            let runs = mode_of(&is) & 0o111 != 0;
+            all.push((rel.to_vec(), Held::File(runs, is.len(), String::new())));
             files.push(path.to_path_buf());
         }
         // Anything else (a socket, a pipe, a device) is neither digested nor shipped.
         Ok(())
     })?;
     let mut digests = files.iter().zip(hash::of_files(&files));
-    let mut all = Vec::new();
-    for (what, is_file) in said {
-        all.extend(what);
-        if is_file && let Some((path, digest)) = digests.next() {
-            all.extend(digest.map_err(|e| refused_at(&e, path))?.bytes());
-            all.push(0);
+    for (_, what) in &mut all {
+        if let Held::File(_, _, digest) = what
+            && let Some((path, read)) = digests.next()
+        {
+            *digest = read.map_err(|e| refused_at(&e, path))?;
         }
     }
-    Ok(hash::hex(&hash::sha256(&all)))
+    Ok(all)
+}
+
+// Returns: The digest of a tree that holds ``all``.
+fn digest_of(all: &[(Vec<u8>, Held)]) -> String {
+    let mut said = Vec::new();
+    for (rel, what) in all {
+        match what {
+            Held::Folder => said.extend([&b"D\0"[..], rel, b"\0"].concat()),
+            Held::Link(to) => said.extend([&b"L\0"[..], rel, b"\0", to, b"\0"].concat()),
+            Held::File(runs, _, digest) => {
+                let runs = if *runs { b"x" } else { b"-" };
+                said.extend([&b"F\0"[..], rel, b"\0", runs, digest.as_bytes(), b"\0"].concat());
+            }
+        }
+    }
+    hash::hex(&hash::sha256(&said))
+}
+
+// Returns: The digest of the tree at ``top``. Errors: OSError.
+fn digest(top: &Path) -> PyResult<String> {
+    Ok(digest_of(&held(top)?))
+}
+
+// What ``seen`` tells of one thing: what it is ("folder", "link", "file" or, one that may be run, "program"), how long a
+// file is, and its digest (of a link, what it leads to).
+type Seen = (&'static str, u64, Told);
+
+// Returns: (the digest of the tree at ``top``, {the name in it of every folder, file and link that is sent: what it is}).
+// Errors: OSError.
+#[pyfunction]
+fn seen<'py>(py: Python<'py>, top: PathBuf) -> PyResult<(String, Bound<'py, pyo3::types::PyDict>)> {
+    let all = py.detach(|| held(&top))?;
+    let digest = digest_of(&all);
+    let out = pyo3::types::PyDict::new(py);
+    for (rel, what) in all {
+        let told: Seen = match what {
+            Held::Folder => ("folder", 0, Told(Vec::new())),
+            Held::Link(to) => ("link", 0, Told(to)),
+            Held::File(runs, long, digest) => (
+                if runs { "program" } else { "file" },
+                long,
+                Told(digest.into_bytes()),
+            ),
+        };
+        out.set_item(Told(rel), told)?;
+    }
+    Ok((digest, out))
 }
 
 // The digests of the trees read so far, each while every file in it is as it was.
@@ -876,7 +934,7 @@ fn put_back(
 pub mod part {
     #[pymodule_export]
     use super::{
-        Digests, archived_problem, holds_key, link_problem, put_back, put_keys_back, remove_there,
-        take_keys_out, way_problem,
+        Digests, archived_problem, holds_key, link_problem, mark, put_back, put_keys_back,
+        remove_there, seen, take_keys_out, way_problem,
     };
 }

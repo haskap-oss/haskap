@@ -115,6 +115,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::custom_entries::manifest::part as custom_entry_manifest;
+    #[pymodule_export]
     use crate::documents::file_kinds::part as file_kinds;
     #[pymodule_export]
     use crate::entries::accounts::part as accounts;
@@ -201,6 +203,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::publish::part as publish;
     #[pymodule_export]
+    use crate::host::read_ahead::part as read_ahead;
+    #[pymodule_export]
     use crate::host::refusals::part as refusals;
     #[pymodule_export]
     use crate::host::replan::part as replan;
@@ -278,6 +282,9 @@ mod haskap_native {
     use crate::runtime::changed::part as changed;
     #[pymodule_export]
     use crate::runtime::chrome_files::part as chrome_files;
+    #[cfg(unix)]
+    #[pymodule_export]
+    use crate::runtime::git_index::part as git_index;
     #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]
@@ -547,11 +554,12 @@ mod haskap_native {
         use std::path::PathBuf;
 
         use pyo3::prelude::*;
-        use pyo3::types::PyDict;
+        use pyo3::types::{PyBytes, PyDict};
 
         use crate::entries::signals::{self as rules, Helpers, Since, Want};
         use crate::entries::steps::{Asked, Place, Rule, Seen};
         use crate::py;
+        use crate::record::redaction::Redactor;
 
         #[pymodule_export]
         use crate::entries::steps::Graph;
@@ -669,7 +677,6 @@ mod haskap_native {
 
         #[pyfunction]
         fn read<'py>(
-            py: Python<'py>,
             folder: PathBuf,
             since: Option<Since>,
             what: &str,
@@ -679,10 +686,29 @@ mod haskap_native {
         ) -> PyResult<Bound<'py, PyDict>> {
             let want = match what {
                 "events" => Want::Events(since.as_ref()),
+                "newest" => Want::Newest,
+                "notes" => Want::Notes,
                 "now" => Want::Now,
                 _ => Want::Steps,
             };
-            rules::read(py, &folder, &want, &helpers, graph, said)
+            rules::read(&folder, &want, &helpers, graph, said)
+        }
+
+        // Returns: The events before the last ``given`` of the lines ``upto`` as JSON text, cleaned by ``clean``, and how
+        //   many are given now (0: all are).
+        #[pyfunction]
+        fn older<'py>(
+            folder: PathBuf,
+            before: (HashMap<String, usize>, usize),
+            helpers: Helpers,
+            graph: &Bound<'py, PyAny>,
+            said: &Bound<'py, PyAny>,
+            clean: Option<Py<Redactor>>,
+        ) -> PyResult<(Bound<'py, PyBytes>, usize)> {
+            let clean = clean.as_ref().map(Py::get);
+            let (text, given) =
+                rules::older(&folder, (&before.0, before.1), &helpers, graph, said, clean)?;
+            Ok((PyBytes::new(said.py(), &text), given))
         }
 
         #[pyfunction]

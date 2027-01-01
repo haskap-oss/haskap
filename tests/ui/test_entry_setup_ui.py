@@ -265,6 +265,33 @@ def test_every_setup_section_closes_with_its_chevron_and_no_activity_shows(journ
             return {hidden, same: again !== acc, closed: !again.open,
                     others: document.querySelector('[data-part=entry-setup-schedules]').open}""")
         assert got == {"hidden": True, "same": True, "closed": True, "others": True}, got
+        # A job that waits for the person says why, and what it says now, as text; Turn on is there.
+        got = page.js("""const g = entryJobsGroup({id: 'x', name: 'X'}, {jobs: [{id: 'j', name: 'J', on: false,
+                waits: 'Changed: <b>so</b>', shows: {starts: 'sh -c <i>x</i>', says: 'a\\n  b', notes: ['MORE']}}, {id: 'k', name: 'K', on: true, unknown: '<b>PATH</b>'}]}, () => {});
+            const [j, k] = g.querySelectorAll('[data-part=entry-schedule]');
+            const at = p => j.querySelector('[data-part=entry-schedule-' + p + ']').textContent;
+            return {says: at('waits').startsWith('Changed: <b>so</b>MORE'), starts: at('starts'), all: at('says'), tag: j.textContent.includes('Waits for you'),
+                    turn: j.querySelector('[data-part=entry-schedule-turn]').textContent,
+                    unknown: [...g.querySelectorAll('[data-part=entry-schedule-unknown]')].map(x => x.textContent),
+                    other: k.textContent.includes('Waits for you') || !!k.querySelector('[data-part=entry-schedule-waits]')}""")
+        assert got == {"says": True, "starts": "sh -c <i>x</i>", "all": "a\n  b", "tag": True, "turn": "Turn on",
+                       "unknown": ["<b>PATH</b>"], "other": False}, got
+        # Turned on, it is named as it was shown; one changed again meanwhile is shown anew, and named so next.
+        got = page.js("""const sent = [], real = window.fetch;
+            const now = {jobs: [{id: 'a b', name: 'J', on: false, waits: 'Again', seen: '2', shows: {says: 'NEW', notes: []}}]};
+            window.fetch = async (u, o) => { if (!String(u).includes('/jobs/')) return real(u, o);
+              sent.push([String(u).split('/jobs/')[1], JSON.parse(o.body).seen]);
+              return new Response(JSON.stringify({error: 'Changed.', jobs: now}), {status: 404, headers: {'Content-Type': 'application/json'}}); };
+            try {
+              const g = entryJobsGroup({id: 'x', name: 'X'}, {jobs: [{id: 'a b', name: 'J', on: false, waits: 'Once', seen: '1', shows: {says: 'OLD'}}]}, () => {});
+              document.body.append(g);
+              const b = g.querySelector('[data-part=entry-schedule-turn]');
+              b.click(); await until(() => g.textContent.includes('NEW'), 5000);
+              const said = g.textContent.includes('Changed.') && !g.textContent.includes('OLD');
+              b.click(); await until(() => sent.length === 2, 5000);
+              g.remove(); return {sent, said};
+            } finally { window.fetch = real; }""")
+        assert got == {"sent": [["a%20b", "1"], ["a%20b", "2"]], "said": True}, got
         # Opened with the keyboard too: its summary is focusable, Enter opens it.
         assert page.js("""const s = document.querySelector('[data-part=entry-setup-accounts][data-kind=service] > summary');
             s.focus(); return document.activeElement === s""")
@@ -357,8 +384,9 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/android-skills'; return 1")
-        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]'),"
-                " 15000); return 1")
+        # (The text to accept may be there a moment after the group is.)
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]"
+                " [data-part=entry-licence-text]'), 15000); return 1")
         got = page.js("""const g = document.querySelector('[data-part=entry-setup-licence]');
             return {accepted: g.dataset.accepted, text: g.querySelector('[data-part=entry-licence-text]').textContent,
                     button: !!g.querySelector('[data-part=entry-licence-accept]'), words: g.innerText}""")

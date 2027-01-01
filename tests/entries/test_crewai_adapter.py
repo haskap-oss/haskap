@@ -479,6 +479,32 @@ def test_its_storage_is_kept_so_a_later_run_lists_and_replays_its_tasks(tmp_path
     assert plot.outcome.status == "failed" and "flow's command" in plot.outcome.detail
 
 
+# What its crews remember, its checkpoints and its trained agents (a pickle) are the project's: the same
+# for every run on it, whose working copies differ, and never a run's on another; the report crew's too.
+def test_what_it_keeps_is_its_projects_alone(tmp_path, monkeypatch):
+    from adapters.crewai_adapter import runner
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+
+    def kept(point: str, project: str, run: str) -> Path:
+        (tmp_path / run).mkdir(exist_ok=True)
+        ctx = _ctx(tmp_path / run, point, "Why?" if point == "report" else "project: app\nWhy?", project=project)
+        if point == "run":
+            (ctx.workspace / "app").mkdir(exist_ok=True)
+        ctx.outputs_dir.mkdir(exist_ok=True)
+        plan = runner.RUNNER.prepare(ctx)
+        said = json.loads((ctx.scratch / "haskap-crewai.json").read_text(encoding="utf-8"))["storage"]
+        assert [p for p in plan.rw if p.is_relative_to(tmp_path / "home")] == [Path(said)]
+        return Path(said)
+
+    for point in ("report", "run"):
+        mine = kept(point, "lab-1", f"{point}-a")
+        assert mine == kept(point, "lab-1", f"{point}-b")
+        assert mine != kept(point, "other-2", f"{point}-c") and mine != kept(point, "no-project", f"{point}-d")
+    assert kept("report", "lab-1", "e") != kept("run", "lab-1", "f")
+
+
 CREW_PY = '''
 from crewai import Agent, Crew, Process, Task
 from crewai.project import CrewBase, agent, crew, task

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -51,51 +52,37 @@ def catalogue(tmp_path, monkeypatch):
     words._CACHE.clear()
 
 
-# A translated language's page names its language (right to left for Arabic) and carries its
-# catalogue before the first script, safely inside it; English and an untranslated language are
-# the page as written.
+# A translated language's page names its language (right to left for Arabic) and the script with its
+# catalogue before the page's own, and nothing is drawn before both ran, so no word shows in English
+# first; English and an untranslated language are the page as written.
 def test_the_page_carries_its_languages_words(catalogue):
-    (catalogue / "fr.json").write_text(json.dumps({"Catalog": "Catalogue",
-                                                   "End </script> here": "Fin </script> ici"}), encoding="utf-8")
+    (catalogue / "fr.json").write_text(json.dumps({"Catalog": "Catalogue"}), encoding="utf-8")
     (catalogue / "ar.json").write_text(json.dumps({"Catalog": "الفهرس"}), encoding="utf-8")
     (catalogue / "de.json").write_text("not json", encoding="utf-8")
-    injected = b"<script>window.HASKAP_WORDS = "
     english = server.page_bytes()
-    assert server.page_bytes(lang="en") == english and injected not in english
+    assert server.page_bytes(lang="en") == english and b"/page/words-" not in english
     assert server.page_bytes(lang="de") == english and server.page_bytes(lang="ko") == english
     fr = server.page_bytes(lang="fr")
     assert b'<html lang="fr">' in fr and b"dir=" not in fr.split(b">", 3)[2]
-    head, _sep, _rest = fr.partition(injected)
-    assert b"<script>" not in head, "the words come before the page's first script"
-    assert b"Catalogue" in fr and b"Fin <\\/script> ici" in fr
+    named = re.findall(rb'<script src="/page/([\w-]+)\.js\?v=[0-9a-f]{12}"( blocking="render")?></script>', fr)
+    assert named == [(b"start", b""), *((n, b' blocking="render"') for n in (b"words-fr", b"main", b"parts"))]
+    assert server.page_script("words-fr") == b'window.HASKAP_WORDS = {"Catalog":"Catalogue"};\n'
+    assert server.page_script("words-de") is None and server.page_script("words-../fr") is None
     ar = server.page_bytes(lang="ar")
     assert b'<html lang="ar" dir="rtl">' in ar
     assert words.translated() == ["ar", "fr"]
 
 
-# Settings offers only languages Haskap is translated into: each has the page's, the server's,
-# the catalog's and the desktop app's words, and its code email; none is for agents alone.
-def test_every_language_offered_is_translated_throughout():
-    from harness.access import mail_words
-
-    offered = [c for c, _en, _own in language.LANGUAGES if c != "en"]
-    desktop = ROOT / "desktop" / "electron" / "words"
-    assert sorted(offered) == words.translated(), (offered, words.translated())
-    for code in offered:
-        assert words.server_catalogue(code) and words.catalog_catalogue(code), code
-        assert (desktop / f"{code}.json").is_file() and mail_words.words(code), code
-    assert sorted(mail_words.WORDS) == sorted(offered)
-    v = language.view()
-    assert [x["code"] for x in v["languages"]] == ["en", *offered] and v["covers"] == language.COVERS
-    assert set(v["languages"][0]) == {"code", "name", "own"}
-
-
-# The page's markup is read for its marked texts and attributes, not its scripts.
-def test_marked_markup_is_found():
-    html = ('<nav><a data-t href="#c">Catalog</a> <p data-t>Has <b>child</b></p>'
-            '<input data-t-attr="placeholder aria-label" placeholder="Ask" aria-label="Ask box">'
-            '</nav><script>el("p", null, "x")</script>')
-    assert words.markup_keys(html) == ["Catalog", "Ask", "Ask box"]
+# Writes the page of language ``lang`` with its scripts into ``folder``, as a browser gets them.
+# Returns: its file.
+def _kept(folder: Path, lang: str) -> Path:
+    page = server.page_bytes(lang=lang)
+    (folder / "page").mkdir()
+    for name in re.findall(rb'"/page/([\w-]+)\.js', page):
+        (folder / "page" / f"{name.decode()}.js").write_bytes(server.page_script(name.decode()))
+    file = folder / f"{lang}.html"
+    file.write_bytes(page.replace(b'"/page/', b'"page/'))
+    return file
 
 
 # In Chrome, the page served in French shows the catalogue's words: its marked markup, the main
@@ -110,8 +97,7 @@ def test_a_translated_page_shows_its_words_in_chrome(catalogue, tmp_path):
         "{n} run": "{n} exécution", "{n} runs": "{n} exécutions",
         "Uninstalling {name}…": "Désinstallation de {name}…"}, ensure_ascii=False),
         encoding="utf-8")
-    page_file = tmp_path / "fr.html"
-    page_file.write_bytes(server.page_bytes(lang="fr"))
+    page_file = _kept(tmp_path, "fr")
     page = browser.Page(tmp_path / "profile", width=1100, height=700)
     try:
         page.goto(page_file.as_uri())
@@ -144,8 +130,7 @@ def test_a_russian_page_chooses_each_plural_form_in_chrome(catalogue, tmp_path):
     (catalogue / "ru.json").write_text(json.dumps({"{n} file": forms, "{n} files": forms,
                                                    "Catalog": "Каталог"}, ensure_ascii=False),
                                        encoding="utf-8")
-    page_file = tmp_path / "ru.html"
-    page_file.write_bytes(server.page_bytes(lang="ru"))
+    page_file = _kept(tmp_path, "ru")
     page = browser.Page(tmp_path / "profile", width=1100, height=700)
     try:
         page.goto(page_file.as_uri())

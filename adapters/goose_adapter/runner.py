@@ -44,7 +44,7 @@ from pathlib import Path
 
 from adapters._shared import model_env, own_sessions, passed_on
 from adapters._shared.injail import plain_file
-from adapters.goose_adapter import container, kept
+from adapters.goose_adapter import container, kept, taken
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import anchored, request_limit
 
@@ -405,6 +405,9 @@ class _Runner:
         task = ctx.inputs.get("task")
         point = ctx.entry_point.id
         chat = point == "terminal"
+        if own(ctx):
+            mine = data_root(ctx)
+            kept.begins(mine.parent, kept.data(mine.parent, mine), run_of(ctx.scratch), str(ctx.workspace))
         if point in ("commands", "cron", "serve", "gateway"):
             return self._rest(ctx, ctx.install_dir / "goose", task)
         if task is None and ctx.entry_point.id != "review" and not chat:
@@ -536,6 +539,7 @@ class _Runner:
                               *((model_file,) if model_file is not None else ()), *reads),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               data_root(ctx)),
+                          kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx),
                           hosts=tuple(dict.fromkeys(hosts)))
 
@@ -590,7 +594,14 @@ class _Runner:
         start.mkdir(parents=True, exist_ok=True)
         if point == "cron":
             at, told = own_sessions.place(ctx), []
-            job = kept.take(at, own_sessions.own_folder(at), "/".join(_data()), text, ctx.workspace, told)
+            mine = own_sessions.own_folder(at)
+            data, state = kept.data(mine, data_root(ctx)), ctx.scratch / "state" / "goose"
+            state.mkdir(parents=True, exist_ok=True)
+            anchored.folder(data, "sessions", mode=0o700)
+            job = kept.take(at, mine, "/".join(_data()), text, ctx.workspace, told, lambda jobs, files: taken.given(
+                ctx.scratch, data, jobs, files, config=config / "goose", state=state,
+                agents=ctx.scratch / ".agents", schedule=kept.SCHEDULE))
+            env["GOOSE_PATH_ROOT"] = str(ctx.scratch / taken.VIEW)
             (ctx.scratch / TOLD).write_text(json.dumps(told), encoding="utf-8")
             argv = behind_relay(ctx, [str(program), "schedule", "run-now", "--schedule-id", job],
                                 tokens)
@@ -638,6 +649,7 @@ class _Runner:
             keys_outside="full" if point == "gateway" else "",
             ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *container.reads(image), *reads),
             rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, data_root(ctx), *writes),
+            kept_databases=(kept.database(sessions_db(ctx)),),
             sealed=(*sealed(ctx), start), hosts=tuple(dict.fromkeys(hosts)))
 
     # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
@@ -705,6 +717,7 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace, container_daemon=False,
                           ro=(ctx.install_dir, SHARED, ctx.workspace, *reads),
                           rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
+                          kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))
 
     # What it left for the person's other projects (harness.entries.run puts it in the outcome).
@@ -714,6 +727,9 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         said, point = "", ctx.entry_point.id
         at = own_sessions.place(ctx)
+        if point == "cron" and own(ctx):
+            mine = own_sessions.own_folder(at)
+            said += kept.gave_back(mine, kept.data(mine, data_root(ctx)), ctx.scratch)
         kept.ended(at, own_sessions.own_folder(at), "/".join(_data()))
         if own(ctx):
             from harness.entries import homes
@@ -727,6 +743,11 @@ class _Runner:
             if made and point != "cron":
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "
                          f"times: {', '.join(made)}.")
+            changed = [j for j, n in new.items()
+                       if run_of(ctx.scratch) in ((n.get("changed") or {}).get("runs") or ()) and run_of(ctx.scratch)]
+            if changed:
+                said += (" Scheduled jobs made earlier were changed meanwhile, so Haskap starts them only once you read "
+                         f"what they say now and turn them on, on goose's page: {', '.join(changed)}.")
             left, told = (_list(ctx.scratch / name) for name in (WITHHELD, TOLD))
             said += "".join(f" {x}" for x in told)
             if left:
@@ -775,8 +796,8 @@ def home_jobs(home: Path) -> list[dict]:
 
 
 # Turns one of its scheduled jobs off or on (harness.entries.schedules.turn_job).
-def home_turn_job(home: Path, job_id: str, on: bool) -> str:
-    return kept.turn_one(home, f"{DATA}/goose", job_id, on)
+def home_turn_job(home: Path, job_id: str, on: bool, seen: str = "") -> str:
+    return kept.turn_one(home, f"{DATA}/goose", job_id, on, seen)
 
 
 RUNNER = _Runner()

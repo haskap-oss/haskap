@@ -381,11 +381,16 @@ class _Runner:
         # What every one of its agents asks of the jail in ``name``, together.
         def every(name: str) -> tuple:
             return tuple(dict.fromkeys(x for h in hosts for x in getattr(h, name)))
+
+        # (Codex's skill folders of the working copy, which its jail has none of, are not there to be covered; those of
+        # a part of it that was given, as an earlier study in it, are.)
+        hidden = tuple(p for p in every("hidden") if not p.is_relative_to(ctx.workspace)
+                       or any(p.is_relative_to(x) for x in (*ro, *rw)))
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch / "work",
                           ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
                           # Its programs (the wrapper, npx, headless) and the checked skills
                           # are read-only to it and its agents.
-                          hidden=every("hidden"), sealed=(*every("sealed"), bin_dir, offered),
+                          hidden=hidden, sealed=(*every("sealed"), bin_dir, offered),
                           offered_skills=offered, meter_bound=bound,
                           # Its agent when it runs in this jail, whose manifest's Windows needs
                           # the jail is given (a hosted Copilot CLI's pipes by their names).

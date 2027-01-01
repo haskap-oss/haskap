@@ -173,7 +173,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (105) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (106) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Rust (when the computer has none, or one too old to build Haskap's native parts) | `rust` in `config/toolchains.yaml` | static.rust-lang.org | MIT or Apache-2.0, with the licences of its bundled components (`share/doc/` in its folder) |
@@ -201,6 +201,11 @@ that needs no system library, not redistributed. The Rust crates compiled into i
 with their licences in the wheel's `sboms/resvg_py.cyclonedx.json`: MIT, Apache-2.0, Zlib,
 BSD-2-Clause, BSD-3-Clause, Unlicense, 0BSD and Unicode-3.0 (or a choice among them), all
 permissive.
+
+jcode's talk key and icon (off unless the owner turns them on) speak to a Linux desktop's own
+message bus with **jeepney** 0.9.0 (https://gitlab.com/takluyver/jeepney; Copyright (c) 2017 Thomas
+Kluyver; MIT, the text in its `jeepney-0.9.0.dist-info/licenses/LICENSE`), pure Python. It is
+pinned in `requirements.lock` by hash and installed from PyPI on Linux, not redistributed.
 
 Crews (`harness/crews/`, off unless the owner turns it on) connects trusted people's Haskaps
 with **iroh** 1.2.0, the Python binding of Iroh (https://github.com/n0-computer/iroh-ffi and
@@ -283,7 +288,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 | Component | Version | Source | Licence |
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
-| Python packages in `requirements.lock` (105) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
+| Python packages in `requirements.lock` (106) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
 
 The uv that installs the packages is used at build time only and is not in the
 app. Electron and its Chromium are under their own licences, which
@@ -2536,6 +2541,6 @@ installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted; if o
 * Its dependencies, installed the same way: langchain 1.5.2, langchain-anthropic 1.7.12,
   langchain-openai 1.8.5, trustcall 0.0.39 and dydantic 0.0.8 (all MIT), with the LangGraph
   host's packages above. Haskap uses LangMem's rolling summary and its memory search tool
-  (`harness/haskap_agents/recall.py`); it gives LangMem no provider client: the summary is
+  (`harness/haskap_agents/recall.py`, `langmem_work.py`); it gives LangMem no provider client: the summary is
   written by the conversation's own connection, and the search is keyword search (SQLite FTS5,
   BM25) in Haskap's own store, with no embedding model. LangSmith tracing is never turned on.

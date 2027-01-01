@@ -82,7 +82,9 @@ SHORT = {"sessions.id": 1000, "sessions.title": 10_000, "messages.message_uid": 
          f"{META}.value": 4_000_000,
          # (Read again for each of the session's messages, by the triggers of the search index.)
          **{f"sessions.{c}": 100_000 for c in ("source", "created_source", "user_id", "session_key", "chat_id", "chat_type",
-                                               "thread_id", "display_name", "origin_json", "model", "model_config")}}
+                                               "thread_id", "display_name", "origin_json", "model")}}
+# A session's settings longer than this are not there as its messages are worked on (_settings_aside).
+SETTINGS = 1000
 # What a message without a name is named in the home's first history.
 NAMED = "printf('0%031x', id)"
 # What of a goal is kept. (Not what it waited for in the run that ended: a process, its helpers.)
@@ -123,7 +125,8 @@ ADDED = f"{MERGED}waited"
 # How many times longer than the copying of a run's rows, just before on this computer as busy as it is, their merging may
 # take (most of it goes to the search index: about ten times is usual, fifty on a busy disk).
 LONGER = 200
-# The end of the name, beside what waits, of the note how often it was begun to be added; and how often that is done.
+# The end of the name, beside what waits, of the note how often it was begun to be added, and how often that came to an end
+# (by itself, not with Haskap); and how often it may be cut off, or end with Haskap.
 TRIED, TRIES = ".tried", 2
 # In the folder beside the home: the VERSION of the history Haskap put there last, and its _mark.
 NOTE = "history.note"
@@ -441,8 +444,9 @@ def _filled(new: Path, rows: Path, home: bool, seconds: float | None = None) -> 
         con.execute("COMMIT")
         con.executescript(f"BEGIN; {history_schema.INDEXES} {history_schema.TRIGGERS} "
                           f"{history_schema.SEARCH if search else ''} COMMIT;")
-        for index in history_schema.WORDS if search else ():
-            con.execute(f"INSERT INTO main.{index} ({index}) VALUES ('rebuild')")
+        with _settings_aside(con, "true"):
+            for index in history_schema.WORDS if search else ():
+                con.execute(f"INSERT INTO main.{index} ({index}) VALUES ('rebuild')")
 
 
 # Returns: Whether SQLite here has what Hermes' search index is made of. (Without, Hermes makes it in each run's copy.)
@@ -510,16 +514,18 @@ def _wait(rows: Path, rooms: Path, run: str, last: int | None, cut: bool) -> Non
         os.fsync(fh.fileno())
     to = anchored.folder(rooms, WAITING) / f"{time.time_ns()}.db"
     if cut:
-        to.with_suffix(TRIED).write_text("1", encoding="utf-8")
+        to.with_suffix(TRIED).write_text("1 1", encoding="utf-8")
     file_lock.replace(rows, to)
 
 
-# Returns: How often it was begun to add ``rows``, which wait, and not done.
-def _tried(rows: Path) -> int:
+# Returns: How often it was begun to add ``rows``, which wait, and not done; and how often of these Haskap ended meanwhile.
+def _tried(rows: Path) -> tuple[int, int]:
     try:
-        return int(rows.with_suffix(TRIED).read_text(encoding="utf-8"))
+        begun, *ended = map(int, rows.with_suffix(TRIED).read_text(encoding="utf-8").split())
     except (OSError, ValueError):
-        return 0
+        return 0, 0
+    # (An earlier version noted only the first.)
+    return begun, begun - ended[0] if ended else 0
 
 
 # Returns: What waits beside the home to be added to its history, the oldest first.
@@ -528,8 +534,9 @@ def _waiting(rooms: Path) -> list[Path]:
 
 
 # Adds to the home's history what waits for it (_wait), before anything else is done with it. (Wherever it is stopped:
-#   what was added already is not added again, by ADDED.) What cannot be added, or was cut off TRIES times, is put aside;
-#   none keeps the next from being added.
+#   what was added already is not added again, by ADDED.) What cannot be added, or was cut off TRIES times, is put aside,
+#   and so is what Haskap ended over TRIES times: each start would wait for it, longer each time, and the person end it
+#   again. None keeps the next from being added.
 # Returns: What is to be said of it (_copy).
 def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
     if not (waiting := _waiting(rooms)):
@@ -547,14 +554,17 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
             if rows.name in added:
                 done.append(rows)
                 continue
-            first, nth, why = not own.is_file(), _tried(rows) + 1, ""
+            (begun, stopped), why = _tried(rows), ""
+            first, nth = not own.is_file(), begun + 1
             try:
+                if stopped >= TRIES:
+                    raise NotHistory(f"Haskap was ended {stopped} times as it added them")
                 # (A copy of its own, in the tables of this version: another one may have left them.)
                 copying = _rows_of(rows, fresh)
                 with contextlib.closing(_open(fresh)) as con:
                     run, last = json.loads(con.execute(f"SELECT value FROM {META} WHERE key = ?", (OF_RUN,)).fetchone()[0])
                 # (Noted first: a person who waits too long for it may end Haskap.)
-                rows.with_suffix(TRIED).write_text(str(nth), encoding="utf-8")
+                rows.with_suffix(TRIED).write_text(f"{nth} {begun - stopped}", encoding="utf-8")
                 seconds = _time_for(fresh, copying, nth)
                 with _in_time():
                     if first:
@@ -578,6 +588,8 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
                     left.append("The sessions of an earlier run could not be added to its session history, and are kept in "
                                 f"{aside} ({why}).")
                 else:
+                    if _tried(rows)[0] == nth:
+                        rows.with_suffix(TRIED).write_text(f"{nth} {nth - stopped}", encoding="utf-8")
                     left.append(f"Sessions of an earlier run still wait to be added to its session history: {why}.")
                 continue
             done.append(rows)
@@ -775,6 +787,8 @@ def forget(kept_db: Path, session_id: str) -> bool:
 
 # Takes session ``sid``, its messages, its model usage and its goal out of ``con``'s main database.
 def _without(con, sid: str) -> None:
+    # (It goes, and these first: a trigger reads them for each of its messages.)
+    con.execute("UPDATE main.sessions SET model_config = iif(" + _HELPER + ", '{\"_delegate_from\": 1}', NULL) WHERE id = ?", (sid,))
     # (Of messages that are shown as one, a trigger would look at all for each that goes.)
     con.execute(f"UPDATE main.{MESSAGES} SET display_identity = NULL WHERE session_id = ?", (sid,))
     for table, column, value in ((MESSAGES, "session_id", sid), ("session_model_usage", "session_id", sid),
@@ -860,7 +874,9 @@ def _merged(own: Path, rows: Path, last: int | None, kept_db: Path, run: str, se
         con.execute("ATTACH DATABASE ? AS r", (str(rows),))
         con.execute("BEGIN IMMEDIATE")
         gained = {table: _merge_keyed(con, table, last is not None) for table in KEYED}
-        got = {"sessions": gained["sessions"], "messages": _merge_messages(con, last or 0, _last_merged(con, run))}
+        # (The home's messages that change are each in a session the run has.)
+        with _settings_aside(con, "id IN (SELECT id FROM r.sessions UNION SELECT session_id FROM r.messages)"):
+            got = {"sessions": gained["sessions"], "messages": _merge_messages(con, last or 0, _last_merged(con, run))}
         _note_merged(con, run, "r")
         con.executemany(f"INSERT OR REPLACE INTO main.{META} (key, value) VALUES (?, ?)", _goals(con))
         # What the person forgot stays forgotten, whatever the run still held.
@@ -870,6 +886,25 @@ def _merged(own: Path, rows: Path, last: int | None, kept_db: Path, run: str, se
     finally:
         con.close()    # (What was not committed is taken back.)
     return got
+
+
+# Whether a session is a helper's by its settings, as the triggers of Hermes' search index tell it.
+_HELPER = ("json_extract((CASE WHEN json_valid(model_config) THEN model_config ELSE json_object() END), '$._delegate_from') "
+           "IS NOT NULL")
+
+
+# While in here the long settings (SETTINGS) of the main database's sessions that ``which`` selects are short ones that say
+#   the same of what the triggers of Hermes' search index ask: they read them again for each message, which are many.
+@contextlib.contextmanager
+def _settings_aside(con, which: str):
+    con.execute("CREATE TEMP TABLE settings (id TEXT PRIMARY KEY, model_config)")
+    con.execute(f"INSERT INTO temp.settings SELECT id, model_config FROM main.sessions WHERE {which} "
+                f"AND length(model_config) > {SETTINGS}")
+    con.execute(f"UPDATE main.sessions SET model_config = iif({_HELPER}, '{{\"_delegate_from\": 1}}', NULL) "
+                "WHERE id IN (SELECT id FROM temp.settings)")
+    yield
+    con.execute("UPDATE main.sessions SET model_config = s.model_config FROM temp.settings AS s WHERE s.id = sessions.id")
+    con.execute("DROP TABLE temp.settings")
 
 
 # Merges table ``table`` (keyed by its own id) of the run's rows into the home's: those it lacks are inserted, those it

@@ -48,10 +48,8 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import urllib.request
-import zipfile
 from pathlib import Path
 
 from harness.platform import native
@@ -146,6 +144,8 @@ def _unpack(archive: Path, into: Path) -> None:
         _unzip(archive, into)
         return
     if sys.platform == "win32":
+        import tarfile
+
         with tarfile.open(archive) as tar:
             tar.extractall(into, filter="data")
         return
@@ -184,6 +184,8 @@ def _require_pin(name: str, decl: dict) -> None:
 # (a drive, a backslash, a device).
 # Errors: InstallError naming the member; zipfile and OSError errors propagate.
 def _unzip(archive: Path, into: Path, windows: bool = sys.platform == "win32") -> None:
+    import zipfile
+
     with zipfile.ZipFile(archive) as z:
         native.part("unpack").unzip(z, into, 0, (), (), archive.name, windows)
 
@@ -307,6 +309,7 @@ def install_ttyd() -> str:
 #   network and OSError errors propagate.
 def install_windows_launcher() -> str:
     import io
+    import zipfile
 
     decl = toolchains.declared().get("windows_launcher") or {}
     _require_pin("windows_launcher", decl)
@@ -1530,6 +1533,9 @@ FFMPEG_FILES = ("ffmpeg", "FFmpeg-GPL-3.0.txt", "SOURCE.txt")
 #   the pinned one, it holds no build archive or no ffmpeg program, or that program is not
 #   the pinned one.
 def install_ffmpeg() -> str:
+    import tarfile
+    import zipfile
+
     found = toolchains.ffmpeg()
     decl = toolchains.ffmpeg_decl()
     if found is not None:

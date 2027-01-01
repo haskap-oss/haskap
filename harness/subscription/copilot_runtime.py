@@ -57,7 +57,7 @@ from pathlib import Path
 
 from harness.platform import native
 from harness.runtime import file_lock, run_control, winsock_unix
-from harness.subscription import classify
+from harness.subscription import classify, own_folder
 from harness.subscription import copilot_cli as cli
 from harness.subscription.codex_runtime import (
     BRIDGE,
@@ -334,15 +334,16 @@ class CopilotRuntime:
             raise RuntimeUnavailable(f"the GitHub Copilot CLI's folder could not be prepared: "
                                      f"{exc}") from exc
         found = cli.installed() or {}
-        d = self._dir()
-        d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o700)
-        self._agent_path().write_text(agent_file(self._name, self.instructions,
-                                                 self.tools_socket is not None, self.search),
-                                      encoding="utf-8")
-        bridge = cli.copilot_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
-            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
+        root = cli.copilot_home()
+        d = self._dir().relative_to(root).as_posix()
+        try:
+            own_folder.made(root, [d])
+            own_folder.put(root, self._agent_path().relative_to(root).as_posix(), agent_file(
+                self._name, self.instructions, self.tools_socket is not None, self.search))
+            bridge = own_folder.put(root, "mcp_bridge.py", BRIDGE.read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise RuntimeUnavailable(f"the GitHub Copilot CLI's folder could not be prepared: "
+                                     f"{exc}") from exc
         if self.tools_socket is not None:
             # The CLI reaches Haskap's tools only through the session's gate (the request grant).
             if self.gate is None:
@@ -350,7 +351,7 @@ class CopilotRuntime:
             mcp = {"mcpServers": {MCP_SERVER: {
                 "type": "local", "command": cli.system_python(),
                 "args": ["-I", str(bridge), str(self.gate.path)], "tools": ["*"]}}}
-            (d / "mcp.json").write_text(json.dumps(mcp, indent=1), encoding="utf-8")
+            own_folder.put(root, f"{d}/mcp.json", json.dumps(mcp, indent=1))
         self.boundary = {"runtime": "copilot", "cli_version": str(found.get("version") or ""),
                          "sandbox": "bwrap", "writable": str(cli.copilot_home()),
                          "sockets": [str(self.gate.path)] if self.gate else [],

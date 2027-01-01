@@ -442,7 +442,7 @@ account_use:
   semantic-scholar: {why: "Its papers' metadata lookups (details: on) on Semantic Scholar's API with your own key, at its higher rate limit."}
 sandbox:
   workspace: ro
-  # Its papers' indexes, kept across runs (a folder of the person's own papers), the PDFs its
+  # For each project apart: its papers' indexes, kept across runs (a folder of the person's own papers), the PDFs its
   # Zotero papers are downloaded to (once), and its Qdrant local mode's collections.
   home: true
 compute:

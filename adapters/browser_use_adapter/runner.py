@@ -38,7 +38,11 @@
 #   * a task line ``profile: <name>`` keeps its browser's profile (its user_data_dir: cookies,
 #     logins, local storage, history) across runs, under that name, in the home Haskap keeps
 #     for it (manifest sandbox.home), given to its browser's own jail by the relay
-#     (LaunchPlan.browser_profile), never to the entry's.
+#     (LaunchPlan.browser_profile), never to the entry's;
+#   * a task line ``browser: chrome`` gives it the Chrome the person has open, with their sign-ins
+#     (upstream's Browser('chrome')), through a relay of its own on this computer
+#     (person_chrome.py, started by its sender, sender.py), which asks the person before each
+#     change unless their approval mode is Full auto.
 #   Its answer (result.md) and its record (run.json) are written to the outputs folder, with
 #   what it wrote in its workspace (files/); what its browser downloaded is handed on by the run
 #   as ``downloads``.
@@ -165,11 +169,12 @@ def options_of(text: str) -> tuple[str, dict]:
             # Its browser: Haskap's (the relay's, by default), or a Browser Use Cloud one on
             # the person's account (its default Browser()).
             value = m.group(2).strip().lower()
-            if value == "cloud":
-                out["browser"] = "cloud"
+            if value in ("cloud", "chrome"):
+                out["browser"] = value
             elif value not in ("haskap", "local", "relay"):
                 raise ValueError("browser: is haskap (its browser here, behind Haskap's "
-                                 "relay) or cloud (a Browser Use Cloud browser on your account)")
+                                 "relay), chrome (the Chrome you have open, with your sign-ins) or "
+                                 "cloud (a Browser Use Cloud browser on your account)")
         elif key in CLOUD_OPTIONS:
             kind, name = CLOUD_OPTIONS[key]
             value = m.group(2).strip()
@@ -234,6 +239,51 @@ def options_of(text: str) -> tuple[str, dict]:
         raise ValueError(f"{', '.join(cloud)}: are a Browser Use Cloud browser's options "
                          "(a line browser: cloud first)")
     return "\n".join([*keep, *lines]).strip(), out
+
+
+# Returns: Whether the task ``text`` asks for the person's own Chrome in its first lines, as options_of
+#   and cli_lines read them. (Asked by the sender of its relay, of the task itself: what its jail
+#   says is no task of the person's.)
+def wants_own_chrome(text: str) -> bool:
+    for line in text.strip().splitlines():
+        m = _OPTION.match(line)
+        key = m.group(1).lower() if m else ""
+        if key == "browser":
+            return m.group(2).strip().lower() == "chrome"
+        if key != "steps" and key != "profile" and not any(
+                key in known for known in (OPTIONS, CLOUD_OPTIONS, RUN_OPTIONS)):
+            return False
+    return False
+
+
+# Errors: ValueError where the person's own Chrome cannot be reached from: another machine, or a system
+#   whose way to it is not built yet.
+def own_chrome_ready(ctx) -> None:
+    if sys.platform != "linux":
+        raise ValueError("browser: chrome works on Linux so far. On this computer leave the line out: "
+                         "it then works in Haskap's own browser")
+    if ctx.compute != "local":
+        raise ValueError("browser: chrome is the Chrome open on this computer: run this step here, "
+                         "not on another machine")
+
+
+# Returns: (the ``cli`` task ``text`` without its first lines ``browser:`` and ``profile:``, whether it
+#   asks for the person's own Chrome, the kept profile's name or "").
+# Errors: ValueError for another browser, or both lines.
+def cli_lines(text: str) -> tuple[str, bool, str]:
+    lines, chrome, profile = text.strip().splitlines(), False, ""
+    while lines and (m := _OPTION.match(lines[0])) and m.group(1).lower() in ("browser", "profile"):
+        if m.group(1).lower() == "profile":
+            profile = profile_of(m.group(2))
+        elif (value := m.group(2).strip().lower()) not in ("chrome", "haskap", "local", "relay"):
+            raise ValueError("browser: is haskap or chrome here (its Python starts a Browser Use Cloud "
+                             "browser itself: start_remote_daemon())")
+        else:
+            chrome = value == "chrome"
+        lines = lines[1:]
+    if chrome and profile:
+        raise ValueError("profile: keeps Haskap's browser's profile; your own Chrome has yours")
+    return "\n".join(lines), chrome, profile
 
 
 # Returns: ``name``, a kept browser profile's name (letters, digits, ".", "_" and "-").
@@ -567,6 +617,10 @@ class _Runner:
         if tools_hosts and "tools_file" not in own:
             raise ValueError("tools-hosts: names what your own tools reach: a tools-file: line first")
         cloud = options.get("browser") == "cloud"
+        if options.get("browser") == "chrome":
+            own_chrome_ready(ctx)
+            if profile:
+                raise ValueError("profile: keeps Haskap's browser's profile; your own Chrome has yours")
         if cloud and profile:
             raise ValueError("profile: keeps Haskap's browser's profile; a Browser Use Cloud "
                              "browser keeps its logins in a cloud profile (cloud-profile: "
@@ -631,10 +685,9 @@ class _Runner:
         if given is None:
             raise ValueError("browser-use's CLI needs the Python to run in its browser, or a "
                              "first line command: <its arguments>")
-        text = Path(given).read_text(encoding="utf-8")
-        lines, profile = text.strip().splitlines(), ""
-        if lines and (m := _OPTION.match(lines[0])) and m.group(1).lower() == "profile":
-            profile, text = profile_of(m.group(2)), "\n".join(lines[1:])
+        text, chrome, profile = cli_lines(Path(given).read_text(encoding="utf-8"))
+        if chrome:
+            own_chrome_ready(ctx)
         args, code = cli_of(text)
         kind, args = cloud_command(args)
         if not kind and code and starts_cloud_browser(code):
@@ -654,7 +707,8 @@ class _Runner:
         python = venv_python(ctx.install_dir / "venv")
         argv = (str(python), "-m", "haskap_browser_use_cli", "--out", str(ctx.outputs_dir),
                 "--workspace", str(workspace), "--args", json.dumps(args),
-                *(("--code", str(piped)) if code else ()), *shim_args)
+                *(("--code", str(piped)) if code else ()),
+                *(("--own-chrome",) if chrome else ()), *shim_args)
         env = {**_env(ctx, model=False), **cloud}
         if hosts:
             # Its Browser Use Cloud host through the run's one way out (urllib honours the
@@ -727,7 +781,8 @@ class _Runner:
                            detail=f"{why}.")
         steps = record.get("steps")
         said = "" if record.get("success") is not False else " (it says it did not succeed)"
-        where = f" ({CLOUD_BROWSER_NOTE})" if record.get("browser") == "cloud" else ""
+        where = {"cloud": f" ({CLOUD_BROWSER_NOTE})", "chrome": " (in your own Chrome)"}.get(
+            str(record.get("browser")), "")
         shaped = (" (in your schema's shape in answer.json)"
                   if (ctx.outputs_dir / "answer.json").is_file() else "")
         tasks = f"{record['tasks']} tasks in " if (record.get("tasks") or 1) > 1 else "in "

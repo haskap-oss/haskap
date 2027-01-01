@@ -5,7 +5,7 @@
 // Used by: page/system_settings.js drawSystemSettings.
 
 async function drawStorageSettings(page){
-  const data = await api('/api/library/storage').catch(e => ({error: String(e)}));
+  const data = await api('/api/library/storage?counted=0').catch(e => ({error: String(e)}));
   const card = setCard(T('Storage'), null, 'storage-settings');
   page.append(card);
   if (data.error) { card.append(setRow(null, null, el('p', 'problem', T('Could not load storage use: {error}', {error: data.error})))); return; }
@@ -18,11 +18,13 @@ async function drawStorageSettings(page){
     const limit = Number(data.limit_gb || 0);
     summary.textContent = limit ? T('{used} used of {limit}', {used: libraryBytes(data.used), limit: libraryBytes(limit * 1024 ** 3)})
       : T('{used} used · no limit', {used: libraryBytes(data.used)});
-    spaces.textContent = T('Haskap’s workspaces {size}', {size: libraryBytes(data.haskap_workspaces || 0)});
-    spaces.title = T('The files Haskap keeps for its own work, one folder per conversation. They count toward the limit when Haskap writes there.');
-    other.textContent = T('Haskap’s other data {size}', {size: libraryBytes(data.other_haskap_data)});
   };
   paint();
+  spaces.title = T('The files Haskap keeps for its own work, one folder per conversation. They count toward the limit when Haskap writes there.');
+  // (These take long to count: the page is there meanwhile, page/library.js libraryRest.)
+  const sizes = (a, b, going) => { uiSay(spaces, T('Haskap’s workspaces {size}', {size: a}), going); uiSay(other, T('Haskap’s other data {size}', {size: b}), going); };
+  libraryRest(d => sizes(libraryBytes(d.haskap_workspaces || 0), libraryBytes(d.other_haskap_data), false), () => sizes('…', '…', true),
+    e => { spaces.textContent = ''; other.textContent = T('Could not load storage use: {error}', {error: e}); });
   const input = el('input'); input.type = 'number'; input.id = 'storage-limit-gb'; input.min = '0'; input.step = 'any';
   input.placeholder = T('none'); input.value = data.limit_gb ? String(data.limit_gb) : ''; input.className = 'set-num';
   input.setAttribute('aria-label', T('Library storage limit in GB'));

@@ -48,7 +48,7 @@ from types import SimpleNamespace
 from harness.host import route_copies, routes, step_starts
 from harness.host import workflow as hw
 from harness.record import events
-from harness.runtime import file_lock
+from harness.runtime import file_lock, plain_copy
 
 FOLDER = "teams"
 # The longest one call of wait_for_work waits (below every host agent's own limit on a tool call).
@@ -101,6 +101,8 @@ class Team:
         self._cv = threading.Condition(threading.RLock())
         self._git = threading.Lock()            # one snapshot or merge at a time
         self._context = contextvars.copy_context()
+        # The copies made for members that have not begun to work (route_copies.copy_tree's answers, by start).
+        self._made: dict[str, tuple] = {}
 
     @property
     def starts(self) -> list[dict]:
@@ -205,7 +207,7 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
                 dest = self.folder / s["name"] / member.id / "workspace"
                 if dest.exists():
                     file_lock.rmtree(dest)
-                route_copies.copy_tree(self.workspace, dest)
+                self._made[s["name"]] = route_copies.copy_tree(self.workspace, dest)
                 self.held.save(tip=s["base"])
         except (route_copies.CopiesError, OSError) as exc:
             with self._cv:
@@ -335,6 +337,9 @@ end your turn are stopped. """ + f"You may start members {hw.MAX_STARTS} times i
     def _work(self, s: dict) -> None:
         r = self._run_of(s)
         try:
+            # (Here, where it holds up nobody else: it can wait for a second.)
+            if (made := self._made.pop(s["name"], None)) is not None:
+                plain_copy.settle_indexes([made])
             stand = self._drive(s, r)
         except BaseException as exc:  # noqa: BLE001 - its agent is told, and may start it again
             self._keep(s, r.stand())

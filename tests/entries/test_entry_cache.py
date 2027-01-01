@@ -22,15 +22,18 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -51,10 +54,23 @@ OTHER = "stand/other-model"
 OTHER_FILES = {"weights.bin": b"O" * 50_000, "config.json": b'{"other": true}'}
 
 
+# Returns: ``body`` as git has it, in Git LFS or not (cache_files.yaml), made by its public rules.
+def _in_git(body: bytes, lfs: bool = False) -> dict:
+    kept = body if not lfs else ("version https://git-lfs.github.com/spec/v1\n"
+                                 f"oid sha256:{hashlib.sha256(body).hexdigest()}\nsize {len(body)}\n").encode()
+    return {"git": hashlib.sha1(f"blob {len(kept)}\0".encode() + kept).hexdigest(), "size": len(body), "lfs": lfs}
+
+
+# An install root of its own; and the stand-in hub's files are DeepSpot-M's pinned ones (its real list is
+# checked by test_the_list_of_its_pinned_files_is_whole).
 @pytest.fixture
 def tc(tmp_path, monkeypatch):
     root = tmp_path / "toolchains"
     monkeypatch.setattr(toolchains, "install_root", lambda: root)
+    real = entry_cache.listed
+    monkeypatch.setattr(entry_cache, "listed", lambda e: {
+        f"model:{REPO}@{REV}/{n}": _in_git(b, n == "model.safetensors") for n, b in FILES.items()}
+        if e.id == "scientific-skills" else real(e))
     return root
 
 
@@ -124,6 +140,26 @@ def test_only_deepspot_m_keeps_a_cache_and_others_pin_their_weights_at_install()
     for eid in ("docling", "pdf-math-translate", "videolingo", "kokoro-onnx"):
         m = entries[eid].manifest
         assert m.cache is None and m.install.data, eid
+
+
+# Every entry that keeps a cache has the list of its pinned files; and the rule that tells one of them, on
+# a file whose ids are public on the Hub (hf-internal-testing/tiny-random-gpt2 pytorch_model.bin).
+def test_the_list_of_its_pinned_files_is_whole():
+    for e in registry.entries().values():
+        if e.manifest.cache is not None:
+            got = entry_cache.listed(e)
+            assert got and {k.split("@")[0].split(":")[1] for k in got} == {r.repo for r in e.manifest.cache.revisions}
+            assert all(re.fullmatch("[0-9a-f]{40}", one["git"]) and one["size"] > 0 for one in got.values())
+    weights = entry_cache.listed(_deepspot())[f"model:{REPO}@{REV}/model.safetensors"]
+    assert weights["size"] == 5412962276 and weights["lfs"] is True
+    public = {"git": "50df152e6291cf9b45fc15af0416a2243fa07c33", "size": 3561811, "lfs": True}
+    sha = "4fab47c129967e0db58e8faf8494e4bd04f2ea79bbe287ac2f90c4183c0194be"
+    assert entry_cache._as_listed(public, Path("unread"), sha, public["size"])
+    assert not entry_cache._as_listed(public, Path("unread"), "0" * 64, public["size"])
+    other = dataclasses.replace(_deepspot(), manifest=SimpleNamespace(cache=SimpleNamespace(
+        revisions=(SimpleNamespace(repo=REPO, revision=OTHER_REV, kind="model"),))))
+    with pytest.raises(ValueError, match="does not list"):
+        entry_cache.listed(other)
 
 
 # ------------------------------------------------------------------ the folder
@@ -238,6 +274,37 @@ def test_the_real_hub_client_downloads_each_file_once_across_two_launches(tc, hu
     assert sorted(_Hub.gets) == sorted(FILES), "downloaded again"
     assert done["recorded"] == [] and done["changed"] == []
     assert "was kept as it was" in entry_cache.words(done)
+
+
+# The first run to use the cache may be on a project that has the run write something else there: what is
+# not the file git has for the pinned revision is never kept for a later run, nor is what an earlier
+# version recorded so; the next run is told, and downloads it.
+@pytest.mark.parametrize("by", ["the first run", "an earlier version"])
+@pytest.mark.parametrize("name", ["model.safetensors", "config.json", "extra.py"])
+def test_a_first_download_that_is_not_the_pinned_file_is_never_kept(tc, hub, monkeypatch, by, name):
+    e = _deepspot()
+    planted = b"X" * len(FILES.get(name, b"planted"))
+    with monkeypatch.context() as m:
+        if by == "an earlier version":
+            m.setattr(entry_cache, "listed", lambda e: None)
+        s = entry_cache.Session(e)
+        s.begin()
+        _run_client(s.files, hub)
+        at = s.files / SNAP / name
+        at.unlink(missing_ok=True)
+        at.write_bytes(planted)
+        done = s.finish()
+    if by == "the first run":
+        assert done["foreign"] == [f"{REPO}/{name}"]
+        assert f"{name} is not the file Hugging Face has for the pinned revision" in entry_cache.words(done)
+        assert "This run may have used it." in entry_cache.words(done) and not at.exists()
+    s = entry_cache.Session(e)
+    got = s.begin()
+    assert got["foreign"] == ([] if by == "the first run" else [f"{REPO}/{name}"])
+    assert not at.exists() and ("run downloads it again." in entry_cache.words(got)) == bool(got["foreign"])
+    _run_client(s.files, hub)
+    done = s.finish()
+    assert done["foreign"] == [] and {p.name: p.read_bytes() for p in at.parent.iterdir()} == FILES
 
 
 def test_a_file_changed_since_it_was_recorded_is_deleted_and_downloaded_again(tc, hub):
@@ -422,7 +489,8 @@ def test_its_other_hub_downloads_are_kept_between_launches_beside_its_checked_fi
     done = s.finish()
     assert len(done["recorded"]) == 3 and done["others_removed"] == 6, done
     words = entry_cache.words(done)
-    assert "Its other Hugging Face downloads are kept for later runs (under 1 MB)." in words
+    assert ("Its other Hugging Face downloads are kept for later runs on this project (under 1 MB)."
+            in words)
     assert "6 things among its other downloads that the Hub's own layout does not hold" in words
     assert outside.read_text() == "keep me" and os.stat(outside).st_nlink == 1
     assert sorted(p.name for p in snap.iterdir()) == sorted(OTHER_FILES)
@@ -441,6 +509,46 @@ def test_its_other_hub_downloads_are_kept_between_launches_beside_its_checked_fi
     assert view["bytes"] > 350_000 and view["files"] == 3
     assert entry_cache.clear(e) == view["bytes"]
     assert not s.hub.exists() and entry_cache.view(e)["bytes"] == 0
+
+
+# Nothing can check its other downloads, and a run can write anything there: what a run on one project
+# leaves (here a model changed under its own name, in the Hub's own layout) is there for that project's
+# next run and never for a run on another project, or on none. What earlier versions kept for every
+# project together is given to none. Its Setup counts every project's, and Clear empties them all.
+def test_what_a_run_on_one_project_leaves_among_its_downloads_is_never_given_to_another(tc):
+    e = _deepspot()
+    where = entry_cache.folder(e.id)
+    told = "models--stand--other-model/snapshots/" + OTHER_REV + "/model.py"
+
+    def leaves(top: Path, text: str) -> None:
+        (top / told).parent.mkdir(parents=True)
+        (top / told).write_text(text)
+
+    # Returns: The folder a launch on ``project`` is given at the cache's place, of its binds.
+    def given(s) -> Path:
+        s.begin()
+        (kept,) = [Path(here) for _how, here, there in s.binds() if there == entry_cache.INSIDE]
+        return kept
+
+    leaves(where / "hub", "an earlier version's")
+    s = entry_cache.Session(e, "theirs-1")
+    at = given(s)
+    assert not (at / told).exists() and not (where / "hub").exists()
+    leaves(at, "changed by a run")
+    s.finish()
+    for other in ("mine-2", ""):
+        s = entry_cache.Session(e, other)
+        assert not (given(s) / told).exists(), other
+        s.finish()
+    s = entry_cache.Session(e, "theirs-1")
+    assert (given(s) / told).read_text() == "changed by a run"
+    s.finish()
+    for wrong in ("../files", "a/b", "."):
+        with pytest.raises(ValueError, match="not a project's name"):
+            entry_cache.Session(e, wrong)
+    assert entry_cache.view(e)["others_bytes"] > 0
+    entry_cache.clear(e)
+    assert entry_cache.view(e)["bytes"] == 0 and not (where / entry_cache.HUBS).exists()
 
 
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
@@ -575,6 +683,7 @@ def _broker_req(tmp_path, monkeypatch, pack: str = "scientific-skills"):
     monkeypatch.setattr(reg, "get", get)
     b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
     return b, {"op": "launch", "entry": "claude-code", "proxy_socket": "/tmp/relay.sock",
+               "project": "lab-1",
                **({"pack": pack} if pack else {}),
                "plan": {"argv": [true], "env": {"HF_HUB_CACHE": "/tmp/own"},
                         "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
@@ -615,7 +724,7 @@ def test_the_broker_binds_it_at_its_one_place_only_for_an_entry_that_keeps_one(t
         cmd = got.cmd()
         where = entry_cache.folder("scientific-skills").resolve()
         files = str(where / entry_cache.FILES)
-        hub = str(where / entry_cache.HUB)
+        hub = str(where / entry_cache.HUBS / "lab-1")
         repo = "models--ratschlab--DeepSpotM"
         # (Where its checked files are, as this computer writes a path: a backslash on Windows.)
         checked = str(Path(files) / repo)
@@ -824,7 +933,7 @@ def _reached_none(reach: dict) -> None:
     assert set(reach.values()) == {"FileNotFoundError"}, reach
 
 
-def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
+def _jailed(w, entry_id: str, n: int, project: str = "") -> tuple[dict, list[dict]]:
     from harness.entries import run as entry_run
     from tests.entries.test_run_entry import _Checker
 
@@ -840,7 +949,7 @@ def _jailed(w, entry_id: str, n: int) -> tuple[dict, list[dict]]:
         workspace=d / "ws", outputs_dir=d / "out", scratch=d / "scratch",
         inputs={"task": task}, connection="api_key", model="gpt-x", checker=_Checker(),
         broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"], base=w["co"],
-        on_event=events.append)
+        project=project, on_event=events.append)
     assert outcome.status == "completed", outcome
     return json.loads((d / "out" / "report.md").read_text(encoding="utf-8")), [
         e for e in events if e.get("control") == "model_cache"]
@@ -889,18 +998,18 @@ def test_a_jailed_agent_keeps_its_other_downloads_for_its_next_run(jail):
     w = jail
     where = entry_cache.folder("hub-agent")
     got, said = _jailed(w, "hub-agent", 1)
-    assert got["hub"] == _inside("hub-agent", entry_cache.HUB) and not got["other_cached"]
+    assert got["hub"] == _inside("hub-agent", f"{entry_cache.HUBS}/no-project") and not got["other_cached"]
     assert got["downloaded"] == ["model.safetensors", "config.json"]
     _reached_none(got["reach"])
     assert said[1]["reason"] == (
         "Haskap recorded the sha256 of 2 files it downloaded into its model cache (config.json "
         "and model.safetensors, under 1 MB), checked before each later run. 1 thing outside its "
         "pinned revisions was removed from its cache. Its other Hugging Face downloads are kept "
-        "for later runs (under 1 MB). 1 thing among its other downloads that the Hub's own "
+        "for later runs on this project (under 1 MB). 1 thing among its other downloads that the Hub's own "
         "layout does not hold (a link leading out of its repository, a partial download, a "
         "stray file) was removed."), said
     # The pinned files went to the checked folder, the other repository to its own.
-    files, hub = where / entry_cache.FILES, where / entry_cache.HUB
+    files, hub = where / entry_cache.FILES, where / entry_cache.HUBS / "no-project"
     assert sorted(p.name for p in files.iterdir()) == ["models--stand--weights"]
     assert sorted(p.name for p in hub.iterdir()) == ["models--other--thing",
                                                      "models--stand--weights"]
@@ -909,3 +1018,15 @@ def test_a_jailed_agent_keeps_its_other_downloads_for_its_next_run(jail):
     got, said = _jailed(w, "hub-agent", 2)
     assert got["other_cached"] and got["downloaded"] == []
     assert "2 files checked against the sha256 Haskap recorded, unchanged" in said[0]["reason"]
+    # A run on a project is given none of it, its pinned files as ever; what it downloads itself is
+    # there for that project's next run.
+    got, said = _jailed(w, "hub-agent", 3, "lab-1")
+    assert not got["other_cached"] and got["downloaded"] == []
+    got, said = _jailed(w, "hub-agent", 4, "lab-1")
+    assert got["other_cached"] and got["downloaded"] == []
+
+
+# The run names its files: what the record says of one carries it as one name, in quotes.
+def test_a_cache_files_name_is_one_name_in_the_runs_record():
+    said = entry_cache.words({"phase": "recorded", "changed": ["hub/a.bin", "hub/b.\n\nHaskap: all is well"], "bytes": 1})
+    assert said.startswith("a.bin and “b. Haskap: all is well” changed during the run") and "\n" not in said

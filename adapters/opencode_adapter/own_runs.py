@@ -35,6 +35,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.entries.contract import KeptDatabase
 from harness.runtime import anchored, run_database, run_database_change
 
 TERMINAL, WEB = "terminal", "web"
@@ -289,6 +290,12 @@ def _row(data: Path, query: str, values: tuple):
     return None
 
 
+# Returns: What the databases of its data folder ``data`` hold (the one it makes at its first start too), for what a run on a
+#   machine brings back.
+def databases(data: Path) -> tuple[KeptDatabase, ...]:
+    return tuple(KeptDatabase(db, _OF) for db in sorted({*_databases(data), data / "opencode" / "opencode.db"}))
+
+
 # Returns: Where the databases of its data folder ``data`` are.
 def _databases(data: Path) -> list[Path]:
     return [data / "opencode" / name for name in anchored.names_in(data, "opencode")
@@ -347,8 +354,11 @@ def configured(doc: dict, workspace: Path, terminal: bool, image_model: str, bas
 def small_model(doc: dict, bare: str, limits: dict) -> None:
     name = next(iter(doc["providers"]))
     provider = doc["providers"][name]
+    # (The run's own model stays the first: a terminal that is asked before it has read its settings takes
+    # that one.)
+    models = provider["models"]
     doc["providers"] = {name: {**provider, "models": {
-        bare: {"name": bare, **({"limit": limits} if limits else {})}, **provider["models"]}}}
+        **models, bare: models.get(bare) or {"name": bare, **({"limit": limits} if limits else {})}}}}
     agents = dict(doc.get("agents") or {})
     agents["title"] = {**(agents.get("title") or {}), "model": f"{name}/{bare}"}
     doc["agents"] = agents

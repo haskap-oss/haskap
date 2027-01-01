@@ -23,9 +23,9 @@ import contextlib
 import re
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from harness.custom_entries.refusals import CustomRefused
-from harness.entries.intercept import Service
 from harness.runtime.typed import (
     BaseModel,
     ConfigDict,
@@ -33,6 +33,9 @@ from harness.runtime.typed import (
     model_validator,
     refusals,
 )
+
+if TYPE_CHECKING:
+    from harness.entries.intercept import Service
 
 _ID = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
 _ENV = r"^[A-Z][A-Z0-9_]{0,63}$"
@@ -123,7 +126,10 @@ class Own:
 # Returns: (the names the manifest declares, in its order; {short name: Own} of its own ones).
 # Errors: CustomRefused for one that is neither a kind Haskap knows nor a sound one of its own.
 def declared(rows) -> tuple[list[str], dict[str, Own]]:
+    if not rows:
+        return [], {}
     from harness.entries import accounts as known
+    from harness.entries.intercept import Service
     from harness.entries.mcp_oauth import OAuth
 
     def refuse(why: str):
@@ -172,53 +178,6 @@ def account_id(slug: str, name: str) -> str:
     return f"custom-{slug}.{name}"
 
 
-# Returns: ``data`` (an authored manifest) with every place that names an account of its own
-#   (``own``) naming it by its id for entry ``slug``. ``data`` is not changed.
-def renamed(data: dict, own: dict[str, Own], slug: str) -> dict:
-    from harness.runtime.data_copy import deepcopy
-
-    out = deepcopy(data)
-    if not own:
-        return out
-
-    def one(v):
-        return account_id(slug, v) if isinstance(v, str) and v in own else v
-
-    # Renames the names in list ``key`` of ``at``, or the keys of mapping ``key``.
-    def within(at, key: str) -> None:
-        got = at.get(key) if isinstance(at, dict) else None
-        if isinstance(got, list):
-            at[key] = [one(v) for v in got]
-        elif isinstance(got, dict):
-            at[key] = {one(k): v for k, v in got.items()}
-        elif isinstance(got, str):
-            at[key] = one(got)
-
-    within(out, "accounts")
-    within(out, "account_use")
-    net = out.get("network")
-    within(net, "on_request")
-    for row in (net.get("inbound") or []) if isinstance(net, dict) else []:
-        within(row, "account")
-    points = out.get("entry_points")
-    for p in points if isinstance(points, list) else []:
-        within(p, "service_accounts")
-    install = out.get("install")
-    data_sets = install.get("optional_data") if isinstance(install, dict) else None
-    for row in data_sets.values() if isinstance(data_sets, dict) else []:
-        within(row, "account")
-    pack = out.get("pack")
-    if isinstance(pack, dict):
-        for name, key in (("mcp", "by_account"), ("remote_mcp", "account")):
-            rows = pack.get(name)
-            for row in rows.values() if isinstance(rows, dict) else []:
-                within(row, key)
-        programs = pack.get("own_programs")
-        for row in programs if isinstance(programs, list) else []:
-            within(row, "account")
-    return out
-
-
 # The own accounts of the entry whose manifest is being checked now, before the entry is one that
 # can be looked up ({id: Own}).
 _NOW: ContextVar[dict | None] = ContextVar("haskap_custom_accounts", default=None)
@@ -232,6 +191,29 @@ def declaring(slug: str, own: dict[str, Own]):
         yield
     finally:
         _NOW.reset(token)
+
+
+# Returns: The accounts manifest ``m`` of an entry with its own accounts ``own`` can use, each {"id", "name", "what",
+#   "own", "required", "fields", "hosts"} (harness.custom_entries.manifest.access).
+def used(m, own: dict[str, Own]) -> list[dict]:
+    if not m.accounts:
+        return []
+    from harness.entries.accounts import ACCOUNTS
+
+    out = []
+    with declaring("entry", own):
+        for i in m.accounts:
+            acc, use = ACCOUNTS.get(i), m.account_use.get(i)
+            mine = own.get(i.partition(".")[2]) if i.startswith("custom-") else None
+            out.append({
+                "id": i.partition(".")[2] if mine is not None else i,
+                "name": acc.name if acc is not None else i, "own": mine is not None,
+                "what": (use.why if use is not None and use.why else
+                         acc.what if acc is not None else ""),
+                "required": bool(use is not None and use.required),
+                "fields": [f.env for f in acc.fields] if acc is not None else [],
+                "hosts": list(mine.service.hosts) if mine is not None else []})
+    return out
 
 
 # Returns: The own account of a custom entry with id ``i`` (custom-<folder>.<name>), or None: of

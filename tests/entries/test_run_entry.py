@@ -360,6 +360,14 @@ def test_a_process_limited_entry_runs_in_its_scope_under_the_exec_check(world, t
     assert record.is_file() and "echo_agent.py" in record.read_text(encoding="utf-8")
 
 
+# The record of the programs it starts cannot be opened: it is refused, saying so, and nothing of it is left running.
+def test_an_entry_whose_record_cannot_be_opened_is_refused(world):
+    outcome = _run(world, checker=_RecordingChecker(world["run"] / "gone"))
+    assert outcome.status == "failed"
+    assert "the record of the programs it starts cannot be opened" in outcome.detail and "execve-audit.jsonl" in outcome.detail
+    assert not world["broker"]._procs and _Model.seen == []
+
+
 def test_on_a_mac_the_native_claude_codes_own_folder_may_be_read(world, tmp_path, monkeypatch):
     # The native Mac app's Claude Code is kept under the person's home: its adapter binds its
     # own version folder read-only, and the broker allows exactly that folder.

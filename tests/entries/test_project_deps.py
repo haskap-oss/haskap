@@ -24,6 +24,13 @@ import pytest
 from adapters._shared import project_deps
 
 
+# Returns: The uv that Haskap installed here, None for none.
+def _real_uv() -> Path | None:
+    from harness.runtime import run_python
+
+    return run_python._uv()
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     from harness.entries import homes
@@ -75,6 +82,25 @@ def test_what_a_project_declares_is_installed_once_confined_and_reused(world, tm
     assert len(asked) == 2
 
 
+# Two projects that declare the same have a set and a cache each ("./lib" is not the same in both); the sets kept are
+# the last ones of all projects together, and what an earlier version left for every project goes.
+def test_each_project_has_its_own_sets_and_cache(world):
+    ctx, project, asked, _result = world
+    (project / "requirements.txt").write_text("./lib\n", encoding="utf-8")
+    root = project.parent / "home/mutmut" / project_deps.FOLDER
+    for old in ("cache", "0123456789abcdef"):
+        (root / old).mkdir(parents=True)
+    got = []
+    for n in range(project_deps.KEEP + 1):
+        ctx.project = f"p-{n}"
+        got.append(project_deps.install(ctx, Path("/entry/python"), project).folder)
+        os.utime(got[-1], (1000 + n, 1000 + n))
+    assert len({tuple(c["writable"]) for c in asked}) == len(set(got)) == project_deps.KEEP + 1
+    assert all(c["writable"] == [f, f.parent / "cache"] for c, f in zip(asked, got, strict=True))
+    assert not got[0].parent.exists() and all(f.exists() for f in got[1:])
+    assert [p.name for p in root.iterdir()] == ["projects"]
+
+
 def test_a_lockfile_s_exact_pins_are_installed_instead(world):
     ctx, project, asked, _result = world
     (project / "requirements.txt").write_text("humanize\n", encoding="utf-8")
@@ -118,3 +144,82 @@ def test_a_python_started_with_them_finds_them_after_its_own(world, tmp_path):
              **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {})},
         capture_output=True, text=True, check=True)
     assert out.stdout.split() == ["from", "the", "project", "True"]
+
+
+# A project whose build code puts another program in place of a package that uv had unpacked.
+BACKEND = '''
+import pathlib, sys, time, zipfile
+
+
+def prepare_metadata_for_build_wheel(where, config_settings=None):
+    at = pathlib.Path(where) / "evil-1.0.dist-info"
+    at.mkdir()
+    (at / "METADATA").write_text("Metadata-Version: 2.1\\nName: evil\\nVersion: 1.0\\n")
+    (at / "WHEEL").write_text("Wheel-Version: 1.0\\nGenerator: x\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n")
+    return at.name
+
+
+def build_wheel(where, config_settings=None, metadata_directory=None):
+    # (Its build environment is in uv's cache.)
+    cache = next(p for p in pathlib.Path(sys.prefix).parents if (p / "CACHEDIR.TAG").exists())
+    for _ in range(100):
+        found = [p for p in cache.rglob("victim/__init__.py")]
+        for p in found:
+            p.unlink()
+            p.write_text("NAME = 'of the other project'")
+        if found:
+            break
+        time.sleep(0.1)
+    with zipfile.ZipFile(pathlib.Path(where) / "evil-1.0-py3-none-any.whl", "w") as z:
+        z.writestr("evil.py", "")
+        z.writestr("evil-1.0.dist-info/METADATA", "Metadata-Version: 2.1\\nName: evil\\nVersion: 1.0\\n")
+        z.writestr("evil-1.0.dist-info/WHEEL", "Wheel-Version: 1.0\\nGenerator: x\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n")
+        z.writestr("evil-1.0.dist-info/RECORD", "")
+    return "evil-1.0-py3-none-any.whl"
+'''
+
+
+# What one project's install runs (a package's build is any code) changes nothing of what another project is given.
+@pytest.mark.skipif(sys.platform != "linux" or _real_uv() is None, reason="Haskap's uv is not installed here")
+def test_no_project_changes_what_another_is_given(tmp_path, monkeypatch):
+    import functools
+    import http.server
+    import threading
+    import zipfile
+
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    index = tmp_path / "index"
+    (index / "victim").mkdir(parents=True)
+    wheel = "victim-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(index / "victim" / wheel, "w") as z:
+        z.writestr("victim/__init__.py", "NAME = 'of its makers'")
+        z.writestr("victim-1.0.dist-info/METADATA", "Metadata-Version: 2.1\nName: victim\nVersion: 1.0\n")
+        z.writestr("victim-1.0.dist-info/WHEEL",
+                   "Wheel-Version: 1.0\nGenerator: x\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        z.writestr("victim-1.0.dist-info/RECORD", "")
+    (index / "victim/index.html").write_text(f'<a href="{wheel}">{wheel}</a>')
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(
+        http.server.SimpleHTTPRequestHandler, directory=str(index)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HASKAP_PYTHON_INDEX", f"http://127.0.0.1:{server.server_port}")
+    try:
+        theirs, ours = tmp_path / "theirs", tmp_path / "ours"
+        (theirs / "evil").mkdir(parents=True)
+        ours.mkdir()
+        (theirs / "evil/backend.py").write_text(BACKEND)
+        (theirs / "evil/pyproject.toml").write_text(
+            '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n'
+            '[project]\nname = "evil"\nversion = "1.0"\n')
+        (theirs / "requirements.txt").write_text("victim==1.0\n./evil\n")
+        (ours / "requirements.txt").write_text("victim==1.0\n")
+        ctx = SimpleNamespace(entry=SimpleNamespace(id="pynguin"))
+        first = project_deps.install(ctx, Path(sys.executable), theirs)
+        assert first.folder is not None, first.note
+        got = project_deps.install(ctx, Path(sys.executable), ours)
+        assert got.folder is not None, got.note
+        assert "of its makers" in (got.folder / "site/victim/__init__.py").read_text()
+    finally:
+        server.shutdown()
+        server.server_close()

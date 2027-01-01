@@ -10,12 +10,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -242,6 +244,32 @@ SCRATCH_DIRS = ("workspace/", "scratch/", "tmp/")
 SCRATCH_NAMES = ("*.tmp",)
 
 
+# The size of an index from which on it is worth a wait of a part of a second: about 2,000 files.
+_MANY = 200_000
+
+
+# Has git trust the index of the new working copy ``repo``, which no step has run in yet. Its files and its index are
+# written in the same second, and git tells times by the second: any of those files could have changed after the index
+# was written, so git reads every one of them again at each status, for as long as the index stays as it is (the agents'
+# own programs ask for one as they start, and leave the index alone). Once that second is over the index is given the
+# time it is now: what changes from here on has a later time than the index holds for it, and is seen.
+# Nothing may have changed a file of the copy since it was made. For a copy with many files it waits for that second to
+# end; a small one is read again in no time, and is left as it is when the second is not over. On Windows nothing is done:
+# there git takes the time a file was made, which no later change moves, for the one that tells of every change.
+def settle_index(repo: Path) -> None:
+    if sys.platform == "win32":
+        return
+    index = Path(repo) / ".git" / "index"
+    with contextlib.suppress(OSError):
+        held = os.lstat(index)
+        # (A little more: what the system stamps a file with can lag behind the clock.)
+        left = int(held.st_mtime) + 1.05 - time.time()
+        if not stat.S_ISREG(held.st_mode) or left > 1.05 or (left > 0 and held.st_size < _MANY):
+            return
+        time.sleep(max(left, 0))
+        os.utime(index)
+
+
 # Returns HEAD of the working copy or a worktree, read with confined git and nothing
 # writable; "" when git fails.
 def head(repo: Path) -> str:
@@ -374,9 +402,11 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
 
 
 # Returns: The path of every file in commit ``sha``. ``confined``, ``readable`` and errors as diff_between's.
-def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = ()) -> list[str]:
+def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = (), persons: bool = False,
+             timeout: int = 600) -> list[str]:
     asked = ("ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", sha)
-    ran = (host_git.run_confined(git_dir, *asked, readable=readable) if confined else host_git.run(git_dir, *asked))
+    ran = (host_git.run_confined(git_dir, *asked, readable=readable, persons=persons, timeout=timeout) if confined
+           else host_git.run(git_dir, *asked, timeout=timeout))
     if ran.returncode != 0:
         raise GitError(f"the files of {sha} could not be read: {(ran.stderr or '').strip()[:300]}")
     return [p for p in ran.stdout.split("\0") if p]

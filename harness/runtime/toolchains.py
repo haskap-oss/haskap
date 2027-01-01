@@ -14,9 +14,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import platform
 import sys
+import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -525,13 +528,16 @@ def antigravity() -> dict | None:
 
 
 # The installed file's own digest, by its identity on disk: a 250 MB binary is hashed again only when
-# the file is replaced or changed, and once a day. {path: [identity, digest, when it was hashed]}.
+# the file is replaced or changed, and once a day. {path: [identity, digest, when it was hashed, when a run last
+# asked for it, the computer's id from when it was last switched on (_boot)]}.
 _DIGESTS: dict = {}
 # Those of large files are kept in this file of Haskap's state folder for the next process: each run is
 # one of its own. No sandbox can write there.
 DIGESTS = "hashed-programs.json"
 _KEPT_FROM_BYTES = 8 * 1024 * 1024
 _KEPT_SECONDS = 24 * 3600
+# The longest one process waits for another that is hashing the same file, before it hashes it itself.
+_WAIT_SECONDS = 60
 
 
 # Returns a file's sha256 hex digest, hashed again when its device, inode, size, time of writing or time
@@ -540,33 +546,117 @@ _KEPT_SECONDS = 24 * 3600
 # the file as writable shared memory (mmap) moves its times with the first byte it changes and not with those
 # that follow, until the system has written them to the disk. Such a change made after the file was hashed can go
 # unseen for up to a day. (No sandbox can write a program Haskap installed; whoever can is this account itself,
-# which could as well change Haskap.)
+# which could as well change Haskap.) ``ahead``: no run asks for it yet (due).
 # Errors: OSError from stat or open.
 # Side effects: Updates the module-level _DIGESTS cache and, for a large file, DIGESTS.
-def file_sha256(path: Path) -> str:
+def file_sha256(path: Path, *, ahead: bool = False) -> str:
+    # (Windows gives the time the file was made in place of its last change: nothing is kept there.)
+    keeps = os.name == "posix" and _identity(path)[2] >= _KEPT_FROM_BYTES
+    row = _known(path, keeps, ahead)
+    if row is None:
+        with _alone(path) if keeps else contextlib.nullcontext():
+            # (Another process may just have hashed it.)
+            row = (_known(path, keeps, ahead) if keeps else None) or _hashed(path, keeps, ahead)
+    if not ahead and row[3] < row[2]:
+        # (Hashed ahead, and now asked for: kept, so that it is hashed ahead the next day too.)
+        row = [*row[:3], max(time.time(), row[2]), row[4]]
+        _DIGESTS[str(path)] = row
+        if keeps:
+            _keep_digest(str(path), row)
+    return row[1]
+
+
+# Returns: What is known of the file as it is now (a row of _DIGESTS); None when it must be hashed: for ``ahead`` also when
+# the computer was switched on since it was.
+def _known(path: Path, keeps: bool, ahead: bool = False) -> list | None:
+    name, now, ident = str(path), time.time(), _identity(path)
+    rows = [_DIGESTS.get(name)]
+    if keeps and not _fresh(rows[0], ident, now):
+        rows.append(_kept_digests().get(name))
+    for row in rows:
+        if _fresh(row, ident, now) and not (ahead and _before_this_start(row)):
+            _DIGESTS[name] = row
+            return row
+    return None
+
+
+# Returns: Whether ``row`` tells of a file that is ``ident`` now, and was hashed less than a day before ``now``.
+def _fresh(row: list | None, ident: list[int], now: float) -> bool:
+    return row is not None and row[0] == ident and 0 <= now - row[2] < _KEPT_SECONDS
+
+
+# Returns: The id Linux gives the time since this computer was switched on; "" where there is none.
+@lru_cache(maxsize=1)
+def _boot() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+# Returns: Whether the file of ``row`` was hashed before the computer was last switched on: none of it is in memory then.
+def _before_this_start(row: list) -> bool:
+    return bool(row[4] and _boot()) and row[4] != _boot()
+
+
+# Hashes the file and keeps its digest. Returns: its row of _DIGESTS. Errors: OSError.
+def _hashed(path: Path, keeps: bool, ahead: bool) -> list:
     import hashlib
-    import time
 
     name, now, ident = str(path), time.time(), _identity(path)
-    # (Windows gives the time the file was made in place of its last change: nothing is kept there.)
-    keeps = ident[2] >= _KEPT_FROM_BYTES and os.name == "posix"
-    got = _DIGESTS.get(name)
-    if got is None and keeps:
-        got = _kept_digests().get(name)
-    if got is not None and got[0] == ident and 0 <= now - got[2] < _KEPT_SECONDS:
-        _DIGESTS[name] = got
-        return got[1]
     h = hashlib.sha256()
     with open(path, "rb") as fh:
         for block in iter(lambda: fh.read(1 << 20), b""):
             h.update(block)
-    row = [ident, h.hexdigest(), now]
-    # (Changed while it was read, or so lately that a change more could have the same time: not known yet.)
+    row = [ident, h.hexdigest(), now, 0.0 if ahead else now, _boot()]
+    # (Changed while it was read: not known yet.)
     if _identity(path) == ident:
         _DIGESTS[name] = row
-        if keeps and 0 <= ident[4] / 1e9 < now - 2:
+        if keeps:
             _keep_digest(name, row)
-    return row[1]
+    return row
+
+
+# While it lasts no other process hashes this file: one that wants to waits, at most _WAIT_SECONDS, and then finds what
+# this one kept. (Its lock is one of sixteen files beside DIGESTS, where no sandbox can hold it.)
+@contextlib.contextmanager
+def _alone(path: Path):
+    import zlib
+
+    fd = -1
+    with contextlib.suppress(OSError):
+        folder = state_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        lock = folder / f"{DIGESTS}.{zlib.crc32(os.fsencode(path)) % 16:x}.lock"
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o600)
+        until = time.monotonic() + _WAIT_SECONDS
+        while True:
+            try:
+                file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    break
+                time.sleep(0.05)
+    try:
+        yield
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+# Returns: The programs worth hashing before a run asks: a run used them since they last were, and either they must be
+# hashed again, or the computer was switched on since, so that a run would read them from the disk anyway. Each path with
+# its size. (One that is another file now is left to the run that starts it.)
+def due() -> dict[Path, int]:
+    out, now = {}, time.time()
+    for name, row in _kept_digests().items():
+        ident, _digest, at, asked, _started = row
+        with contextlib.suppress(OSError):
+            if (asked >= at and _identity(Path(name)) == ident
+                    and (not _fresh(row, ident, now) or _before_this_start(row))):
+                out[Path(name)] = ident[2]
+    return out
 
 
 # Returns what tells one state of a file from another: [device, inode, size, written, changed].
@@ -578,7 +668,6 @@ def _identity(path: Path) -> list[int]:
 # Returns the digests earlier processes kept (DIGESTS), as _DIGESTS has them; {} when there are none, or
 # when the file is not this account's own.
 def _kept_digests() -> dict:
-    import json
 
     try:
         fd = os.open(state_dir() / DIGESTS, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -587,19 +676,21 @@ def _kept_digests() -> dict:
             if st.st_uid != os.getuid() or st.st_mode & 0o022:
                 return {}
             doc = json.loads(fh.read(1 << 20))
-        return {str(k): [[int(n) for n in ident], str(digest), float(at)]
-                for k, (ident, digest, at) in doc.items()}
+        # (Haskap once kept three things of each: a run had asked for them all.)
+        return {str(k): [[int(n) for n in ident], str(digest), float(at), float(asked), str(started)]
+                for k, row in doc.items()
+                for ident, digest, at, asked, started in [row if len(row) == 5 else [*row, row[2], ""]]}
     except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
 
 # Keeps the digest ``row`` of the file ``name`` for later processes, and those of the files still there. One that
-# cannot be kept is hashed again.
+# cannot be kept, or whose file had changed less than two seconds before, is hashed again.
 def _keep_digest(name: str, row: list) -> None:
-    import contextlib
-    import json
     import tempfile
 
+    if not 0 <= row[0][4] / 1e9 < row[2] - 2:
+        return
     kept = {k: v for k, v in _kept_digests().items() if k != name and os.path.exists(k)}
     with contextlib.suppress(OSError):
         folder = state_dir()

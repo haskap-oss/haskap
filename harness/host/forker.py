@@ -2,7 +2,7 @@
 # Purpose: Starts host runs (`harness host run|resume|back ...`) from one process that has loaded Haskap
 #   already, so runs side by side share that memory and start at once: each is forked from it. Run on
 #   its own, every run loaded LangGraph and Haskap again, about 90 MB each.
-# Used by: harness.ui.host_runs (spawn, for every run this window starts), itself (`python -m
+# Used by: harness.ui.host_runs (spawn, for every run this window starts; ahead, when one may start soon), itself (`python -m
 #   harness.host.forker`, the process runs are forked from), tests/host/test_forker.py.
 #
 # Linux only: a fork that goes on without a new program is not safe on macOS, and Windows has none.
@@ -10,7 +10,8 @@
 # program of its own, which does the same.
 #
 #   * One process per environment and folder runs are started with, started with the first run and
-#     ended once it had none for IDLE_SECONDS. It has one thread, holds no key and no run's data, and
+#     ended once it had none for IDLE_SECONDS. It is started ahead of the first run (ahead: loading takes a second
+#     or more on a slow computer) only with AHEAD_FREE_MB of memory free: it holds about 60 MB. It has one thread, holds no key and no run's data, and
 #     opens nothing but the socket to this window.
 #   * A run forked from it is what it would be as a program: its own session, folder, output and
 #     command line (what `ps` and Haskap's own look at a run's process show), and then
@@ -19,8 +20,8 @@
 #     new one is started.
 #   * This window ends: the runs go on, as before; the process ends after the last of them.
 #
-# The socket (SOCK_SEQPACKET): {"args", "cwd"} with the run's output file and a socket for it alone;
-# on that one {"pid"} with its pidfd, then {"code"} when it ended; or {"no": why} and nothing starts.
+# The socket (SOCK_SEQPACKET): {} from the process once it has loaded Haskap; to it {"args", "cwd"} with the run's
+# output file and a socket for it alone; on that one {"pid"} with its pidfd, then {"code"} when it ended; or {"no": why} and nothing starts.
 
 from __future__ import annotations
 
@@ -37,9 +38,12 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from pathlib import Path
 
 IDLE_SECONDS = 300
+# How much memory must be free, in MB, for it to be started before a run asks for it.
+AHEAD_FREE_MB = 1536
 # The longest a run's start waits for the process to have loaded Haskap and forked it.
 START_SECONDS = 20
 # The room a run's command line has (its process's own is written over).
@@ -102,6 +106,8 @@ ITSELF = [sys.executable, *(["-P"] if sys.flags.safe_path else []), "-m", "harne
 _LOCK = threading.Lock()
 # The process runs are forked from now: {"key", "proc", "sock"}, or {}.
 _NOW: dict = {}
+# The runs this window has started and still watches.
+_RUNS: weakref.WeakSet[Forked] = weakref.WeakSet()
 
 
 # ------------------------------------------------------------------ this window's side
@@ -112,6 +118,7 @@ class Forked:
     def __init__(self, args: list[str], pid: int, pidfd: int, sock: socket.socket) -> None:
         self.args, self.pid, self.returncode = args, pid, None
         self._pidfd, self._sock, self._lock = pidfd, sock, threading.Lock()
+        _RUNS.add(self)
 
     def __del__(self) -> None:
         with contextlib.suppress(OSError):
@@ -177,6 +184,44 @@ def spawn(argv: list[str], *, cwd: str, env: dict[str, str], out: int) -> Forked
     return None
 
 
+# Starts the process runs in folder ``cwd`` with environment ``env`` are forked from ahead of the first of them, so that it
+#   finds Haskap loaded: when there is none now, and with memory to spare. It ends after IDLE_SECONDS without a run.
+# Returns: Whether it was started. (It never waits, and what cannot be done is left to the run's own start.)
+def ahead(*, cwd: str, env: dict[str, str]) -> bool:
+    from harness.tool_search.worker import available_mb
+
+    if sys.platform != "linux" or (available_mb() or 0) < AHEAD_FREE_MB:
+        return False
+    if not _LOCK.acquire(blocking=False):
+        return False             # (a run is being started: it starts the process itself)
+    try:
+        if _NOW and _NOW["proc"].poll() is None:
+            return False
+        _drop()
+        _start(cwd, env)
+        return True
+    except OSError:
+        return False
+    finally:
+        _LOCK.release()
+
+
+# Waits up to ``seconds`` until the process runs are forked from has loaded what they need, or is gone.
+def loaded(seconds: float) -> None:
+    sock = _NOW.get("sock")
+    if sock is None:
+        return
+    with contextlib.suppress(OSError, ValueError):       # (closed meanwhile)
+        p = select.poll()
+        p.register(sock, select.POLLIN)
+        p.poll(int(seconds * 1000))
+
+
+# Returns: Whether a run this window started so is still going.
+def at_work() -> bool:
+    return any(run.poll() is None for run in list(_RUNS))
+
+
 # Asks the process for a run (spawn). Returns: it, or {"again": whether a new process may do it}.
 # Errors: OSError when the process cannot be started or is gone.
 def _ask(argv: list[str], cwd: str, env: dict[str, str], out: int) -> Forked | dict:
@@ -232,6 +277,15 @@ def _drop() -> None:
         sock.close()
 
 
+# The window closes: lets the process go, and ends it at once where no run of this window is going.
+def let_go() -> None:
+    with _LOCK:
+        proc = None if at_work() else _NOW.get("proc")
+        _drop()
+        if proc is not None:
+            proc.terminate()
+
+
 # Returns: ``argv`` as a process's command line is kept (/proc/<pid>/cmdline).
 def _line(argv: list[str]) -> bytes:
     return b"".join(os.fsencode(a) + b"\0" for a in argv)
@@ -268,21 +322,48 @@ def _stamp(files: str) -> int:
     return hash(tuple(out))
 
 
+# While it lasts, pydantic (LangChain is made with it) does not look through every installed package for plugins of its
+#   own: Haskap has none, and on a hard disk that took a second and more.
+@contextlib.contextmanager
+def _no_plugins():
+    name = "PYDANTIC_DISABLE_PLUGINS"
+    if name in os.environ:
+        yield
+        return
+    os.environ[name] = "__all__"
+    try:
+        yield
+    finally:
+        del os.environ[name]
+
+
 # Loads what a run loads, then forks one for each request on ``sock`` until this window is gone and
 #   the last run it started has ended, or there was none for IDLE_SECONDS.
 # Returns: The arguments of the run this process now is (in a fork of it), or None (it is done).
 def _serve(sock: socket.socket) -> list[str] | None:
-    for name in MODULES:
-        importlib.import_module(name)
-    # (Making it loads each command's own module.)
-    importlib.import_module("harness.cli").build_parser()
+    from harness.host import read_ahead
+
+    read_ahead.ask(read_ahead.RUN)
+    with _no_plugins():
+        for name in MODULES:
+            importlib.import_module(name)
+        # (Making it loads each command's own module.)
+        importlib.import_module("harness.cli").build_parser()
+    # (And the accounts entries know, which are read when they are first asked for.)
+    from harness.entries import accounts, intercept
+
+    _known = (accounts.ACCOUNTS, intercept.SERVICES)
     files = _files()
     code = _stamp(files)
+    read_ahead.keep(read_ahead.RUN)
     # (What is loaded is kept out of the garbage collector's rounds, which would write to all of it,
     # and so copy it, in every run; here they are off, as each would part this process from its runs.)
     gc.collect()
     gc.disable()
     gc.freeze()
+    # (The window hears that all is loaded: loaded.)
+    with contextlib.suppress(OSError):
+        sock.send(b"{}")
     runs: dict[int, tuple[int, socket.socket]] = {}       # {pidfd: (pid, the run's socket)}
     wait = select.poll()
     wait.register(sock, select.POLLIN)
@@ -301,7 +382,10 @@ def _serve(sock: socket.socket) -> list[str] | None:
                     said.send(json.dumps({"code": code_}).encode())
                 idle = time.monotonic()
                 continue
-            raw, fds, _flags, _addr = socket.recv_fds(sock, _MESSAGE, 2)
+            raw, fds = b"", []
+            # (Reset: the window went without having read that all is loaded.)
+            with contextlib.suppress(ConnectionResetError):
+                raw, fds, _flags, _addr = socket.recv_fds(sock, _MESSAGE, 2)
             if not raw:
                 asked = False
                 wait.unregister(sock)

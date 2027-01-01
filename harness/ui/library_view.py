@@ -27,11 +27,15 @@ def _other_bytes(used: int) -> int:
 # Returns: The Storage figures: the Library's use and limit, Haskap's own workspaces (one per
 #   conversation, harness.haskap_agents.workspace: counted toward the limit when Haskap writes
 #   there), and the rest of Haskap's data. A Library listing already knows its total.
-def summary(state, *, used: int | None = None) -> dict:
+#   ``counted`` False: only the Library's use and limit. The rest is known by looking at every file
+#   of every run, which takes seconds where many are kept, so nothing that shows files waits for it.
+def summary(state, *, used: int | None = None, counted: bool = True) -> dict:
     from harness.haskap_agents import workspace
 
     if used is None:
         used = library.used_of(roots(state), state.tickets_root)
+    if not counted:
+        return {"used": used, "limit_gb": storage.limit_gb()}
     try:
         spaces = workspace.total_bytes()
     except Exception:  # noqa: BLE001 - a figure, never a reason the page fails
@@ -40,10 +44,10 @@ def summary(state, *, used: int | None = None) -> dict:
             "other_haskap_data": max(0, _other_bytes(used) - spaces)}
 
 
-# Returns: Matching items and storage for the whole Library from the same index.
+# Returns: Matching items, and the Library's use and limit, from the same index (summary, not counted).
 def answer(state, *, search: str = "", sort: str = "recent") -> dict:
     rows, used = library.page(roots(state), state.tickets_root, search, sort)
-    return {"items": rows, "storage": summary(state, used=used)}
+    return {"items": rows, "storage": summary(state, used=used, counted=False)}
 
 
 def delete(state, body: dict) -> dict:

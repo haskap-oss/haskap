@@ -36,6 +36,14 @@ def copy_tree(src: Path, dest: Path, *, rel: str = "", links: bool = True, leave
     return _copy(Path(src), Path(dest), links, list(leave_out), over, rel, list(beside), most)
 
 
+# Has git trust the index in each of ``copies`` [(a working copy, its copy, time.time() before it was made)], new copies
+#   that nothing has run in yet: else it would read every file there again at each status. Waits up to a second for all of
+#   them together where one has many files; does nothing but on Linux, on its own disks (native git_index.settle).
+def settle_indexes(copies: Iterable[tuple[Path, Path, float]]) -> None:
+    if sys.platform == "linux":
+        native.part("git_index").settle([(Path(a), Path(b), began) for a, b, began in copies])
+
+
 # Copies the plain files and folders of ``src`` into ``dest`` and leaves out every link (dangling or not), so the host
 #   never reads through a link the confined code made to some file outside the folder.
 # Errors: OSError when src cannot be read or dest written.
@@ -86,12 +94,14 @@ def _copy(src: Path, dest: Path, links: bool, leave_out: list[str], over: bool, 
     # Copies one file; where another name of it was copied already, as one more name of that copy.
     def one(at: str, to: str, *, follow_symlinks: bool = True) -> str:
         about = os.stat(at, follow_symlinks=False)
+        if over:
+            # (What is there goes first: written into, it would change under all its other names too.)
+            with contextlib.suppress(OSError):
+                Path(to).unlink(missing_ok=True)
         if stat.S_ISREG(about.st_mode) and about.st_nlink > 1 and about.st_ino and (links or most is None):
             first = made.setdefault((about.st_dev, about.st_ino), to)
             if first != to:
                 with contextlib.suppress(OSError):
-                    if over:
-                        Path(to).unlink(missing_ok=True)
                     os.link(first, to)
                     return to
         return shutil.copy2(at, to, follow_symlinks=follow_symlinks)

@@ -121,10 +121,11 @@ def remove(entry_id: str) -> tuple[int, dict]:
     if not folders:
         return 404, {"error": f"{name} left nothing here to remove."}
     try:
-        signin = vendor_signins.root() / f"{entry_id}.signin"
-        for f in (*folders, *([signin] if signin.is_dir() else ())):
+        beside = [vendor_signins.root() / f"{entry_id}.{kind}"
+                  for kind in ("signin", vendor_signins.PROJECTS)]
+        for f in (*folders, *(d for d in beside if d.is_dir())):
             install._remove_tree(f)
-        for tail in ("signins.jsonl", "updates.jsonl"):
+        for tail in ("signins.jsonl", "updates.jsonl", vendor_signins.LAST):
             (vendor_signins.root() / f"{entry_id}.{tail}").unlink(missing_ok=True)
         (_root() / f".lock-{entry_id}").unlink(missing_ok=True)
     except (OSError, shutil.Error) as exc:

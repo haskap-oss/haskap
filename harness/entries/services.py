@@ -171,7 +171,7 @@ def services(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry(hidden):
+    for e in setup.every_entry(hidden, naming=("service",)):
         points = [p for p in e.manifest.entry_points if getattr(p, "service", False)]
         if points and setup._installed(e):
             out += [(e, p) for p in points]
@@ -185,7 +185,7 @@ def background(hidden: bool = False) -> list[tuple]:
     from harness.entries import setup
 
     out = []
-    for e in setup.every_entry(hidden):
+    for e in setup.every_entry(hidden, naming=("service", "scheduled")):
         points = [p for p in e.manifest.entry_points
                   if getattr(p, "service", False) or getattr(p, "scheduled", False)]
         if points and setup._installed(e):
@@ -244,7 +244,7 @@ def needs(entry, point) -> dict:
     from harness.entries import accounts
 
     rows = []
-    for a in accounts.status(list(point.service_accounts)) if point.service_accounts else []:
+    for a in accounts.status(list(point.service_accounts), used_by=False) if point.service_accounts else []:
         state = "ready" if a["connected"] else "who" if a.get("needs_who") else "none"
         rows.append({"id": a["id"], "name": a["name"], "platform": _platform(a["name"]),
                      "state": state, "who": list(a.get("who") or [])})
@@ -379,6 +379,7 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
             _event(doc, "answering", saying("{name} is answering on {where}.", name=name,
                                             where=where) if where else
                    saying("{name} is answering.", name=name), latest, now)
+            _said_without(entry, doc, latest, now)
         if off:
             if doc["stopping"].get(latest) != "experiments":
                 _stop(state, doc, latest, "experiments")
@@ -500,6 +501,19 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
     doc["stopping"] = {}
     doc["next_try"] = 0
     return f"started {run}"
+
+
+# Says once that the service of ``entry`` in run ``run`` began with nothing of what it had kept while each project did not
+#   have its own of it, which waits for the person (harness.entries.project_homes).
+def _said_without(entry, doc: dict, run: str, now: float) -> None:
+    from harness.entries import project_homes, project_names
+
+    if doc.get("before_said") or not project_homes.waits(entry, project_names.NONE):
+        return
+    doc["before_said"] = True
+    _event(doc, "problem", saying(
+        "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it "
+        "use it, choose \u201cUse it here\u201d under what it keeps in its Setup.", name=short_name(entry)), run, now)
 
 
 # ------------------------------------------------------------------ the page

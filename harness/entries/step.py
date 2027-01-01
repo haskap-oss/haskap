@@ -37,6 +37,8 @@ def _refused(detail: str, cause: str, say: dict | None = None) -> dict:
 # ``workspace_skills``, when given, are skills an earlier host step wrote into the working
 # copy, already copied read-only by Haskap (harness.host.workspace_skills): (name, folder)
 # pairs a host agent is offered as a skill pack's are.
+# ``approval`` is the run's own approval mode ("": the one in Settings), which its senders on this
+# computer ask by (harness.entries.senders).
 # ``capabilities``, when given, are a person's saved agent's (harness.host.saved_agents): the
 # host agent's tools narrowed to them (harness.entries.run.run_entry).
 # ``team``, when given, answers a host agent that leads one (harness.host.lead.Team.handle), and
@@ -113,7 +115,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False,
            key_hosts: tuple[str, ...] = (), team=None, tools=None,
-           within: str = "", target: str = "", project: str = "") -> dict:
+           within: str = "", target: str = "", project: str = "", approval: str = "", asked: str = "") -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -188,7 +190,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             inputs={"task": task, **named, **notes_input},
             connection=support.connection_of(route), model=model,
             checker=checker, broker_path=broker_path, goal=goal, controls=controls,
-            project=project,
+            project=project, person_asked=asked, **({"approval": approval} if approval else {}),
             call_id=call_id, on_event=seen,
             **({"runner": runner} if runner is not None else {}),
             **({"machine": machine} if machine else {}),
@@ -218,7 +220,9 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             # The agent's final words, and what it said of not doing the work (its tool
             # cannot_do_this): both its own words, read by harness.host.subcycle as data.
             **({"said": outcome.said} if outcome.said else {}),
-            **({"cannot": dict(outcome.cannot)} if outcome.cannot else {})}
+            **({"cannot": dict(outcome.cannot)} if outcome.cannot else {}),
+            # What the person is told beside its detail (sayings): said of a check too.
+            **({"told": list(outcome.told)} if outcome.told else {})}
 
 
 # Project notes from Haskap's memory (harness.memory.notes_for) for ``entry``, given in the form

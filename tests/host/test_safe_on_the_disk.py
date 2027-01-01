@@ -218,6 +218,7 @@ def test_the_checkpoint_holds_what_the_run_goes_on_from(world):
     sizes, file = [], world.run_dir / "host" / graph.CHECKPOINT
 
     def report(n):
+        world.audit.disk.wait()                    # (as the start of an entry's program does)
         sizes.append(file.stat().st_size)
         return _report(n)
 

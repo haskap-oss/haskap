@@ -28,6 +28,9 @@
   const held = new Map();
   let next = 0;
   let passing = 0;
+  // In the person's own browser (adapters/browser_use_adapter/person_chrome.py) the relay says until when it is
+  // there: after that the page is the person's alone, and nothing is held.
+  const alone = () => globalThis.__haskapGuardUntil !== undefined && Date.now() > globalThis.__haskapGuardUntil;
   const BUY = /\b(buy|buy now|purchase|check ?out|place (your |the )?order|pay|pay now|complete (your |the )?(order|purchase|payment)|confirm (and pay|order|purchase|payment)|donate)\b/i;
   const CARD = /(card.?num|cc.?num|cc-number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?code|cc-csc|cc-exp)/i;
   const fields = (root) => Array.from((root || document).querySelectorAll('input, select, textarea'));
@@ -75,16 +78,16 @@
     try { h.again(); } finally { passing -= 1; }
     return true;
   };
-  addEventListener('submit', (ev) => {
-    if (passing) return;
+  const submitted = (ev) => {
+    if (passing || alone()) return;
     const form = ev.target instanceof HTMLFormElement ? ev.target : null;
     const by = ev.submitter || null;
     const kind = kindOf(form, by);
     if (!kind) return;
     hold(ev, kind, by, form, () => { if (form.requestSubmit) form.requestSubmit(by || undefined); else form.submit(); });
-  }, true);
-  addEventListener('click', (ev) => {
-    if (passing) return;
+  };
+  const clicked = (ev) => {
+    if (passing || alone()) return;
     const el = ev.target && ev.target.closest ? ev.target.closest('button, input[type=submit], input[type=button], input[type=image], a, [role=button]') : null;
     if (!el) return;
     const form = el.form || (el.closest ? el.closest('form') : null);
@@ -94,13 +97,22 @@
     const kind = kindOf(form, el);
     if (!kind) return;
     hold(ev, kind, el, form, () => el.click());
-  }, true);
-  addEventListener('keydown', (ev) => {
-    if (passing || ev.key !== 'Enter') return;
+  };
+  const keyed = (ev) => {
+    if (passing || alone() || ev.key !== 'Enter') return;
     const el = ev.target;
     if (!el || (el.type || '').toLowerCase() !== 'password' || el.form) return;
     const kind = kindOf(null, el);
     if (!kind) return;
     hold(ev, kind, el, null, () => el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})));
-  }, true);
+  };
+  // A page that writes itself anew (document.open, which also empties it) loses every listener it had,
+  // these too: they are put back each time the document's own children change (one that is there stays).
+  const listen = () => {
+    addEventListener('submit', submitted, true);
+    addEventListener('click', clicked, true);
+    addEventListener('keydown', keyed, true);
+  };
+  listen();
+  new MutationObserver(listen).observe(document, {childList: true});
 })();

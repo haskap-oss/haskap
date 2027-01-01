@@ -155,10 +155,11 @@ def test_the_one_that_passes_its_checks_wins(world, mods):
 
 def test_a_secret_or_a_protected_file_fails_an_attempt(world):
     world.script = {"coder": _writes({"check.py": "assert True\n"}), "rival": _writes({"b.txt": "b\n"})}
-    out = world.host(_wf(**RIVAL), modifiers=AUTO, protected=("check.py",)).start()
+    out = world.host(_wf(**RIVAL), modifiers=AUTO, protected=("*.PY",)).start()
     assert out["outcome"] == "completed", out
     [ev] = _decided(world)
-    assert (ev.winner, ev.by) == ("try2", "checks") and "check.py" in ev.why
+    # (The file, and the entry it falls under.)
+    assert (ev.winner, ev.by) == ("try2", "checks") and "it changed check.py (*.PY)" in ev.why, ev.why
 
 
 # One that fails or stops leaves it to the other; the person is not asked.

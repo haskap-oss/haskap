@@ -308,7 +308,8 @@ def test_a_job_due_as_a_number_or_zulu_text_still_fires(hermes):
     # The jobs file may store the next time as a count of milliseconds, or as UTC with a Z.
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j-ms", "name": "Counted", "schedule": {},
-         "next_run_at": 1_767_225_600_000, "enabled": True},
+         "next_run_at": 1_767_225_600_000, "enabled": True, "waits": "changed", "before": True,
+         "kept_for": "x", "shows": {"says": "S"}, "why": [{"file": "f"}]},
         {"id": "j-z", "name": "Zulu", "schedule": {"expr": "0 9 * * *"},
          "next_run_at": "2026-01-01T09:00:00Z", "enabled": True}]}))
     schedules.tick(_State(), 1_800_000_000.0)
@@ -319,6 +320,9 @@ def test_a_job_due_as_a_number_or_zulu_text_still_fires(hermes):
     assert listed["j-z"]["schedule"] == "0 9 * * *"
     shown = {j["id"]: j for j in schedules.jobs_view(_State(), e)["jobs"]}
     assert shown["j-z"]["next"]
+    # What its file says in Haskap's place is not taken for it: Hermes Agent's jobs wait for nobody.
+    assert shown["j-ms"]["on"] and not shown["j-ms"]["waits"] and not shown["j-ms"]["shows"]
+    assert "waits for you" not in shown["j-ms"]["added"]
     assert schedules.plain_time(1e20) == ""
 
 
@@ -345,3 +349,25 @@ def test_a_time_with_no_zone_is_this_computers_own(monkeypatch):
     finally:
         monkeypatch.delenv("TZ")
         clock.tzset()
+
+
+# What Haskap does every few seconds loads only the few entries that have a service or scheduled jobs, and misses none.
+def test_only_the_entries_that_have_a_service_are_loaded_for_it(monkeypatch):
+    def those_with(entries, field):
+        return [i for i, e in entries.items() if any(getattr(p, field, False) for p in e.manifest.entry_points)]
+
+    for field in ("service", "scheduled"):
+        few = registry.naming(field)
+        assert those_with(few, field) == those_with(registry.entries(), field) != []
+        assert len(few) < len(registry.listed()) / 4
+        assert all(e is registry.get(i) for i, e in few.items())
+    assert list(registry.naming("service", "scheduled")) == [
+        i for i in registry.listed() if i in {**registry.naming("service"), **registry.naming("scheduled")}]
+    monkeypatch.setattr(registry, "entries", lambda base=None: pytest.fail("the whole catalog was read"))
+    # (As for one that is installed here.)
+    asked = [(e, p) for e in registry.naming("service").values() for p in e.manifest.entry_points
+             if getattr(p, "service", False) and p.service_accounts]
+    assert asked and all(services.needs(e, p)["accounts"] for e, p in asked)
+    services.tick(_State())
+    services.background()
+    schedules.due()

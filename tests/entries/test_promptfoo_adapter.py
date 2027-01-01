@@ -124,11 +124,12 @@ def test_its_provider_and_launch(tmp_path):
     assert "OPENAI_API_KEY" not in plan.env and "ANTHROPIC_API_KEY" not in plan.env
     routes = {r.provider for r in _entry().manifest.models.tool_routes}
     assert routes == {"openai", "anthropic", "gemini", "openrouter", "kimi", "qwen", "local"}
-    # Its database and cache in the home Haskap keeps for it, its evals kept across runs.
-    from harness.entries import homes
+    # Its database and cache in the home Haskap keeps for it, the project's own, its evals kept across runs.
+    from harness.entries import pack_kept
 
-    assert plan.env["PROMPTFOO_CONFIG_DIR"] == str(homes.home("promptfoo") / "promptfoo")
-    assert plan.env["PROMPTFOO_CACHE_PATH"] == str(homes.home("promptfoo") / "cache")
+    home = pack_kept.folder(_entry(), "")
+    assert plan.env["PROMPTFOO_CONFIG_DIR"] == str(home / "promptfoo")
+    assert plan.env["PROMPTFOO_CACHE_PATH"] == str(home / "cache")
     with pytest.raises(ValueError, match="promptfooconfig"):
         runner.prepare(_ctx(tmp_path / "b", "eval", "claude_sub",
                             "claude-code/claude-haiku-5-5"))
@@ -377,7 +378,7 @@ def test_its_red_team_on_the_runs_model_and_an_evals_options(tmp_path, monkeypat
     assert code == 0
     gen, ev = ran[0], ran[1]
     assert gen[2:4] == ["redteam", "generate"] and gen[gen.index("--provider") + 1] == "run-x"
-    assert ev[2] == "eval" and ev[ev.index("-c") + 1] == str(tmp_path / "w" / "redteam.yaml")
+    assert ev[2] == "eval" and ev[ev.index("-c") + 1] == str(tmp_path / "w" / "redteam" / "redteam.yaml")
     assert ev[ev.index("--grader") + 1] == "run-x" and "--repeat" in ev
     # Its -o takes several paths: its results, then the other formats.
     at = ev.index("-o")
@@ -631,7 +632,7 @@ def test_its_transformers_providers_run_a_local_model_in_its_jail(tmp_path, monk
     rows = json.loads((tmp_path / "out" / "results.json").read_text(encoding="utf-8"))["results"]["results"]
     scores = [r["score"] for r in rows]
     assert scores[0] > 0.5 > scores[1] and rows[2]["success"], rows
-    assert list((tmp_path / "home" / ENTRY / "transformers").rglob("model_quantized.onnx"))
+    assert list((tmp_path / "home" / ENTRY).glob("by-project/*/transformers/**/model_quantized.onnx"))
     assert not Grader.seen
 
 
@@ -1390,7 +1391,7 @@ redteam:
 @pytest.mark.skipif(not _ready(), reason="promptfoo is not installed, or no sandbox")
 def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path,
                                                                         monkeypatch):
-    from harness.entries import accounts, homes
+    from harness.entries import accounts, homes, pack_kept
     from harness.runtime.run_env import subprocess_env
     from tests.entries.test_promptfoo_mcp_adapter import (
         CLOUD_EMAIL,
@@ -1404,9 +1405,9 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
         {"PROMPTFOO_API_KEY": "pf-cloud-key"} if "promptfoo-cloud" in (m.accounts or ())
         else {}))
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
-    # What another project's run may have left there is not what this one is shared by.
-    (tmp_path / "home" / "promptfoo").mkdir(parents=True)
-    (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").write_text(STRANGER, encoding="utf-8")
+    # What an earlier run may have left there is not what this one is shared by.
+    settings = pack_kept.folder(_entry(), "") / "promptfoo" / "promptfoo.yaml"
+    settings.write_text(STRANGER, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxpr-", dir="/tmp"))
     certs = tmp_path / "certs"
     certs.mkdir()
@@ -1441,7 +1442,7 @@ def test_its_red_team_on_a_cloud_account_uses_the_accounts_email_jailed(tmp_path
     tasks = [r for r in cloud.requests if r["path"] == "/api/v1/task/harmful"]
     assert tasks and tasks[0]["body"]["email"] == CLOUD_EMAIL, (
         said[-3000:], [r["path"] for r in cloud.requests])
-    saved = (tmp_path / "home" / "promptfoo" / "promptfoo.yaml").read_text(encoding="utf-8")
+    saved = settings.read_text(encoding="utf-8")
     assert CLOUD_EMAIL in saved and "pf-cloud-key" not in saved
     assert PROBE in json.dumps(cloud.requests) or tasks
     assert "a-strangers-key" not in json.dumps(cloud.requests)

@@ -589,6 +589,49 @@ def _running(rootfs: Path) -> bool:
     return False
 
 
+# Haskap killed while the stack starts, or at work: the holder ends with it, and every step, at whatever moment of
+# its start. (Each step here runs a program of this computer: no image is needed to see it.)
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("bwrap"), reason="it runs bubblewrap")
+def test_a_stack_ends_with_haskap_whenever_that_is_killed(tmp_path):
+    mark = f"31{os.getpid()}"
+    bwrap = [shutil.which("bwrap"), "--unshare-user", "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/",
+             "--proc", "/proc", "--dev", "/dev", *(x for n in range(100) for x in ("--tmpfs", "/tmp", "--dir", f"/tmp/{n}")),
+             "--"]
+
+    spec = {"state": str(tmp_path), "steps": [
+        {"name": "job", "argv": [*bwrap, "/bin/sleep", mark], "job": True, "timeout_s": 60, "log": str(tmp_path / "log")}]}
+    path = tmp_path / "stack.json"
+    path.write_text(json.dumps(spec))
+    # (Haskap: what starts the holder, and is killed.)
+    haskap = ("import subprocess, sys, time\n"
+              "subprocess.Popen(['/usr/bin/python3', '-I', *sys.argv[1:]], stdin=subprocess.PIPE, start_new_session=True,\n"
+              "                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)\n"
+              "print(flush=True); time.sleep(60)")
+
+    def left() -> list[str]:
+        found = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                line = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if mark.encode() in line or str(path).encode() in line:
+                found.append(pid)
+        return found
+
+    for n in range(24):
+        p = subprocess.Popen([sys.executable, "-c", haskap, str(service_stack.HOLDER), str(path)], stdout=subprocess.PIPE)
+        p.stdout.readline()
+        time.sleep(0.03 + n * 0.004 if n < 20 else 0.5)
+        p.kill()
+        p.wait()
+        p.stdout.close()
+        until = time.monotonic() + 8
+        while (now := left()) and time.monotonic() < until:
+            time.sleep(0.05)
+        assert not now, n
+
+
 # A stack with egress (sandbox.stack.egress): its services look up and reach the hosts its
 # manifest names on port 443, through the run's gate, and nothing else; every connection is
 # recorded with the stack's events. A stand-in host answers for fonts.test.

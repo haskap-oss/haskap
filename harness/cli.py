@@ -16,6 +16,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
+if sys.argv[1:2] == ["ui"]:
+    # (Before anything else is loaded: harness.host.read_ahead.)
+    from harness.host import read_ahead
+
+    read_ahead.ask(read_ahead.WINDOW)
+
 from harness.config import load_config
 from harness.record import reclaim
 from harness.runtime import greenfield

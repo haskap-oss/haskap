@@ -146,11 +146,13 @@ pack:
   adapter_tools:
     pm-claude-skills: shim/pm_claude_skills.mjs
     npx: shim/npx.mjs
-  keeps: [.config/pm-skills]
+  # (Its schedules in a folder of their own, each project's own: kept_by_project.py.)
+  keeps: [.config/pm-skills, .config/pm-skills-schedules]
   env:
     PM_SKILLS_SOURCE: "{source}"
     PM_SKILLS_DIR: "{source}/skills"
     PM_SKILLS_HOME: "{home}/.config/pm-skills"
+    PM_SKILLS_SCHEDULES: "{home}/.config/pm-skills-schedules"
     PM_SESSION_LEDGER: "{home}/.config/pm-skills/session-ledger.md"
   # Its CLI's own model calls (shim/pm_claude_skills.mjs).
   tool_routes:

@@ -6,6 +6,7 @@
 #     write them into its settings file;
 #   * an MCP server it would start as a program is first checked by Haskap's supervisor, as a
 #     command is; one refused is skipped, as Strix skips one that does not connect;
+#   * the name it gives its run, or the run it goes on with, is noted for Haskap (HASKAP_STRIX_RUN);
 #   * its web viewer (`strix view`) opens for the one browser that reaches it, the run's live
 #     preview, with the session its printed link gives.
 # Used by: adapters/strix_adapter/runner.py, shim/haskap_strix_tui.py. Runs under the entry's own
@@ -66,6 +67,26 @@ def checked_servers() -> None:
     client._QuietMCPServerStdio.create_streams = create_streams
 
 
+# Notes which of the runs in ./strix_runs/ is this one's, as Strix names it.
+def noted_run() -> None:
+    import strix.interface.scan_setup as setup
+
+    real = setup.prepare_run
+
+    def prepare_run(args):
+        try:
+            return real(args)
+        finally:
+            if getattr(args, "run_name", None):
+                with open(os.environ["HASKAP_STRIX_RUN"], "w", encoding="utf-8") as f:
+                    f.write(args.run_name)
+
+    # (In each module of its that has it already; one loaded later takes it from scan_setup.)
+    for module in list(sys.modules.values()):
+        if getattr(module, "__name__", "").startswith("strix.") and getattr(module, "prepare_run", None) is real:
+            module.prepare_run = prepare_run
+
+
 # Lets the browser that opens the viewer's page in: only the run's live preview reaches it.
 def open_viewer() -> None:
     from strix.interface.viewer import cli, server
@@ -98,6 +119,7 @@ def main(args: list[str]) -> None:
         open_viewer()
     else:
         checked_servers()
+        noted_run()
     # (By its full name: the package gives its `main` function under the module's own name.)
     from strix.interface.main import main as strix
 

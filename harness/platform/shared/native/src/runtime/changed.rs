@@ -211,7 +211,9 @@ fn wide(data: &[u8]) -> Option<String> {
             let pairs = data.as_chunks::<2>().0;
             let zero = |i: usize| pairs.iter().filter(|p| p[i] == 0).count() * 10;
             let (first, second, many) = (zero(0), zero(1), pairs.len() * 9);
+            // (Where the zeros are in two or three pairs says nothing.)
             match (first >= many, second >= many) {
+                _ if pairs.len() < 4 => return None,
                 (false, true) => two(data, false),
                 (true, false) => two(data, true),
                 _ => return None,
@@ -253,23 +255,60 @@ fn is_shown(path: &str, data: &[u8]) -> bool {
         || is_read(path)
 }
 
-// Returns: The stretches of ``data`` that can be read, as (from, to) in order: of 16 characters or more, and for a file
-//   that calls itself one of two bytes a character (``wide``) of four too where a line begins in it.
-// (``wide``: the letters of Japanese have one byte in common, which can itself be read. Such a stretch is left out.)
-fn stretches(data: &[u8], wide: bool) -> Vec<(usize, usize)> {
+// Endings of files that are also read as text of two bytes a character: by editors, browsers, PowerShell and Windows's
+// own scripts, and some compilers. Every other program reads bytes, and a shell runs a file of any name.
+#[rustfmt::skip]
+const TWO_BYTES: [&str; 40] = [
+    ".txt", ".text", ".md", ".markdown", ".rst", ".adoc", ".log", ".csv", ".tsv", ".tab", ".json", ".jsonl", ".ndjson",
+    ".yaml", ".yml", ".ini", ".cfg", ".conf", ".xml", ".html", ".htm", ".css", ".svg", ".sql", ".tex", ".bib", ".ps1",
+    ".psm1", ".psd1", ".vbs", ".wsf", ".hta", ".reg", ".inf", ".cs", ".srt", ".strings", ".rc", ".po", ".applescript",
+];
+
+// Which stretches of a content are shown (stretches).
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    // Of one that is hardly text: those of 16 characters or more.
+    Noise,
+    // Of one that is text of two bytes a character: also those of four where a line begins in it. The letters of
+    // Japanese have one byte in common, which can itself be read: such a stretch is none.
+    TwoBytes,
+    // Of one that calls itself that, and that a program would read byte by byte: all of four or more.
+    Program,
+}
+
+// Returns: Whether three quarters of ``bytes`` are one and the same.
+fn same(bytes: impl Iterator<Item = u8> + Clone) -> bool {
+    // (What more than half are is left over when each is set off against another one.)
+    let (mut most, mut left) = (0, 0usize);
+    for b in bytes.clone() {
+        if left == 0 {
+            most = b;
+        }
+        left = if b == most { left + 1 } else { left - 1 };
+    }
+    let (of, all) = bytes.fold((0, 0), |(n, all), b| (n + usize::from(b == most), all + 1));
+    of * 4 >= all * 3
+}
+
+// Returns: The stretches of ``data`` that can be read, as (from, to) in order.
+fn stretches(data: &[u8], which: Of) -> Vec<(usize, usize)> {
     let mut out = vec![];
     let (mut from, mut many, mut at) = (0, 0, 0);
+    let wide = which != Of::Noise;
     let mut end = |from: usize, to: usize, many: usize| {
         let of = &data[from..to];
-        if many >= 16 || (wide && many >= 4 && of[..of.len() - 1].contains(&b'\n')) {
-            let same = |odd: usize| {
-                let each = || of.iter().skip(odd).step_by(2);
-                let count = |b: u8| each().filter(|x| **x == b).count();
-                each().any(|b| count(*b) * 4 >= each().count() * 3)
-            };
-            if !wide || (!same(0) && !same(1)) {
-                out.push((from, to));
+        let half = |odd: usize| of.iter().skip(odd).step_by(2).copied();
+        let counts = match which {
+            Of::Noise => many >= 16,
+            Of::Program => many >= 4,
+            Of::TwoBytes => {
+                (many >= 16 || (many >= 4 && of[..of.len() - 1].contains(&b'\n')))
+                    && !same(half(0))
+                    && !same(half(1))
             }
+        };
+        if counts {
+            out.push((from, to));
         }
     };
     for part in data.utf8_chunks() {
@@ -301,7 +340,7 @@ const BLOCK: usize = 256;
 
 // Returns: What of ``data`` can be read, a line in the place of all that is left out.
 fn outline(data: &[u8]) -> Vec<u8> {
-    let mut shown = stretches(data, false);
+    let mut shown = stretches(data, Of::Noise);
     shown.extend([(0, ENDS), (data.len() - ENDS, data.len())]);
     for (i, block) in data.chunks(BLOCK).enumerate() {
         let m = measured(block);
@@ -343,15 +382,27 @@ fn as_text(path: &str, data: &[u8]) -> Option<(Vec<u8>, bool)> {
         let odd = t.matches('\u{fffd}').count() * 10;
         odd <= t.len() && measured(t.as_bytes()).is_text()
     });
+    let (whole, shown) = (measured(data).is_text(), is_shown(path, data));
     if let Some(text) = read {
         // (A file that calls itself one of two bytes a character and is not: a shell runs what its bytes say. So they
-        // are shown too where they say something, and alone where they say most of it.)
-        let bytes = stretches(data, true);
-        if bytes.iter().map(|(from, to)| to - from).sum::<usize>() * 2 <= data.len() {
+        // are shown too where they say something, and alone where they say most of it; and of a file that a program
+        // would read so, it is always said.)
+        let low = path.to_lowercase();
+        let program = data.starts_with(b"#!") || !TWO_BYTES.iter().any(|end| low.ends_with(end));
+        let which = if program { Of::Program } else { Of::TwoBytes };
+        let bytes = stretches(data, which);
+        let read: usize = bytes.iter().map(|(from, to)| to - from).sum();
+        if read * 2 <= data.len() || !(whole || shown) {
             let mut text = text.into_bytes();
-            if !bytes.is_empty() {
+            if program || !bytes.is_empty() {
+                let (left, all) = (data.len() - read, data.len());
+                let others = if bytes.is_empty() { "" } else { " The others:" };
                 text.extend_from_slice(
-                    b"\n[Haskap read the same file byte by byte too, and found:]\n",
+                    format!(
+                        "\n[Haskap read the same file byte by byte too, as most programs do. Of its {all} bytes, {left} \
+                         say nothing so and are not shown.{others}]\n"
+                    )
+                    .as_bytes(),
                 );
             }
             for (from, to) in bytes {
@@ -361,10 +412,10 @@ fn as_text(path: &str, data: &[u8]) -> Option<(Vec<u8>, bool)> {
             return Some((text, true));
         }
     }
-    if measured(data).is_text() {
+    if whole {
         return Some((data.to_vec(), false));
     }
-    if !is_shown(path, data) {
+    if !shown {
         return None;
     }
     if data.len() > WHOLE && !is_read(path) {
@@ -708,7 +759,7 @@ mod tests {
     #[test]
     fn a_file_is_text_by_what_most_of_it_is() {
         let of =
-            |d: &[u8]| as_text("a.dat", d).map(|(t, _)| String::from_utf8_lossy(&t).into_owned());
+            |d: &[u8]| as_text("a.txt", d).map(|(t, _)| String::from_utf8_lossy(&t).into_owned());
         assert_eq!(
             of(b"// \0\0\0\0\0\0\nrun()"),
             Some("// \0\0\0\0\0\0\nrun()".into())
@@ -732,7 +783,7 @@ mod tests {
         };
         // (A script that says it has two bytes a character: read so, its lines would be letters of no language.)
         let sh = [&b"\xff\xfe\n"[..], &[1, 2].repeat(900), b"\nrm -rf x\n"].concat();
-        assert!(text("a.sh", &sh).is_some_and(|t| t.ends_with("and found:]\nrm -rf x\n")));
+        assert!(text("a.sh", &sh).is_some_and(|t| t.ends_with("The others:]\nrm -rf x\n")));
         // (One that is as it says is shown as its text alone.)
         for said in [
             "\u{feff}\u{4f60}\u{597d}\u{ff0c}\u{4e16}\u{754c}\n\u{4ee5}\u{4e0a}\u{3002}\n",
@@ -741,11 +792,32 @@ mod tests {
         ] {
             for bytes in [u16::to_le_bytes, u16::to_be_bytes] {
                 let d: Vec<u8> = said.encode_utf16().flat_map(bytes).collect();
-                for name in ["a.md", "a.dat"] {
-                    assert_eq!(text(name, &d).as_deref(), said.strip_prefix('\u{feff}'));
+                assert_eq!(text("a.md", &d).as_deref(), said.strip_prefix('\u{feff}'));
+                // (A program would read its bytes: it is always said that they say something else.)
+                for name in ["a.sh", "start"] {
+                    let got = text(name, &d).unwrap_or_default();
+                    assert!(
+                        got.starts_with(&said[3..]) && got.contains("byte by byte too"),
+                        "{got}"
+                    );
                 }
             }
         }
+        let sh = [
+            &b"\xff\xfe"[..],
+            &[
+                b"\x01\x02N;touch PWND;:\x01\x02".repeat(3),
+                [1, 2].repeat(60),
+            ]
+            .concat(),
+        ]
+        .concat();
+        let got = text("a.sh", &sh).unwrap_or_default();
+        assert!(
+            got.contains(" bytes, 134 say nothing so")
+                && got.matches("\nN;touch PWND;:").count() == 3,
+            "{got}"
+        );
         let pyc = b"\xcb\x0d\r\n\0\0\0\0 a_name another_name and some words of it";
         assert_eq!(as_text("a.cpython-312.pyc", pyc), None);
         assert!(as_text("a.dat", pyc).is_some());

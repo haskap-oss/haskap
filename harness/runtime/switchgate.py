@@ -901,6 +901,35 @@ def _gone(pid: int) -> bool:
     return st is None or st[0] in ("Z", "X")
 
 
+# Returns: Every process that ``pid`` started, and they in turn, with when each was started; a child after its parent.
+def below(pid: int) -> dict[int, str | None]:
+    kids, out, todo = _children(), {}, [pid]
+    while todo:
+        new = [k for k in kids.get(todo.pop(), []) if k not in out]
+        out.update((k, _start_time(k)) for k in new)
+        todo += new
+    return out
+
+
+# Asks everything ``proc`` (a subprocess.Popen) started, or itself when it started nothing, to end by itself (SIGTERM), and
+# waits until they have, ``wait`` seconds at most. kill_tree ends what does not.
+# Returns: Those still there, with when each was started. (On Windows nobody can be asked: none.)
+def ask_to_end(proc, wait: float = 1.0) -> dict[int, str | None]:
+    if sys.platform == "win32" or proc.poll() is not None:
+        return {}
+    asked = below(proc.pid)
+    for pid in reversed(asked):
+        _kill_same(pid, asked[pid], signal.SIGTERM)
+    if not asked:
+        proc.terminate()
+    ends = time.monotonic() + wait
+    while time.monotonic() < ends:
+        if proc.poll() is not None and all(_gone(p) for p in asked):
+            break
+        time.sleep(0.01)
+    return {p: start for p, start in asked.items() if not _gone(p)}
+
+
 # Kills a runtime: SIGKILL to proc (a subprocess.Popen) and every descendant, deepest first, and
 # to its process group; then waits until none of them is running (none has a socket left) or
 # wait seconds pass. proc is pinned first (run_control.pin_child: a pidfd while it is still this

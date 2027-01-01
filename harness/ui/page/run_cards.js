@@ -91,6 +91,7 @@ async function rcFinish(v, body, ctx){
 // The box for what to change (Ask for changes), shown under the card's buttons when asked for;
 // Send gives the decision ``revise`` with the words.
 function rcAskBox(v, ctx){
+  runAhead('decide ' + v.run_id + ' ' + (v.decision || {}).next);
   const box = el('div', 'rc-ask'); box.dataset.part = 'entry-run-decide'; box.hidden = true;
   const ta = el('textarea'); ta.rows = 2; ta.maxLength = 4000; ta.dataset.part = 'entry-run-note'; ta.value = ctx.getNote();
   ta.placeholder = T('What to change'); ta.setAttribute('aria-label', T('What to change'));

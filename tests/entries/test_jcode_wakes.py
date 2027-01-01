@@ -15,6 +15,7 @@ import pytest
 
 from adapters.jcode_adapter import runner, wakes
 from harness.entries import homes, registry, schedules, services, setup
+from harness.runtime import ui_target
 from tests.support import jcode_world
 from tests.support.jcode_world import ScriptedModel
 
@@ -141,6 +142,7 @@ def test_haskap_starts_each_on_the_project_it_was_set_in(kept, tmp_path, monkeyp
     assert body["entry_point"] == "wake" and body["purpose"] == "scheduled"
     assert body["task"] == f"wake: sched_{1:032x}"
     assert body["works_on"] == "project" and body["on"] == tmp_path / "project"
+    assert body["from_run"] == "host-1", "what that run may not change, this one may not either"
     view = schedules.jobs_view(None, e)
     assert [(j["name"], j["when"], j["on"]) for j in view["jobs"]] == [
         ("job 1", "once", True), ("job 2", "once", True)]
@@ -173,16 +175,22 @@ def test_its_run_on_a_project_asks_for_the_decision(kept, tmp_path, monkeypatch)
     monkeypatch.setattr(host_runs, "start_form", start_form)
     monkeypatch.setattr(host_runs, "_ui_dir", lambda state, run: tmp_path / "ui" / run)
     monkeypatch.setattr(host_runs, "launch", lambda state, run, record, **kw: (
-        seen.update(kw, run=run), (202, {"run_id": run}))[1])
+        seen.update(kw, run=run, kept=record.get("protected_from")), (202, {"run_id": run}))[1])
     monkeypatch.setattr(host_runs, "project_test_command", lambda state, repo: "")
+    (tmp_path / "ui" / "host-1").mkdir(parents=True)
+    (tmp_path / "ui" / "host-1" / "started.json").write_text('{"protected": ["tests/**"]}', encoding="utf-8")
+    monkeypatch.setattr(ui_target, "protected", lambda folder: ["tests/**", "docs/**"])
     for works, person in (("project", True), ("nothing", False)):
         code, got = host_runs.start(None, "jcode", {
             "entry_point": "wake", "purpose": "scheduled", "task": "wake: sched_1",
-            "works_on": works, **({"on": tmp_path / "project"} if person else {})})
+            "works_on": works, **({"on": tmp_path / "project", "from_run": "host-1"} if person else {})})
         assert code == 202, got
         wf = json.loads((tmp_path / "ui" / seen["run"] / "workflow.json").read_text("utf-8"))
         assert any(n["type"] == "person" for n in wf["nodes"]) is person
         assert seen["repo"] == (str(tmp_path / "project") if person else "")
+        # (What the person named for the project since that run counts at once.)
+        assert seen["kept"] == ([{"from": "run", "entries": ["tests/**"]}, {"from": "project", "entries": ["docs/**"]}]
+                                if person else None)
 
 
 @pytest.mark.skipif(not jcode_world.ready(), reason=jcode_world.MISSING)

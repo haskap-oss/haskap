@@ -13,7 +13,6 @@
 
 import os as _os
 import re as _re
-import tomllib as _tomllib
 from pathlib import Path as _Path
 
 # litellm, in its DEV mode (its default), loads the first .env file above its
@@ -25,12 +24,17 @@ _os.environ["LITELLM_MODE"] = "PRODUCTION"
 
 
 # Returns: [project] version from the checkout's pyproject.toml, else the
-#   installed haskap distribution's version, else "unknown".
+#   installed haskap distribution's version, else "unknown". (Its line is looked
+#   for as text: every process of Haskap's starts here, and TOML's reader takes
+#   longer to load than all of this file.)
 def _read_version() -> str:
     try:
-        with open(_Path(__file__).resolve().parent.parent / "pyproject.toml", "rb") as fh:
-            return str(_tomllib.load(fh)["project"]["version"])
-    except (OSError, KeyError, _tomllib.TOMLDecodeError):
+        with open(_Path(__file__).resolve().parent.parent / "pyproject.toml", encoding="utf-8") as fh:
+            project = _re.search(r"^\[project\][ \t]*$(.*?)(?=^\[|\Z)", fh.read(), _re.MULTILINE | _re.DOTALL)
+        found = project and _re.search(r'^version[ \t]*=[ \t]*"([^"\\\n]+)"', project[1], _re.MULTILINE)
+        if found:
+            return found[1]
+    except (OSError, ValueError):
         pass
     from importlib import metadata
 

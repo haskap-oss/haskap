@@ -12,8 +12,8 @@
 #   --mcp-server...); a task with no target: line is its target as before. The person's
 #   Library files are its workspace files (--workspace-file: wordlists, API specs). Its web
 #   search is its own (Perplexity or Exa, on the person's account, when connected). Its runs
-#   are kept in its home (its ./strix_runs/), so "strix: --resume <run name>" picks one up
-#   where it left off, as Strix's own --resume does; "strix: --config <file>" reads its
+#   are kept in its home (its ./strix_runs/), each project's own (kept_by_project.py), so
+#   "strix: --resume <run name>" picks one up where it left off, as Strix's own --resume does; "strix: --config <file>" reads its
 #   settings from a JSON file of the working copy or the Library (a private copy, which Strix
 #   writes back to, so the person's file is never changed; the run's model, runtime and
 #   telemetry stay Haskap's, set in its environment, which Strix reads first). Its
@@ -40,8 +40,10 @@ from adapters._shared import model_env, scanner, terminal
 from adapters._shared import outputs as collect_outputs
 from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
+from adapters.strix_adapter import kept_by_project
 from harness.entries.contract import LaunchPlan
 from harness.runtime import anchored
+from harness.runtime.text_words import named
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
@@ -63,10 +65,8 @@ KEYS = ("OPENAI_API_KEY", "LLM_API_KEY", "DEDUPE_LLM_API_KEY", "PERPLEXITY_API_K
 # there, and where npx fetches an MCP server from.
 RELAY, NPM = "app.strix.ai", "registry.npmjs.org"
 MODES = ("quick", "standard", "deep")
-# Where its runs are kept across runs (its ./strix_runs/, in the entry's home), so a later run
-# resumes one by its name (--resume), and the file naming those there before this run began.
-RUNS = "runs"
-BEFORE = "strix-runs-before.json"
+# The file of the scratch folder that names this run's own one of its runs (shim/haskap_strix.py).
+OWN_RUN = "haskap-strix-run"
 # The settings a config file (--config) may not route elsewhere, given their Haskap values in
 # its environment, which Strix's settings read before the file (config/loader.py): its
 # deduplication model's key and address (its main model's are already set), and its runtime.
@@ -204,19 +204,43 @@ def server_needs(servers: Path, within) -> tuple[tuple[str, ...], bool]:
                                if h not in ("localhost", "127.0.0.1", "::1"))), node
 
 
-# Returns: The run of its runs folder ``runs`` this run made or resumed: the one it resumed
-#   (``resumed``), else the one that was not there before it began (``before``), else the
-#   one written last; None when there is none.
-def this_run(runs: Path, before: set[str], resumed: str) -> Path | None:
-    # (Never a link its jail left: what it leads to is not a run of its.)
-    if runs.is_symlink() or not runs.is_dir():
+# Returns: The project's folder in the home Haskap keeps for it across runs, where its ./strix_runs/ is
+#   (kept_by_project.py). ``name``: the run in it that the task names.
+# Errors: ValueError when it cannot be made, or ``name`` is no run's name.
+def work_of(ctx, name: str = "") -> Path:
+    from harness.entries import pack_kept
+
+    if name and not kept_by_project.is_name(name):
+        raise ValueError(f"{name!r} is not the name of a run of Strix's")
+    try:
+        mine = pack_kept.folder(ctx.entry, ctx.project)
+        anchored.folder(mine, kept_by_project.KEPT, mode=0o700)
+    except OSError as exc:
+        raise ValueError(f"what Strix keeps for this project cannot be read: {exc}") from exc
+    return mine / kept_by_project.RUNS
+
+
+# Returns: The run among the project's ``runs`` this run made or resumed, by the name Strix gave it (OWN_RUN); None
+#   when it made none. (Never another one in its place: what was found in that is not this run's.)
+def this_run(runs: Path, scratch: Path) -> Path | None:
+    try:
+        name = (anchored.read_bytes(scratch, OWN_RUN, 400) or b"").decode()
+    except (OSError, ValueError):
         return None
-    made = [d for d in runs.iterdir() if d.is_dir() and not d.is_symlink()]
-    if resumed and (runs / resumed).is_dir() and not (runs / resumed).is_symlink():
-        return runs / resumed
-    new = [d for d in made if d.name not in before]
-    pick = new or made
-    return max(pick, key=lambda d: d.stat().st_mtime) if pick else None
+    # (Nor a link its jail left: what it leads to is not a run of its.)
+    if not kept_by_project.is_name(name) or runs.is_symlink() or (runs / name).is_symlink():
+        return None
+    return runs / name if (runs / name).is_dir() else None
+
+
+# Returns: The name of the run the options ``options`` go on with (--resume), "" for none.
+def resumed(options: list[str]) -> str:
+    for i, a in enumerate(options):
+        if a in ("--resume", "-r") and i + 1 < len(options) and not options[i + 1].startswith("-"):
+            return options[i + 1]
+        if a.startswith(("--resume=", "-r=")):
+            return a.split("=", 1)[1]
+    return ""
 
 
 # Returns: The folder (in the run's scratch) Strix is told is its frozen build's (sys._MEIPASS),
@@ -264,17 +288,9 @@ class _Runner:
         options, servers = file_options(ctx, options)
         base = model_env.base_url(ctx)
         strix_model = model_env.litellm_model(ctx, "openai-chat")
-        # Its runs folder, kept in its home (Strix keeps ./strix_runs/ where it starts), and
-        # the runs there before this one began.
-        from harness.entries import homes
-
-        work = homes.home(ctx.entry.id) / RUNS
-        strix_runs = anchored.folder(work, "strix_runs")
-        import json
-
+        # Where its runs are kept (Strix keeps ./strix_runs/ where it starts).
+        work = work_of(ctx, resumed(options))
         ctx.scratch.mkdir(parents=True, exist_ok=True)
-        (ctx.scratch / BEFORE).write_text(json.dumps(sorted(
-            d.name for d in strix_runs.iterdir() if d.is_dir())), encoding="utf-8")
         resuming = any(a in ("--resume", "-r") or a.startswith(("--resume=", "-r="))
                        for a in options)
 
@@ -315,7 +331,7 @@ class _Runner:
             "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": str(source), "HASKAP_CLIENT_ONLY": ",".join(KEYS),
-            "HASKAP_STRIX_FOLDER": str(ctx.workspace),
+            "HASKAP_STRIX_FOLDER": str(ctx.workspace), "HASKAP_STRIX_RUN": str(ctx.scratch / OWN_RUN),
             "OPENAI_BASE_URL": base,
             "OPENAI_API_KEY": ctx.proxy_token,
             "LLM_API_BASE": base,
@@ -370,13 +386,13 @@ class _Runner:
     def _view(self, ctx):
         from harness.entries import homes
 
-        work = homes.home(ctx.entry.id) / RUNS
         task = (ctx.inputs or {}).get("target")
         text = Path(task).read_text(encoding="utf-8") if task is not None else ""
         m = re.search(r"^\s*run\s*:\s*(\S+)\s*$", text, re.IGNORECASE | re.MULTILINE)
-        kept = sorted(p.parent.name for p in (work / "strix_runs").glob("*/run.json"))
+        work = work_of(ctx, m.group(1) if m else "")
+        kept = kept_by_project.names(work.parent)
         if not kept:
-            raise ValueError("there is no run of Strix's to view yet: test a target first")
+            raise ValueError("there is no run of Strix's on this project to view yet: test a target first")
         if m and m.group(1) not in kept:
             raise ValueError(f"Strix kept no run named {m.group(1)!r}: it has "
                              + ", ".join(kept[-20:]))
@@ -394,10 +410,6 @@ class _Runner:
                           rw=(ctx.outputs_dir, ctx.scratch, own, work), hosts=(RELAY,))
 
     def interpret(self, ctx, returncode, outputs, problems):
-        import json
-
-        from harness.entries import homes
-
         if getattr(getattr(ctx, "entry_point", None), "id", "") == VIEW:
             from harness.entries.contract import Outcome
 
@@ -405,20 +417,7 @@ class _Runner:
             return Outcome(status="completed" if ok else "failed", outputs=outputs,
                            problems=problems, detail="Strix's viewer was closed." if ok else
                            f"Strix's viewer exited with status {returncode}.")
-        try:
-            before = set(json.loads((ctx.scratch / BEFORE).read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            before = set()
-        task = (ctx.inputs or {}).get("target")
-        resumed = ""
-        if task is not None:
-            got = scanner.task_options(ctx, "strix")
-            for i, a in enumerate(got):
-                if a in ("--resume", "-r") and i + 1 < len(got):
-                    resumed = got[i + 1]
-                elif a.startswith(("--resume=", "-r=")):
-                    resumed = a.split("=", 1)[1]
-        run = this_run(homes.home(ctx.entry.id) / RUNS / "strix_runs", before, resumed)
+        run = this_run(work_of(ctx) / "strix_runs", ctx.scratch)
         if run is not None:
             # Every file of its run, as it wrote them.
             # (Its jail could write there and in its outputs: no link out of either is followed.)
@@ -450,7 +449,7 @@ def _interactive_outcome(ctx, returncode, outputs, problems, run):
                                   noun="vulnerabilities")
         if found.status == "completed":
             return found
-    kept = (f" its run {run.name} is kept (\"strix: --resume {run.name}\" picks it up)"
+    kept = (f" its run {named(run.name)} is kept (\"strix: --resume {named(run.name)}\" picks it up)"
             if run is not None else " it started no scan")
     return Outcome(status="completed", outputs=outputs,
                    detail=f"Strix's interactive mode was closed;{kept}.")

@@ -392,6 +392,14 @@ def test_what_goose_noted_of_a_session(noted, home, monkeypatch):
         runner.resumed_session(None, "last")
 
 
+# A part of a long value can be asked for; no other function runs over a database a run made.
+def test_a_part_of_a_value_is_read(home):
+    _made(home / "data", "a long value", "b").close()
+    assert _read(home / "data", "SELECT substr(x, 1, 6) FROM t ORDER BY x") == ["a long", "b"]
+    with pytest.raises(run_database.Unreadable, match="not a plain table"):
+        _read(home / "data", "SELECT hex(x) FROM t")
+
+
 # Were a database to pass for a plain one all the same, its reading has an end: in time, even within one call that
 # SQLite cannot be stopped in, and in memory; and it writes nothing. So does one that only takes long.
 @pytest.mark.parametrize("made, why", [
@@ -865,18 +873,18 @@ def test_nothing_is_added_to_what_is_put_there(home, tmp_path, monkeypatch):
     mine, person = home / "data", tmp_path / "person"
     _made(mine, 1).close()
     _made(person, "private").close()
-    was, added = _all_in(person), run_database_change._added
+    was, added = _all_in(person), run_database_change._told
 
-    def swapped(at, extra, anew, wait, same):
+    def swapped(at, what, wait, same):
         def then() -> bool:
             if not mine.is_symlink():
                 mine.rename(home / "aside")
                 mine.symlink_to(person)
             return same()
-        return added(at, extra, anew, wait, then)
+        return added(at, what, wait, then)
 
     with monkeypatch.context() as m:
-        m.setattr(run_database_change, "_added", swapped)
+        m.setattr(run_database_change, "_told", swapped)
         with suppress(OSError):
             run_database_change.add(_extra(tmp_path, 7), mine / "s.db", wait=0.2)
     assert _all_in(person) == was

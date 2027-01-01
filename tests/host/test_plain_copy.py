@@ -167,6 +167,22 @@ def test_many_names_of_a_file_do_not_fill_the_disk(tmp_path, monkeypatch, platfo
             assert (to / "sub" / "4").read_text(encoding="utf-8") == "large"
 
 
+# A copy made over one before it, in which two files were one, gives each its own content.
+@pytest.mark.parametrize("platform", [sys.platform, "win32"])
+def test_files_that_were_one_are_two_in_a_copy_made_over_it(tmp_path, monkeypatch, platform):
+    src, to = tmp_path / "src", tmp_path / "to"
+    src.mkdir()
+    (src / "a").write_text("one", encoding="utf-8")
+    os.link(src / "a", src / "b")
+    monkeypatch.setattr(plain_copy, "sys", SimpleNamespace(platform=platform))
+    assert plain_copy.copy_tree(src, to)
+    for name in ("a", "b"):
+        (src / name).unlink()
+        (src / name).write_text(f"now {name}", encoding="utf-8")
+    assert plain_copy.copy_tree(src, to, over=True)
+    assert [(to / n).read_text(encoding="utf-8") for n in ("a", "b")] == ["now a", "now b"]
+
+
 def test_one_file_or_folder_is_taken_only_where_no_link_leads(tmp_path):
     src = _made_by_confined_code(tmp_path / "ws")
     person = _made_by_confined_code(tmp_path / "person")

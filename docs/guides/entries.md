@@ -38,7 +38,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [opengrep-rules](https://github.com/opengrep/opengrep-rules) f1d2b56 (with opengrep v1.33.1) | Check my code with opengrep's community rules: about 2,000 rules for 30 languages and formats, findings as SARIF, can act as a check; once installed, the opengrep entry's runs use its rules for the languages its bundled set lacks | LGPL 2.1 with the Commons Clause · non-free (accepted before its rules are fetched) | Yes |
 | [OSV-Scanner](https://github.com/google/osv-scanner) v2.7.0 | Known vulnerabilities in dependencies, from osv.dev's live database; its agent mode (audit) gives your coding agent OSV-Scanner's own MCP server (`experimental-mcp`: scan, advisory details, ignore instructions) and writes which vulnerabilities to fix first | Apache-2.0 | Yes |
 | [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests, or a container image's; converts an SBOM from your Library between formats (`convert`); attaches a signed SBOM to your registry image with your own cosign key or your key in AWS KMS, Google Cloud KMS, Azure Key Vault or HashiCorp Vault, after you say yes (`attest`); update check off, no vulnerability lookup | Apache-2.0 | Yes |
-| [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation, by its built-in checks, offline; known vulnerabilities, secrets and licences in the working copy, an SBOM, a container image or a git repository, with its databases or your own Trivy server; a virtual machine's disk (from your Library or your AWS account), your Kubernetes cluster and its plugins; a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
+| [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation, by its built-in checks, offline; known vulnerabilities, secrets and licences in the working copy, an SBOM, a container image or a git repository, with its databases or your own Trivy server; a virtual machine's disk (from your Library or your AWS account), your Kubernetes cluster and its plugins (they share one folder for their databases, which no scan of Trivy's own and no check reads: a plugin you cannot trust could change what your other plugins report); a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
 | [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
 | [ruff](https://github.com/astral-sh/ruff) 0.17.6 | Lint my Python: syntax errors, undefined names, unused imports and likely bugs (Ruff's defaults plus flake8-bugbear and Pylint's errors); can act as a check | MIT | Yes |
 | [ShellCheck](https://github.com/koalaman/shellcheck) v0.11.0 | Lint my shell scripts: quoting, word splitting, portability and likely bugs; can act as a check | GPL-3.0-or-later, run unmodified | Yes |
@@ -71,9 +71,9 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report; or its own web UI | MIT | Yes (Linux x86-64 and arm64) |
 | [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and its concept figure (Autoillustrate's editable draw.io diagram, restyled as a picture where a connection makes images), every agent in its own container on Haskap's container daemon, as it runs by default; a task's `agents: claude, pi` line runs its investigation alone with one of those agents drawn for each cycle; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
 | [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval; its own CLI runs your Python in the same browser; a task's profile: <name> keeps its browser's logins and storage across runs; its agent mode (agent) gives your coding agent its own MCP server (browser_exec, its Python checked first, browser_screenshot, browser_feedback sent only on your yes), its skill and its CLI on Haskap's relay browser | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
-| [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
+| [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits; its memory, threads and settings are kept apart for each project | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
 | [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best, its score (which Haskap measures again with your evaluator) and its own figures of how it got there; its agent mode sets a task up, runs it in steps and explains the result, with its own four skills | Apache-2.0 | Yes |
-| [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check; its own web viewer opens in your browser, on every eval it has run; its agent mode (test) gives your coding agent its four skills (evals, provider setup, red-team setup and run), its command line and its own MCP server (13 of its tools; share_evaluation on your promptfoo Cloud account), on the same kept history of evals as its viewer | MIT | Yes |
+| [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check (the check says when code of your project is part of the eval, or when that cannot be told: such code runs inside promptfoo and could change the result; judge runs none); its own web viewer opens in your browser, on every eval of your project it has run (each project has its own, and a judge or a check starts with no earlier eval or answer); its agent mode (test) gives your coding agent its four skills (evals, provider setup, red-team setup and run), its command line and its own MCP server (13 of its tools; share_evaluation on your promptfoo Cloud account), on the same kept history of evals as its viewer | MIT | Yes |
 | [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page (its WCAG tags, rules, selectors and locale as the task's lines give them), and what needs a person's review; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64 and arm64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, and over your own database servers (PostgreSQL, MySQL, SQL Server and others by ODBC, another DuckDB by quack), the answer as result.csv; or your database served to your other DuckDBs; no model. Its agent mode (ask) has your coding agent answer a question in plain words, with DuckDB's own agent mode | MIT | Yes (Linux x86-64 and arm64) |
@@ -113,11 +113,11 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack) | Write my Kubernetes, Terraform or CI setup: all 91 of its plugins whole, with their 185 skills (cloud, Kubernetes, CI/CD, observability and incident response, and guides for the rest of software work), 199 agents and 103 commands (start your task with `/<plugin>:<command>`), its policy and signed-receipt hooks in a project that uses them, and its plugin-eval, written in your project, never applied to a cloud or cluster | MIT | Yes |
 | [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack) | Review my code's security: all 97 of its skills (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage and the rest), with the tools they run and second opinions from Codex and your own Antigravity | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes (aflpp, atheris, ossfuzz and ruzzy on Linux and macOS only) |
 | [Cloudflare Security Audit](https://github.com/cloudflare/security-audit-skill) b76cf16 (skill pack) | Audit my codebase for security vulnerabilities: Cloudflare's source-first security-audit skill (guidance, diff review, unit review with second checks and cross-unit, lifecycle and variant passes, six-phase audit, threat model), its scripts on the pinned Node; its dependency check asks you before it sends package names to OSV | MIT | Yes |
-| [Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter) v2.1.0 (skill pack) | A bug-bounty and external red-team skill bundle: web and API vulnerability-class hunting (SQLi, SSRF, RCE, SSTI, IDOR, auth), enterprise platform attack chains, recon and OSINT, and triage, validation and reporting; its 15 slash commands (start a task with one: `/hunt`, `/recon`, `/report`), its `cbh` command (recon, surface, classify, triage, scope import) and its HackerOne tools, on your HackerOne account once you connect it, run on your coding agent against a target you confirm is your own; what it learned in a hunt is kept for the next | MIT | Yes |
+| [Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter) v2.1.0 (skill pack) | A bug-bounty and external red-team skill bundle: web and API vulnerability-class hunting (SQLi, SSRF, RCE, SSTI, IDOR, auth), enterprise platform attack chains, recon and OSINT, and triage, validation and reporting; its 15 slash commands (start a task with one: `/hunt`, `/recon`, `/report`), its `cbh` command (recon, surface, classify, triage, scope import) and its HackerOne tools, on your HackerOne account once you connect it, run on your coding agent against a target you confirm is your own; what it learned in a hunt is kept for the next on the same project, or, with the line `memory: all projects` in a task, for every hunt with that line (what it notes of one client can then be read in another's run) | MIT | Yes |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) v0.23.3 | Nous Research's general agent: works in its terminal, files, a browser and the web, delegates to sub-agents, and keeps memories and skills from run to run | MIT | Yes |
-| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only) | Apache-2.0 | Yes |
+| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only); its scan history is kept apart for each project | Apache-2.0 | Yes |
 | [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), its full active scan, API scans and Automation Framework plans when you ask; or ZAP itself as a daemon (its API in your browser) or with its full desktop interface in your browser, reaching only your app; Proxy: point your own browser's HTTP and HTTPS proxy at the address the run's page shows (Copy address; also in zap-api.json; this computer's loopback, while the run lasts, also when the run is on a machine), trust zap-root-ca.pem from its outputs once (ZAP keeps the same root certificate for its later proxy runs here) (in a browser profile you keep for ZAP, removed afterwards), and the pages you open are reached on the public web, each connection recorded; `view: gui` shows ZAP's desktop in the preview | Apache-2.0 | Yes |
-| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up and its viewer (the `view` entry point) shows one in your browser; `strix: --config <file>` reads its config file, and `strix: --mcp-config <file>` gives its agents your own MCP servers | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, each project's apart, so `strix: --resume <run name>` picks one up and its viewer (the `view` entry point) shows one in your browser; `strix: --config <file>` reads its config file, and `strix: --mcp-config <file>` gives its agents your own MCP servers | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [ARTEX](https://github.com/BaaRai/ARTEX) v0.7.1 | Test my app for security vulnerabilities (autonomous): an AI penetration tester that decomposes a goal into intents, runs real tools in per-task containers against the target, and reports each finding with the request and response that prove it; its multi-service appliance runs on a machine's own Docker, driven headless by Haskap | AGPL-3.0 | Yes (Linux x86-64 and arm64, on a machine) |
 | [REA](https://github.com/morluto/rea) rea-agents-6.9.0 (skill pack) | Reverse-engineer this binary or app: REA's own skill and its analysis tools over MCP for native binaries, .NET assemblies, Android APKs, Electron apps, firmware and packet captures, in the sandbox only | MIT | Yes (Linux, macOS) |
 | [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file, with samples from GitHub, any public address, Shabda (freesound.org, and spoken words) or your own folder; or played live in your browser (`play`) | AGPL-3.0-or-later (run unmodified) | Yes |
@@ -412,6 +412,19 @@ Pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI, Roo Code CLI, Aider or 
 sessions of the project it works on, and can neither read nor change another project's. A project is
 its folder on your computer, so two clones are two projects. To go on with another project's session,
 name it by its whole id: this project gets a copy of it.
+
+Some other entries keep what they learned or found between runs, and there too each project has its own
+(promptfoo's evals, for example). What such an entry had kept while all projects shared it goes to a project
+only when Haskap's records show runs of the entry on no other project. Otherwise the project begins with
+nothing, the run says so, and the entry's Setup offers "Use it here". Say yes only if you trust every project
+the entry worked on.
+
+Claude-BugHunter can also have one hunt memory for all projects: a run has it when its task has the line
+`memory: all projects`. The line counts only in your own words: the task of a run you start, or a step's task as
+it stands in the plan you started, also in a workflow you run at set times. It does not count in what another
+step handed on, in what the leader of a team asks of a member, in a plan Haskap changed while the run went on,
+in a teammate's step, or in a workflow that runs before a merge, whose steps are told the pull request's title
+and files. The run then keeps to its own project's memory, and its outcome says so.
 
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
@@ -726,7 +739,9 @@ run on every connection, the plans re-hosted:
     into `goose configure` is not kept: models are connected in Haskap.
   * **Schedules:** `goose schedule add`, or its own schedule tool in a chat, keeps a recipe with its
     times. Haskap starts each one as a run of its own on that project, also when goose is closed;
-    its Setup lists them, each with Turn off.
+    its Setup lists them, each with Turn off. A job waits until you turn it on again when a run
+    changed it or a file it names; its page says which. A file only its instructions name, such as
+    a journal it keeps, its own runs may write without that.
   * **Its server** (its `serve` entry point, Linux) gives goose to an editor or to goose's own app
     on this computer. The run's page shows the address and the key to enter there. It closes with
     the run.
@@ -834,9 +849,25 @@ run on every connection, the plans re-hosted:
     Such a cycle searches the web through Haskap and reads pages in its browser; jcode gives it no
     MCP servers. What you write back in Telegram, Discord or by email does not reach it: you answer
     in Haskap.
-  * **Not offered yet:** its desktop helpers (a
-    talk key that works in every window, the Waybar meter). Haskap's web search and
-    page reading take the place of its own two. Its telemetry, update checks and transcript sharing
+  * **Its desktop helpers** (Linux only), each off until you switch it on in jcode's Setup, **On your
+    desktop**. They need your Nari Labs account, as its voice does, and run while Haskap does.
+    * **Talk key:** hold it in any window and speak; let it go, and your words are sent to the jcode
+      screen that is open (the one that listens all the time, else the one opened last). A
+      notification names that screen and stays while your microphone records; without something
+      visible, on a locked computer or before your yes to the microphone in that run, nothing is
+      recorded. Your desktop asks you which keys (KDE, GNOME 48 or newer, Hyprland), and tells Haskap
+      of those alone. The Copilot key, Fn and Right Shift are keys no desktop gives an app: Haskap
+      reads them from the keyboard you choose, if your account already may. That right (the group
+      `input`) lets every program you start read every key you press, passwords too; Haskap neither
+      asks you for it nor changes it. With no screen open, the key can open one that listens all the
+      time, when you switched that on.
+    * **Icon:** in the status area while a jcode screen with voice is open; it says whether it
+      records, and a click pauses it or goes on. GNOME shows it with its AppIndicator extension.
+    * **Waybar meter:** jcode's own, and its count of sessions, fed by Haskap. The Setup shows the
+      lines for your Waybar settings; Haskap does not change them.
+    The meter, the icon and a click are for one screen at a time. If you run a jcode of your own with
+    its `companion` on the same key, both would hear it: give one of them another key.
+    Haskap's web search and page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
@@ -965,6 +996,12 @@ through Incus proxy devices and an SSH reverse tunnel, so the machine never hold
 token. The kernel-level exec check runs there and asks the same safety check. What it wrote is
 pulled back with Incus's file pull, checked against the fingerprints the instance gave, and its
 outputs are checked here.
+
+What an entry keeps between runs (its sessions, its memory) is sent along, and only what the run
+changed there is put back: what other runs kept here meanwhile stays. Of a session that went on on both
+sides the agent has both where it can, and of a setting changed on both, the one here counts. What
+cannot be put together is kept in `from-machines/` in the entry's folder under `entry-homes`, and the
+outcome names it.
 
 What only some entries need is given there too:
 
@@ -1407,7 +1444,7 @@ that already has text is said so (`mode: skip`, `redo` or `force` says what to d
 `vm` scans a virtual machine's disk image from your Library, or on your AWS account the machine image an `ami:` line names or the snapshot an `ebs:` line names (with a `region:` line), read through AWS's own API.
 `k8s` scans your Kubernetes cluster on the kubeconfig your Kubernetes account holds, reaching that cluster's server alone: its workloads' and roles' settings, and its images' vulnerabilities and secrets. Trivy's node check starts a short job on each node, so it is asked about first (left out, or with `nodes: no`, the rest is still scanned); images it could not scan are listed in `not-scanned.txt`. A kubeconfig whose sign-in is a program (`exec:`, as EKS, GKE and AKS write it) is refused with how to give a token instead: that program would run with your cloud sign-in.
 `plugin` runs one of Trivy's plugins: a `plugin:` line names it (from Trivy's plugin index, or its address) with its arguments, and a `scan: fs` or `scan: config` line gives it Trivy's own result to write. A plugin is its author's program and is not pinned by Haskap, so it runs with the working copy read-only, in a home of its own, and with none of your accounts.
-`trivy:` lines give its other options (`--severity`, `--skip-dirs`, `--compliance`...). A `formats:` line adds its other reports to `reports/` (HTML, JUnit, GitLab, ASFF, a table, JSON, or a CycloneDX/SPDX SBOM of what it scanned), and a `template:` line uses your own template. Telemetry is off. In a person's own run the working copy's `trivy.yaml` and `.trivyignore` are read; as a check they are not, though an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here.
+`trivy:` lines give its other options (`--severity`, `--skip-dirs`, `--compliance`...). A `formats:` line adds its other reports to `reports/` (HTML, JUnit, GitLab, ASFF, a table, JSON, or a CycloneDX/SPDX SBOM of what it scanned), and a `template:` line uses your own template. Telemetry is off. What it finds in the layers of an image is kept for that scan alone, as an image could otherwise have findings left out of your later scans; `--cache-backend fs` on the `trivy:` line keeps it, and the run says so. In a person's own run the working copy's `trivy.yaml` and `.trivyignore` are read; as a check they are not, though an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here.
 
 **Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
 constitution) and its /speckit commands for the agent the task names (`integration: claude`,
@@ -1836,8 +1873,28 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   * `chat: on`: after each answer it asks on the run's page what to do next, and goes on in the same
     browser until you end the chat;
   * with `browser: cloud`, `live-view: on` (Browser Use Cloud's own live view of the browser).
-* **Not offered:** your everyday Chrome (its `Browser(kind="chrome")`): it is outside the sandbox and
-  holds your own logins. A `profile:` keeps the logins you make in Haskap's browser instead.
+* **Your own Chrome:** a first task line `browser: chrome` has it work in the Chrome you have open, with your
+  sign-ins (its `Browser(kind="chrome")`; on either entry point, on this computer, on Linux so far):
+  * Turn it on once in Chrome: open `chrome://inspect/#remote-debugging` and tick "Allow remote debugging for
+    this browser instance" (Chrome 144 or newer). Haskap asks you to while it is off. Chrome then asks you itself
+    each time a run connects, whatever your approval mode.
+  * Your approval mode decides what Haskap asks. In Ask and Checks pass it asks once whether the run may use your
+    Chrome, and then before each change, with what it is: an address it opens, a click, typing, JavaScript that
+    changes something, a file it gives a page, a tab of yours it closes. You may allow a whole site for the run.
+    In Full auto it asks none of that.
+  * A login, a payment, a purchase, your browser's cookies and what a site may do (your camera, your location)
+    are asked in every mode.
+  * Reading asks nothing: once allowed, it can read every page open there as you see it, and what a page's own
+    scripts can read there (some sites leave a cookie open to them).
+  * Refused in every mode: closing the browser, its settings and extension pages, its download folder, files that
+    are not the run's, and addresses Haskap opens nowhere (a page you have open yourself stays open to it).
+  * What you do in Chrome yourself meanwhile is not asked about or counted. Downloads go to your own download
+    folder. Tabs it opened and left empty are closed at the end, the others stay.
+  * Once you go on in such a tab to a file of yours or a page of Chrome's settings, it has nothing of it.
+  * Not seen: what a site's shared background worker sends (a SharedWorker), and the first request of a window a
+    page opens. A login is still held in the page where you would press the button.
+  * Not offered: another profile than the one that is open (`Browser(kind="chrome", profile="Work")`), its
+    JavaScript debugger, and runs on other machines.
 * **Run live** on 2026-11-15, one page through the relay each time: on the Claude plan, 5
   requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
 
@@ -2466,10 +2523,11 @@ entry ("scientific-skills/<part>"; a "no" keeps the plan from using the entry). 
 its own environment (deepspotm 1.0.0 on PyTorch on the CPU) and the histolab one for slide
 tiling; its weights are gated by their authors, so a run downloads them with your own approved
 Hugging Face token (connected in the Setup) at the revision its skill pins, kept in the entry's
-model cache and checked before each run against the sha256 recorded after the first download.
+model cache, each file checked, also the first time, against what Hugging Face lists for that revision.
 What its other skills download from the Hugging Face Hub (transformers', hugging-science's,
-esm's models and datasets) is kept there too, between runs, as your own Hugging Face cache keeps
-it (`cache: keep_other_downloads`), shown and cleared with it in its Setup. **rowan** (Rowan's own terms) runs on its own environment (rowan-python 3.2.0) and
+esm's models and datasets) is kept there too, between runs on the same project, as your own
+Hugging Face cache keeps it (`cache: keep_other_downloads`): a run on one project is never given what
+a run on another left there. It is shown and cleared with it in its Setup. **rowan** (Rowan's own terms) runs on its own environment (rowan-python 3.2.0) and
 drives Rowan's hosted service with your own Rowan API key, connected in the Setup; its
 workflows spend your Rowan credits, billed to your account, outside your spending limit. Its
 skill is never carried or mirrored: each install fetches it from K-Dense's repository at the
@@ -2532,7 +2590,7 @@ jail of its own that reaches only the Browser Use team's PostHog. promptfoo's ag
 which it offers with your promptfoo Cloud account connected; its telemetry and update check are
 off, and its sharing and remote generation too unless that account is connected; its providers reach their models through the
 run's tool routes and interception, as promptfoo's own runs' do; its history of evals is kept
-between runs, beside its viewer's.
+between runs for each project, and its viewer shows it.
 GuardDog's, ShinkaEvolve's and GPT Researcher's skills work in a writable copy of their project in
 the run's scratch, with its own command line and tests; the pinned source stays as it is.
 Docling's offers its MCP server's tools on this computer and its skill, on the same pinned models
@@ -2613,7 +2671,8 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   each project once; for addresses and keys, each project's first run asks you, and shows you which
   address goes with which service. An account you connected in its Setup is always used before what
   these files say. DataForSEO's daily limit counts what all your projects
-  spent that day; you can set one for all of them in its Setup, with DataForSEO's account.
+  spent that day; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
+  reached it holds until midnight, and raising it there lets work go on the same day.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
 * **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to
@@ -2823,10 +2882,25 @@ run that keeps what was done before it ([workflows.md](workflows.md#going-back-t
 * Haskap's final decision.
 
 Give them with the check's `tests`, `fail_to_pass`, `protected` and `reviewers` fields,
-or with the run's `--test-command`, `--fail-to-pass`, `--protected` and `--reviewer`. With
-no reviewer named, the review falls back as every result's does (below). If no model of
-another family is connected, the other checks still decide, the change is marked not
-reviewed, and only you can approve it: no approval mode applies it for you.
+or with the run's `--test-command`, `--fail-to-pass`, `--protected` and `--reviewer`. In
+the window, the protected paths are **Files it may not change** on the plan's card, above
+**Start run**: a file, folder or pattern (`tests/**`, `*.lock`) on each line, for any run of a
+plan that changes your project, also where two agents try a step at the same time. It begins
+with what you gave last for that project (kept with the project you chose, in
+`ui-target.json` of Haskap's state folder), and an emptied box protects nothing. An entry that
+matches no file the run would begin with (what your project has committed) is named under the
+box at once; that is a note, and the run can start all the same. When a run changes one, the
+check's result names the file and the entry it falls under. `package-lock.json` is only the one
+at the top of the project; `**/package-lock.json` is the one in every folder, and `.` is the
+whole project. When a protected file is a link to another file of the project, that file is
+protected too. A [workflow at set times or before
+merging](workflows.md#before-merging) has the same box. An entry that starts by itself on your
+project (a job it scheduled, a wake-up it set) may not change what the run it goes on from may
+not, nor what your last list for the project names. The run's **Workflow** tab says which
+files those are and where the list is from. With no reviewer named, the review falls back as
+every result's does (below). If no model of another family is connected, the other checks still
+decide, the change is marked not reviewed, and only you can approve it: no approval mode applies
+it for you.
 
 Every other result (a report, a document, data, slides, a picture, sound, a video, a
 diagram, a 3D model, a game build) gets Haskap's general checks:
@@ -3221,6 +3295,9 @@ run has one stream, made from its own records (`audit.jsonl`, `proxy.jsonl`,
 * every one of Haskap's checks and its verdict;
 * every steering note.
 
+A page that opens a run is given the last 500 of them first (`?want=newest`), so it shows at once where
+even a very long run stands. It then asks for everything before them, a part at a time (`?before=`).
+
 Files and log lines are what only a running entry's run sees, so they are recorded as
 `adapter_signal` events. Each event is mapped to a step of the entry's own graph by the rules
 its manifest declares (`signals:`), so each step goes Planned, Working, Done:
@@ -3385,7 +3462,8 @@ offering them freely would break a rule:
     with their editors folder, and the Unreal Engine entry (Epic's EULA, accepted in its Setup)
     with their engine folder, each bound read-only at its own path (pack.own_programs). SteamCMD
     (Valve's Steam Subscriber Agreement) gives steam-publish, and its Steam sign-in is given to
-    Game Dev Skills' and Claude Code Game Studios' runs too. Its Roblox and Defold skills are
+    Game Dev Skills' and Claude Code Game Studios' runs too; SteamCMD's own program files, and the
+    packages and settings Unity starts with, are kept for each project apart. Its Roblox and Defold skills are
     offered. Unity's sign-in, in its Setup: in your browser (on any
     device), then Unity Personal if you accept its terms, or a service account or a licence
     serial.

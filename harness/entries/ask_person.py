@@ -449,9 +449,15 @@ class AskService:
                                            "sent."}
         if self._closed.is_set():
             return {"sent": False, "text": "The run is ending: nothing was sent."}
+
+        # (``lasts``: for a sender that goes on working once it answered, so the tool's end is no end of it.)
+        def asked(question: str, choices, lasts: bool = False) -> dict:
+            return self._ask(question, choices, False, None if lasts else conn)
+
+        # (For a sender that serves its tool for as long as the tool is there.)
+        asked.gone = lambda: self._closed.is_set() or (conn is not None and _gone(conn))
         try:
-            got = handler(req, lambda question, choices: self._ask(question, choices, False,
-                                                                   conn))
+            got = handler(req, asked)
         except Exception as exc:  # noqa: BLE001 - the tool is told; nothing was sent
             return {"sent": False, "text": f"Haskap could not send it ({exc}): nothing was "
                                            "sent."}

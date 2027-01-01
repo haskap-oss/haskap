@@ -95,6 +95,8 @@ def read(patch: str, contents: Contents, ids: dict[str, tuple[str, str]] | None 
                 of.append(i)
     texts: dict[int, list[bytes | None]] = {i: [None, None] for i in of}
     found: dict[int, list] = {i: [([], False, 0, False)] * 2 for i in of}
+    # What looks like a key in a text that is shown, and is seen there.
+    seen: dict[int, set[str]] = {i: set() for i in of}
     together = 0
     # (The contents come first: they are read to their end, where git says whether it failed.)
     for (size, pieces), i, (_id, path, new) in zip(contents.each(wanted), of, wanted, strict=False):
@@ -106,6 +108,10 @@ def read(patch: str, contents: Contents, ids: dict[str, tuple[str, str]] | None 
                 together += size
                 if not otherwise:
                     continue
+                if keys:
+                    look = secrets.hunt()
+                    look.feed(got[0])
+                    seen[i].update(what for _line, what in look.end()[0])
         if keys:
             look = secrets.hunt()
             for piece in pieces:
@@ -127,7 +133,7 @@ def read(patch: str, contents: Contents, ids: dict[str, tuple[str, str]] | None 
             lines += sum(x[:1] in ("+", "-") for x in hunks[i].split("\n")) - 2
         else:
             lines += max(0, sum(n for _f, _full, n, is_text in found[i] if is_text) - 2)
-        more += _pieces(names, found[i], sides)
+        more += _pieces(names, found[i], seen[i])
     return Read("".join(p[1] for p in parts), "".join(more), lines)
 
 
@@ -140,12 +146,11 @@ def _names(text: str) -> tuple[str, str]:
 
 
 # Returns: What looks like a key in the file after a change, and was not in it before, as a patch of those pieces alone.
-#   ``found``: what Look.end said of the file before and after; what is in one of ``texts`` is seen there.
-def _pieces(names: tuple[str, str], found: list, texts: list[bytes | None]) -> list[str]:
+#   ``found``: what Look.end said of the file before and after; ``seen``: what is seen in its text.
+def _pieces(names: tuple[str, str], found: list, seen: set[str]) -> list[str]:
     (before, cut, *_), (after, *_) = found
     had = set() if cut else {what for _line, what in before}
-    new = [(line, what) for line, what in after
-           if what not in had and not any(t is not None and what.encode() in t for t in texts)]
+    new = [(line, what) for line, what in after if what not in had and what not in seen]
     return [f"--- {names[0]}+++ {names[1]}", *(f"@@ -0,0 +{line} @@\n+{what}\n" for line, what in new)] if new else []
 
 
