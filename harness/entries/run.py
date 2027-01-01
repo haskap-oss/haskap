@@ -744,6 +744,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     ctx = None
     counted = None
     kept_there: dict | None = None
+    counting: tuple[str, ...] = ()
     meter = None
     # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
     person_places.agents_write(workspace)
@@ -1384,7 +1385,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 try:
                     broker_path = _vm.broker(request, tmp)
                     if pack is not None:
-                        pack_kept.starts(pack, getattr(_vm, "where", ""))
+                        counting = pack_kept.starts(pack, getattr(_vm, "where", ""))
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
@@ -1543,7 +1544,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     there = kept_there or {}
                     kept_said += pack_kept.brought(
                         pack, project, kept_here, there.get("here", None if there.get("problem") else {}),
-                        getattr(_vm, "where", ""))
+                        getattr(_vm, "where", ""), counting)
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None), ours=_vm is not None)
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
