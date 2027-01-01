@@ -149,6 +149,9 @@ fn keep(all: &mut All, run: &Path, now: Known) {
     }
 }
 
+// The files that say how a run stands: one of them that cannot be read makes it a damaged one.
+const SAID: [usize; 3] = [RUN, STATUS, LIVE];
+
 // A run's folder, and what its files hold.
 pub struct Run {
     pub folder: PathBuf,
@@ -163,29 +166,28 @@ impl Run {
         files::named(self.folder.file_name().unwrap_or_default())
     }
 
+    // Returns: Whether what was read of its file ``which`` is ``held``, which is none of Haskap's, while there is such a file.
+    fn is_lost(&self, which: usize, held: &Val) -> bool {
+        let path = self.folder.join("host").join(FILES[which]);
+        let none = |why: &std::io::Error| why.kind() == ErrorKind::NotFound;
+        // (The one that works on it is a number.)
+        let bad = match which {
+            LIVE => held.number().is_none(),
+            _ => *held == Val::None,
+        };
+        bad && !path.metadata().is_err_and(|why| none(&why))
+    }
+
     // Returns: Whether its host/run.json, host/status.json or host/live.json is there and is none of Haskap's, or its folder may
-    //   not be looked into. (Read once more before that is said: it may have been written since.)
+    //   not be looked into. (Read once more before that is said: it may have been written since. See settle.)
     pub fn is_damaged(&self) -> bool {
         let lost = |which: &usize| {
             let path = self.folder.join("host").join(FILES[*which]);
-            let none = |why: &std::io::Error| why.kind() == ErrorKind::NotFound;
-            let is_there = || !path.metadata().is_err_and(|why| none(&why));
-            // (The one that works on it is a number.)
-            let bad = |held: &Val| match *which {
-                LIVE => held.number().is_none(),
-                _ => *held == Val::None,
-            };
-            if !bad(&self.read[*which]) || !is_there() {
-                return false;
-            }
-            // (Windows lets nobody open a file that is just being replaced.)
-            if cfg!(windows) {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            let again = files::json(&path).and_then(|held| needed(*which, held));
-            again.is_ok_and(|held| bad(&held)) && is_there()
+            let again = || files::json(&path).and_then(|held| needed(*which, held));
+            self.is_lost(*which, &self.read[*which])
+                && again().is_ok_and(|held| self.is_lost(*which, &held))
         };
-        self.is_closed || [RUN, STATUS, LIVE].iter().any(lost)
+        self.is_closed || SAID.iter().any(lost)
     }
 
     // Returns: What host/status.json holds, None where it is none.
@@ -207,10 +209,22 @@ impl Run {
     }
 }
 
+// Waits a moment where a file of one of ``all`` could not be read, before is_damaged reads it again: Windows lets nobody
+// open a file that is just being replaced. Once for all of them, however many are damaged.
+pub fn settle(all: &[Run]) {
+    let lost = |run: &Run| {
+        SAID.iter()
+            .any(|which| run.is_lost(*which, &run.read[*which]))
+    };
+    if cfg!(windows) && all.iter().any(|run| !run.is_closed && lost(run)) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 // Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, then by their names, those whose
-//   folder may not be looked into last. Only of those is more read than when they were started. Errors: looked's, but for
-//   such a folder.
-pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
+//   folder may not be looked into last, or first (``closed_first``), so that none is missed for the others. Only of those is
+//   more read than when they were started. Errors: looked's, but for such a folder.
+pub fn newest(base: &Path, most: Option<usize>, closed_first: bool) -> PyResult<Vec<Run>> {
     let look = |folder: PathBuf, most: usize| {
         let (read, is_closed) = match looked(&folder, most) {
             Ok(read) => (read, false),
@@ -228,7 +242,11 @@ pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
     let mut all = Vec::new();
     for folder in folders(base).unwrap_or_default() {
         if let Some(run) = look(folder, RUN + 1)? {
-            all.push((run.started(), run.name(), run));
+            let at = match run.is_closed && closed_first {
+                true => f64::INFINITY,
+                false => run.started(),
+            };
+            all.push((at, run.name(), run));
         }
     }
     all.sort_by(|a, b| {
@@ -334,7 +352,7 @@ pub mod part {
         alive: &Bound<'py, PyAny>,
         lenient: bool,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-        let mut all = py.detach(|| newest(&base, most))?;
+        let mut all = py.detach(|| newest(&base, most, !lenient))?;
         if let Some(closed) = all.iter().find(|run| run.is_closed && !lenient) {
             let folder = files::shown(py, &closed.folder)?;
             return Err(PyPermissionError::new_err((

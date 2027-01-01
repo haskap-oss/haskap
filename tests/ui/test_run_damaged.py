@@ -148,8 +148,10 @@ def test_a_run_whose_folder_is_closed_takes_only_itself_from_the_list(run):  # n
             assert rows[other.name]["damaged"] and "damaged" not in rows[d.name] and len(rows) == 2
             assert [r["run_id"] for r in runs.list_runs(d.parent)] == [d.name]
             assert list(native.part("run_lists").noted(d.parent, 50)) == [d.name]
-            with pytest.raises(PermissionError):
-                runs.list_runs(d.parent, lenient=False)
+            # (Also where only the newest are asked for: when that one began is not known.)
+            for most in (None, 1):
+                with pytest.raises(PermissionError):
+                    runs.list_runs(d.parent, most, lenient=False)
         finally:
             closed.chmod(0o700)
     assert len(runs.list_runs(d.parent, lenient=False)) == 2

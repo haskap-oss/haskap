@@ -716,12 +716,14 @@ def pushed(state) -> list[dict]:
 # Returns: The commits Haskap's own runs put on pull requests of repository ``full``: {(number,
 #   commit)}, whatever became of them; one a run is pushing now is named before it is pushed, with
 #   number 0 while its pull request is not opened yet.
+# Errors: PermissionError where a run's folder may not be looked into: its commits are not known, and one would pass for the
+#   person's own, so that a round were paid for on Haskap's own work.
 def _own_heads(state, full: str) -> set[tuple[int, str]]:
     from harness.host import publish, runs
     from harness.ui import host_runs, run_finish
 
     out: set[tuple[int, str]] = set()
-    for r in runs.list_runs(host_runs.root_of(state), 200):
+    for r in runs.list_runs(host_runs.root_of(state), 200, lenient=False):
         folder = Path(r["folder"])
         records = publish.journal(folder)
         opened = [x for x in records if x.get("event") == "pr_opened"]

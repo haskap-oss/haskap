@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import sys
 import time
 
 import pytest
@@ -23,7 +25,7 @@ import pytest
 from harness.host import cli as host_cli
 from harness.host import graph, publish
 from harness.record import before_merge as store
-from harness.record import saved_workflows
+from harness.record import jsonl, saved_workflows
 from harness.record.audit import AuditLog
 from harness.runtime import host_git, ui_target
 from harness.ui import before_merge, host_runs, notifications_routes, run_finish
@@ -371,6 +373,30 @@ def _rounds(g) -> int:
 
 def _kept(g) -> dict:
     return next((p for p in before_merge.listing(g["state"])["pushed"]), {})
+
+
+# A run whose folder may not be opened may have made the commit that a pull request has: nothing is started until that is known.
+@needs_sandbox
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="a folder is closed to its owner with Unix's rights")
+@pytest.mark.parametrize("closed", ["", "host"])
+def test_while_a_run_cannot_be_opened_no_round_is_paid_for_on_what_may_be_its_work(tmp_path, monkeypatch, chosen, closed):
+    w, g, head = _pushed(tmp_path, monkeypatch, chosen)
+    journal = w.run_dir / "host" / publish.PUBLISH / publish.JOURNAL
+    journal.parent.mkdir(exist_ok=True)
+    jsonl.append_text(journal, json.dumps({"event": "pr_opened", "repo": FULL, "number": 1, "head_sha": head}))
+    folder = w.run_dir / closed
+    rights = folder.stat().st_mode
+    folder.chmod(0)
+    try:
+        for _ in range(2):
+            with pytest.raises(PermissionError):
+                before_merge.look_at_pushes(g["state"])
+        assert not _rounds(g) and not _kept(g)
+    finally:
+        folder.chmod(rights)
+    for _ in range(3):
+        before_merge.look_at_pushes(g["state"])
+    assert not _rounds(g), "it is Haskap's own commit"
 
 
 @needs_sandbox

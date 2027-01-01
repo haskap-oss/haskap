@@ -170,7 +170,8 @@ fn changed(path: &Path) -> f64 {
 // Returns: The newest ``most`` runs in folder ``root``, each with what else is known of it.
 fn recent(py: Python<'_>, root: &Path, most: usize) -> PyResult<Vec<(Run, Own)>> {
     py.detach(|| {
-        let all = runs::newest(root, Some(most))?;
+        let all = runs::newest(root, Some(most), false)?;
+        runs::settle(&all);
         let with = |run: Run| Ok((Own::of(root, &run)?, run));
         let all = all.into_iter().map(with);
         all.map(|got| got.map(|(own, run)| (run, own))).collect()
