@@ -22,7 +22,6 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import gzip
 import hashlib
 import json
@@ -42,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from harness.runtime import file_lock
+from harness.runtime import file_lock, once
 from harness.runtime.jail import Root
 
 # The largest manifest or config read, and the largest image (all layers, compressed).
@@ -560,7 +559,7 @@ def root_for(rootfs: Path, python: str = "/usr/bin/python3") -> Root:
 #   kernel refusing one to this user, or no host Python under /usr), or "" when they can.
 #   Probed once per process the way a container entry's jail starts: an empty image as an
 #   overlay root, the host's Python started in it through the host's loader.
-@functools.cache
+@once.ever
 def problem() -> str:
     bwrap = shutil.which("bwrap")
     if not bwrap:

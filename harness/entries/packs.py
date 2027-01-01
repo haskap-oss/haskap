@@ -38,8 +38,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
 from harness.entries import registry
 from harness.entries.manifest import PACK_PERSON, EntryManifest
 from harness.platform import native
@@ -374,6 +372,8 @@ def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import secrets
     import shutil
+
+    import yaml
 
     from harness.paths import cache_dir
 

@@ -46,6 +46,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 
 from harness.entries.manifest import EntryManifest
 from harness.runtime.language import kept
@@ -159,6 +160,16 @@ _RUNTIME_REASONS = (
        "node, /dev/kfd or /dev/nvidia* it can open)"),
     N_("needs a GPU, and this PC has no hardware display adapter Windows lists (DXGI) for it"),
 )
+
+
+# Has this computer asked, beside whoever reads the catalog next, what takes a program each to find out: whether a memory
+#   limit and a container can be had here. Asked once for this process (once.ever), so that is not waited for twice.
+def ahead() -> None:
+    from harness.runtime import container, memory_limit
+
+    if sys.platform.startswith("linux"):
+        for ask in (memory_limit.problem, container.problem):
+            threading.Thread(target=ask, name="haskap-ask-computer", daemon=True).start()
 
 
 # Returns: A reason of the runtime's own checks (``_RUNTIME_REASONS``) as its English, keeping

@@ -26,6 +26,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from harness.runtime import once
 from harness.runtime.run_env import subprocess_env
 
 # The scope's unit name: "haskap-entry-<entry>-<random>.scope".
@@ -58,7 +59,7 @@ def current_slice(cgroup_text: str | None = None) -> str:
 # Returns: Why a memory limit cannot be set here ("" when it can): systemd-run and
 #   systemctl must be installed and this user's systemd manager reachable, with this
 #   process in a slice of it. Probed once per process with a real scope of 64 MB.
-@functools.cache
+@once.ever
 def problem() -> str:
     import sys
 

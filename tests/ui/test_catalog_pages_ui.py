@@ -804,3 +804,37 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# The first reading of the catalog begins when the person rests on its link, and the opening uses it: one reading in all.
+# Passing over the link reads nothing, what was read for an opening that did not come is let go, and an opening whose early
+# reading failed reads it itself.
+def test_the_catalog_is_read_as_its_link_is_rested_on(journey, tmp_path):
+    page = _page(journey, tmp_path)
+    try:
+        page.js("""const real = window.fetch; window.asked = 0; window.fail = false;
+            window.fetch = (u, ...r) => {
+              if (new URL(u.url || u, location.href).pathname !== '/api/catalog') return real(u, ...r);
+              window.asked++; return window.fail ? (window.fail = false, Promise.reject(new TypeError('gone'))) : real(u, ...r); };
+            window.nav = document.getElementById('nav-catalog'); window.say = t => nav.dispatchEvent(new PointerEvent(t));
+            return 1""")
+        rest = "await new Promise(r => setTimeout(r, 400)); return window.asked"
+        assert page.js(f"say('pointerenter'); say('pointerleave'); {rest}") == 0
+        # (Failed at first: the opening reads it.)
+        assert page.js(f"window.fail = true; say('pointerenter'); {rest}") == 1
+        opened = "await until(() => document.querySelectorAll('[data-part=catalog-shelf] .cat-card').length > 50, 15000);"
+        assert page.js(f"nav.click(); {opened} return window.asked") == 2
+        # Once it has been read, the link alone reads nothing.
+        page.js("location.hash = '#settings'; await until(() => !document.querySelector('[data-part=catalog]'), 15000); return 1")
+        assert page.js(f"say('pointerenter'); {rest}") == 2
+        # An early reading is the opening's own.
+        page.js("catalogData = null; window.asked = 0; return 1")
+        assert page.js(f"say('pointerdown'); say('pointerenter'); {rest}") == 1
+        assert page.js(f"nav.click(); {opened} return window.asked") == 1
+        # One that nobody opened is not kept.
+        page.js("location.hash = '#settings'; await until(() => !document.querySelector('[data-part=catalog]'), 15000);"
+                " catalogData = null; window.asked = 0; say('pointerdown'); await until(() => catalogSoon, 1000);"
+                " await until(() => !catalogSoon, 15000); return 1")
+        assert page.js(f"nav.click(); {opened} return window.asked") == 2
+    finally:
+        page.close()
