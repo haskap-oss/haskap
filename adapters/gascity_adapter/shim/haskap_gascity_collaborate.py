@@ -153,7 +153,7 @@ def _placed():
 # Returns: That commit's id.
 def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
              covered: list[str] | None = None, left: list[str] | None = None) -> str:
-    shutil.copytree(ws, base, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(ws, base, symlinks=True, ignore=lambda folder, names: _placed().own_state(ws, folder, names))
     if files and Path(files).is_dir():
         shutil.copytree(files, base, dirs_exist_ok=True)
     gone = _placed().left_over(base)
@@ -172,6 +172,9 @@ def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
         shutil.copytree(side / ".git", rig / ".git", symlinks=True)
         shutil.rmtree(side)
         without_covered(rig, "HEAD", covered)
+    # (bd reads the person's own formulas there, and makes its store beside them.)
+    if (own := ws / ".beads" / "formulas").is_dir():
+        shutil.copytree(own, rig / ".beads" / "formulas", symlinks=True, dirs_exist_ok=True)
     return run([*GIT, "--git-dir", str(bare), "rev-parse", "main"]).stdout.strip()
 
 
@@ -566,63 +569,115 @@ def record_panes(log: Path) -> None:
                     f.write(f"===== {time.strftime('%H:%M:%S')} {name}\n{shown[-4000:]}\n")
 
 
+# What git repository ``git_dir`` holds, read by one process of git's.
+class Blobs:
+
+    def __init__(self, git_dir: Path) -> None:
+        self._git = subprocess.Popen([*GIT, "--git-dir", str(git_dir), "cat-file", "--batch"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._git.stdin.close()
+        self._git.stdout.close()
+        self._git.wait()
+
+    # Returns: What blob ``sha`` holds. Errors: RuntimeError when git does not give it.
+    def read(self, sha: str) -> bytes:
+        self._git.stdin.write(sha.encode() + b"\n")
+        self._git.stdin.flush()
+        said = self._git.stdout.readline().split()
+        if len(said) != 3 or said[1] != b"blob":
+            raise RuntimeError(f"git could not read {sha}")
+        data = self._git.stdout.read(int(said[2]))
+        self._git.stdout.read(1)
+        if len(data) != int(said[2]):
+            raise RuntimeError(f"git could not read {sha}")
+        return data
+
+
+# What git calls a file, one that can be run, and a link.
+PLAIN, RUNS, LINK = "100644", "100755", "120000"
+
+
+# Returns: What is at ``target``, as git holds it: a link's target, a file's bytes; None where neither is.
+def _as_held(target: Path) -> bytes | None:
+    try:
+        return os.fsencode(os.readlink(target)) if target.is_symlink() else target.read_bytes() if target.is_file() else None
+    except OSError:
+        return None
+
+
 # Writes the change from ``base`` to ``final`` of repository ``git_dir`` into the working
 # copy ``ws``, file by file (added and changed files written with their mode, deleted ones
 # removed); nothing of the repository's configuration is involved. What Gas City itself put there
 # (``placed``, a haskap_gascity_placed.Placed) is not written: where the project has something of
 # its own at such a path (commit ``had``), that stays. (Named in ``placed``: a repository within it,
 # as git holds none of its files.)
-# ``only``: the paths written, when not all of them. Returns: The paths changed.
+# ``only``: the paths written, when not all of them; ``look``: none is, they are only told.
+# Returns: The paths changed.
 def write_back(git_dir: Path, base: str, final: str, ws: Path, placed, had: str,
-               only: set[str] | None = None) -> list[str]:
+               only: set[str] | None = None, look: bool = False) -> list[str]:
     g = [*GIT, "--git-dir", str(git_dir)]
-
-    # Returns: The mode and what is at ``path`` in ``tree``: a link's target; None where nothing is.
-    def at(tree: str, path: str) -> tuple[str, bytes | None]:
-        row = run([*g, "--literal-pathspecs", "ls-tree", tree, "--", path], quiet=True).stdout.split(" ", 1)
-        if row[0] not in ("100644", "100755", "120000"):
-            return row[0], None
-        return row[0], subprocess.run([*g, "cat-file", "blob", f"{tree}:{path}"], capture_output=True, check=True).stdout
-
-    # Returns: What of it is not Gas City's own; None when all is.
-    def own(path: str, mode: str, data: bytes | None) -> bytes | None:
-        if data is None:
-            return None
-        if mode == "120000":
-            to = placed.link(path, os.fsdecode(data))
-            return None if to is None else os.fsencode(to)
-        mine, it = at(had, path)
-        return placed.file(path, data, it if mine.startswith("100") else None)
-
-    rows = run([*g, "diff", "--no-renames", "--name-status", "-z", base, final],
-               quiet=True).stdout.split("\0")
+    rows = run([*g, "diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, final], quiet=True).stdout.split("\0")
+    rows = [(*row[1:].split(" "), path) for row, path in zip(rows[::2], rows[1::2])
+            if path and ".." not in Path(path).parts and not path.startswith("/") and (only is None or path in only)]
+    # (A file can come where a folder was, and the other way round.)
+    rows.sort(key=lambda row: row[4] != "D")
+    if not rows:
+        return []
+    listed = run([*g, "ls-tree", "-r", "-z", had], quiet=True).stdout.split("\0")
+    was = {path: what.split(" ") for what, _, path in (x.partition("\t") for x in listed) if path}
+    placed.look(run([*g, "diff", "--name-only", "-z", had, final, "--", ":(glob)**/" + _placed().OWNERSHIP],
+                    quiet=True).stdout.split("\0"))
     changed = []
-    for status, path in zip(rows[::2], rows[1::2]):
-        if not path or ".." in Path(path).parts or path.startswith("/"):
-            continue
-        if only is not None and path not in only:
-            continue
-        target = ws / path
-        mode, data = at(base if status == "D" else final, path)
-        mine = own(path, mode, data)
-        if mine is None and not (status == "D" and data is None):
-            if data is None and status != "D" and path not in placed.repositories:
-                placed.repositories.append(path)
-            continue
-        if status == "D":
-            if target.is_file() or target.is_symlink():
-                target.unlink()
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink():
-                target.unlink()
-            if mode == "120000":
-                os.symlink(os.fsdecode(mine), target)
+    with Blobs(git_dir) as blobs:
+        for old, mode, old_sha, sha, status, path in rows:
+            target = ws / path
+            if placed.state(path):
+                continue
+            if status == "D":
+                # (A file that was the city's alone is not the one of that name that git ignores in the project.)
+                there = old in (PLAIN, RUNS, LINK) and _as_held(target)
+                if there is None or there is False or path not in was and there != blobs.read(old_sha):
+                    continue
+                if not look:
+                    target.unlink()
+            elif mode == LINK:
+                to = placed.link(path, os.fsdecode(blobs.read(sha)))
+                if to is None:
+                    continue
+                if not look:
+                    _in_place(target)
+                    target.unlink(missing_ok=True)
+                    os.symlink(to, target)
+            elif mode in (PLAIN, RUNS):
+                mine = was.get(path, [""])
+                own = placed.file(path, blobs.read(sha), blobs.read(mine[2]) if mine[0] in (PLAIN, RUNS) else None)
+                if own is None:
+                    continue
+                if not look:
+                    _in_place(target)
+                    target.write_bytes(own)
+                    target.chmod(0o755 if mode == RUNS else 0o644)
             else:
-                target.write_bytes(mine)
-                target.chmod(0o755 if mode == "100755" else 0o644)
-        changed.append(path)
+                if path not in placed.repositories:
+                    placed.repositories.append(path)
+                continue
+            changed.append(path)
     return changed
+
+
+# Makes room for ``target``: its folder is made, and no link is there, nor a folder with nothing left in it.
+def _in_place(target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink():
+        target.unlink()
+    elif target.is_dir():
+        for folder, _, _ in os.walk(target, topdown=False):
+            os.rmdir(folder)
 
 
 # A time limit that counts only the time this program ran: a gap far longer than its poll
@@ -1020,18 +1075,30 @@ class Merges:
         return True
 
 
+# The folders of a project's that are its coding agents' (what Gas City's worktree-setup.sh has git hide of them).
+AGENT_FOLDERS = (".claude", ".codex", ".gemini", ".opencode", ".github")
+
+
 # Returns: The tree of the files of repository ``rig`` as they are now (its own index left as it
-#   is), but what Gas City keeps there (CITY_FILES).
+#   is), but the state of Gas City there. (It has git hide what may be an agent's all the same, which
+#   is in it too where the project does not hide it: the files it puts MCP servers in, by its lines in
+#   the rig's .gitignore, and the coding agents' folders, by the exclude file of the rig's git: its
+#   worktree-setup.sh.)
 def tree_of(rig: Path) -> str:
     index = {**os.environ, "GIT_INDEX_FILE": str(rig / ".git" / "haskap-index")}
     run([*GIT, "-C", str(rig), "read-tree", "HEAD"], env=index, quiet=True)
-    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in CITY_FILES)],
+    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in _placed().STATE)],
         env=index, quiet=True)
+    project = rig.with_name("snapshot")
+    hidden = [f for f in _placed().MCP_FILES if (rig / f).is_file() and run(
+        [*GIT, "-C", str(project), "check-ignore", "-q", "--no-index", "--", f], check=False, quiet=True).returncode == 1]
+    hidden += [f for f in run([*GIT, "-C", str(rig), "ls-files", "-o", "-z", "--exclude-per-directory=.gitignore", "--",
+                               *(f":(glob)**/{d}/**" for d in AGENT_FOLDERS)], quiet=True).stdout.split("\0")
+               if f and f.split("/", 1)[0] not in _placed().STATE]
+    if hidden:
+        run([*GIT, "-C", str(rig), "--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            env=index, quiet=True, stdin="\0".join(hidden))
     return run([*GIT, "-C", str(rig), "write-tree"], env=index, quiet=True).stdout.strip()
-
-
-# What Gas City keeps in a rig's folder.
-CITY_FILES = (".beads", ".gc", ".gitignore")
 
 
 # The files of a city's stores the next city of the project starts with (its rig's beads, the
@@ -1247,9 +1314,9 @@ def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws:
     # (What the rig holds of the merged change itself is no change of its own.)
     run([*g, "fetch", "-q", str(repo), "main"], quiet=True, check=False)
     own = [n for n in names if n not in merged]
-    both = [n for n in names if n in merged and run(
-        [*g, "diff", "--quiet", after, record["final"], "--", n], check=False,
-        quiet=True).returncode != 0]
+    unlike = set(run([*g, "diff", "--no-renames", "--name-only", "-z", after, record["final"]], quiet=True).stdout.split("\0"))
+    both = {n for n in names if n in merged and n in unlike}
+    both = both and write_back(rig / ".git", before, after, ws, placed, record["base"], only=both, look=True)
     if both:
         record["kept_merged"] = both
         say(f"changed in the rig's folder too, where the merged one was kept: {', '.join(both[:8])}")

@@ -8,20 +8,34 @@
 #   2. the files of its packs' overlays, its agents' hooks among them (internal/overlay, internal/hooks: .gemini/settings.json,
 #      .opencode/plugins/gascity.js, .pi/extensions/gc-hooks.js). Known by what they hold: what an overlay in this city holds
 #      at that path. Into settings that are there it merges its own (internal/overlay/merge.go), which are taken out again;
-#   3. the MCP servers of the project's pack, in place of those that are there (internal/materialize/mcp_project.go).
+#   3. the MCP servers of the project's pack, in place of those that are there (internal/materialize/mcp_project.go);
+#   4. its lines in .gitignore (cmd/gc/gitignore.go), in place of older ones for the same;
+#   5. its own state, and that of its beads (STATE), the project's .mcp.json as it was among it.
+#   Each only in such a folder itself (Placed.places): a file alike elsewhere is the project's. Gas City deletes no plain
+#   file there, so each one that is gone is an agent's doing, or the person's.
 #   Where the project has something of its own at such a path, it stays as it was. What an agent or the person changed in
 #   the same file comes back without Gas City's part.
+#   A city is not given the project's own STATE, nor its lists of links: it would take them for its own (own_state, left_over).
 #   left_over knows the links of 1. that an earlier run, or a Gas City of the person's own, left in a project: Gas City takes
 #   them for the person's, and would not put its skills there.
 # Used by: adapters/gascity_adapter/shim/haskap_gascity_collaborate.py (in the jail: standard library only),
 #   tests/entries/test_gascity_placed.py.
 
+import difflib
 import json
 import os
 import re
 from pathlib import Path
 
 OWNERSHIP = ".gc-skill-ownership.json"
+# The folders Gas City, and bd for its beads, keep their state in; and what there is in one that is not a city's (a rig's).
+STATE, MANAGED = (".gc", ".beads"), "mcp-managed"
+# What Gas City writes in a .gitignore below the line IGNORES: for a city, a rig, and where it puts MCP servers.
+IGNORES = "# Gas City"
+IGNORED = (".gc/", ".beads/*", "!.beads/identity.toml", "hooks/", ".mcp.json", ".gemini/settings.json", ".codex/config.toml",
+           ".cursor/mcp.json", "opencode.json", "mimocode.json")
+# The lines it takes out of one for that (isLegacyWholeBeadsIgnore, isObsoleteBeadsRuntimeUnignore).
+_OLDER = re.compile(r"/?\.beads/?|!(?:/|\*\*/)?\.beads/(?:config\.yaml|metadata\.json)")
 # Where a file holds MCP servers, by its path (BuildMCPProjection).
 MCP_FILES = {".mcp.json": "mcpServers", ".gemini/settings.json": "mcpServers", "opencode.json": "mcp",
              "mimocode.json": "mcp", ".cursor/mcp.json": "mcpServers"}
@@ -99,6 +113,31 @@ def _unmerge(now: dict, theirs: dict, was: dict) -> None:
             now.pop(k, None)
 
 
+# Returns: The .gitignore ``now`` without what Gas City wrote in it, and with what it took out of the project's, ``was``.
+def _own_lines(now: bytes, was: bytes | None) -> bytes:
+    text, had = (x.decode("utf-8", "surrogateescape").splitlines(keepends=True) for x in (now, was or b""))
+    bare = [[x.strip() for x in lines] for lines in (had, text)]
+    out: list[str] = []
+    for how, a, b, c, d in difflib.SequenceMatcher(None, *bare, autojunk=False).get_opcodes():
+        if how == "equal":
+            out += had[a:b]
+            continue
+        out += [x for x in had[a:b] if _OLDER.fullmatch(x.strip())]
+        theirs, start = False, len(out)
+        for line in text[c:d]:
+            if line.strip() == IGNORES:
+                theirs = True
+                if len(out) > start and not out[-1].strip():
+                    out.pop()
+            elif not (theirs and line.strip() in IGNORED):
+                theirs = False
+                out.append(line)
+    if [x.strip() for x in out] == bare[0]:
+        return was or b""
+    return "".join(x if x.endswith("\n") or n == len(out) else x + "\n" for n, x in enumerate(out, 1)).encode(
+        "utf-8", "surrogateescape")
+
+
 # What Gas City puts among the files of the city whose work folder is ``work``.
 class Placed:
 
@@ -110,8 +149,24 @@ class Placed:
         self.homes = [os.path.join(self.work, "gc-home"), *([os.path.abspath(home), os.path.realpath(home)] if home else [])]
         self._files: dict[str, list[bytes]] | None = None
         self._servers: set[str] = set()
+        # The folders of the project an agent opens in, as far as is known (look).
+        self.places = {""}
         # Folders of the project that are repositories of their own, by their paths: none of their files came back.
         self.repositories: list[str] = []
+
+    # Takes note of the folders agents open in by ``paths``, files of the project: each has a list OWNERSHIP of the skills put
+    #   there.
+    def look(self, paths) -> None:
+        self.places |= {"/".join(p.split("/")[:-3]) for p in paths if p.endswith("/" + OWNERSHIP)}
+
+    # Returns: ``path`` of the project as it is in each folder an agent opens in that holds it.
+    def _within(self, path: str) -> list[str]:
+        return [path[len(top) + 1:] if top else path for top in self.places if not top or path.startswith(top + "/")]
+
+    # Returns: Whether ``path`` of the project is of the state of Gas City or of its beads.
+    def state(self, path: str) -> bool:
+        return path.rsplit("/", 1)[-1] == OWNERSHIP or path.split("/", 1)[0] in STATE \
+            or any(p.startswith(STATE[0] + "/") for p in self._within(path))
 
     # Reads, once, what the packs of the city hold: each overlay's files by the path they are put at, and the names of the
     #   MCP servers of the project's pack.
@@ -177,11 +232,10 @@ class Placed:
     # Returns: What of ``data``, the file at ``path`` of the project, is not Gas City's own, ``was`` being what the project
     #   has there (None: nothing); None when that is nothing but what the project has.
     def file(self, path: str, data: bytes, was: bytes | None) -> bytes | None:
-        if path.rsplit("/", 1)[-1] == OWNERSHIP:
-            return None
-        files = self._read()
-        # (An agent can open in a folder below the project's.)
-        ends = ["/".join(path.split("/")[n:]) for n in range(path.count("/") + 1)]
+        files, ends = self._read(), self._within(path)
+        if ".gitignore" in ends:
+            own = _own_lines(data, was)
+            return None if own == (was or b"") else own
         theirs = [x for end in ends for x in files.get(end, ())]
         if data in theirs:
             return None
@@ -205,8 +259,16 @@ class Placed:
         return (json.dumps(now, indent=2, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass")
 
 
+# Returns: Those of ``names``, what is in ``folder`` of the project ``top``, that no city is given: its git's folder, and the
+#   STATE of a Gas City or a bd of the person's own, which would hold the city to it, and which it would change.
+def own_state(top: Path, folder: str, names: list[str]) -> set[str]:
+    return {n for n in names if n == ".git" or n in STATE and Path(folder) == top
+            or n == STATE[0] and os.path.isdir(os.path.join(folder, n, MANAGED))}
+
+
 # Takes each link to a skill of Gas City's that an earlier city, or a Gas City of the person's own, left in the project out
-#   of ``copy``, a copy of it: this city's own are put in their place.
+#   of ``copy``, a copy of it: this city's own are put in their place. So are the lists OWNERSHIP of them: a city deletes
+#   what is in one and not in itself, the links to the skills of the person's own city too.
 # Returns: Their paths.
 def left_over(copy: Path) -> list[str]:
     out = []
@@ -217,6 +279,8 @@ def left_over(copy: Path) -> list[str]:
             continue
         for name in (*dirs, *files):
             at = os.path.join(folder, name)
+            if name == OWNERSHIP:
+                os.unlink(at)
             if not os.path.islink(at):
                 continue
             target = os.readlink(at)

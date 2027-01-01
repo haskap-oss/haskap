@@ -1028,8 +1028,8 @@ def _brought(ctx) -> str:
 
 
 # Returns: What the person is to know of the project's files after the run whose record is ``rec``, after a space: the links
-#   to Gas City's skills that an earlier run left there, which lead nowhere now (Haskap deletes none of theirs), and what
-#   could not come back: a repository within the project.
+#   to Gas City's skills that an earlier run left there, which lead nowhere now (Haskap deletes none of theirs), what
+#   could not come back (a repository within the project), and that a city does not work with beads of their own.
 def _of_the_files(ctx, rec: dict) -> str:
     def named(key: str) -> list[str]:
         got = rec.get(key)
@@ -1046,6 +1046,8 @@ def _of_the_files(ctx, rec: dict) -> str:
     if got := named("repositories"):
         said += (" Not put in your working copy, as each is a git repository of its own: "
                  f"{', '.join(got[:8])}{' and more' if len(got) > 8 else ''}.")
+    if (ws / ".beads").is_dir():
+        said += " The city keeps beads of its own: it was not given those in your project's .beads folder, which is as it was."
     return said
 
 

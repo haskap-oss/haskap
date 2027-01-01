@@ -144,6 +144,8 @@ def test_hooks_and_servers_of_gas_citys_are_taken_out_of_the_projects_settings(t
     put(run.rig / "new/.gemini/settings.json", json.dumps(HOOKS, indent=2, sort_keys=True))
     put(run.rig / ".opencode/plugins/gascity.js", "// gas city\n")
     put(run.rig / "with/.gemini/settings.json", {**merged, "ui": {"theme": "dark"}})
+    for place in ("new", "with"):       # (Agents that open in a folder of the project's.)
+        put(run.rig / place / ".gemini/skills/.gc-skill-ownership.json", {"targets": {}})
     put(run.rig / ".opencode/plugins/mine.js", "// an agent's\n")
     put(run.rig / "opencode.jsonc", '{"mcp": {"theirs": {}}} // an agent\'s\n')
     assert run.ends() == [".opencode/plugins/mine.js", "opencode.jsonc", "with/.gemini/settings.json"]
@@ -208,3 +210,144 @@ def test_a_repository_within_the_rig_is_named_and_keeps_nothing_else_out(tmp_pat
     subprocess.run(["git", "clone", "-q", str(run.bare), str(run.rig / "lib")], check=True)
     put(run.rig / "z.txt", "z")
     assert run.ends() == ["z.txt"] and run.placed.repositories == ["lib"]
+
+
+# A skill of the person's own city is theirs, whatever their city's list of links says; a city of the run's does not get the list.
+def test_the_skills_of_the_persons_own_city_stay(tmp_path, monkeypatch):
+    far = "/home/person/mycity/packs/foo/skills/foo"
+    def project(ws: Path) -> None:
+        for name in ("foo", "bar"):
+            link(ws / ".claude/skills" / name, far)
+        put(ws / ".claude/skills/.gc-skill-ownership.json", {"targets": {"foo": far, "bar": far}})
+
+    run = Run(tmp_path, monkeypatch, project)
+    was = run.project()
+    assert not (run.rig / ".claude/skills/.gc-skill-ownership.json").exists() and run.left == []
+    run.skills(run.rig / ".claude/skills")
+    (run.rig / ".claude/skills/bar").unlink()       # (Then it is an agent that took this one out.)
+    assert run.ends() == [".claude/skills/bar"]
+    del was[".claude/skills/bar"]
+    assert run.project() == was
+
+
+# Gas City's state, and its beads', is neither given to a city nor comes back; the person's formulas for bd are given.
+def test_the_state_of_gas_city_does_not_come_back_and_the_persons_stays(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        put(ws / ".gc/mcp-managed/claude.json", "mine")
+        put(ws / ".beads/config.yaml", "issue-prefix: w\n")
+        put(ws / ".beads/formulas/mine.formula.toml", "mine")
+        put(ws / "sub/.gc/mcp-managed/claude.json", "mine")
+        put(ws / "testdata/.gc/settings.json", "{}")
+
+    run = Run(tmp_path, monkeypatch, project)
+    was = run.project()
+    assert sorted(p.relative_to(run.rig).as_posix() for p in run.rig.rglob("*") if p.is_file() and ".git" not in p.parts) == [
+        ".beads/formulas/mine.formula.toml", "testdata/.gc/settings.json"]
+    for place in ("", "sub/"):
+        put(run.rig / place / ".claude/skills/.gc-skill-ownership.json", {"targets": {}})
+        for name in ("settings.json", "mcp-managed/claude.json", "mcp-adopted/claude/1.json", "tmp/skill-catalog-x.b64"):
+            put(run.rig / place / ".gc" / name, "gas city's")
+    put(run.rig / ".beads/redirect", "/x/rig/.beads")
+    put(run.rig / "testdata/.gc/settings.json", "an agent's")
+    assert run.ends() == ["testdata/.gc/settings.json"]
+    assert run.project() == {**was, "testdata/.gc/settings.json": "an agent's"}
+
+
+# Of a .gitignore Gas City wrote in, an agent's lines come back and nothing else, with what Gas City took out of it.
+@pytest.mark.parametrize(("mine", "now", "then"), [
+    ("node_modules/\n", "node_modules/\n\n# Gas City\n.beads/*\n!.beads/identity.toml\n\n# Gas City\n.mcp.json\nopencode.json\n", None),
+    ("a\n.beads/\nb", "a\nb\n\n# Gas City\n.beads/*\n!.beads/identity.toml\ndist/\n\n# Gas City\n.mcp.json\n", "a\n.beads/\nb\ndist/\n"),
+    ("a\n.beads/\nb", "a\nb\n\n# Gas City\n.beads/*\n!.beads/identity.toml\n", None),
+    ("a\n\n", "a\n\n# Gas City\n.mcp.json\n", None),
+    (None, "# Gas City\n.beads/*\n!.beads/identity.toml\n", None),
+    (None, "# Gas City\n.beads/*\n!.beads/identity.toml\n*.log\n", "*.log\n"),
+    ("a\n\n# Gas City\n.mcp.json\nb\n", "a\n\n# Gas City\n.mcp.json\n", "a\n\n# Gas City\n.mcp.json\n"),
+])
+@pytest.mark.parametrize("merged", [False, True])
+def test_only_an_agents_lines_of_a_gitignore_come_back(tmp_path, monkeypatch, mine, now, then, merged):
+    run = Run(tmp_path, monkeypatch, lambda ws: put(ws / ".gitignore", mine) if mine else put(ws / "a", "a"))
+    put(run.rig / ".gitignore", now)
+    if merged:
+        for words in (("add", "-A"), ("commit", "-qm", "w"), ("push", "-q", "origin", "HEAD:main")):
+            subprocess.run(["git", "-C", str(run.rig), *words], check=True, capture_output=True)
+        merges = run.s.Merges(run.bare, run.base, run.ws, run.placed)
+        assert merges.bring()
+    got = sorted(merges.changed) if merged else run.ends()
+    assert got == ([".gitignore"] if then else []) and run.project().get(".gitignore") == (then or mine)
+
+
+# What an agent wrote in a file that Gas City's lines in the rig's .gitignore hide comes back, unless the project's own hide it.
+def test_a_file_gas_city_has_git_ignore_comes_back(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        put(ws / ".gitignore", ".mcp.json\n")
+        put(ws / ".mcp.json", "mine, and git's to ignore")
+
+    run = Run(tmp_path, monkeypatch, project)
+    put(run.rig / ".gitignore", ".mcp.json\n\n# Gas City\nopencode.json\nmimocode.json\n")
+    put(run.rig / "opencode.json", {"mcp": {"notes": {"command": ["x"]}}, "theme": "an agent's"})
+    put(run.rig / "mimocode.json", {"mcp": {"notes": {"command": ["x"]}}})
+    put(run.rig / ".mcp.json", {"mcpServers": {"notes": {"command": "x"}}})
+    # (So do its worktrees' lines in the rig's own exclude file, for what is an agent's.)
+    with (run.rig / ".git/info/exclude").open("a") as f:
+        f.write(".claude/\n.opencode/\n__pycache__/\n")
+    put(run.rig / ".claude/skills/new/SKILL.md", "an agent's")
+    put(run.rig / "sub/.claude/more.md", "an agent's")
+    put(run.rig / "sub/__pycache__/x.pyc", "x")
+    run.skills(run.rig / ".claude/skills")
+    put(run.rig / ".opencode/plugins/gascity.js", "// gas city\n")
+    assert run.ends() == [".claude/skills/new/SKILL.md", "opencode.json", "sub/.claude/more.md"] and run.project()[".mcp.json"] == "mine, and git's to ignore"
+    assert json.loads((run.ws / "opencode.json").read_text()) == {"theme": "an agent's"}
+
+
+# A file is Gas City's only at the very place it puts it: a pack of the project's that was moved comes back whole, and a file
+# that is gone is gone, though an overlay has one alike.
+def test_files_like_gas_citys_elsewhere_are_the_projects(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        put(ws / "ops/overlay/.opencode/plugins/gascity.js", "// gas city\n")
+        put(ws / "ops/pack.toml", "x")
+        put(ws / ".opencode/plugins/gascity.js", "// gas city\n")
+        put(ws / "folder", "a file")
+        link(ws / "file", "folder")
+        put(ws / "other/a", "a")
+
+    run = Run(tmp_path, monkeypatch, project)
+    (run.rig / "ops").rename(run.rig / "tools")
+    (run.rig / ".opencode/plugins/gascity.js").unlink()
+    (run.rig / "folder").unlink()
+    put(run.rig / "folder/b", "b")
+    (run.rig / "file").unlink()
+    put(run.rig / "file", "now a file")
+    (run.rig / "other/a").unlink()
+    (run.rig / "other").rmdir()
+    link(run.rig / "other", "tools")
+    run.ends()
+    assert run.project() == {"tools/overlay/.opencode/plugins/gascity.js": "// gas city\n", "tools/pack.toml": "x",
+                             "folder/b": "b", "file": "now a file", "other": "tools"}
+
+
+# What the city alone had is not what the project has by that name and git ignores there.
+def test_a_file_that_git_ignores_in_the_project_is_not_deleted(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, lambda ws: (put(ws / ".gitignore", "kept.txt\n"), put(ws / "kept.txt", "mine")))
+    put(run.rig / "kept.txt", "the city's")
+    subprocess.run(["git", "-C", str(run.rig), "add", "-f", "kept.txt"], check=True)
+    subprocess.run(["git", "-C", str(run.rig), "commit", "-qm", "x"], check=True)
+    run.before = run.s.tree_of(run.rig)
+    (run.rig / "kept.txt").unlink()
+    assert run.ends() == [] and run.project()["kept.txt"] == "mine"
+
+
+def test_many_files_take_few_programs(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, lambda ws: [put(ws / f"d{i % 20}/f{i}", str(i)) for i in range(400)])
+    (run.rig / "d0").rename(run.rig / "n0")
+    for i in range(300):
+        put(run.rig / f"m/f{i}", str(i))
+    started, real = [], subprocess.Popen
+
+    class Counted(real):
+        def __init__(self, *args, **how) -> None:
+            started.append(args)
+            super().__init__(*args, **how)
+
+    monkeypatch.setattr(subprocess, "Popen", Counted)
+    got = run.ends()
+    assert len(got) == 340 and len(started) < 20, len(started)
