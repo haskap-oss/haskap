@@ -95,11 +95,11 @@ def test_a_library_older_than_its_source_is_refused(places, tmp_path):
 
 
 # (By what cargo itself noted, where this checkout built the library.)
-@pytest.mark.skipif(not native.candidates()[1].with_suffix(".d").is_file(), reason="the library was not built here")
+@pytest.mark.skipif(not native.candidates()[-1].with_suffix(".d").is_file(), reason="the library was not built here")
 def test_the_age_is_told_from_every_file_the_library_is_made_from(monkeypatch):
     seen = []
     monkeypatch.setattr(native.os, "stat", lambda f, *a, real=os.stat, **k: seen.append(Path(f).name) or real(f, *a, **k))
-    assert not native._is_old(native.candidates()[1])
+    assert not native._is_old(native.candidates()[-1])
     assert {"Cargo.lock", "Cargo.toml", "lib.rs", "kinds.rs", "overlaps.rs", "target.rs"} <= set(seen)
 
 
