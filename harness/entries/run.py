@@ -489,11 +489,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
             # What its scripts keep, apart for each project, as this run is given it.
-            if pack_kept.rules(pack) is not None:
-                try:
-                    kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
-                except (ValueError, OSError) as exc:
-                    raise refused_as(exc) from exc
+            try:
+                kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
     # copies harness.host.graph staged outside the working copy): named in the task, each with
     # what it is, and bound read-only in its jail (below, after its runner's plan).
@@ -1460,8 +1459,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
+        if pack is not None and not machine and _vm is None:
+            try:
+                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
         if kept_said:
-            # What was done with what its scripts keep, before it started.
+            # What was done with what its scripts keep, before it started, and what is still asked of it.
             from dataclasses import replace as _replace_kept
 
             outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *kept_said]))

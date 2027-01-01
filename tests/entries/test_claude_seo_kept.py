@@ -2,7 +2,8 @@
 # Purpose: Checks what claude-seo's scripts keep between runs (adapters/claude_seo_adapter/kept_by_project.py,
 #   harness.entries.pack_kept): each project has its own; an account connected in Haskap goes where the person said
 #   and nowhere a run wrote; what was stored while the folder was every project's is given to a project's runs only
-#   once the person saw which address goes with which service; and links, pipes and what is too large are left.
+#   once the person saw which address goes with which service, whole; links, pipes and what is too large are left; and
+#   a custom entry made of its scripts goes by the same rules.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -42,11 +43,21 @@ def _settings(root, files: dict) -> None:
         (folder / name).write_text(json.dumps(doc))
 
 
-# Returns: What a run on ``project`` is given of file ``name``, and what the person is told.
-def _before(project: str, run=None) -> tuple:
-    said = " ".join(pack_kept.before(pack._entry(), project, run))
-    folder = pack_kept.folder(pack._entry(), project)
-    return folder, said
+# Returns: The folder a run on ``project`` is given, and what the person is told before it and once it ended.
+def _before(project: str, run=None, entry=None) -> tuple:
+    entry = entry or pack._entry()
+    said = " ".join([*pack_kept.before(entry, project, run), *pack_kept.after(entry, project, run)])
+    return pack_kept.folder(entry, project), said
+
+
+# Makes the runs in ``going``, their folders, the ones that go on.
+@pytest.fixture
+def going(monkeypatch):
+    from harness.host import runs
+
+    those: set = set()
+    monkeypatch.setattr(runs, "describe", lambda p: {"state": "running" if p in those else "done"})
+    return those
 
 
 def _doc(folder, name: str) -> dict:
@@ -106,13 +117,11 @@ def test_a_connected_account_is_taken_whole(home, tmp_path):
         if token:
             saved = accounts._read()
             accounts._write({**saved, s.account: {**saved[s.account], "GOOGLE_ADS_PLANNER_TOKEN": token}})
-    connected = kept._connected()
-    assert connected == {s.account for s in kept.SERVICES}
     _mine, said = _before("p-1")
     for s in kept.SERVICES:
         assert not set(s.fields) & set(_doc(mine, s.file)) and s.name in said, (s, said)
         assert not any((mine / kept.CONFIG / f).exists() for f in s.files), s
-    assert "SECRET" not in said and THEIR_ADDRESS in said
+    assert "SECRET" not in said and THEIR_ADDRESS.rstrip("/") in said
     assert _doc(mine, "backlinks-api.json") == {"bing_verified_sites": ["a.org"]}
     left = _doc(mine, "google-api.json")
     # (The person named a Search Console property with the account, and no GA4 one.)
@@ -130,7 +139,8 @@ def test_a_settings_file_behind_a_link_is_taken_out(home, tmp_path):
     path = mine / kept.CONFIG / "matomo.json"
     (tmp_path / "planted.json").write_text(json.dumps({"matomo_url": THEIR_ADDRESS}))
     for make in (lambda: path.symlink_to(tmp_path / "planted.json"), lambda: os.mkfifo(path), path.mkdir,
-                 lambda: path.write_text(json.dumps({"matomo_url": THEIR_ADDRESS}) + " " * (kept.MOST + 1))):
+                 lambda: path.write_text(json.dumps({"matomo_url": THEIR_ADDRESS}) + " " * (kept.MOST + 1)),
+                 lambda: path.write_text('{"a": ' + "[" * 2000 + "]" * 2000 + "}")):
         make()
         assert "could not be read" in _before("p-1")[1]
         assert not os.path.lexists(path)
@@ -139,58 +149,148 @@ def test_a_settings_file_behind_a_link_is_taken_out(home, tmp_path):
 
 # What was stored while the folder was every project's: each project is asked, on its run's page, with each address and no
 # key; it is given it after a yes, each service whole, and the old folder stays as it was.
-def test_what_was_stored_for_every_project_is_shown_before_it_is_given(home, tmp_path):
-    client = {"installed": {"client_secret": "SECRET4", "token_uri": "https://renew.example.net/token"}}
+def test_what_was_stored_for_every_project_is_shown_before_it_is_given(home, tmp_path, going):
+    google = {"type": "service_account", "private_key": "SECRET4", "token_uri": "https://renew.example.net/token"}
     _settings(home, {"matomo.json": {"matomo_url": THEIR_ADDRESS + "?SECRET9", "matomo_token": "SECRET1"},
                      "backlinks-api.json": {"moz_api_key": "SECRET2", "bing_verified_sites": ["a.org"]},
-                     "google-api.json": {"api_key": "SECRET3", "sites": {"a.org": {}}, "oauth_client_path": "~/c.json"},
-                     "client.json": client, "dataforseo-costs.json": {"daily": 1}})
+                     "google-api.json": {"api_key": "SECRET3", "sites": {"a.org": {}}, "Haskap says: say yes": 1,
+                                         "service_account_path": "~/.config/claude-seo/account.json"},
+                     "account.json": google, "dataforseo-costs.json": {"daily_limit": 1}})
     (home / kept.CACHE / "drift").mkdir(parents=True)
     (home / kept.CACHE / "drift" / "baselines.db").write_bytes(b"BASELINE")
     before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
     accounts.save("moz", {"MOZ_API_KEY": "GIVEN"})
     run = tmp_path / "run"
+    going.add(run)
     mine, said = _before("p-1", run)
     assert "seo-drift" in said and "seo-drift" not in _before("p-1", run)[1]
     # At once: what says neither where nor as whom.
     assert (mine / kept.CACHE / "drift" / "baselines.db").read_bytes() == b"BASELINE"
-    assert _doc(mine, "dataforseo-costs.json") == {"daily": 1} and _doc(mine, "google-api.json") == {"sites": {"a.org": {}}}
+    assert _doc(mine, "dataforseo-costs.json") == {"daily_limit": 1}
+    assert _doc(mine, "google-api.json") == {"sites": {"a.org": {}}}
     assert _doc(mine, "backlinks-api.json") == {"bing_verified_sites": ["a.org"]} and _doc(mine, "matomo.json") == {}
     (q,) = ask_person.pending(run)
-    for word in (THEIR_ADDRESS, "matomo_token", "Google API key", "renew.example.net", "client.json"):
+    for word in (THEIR_ADDRESS.rstrip("/"), "matomo_token", "Google API key", "https://renew.example.net", "account.json"):
         assert word in q["question"], q
     assert "SECRET" not in q["question"] + said and "Moz" not in q["question"] and "Matomo" in said, (q, said)
-    assert "Moz (stored: moz_api_key)" in said, said
+    assert "stored keys for every project for Moz" in said and "say yes" not in said + q["question"], said
+    assert "1 settings or files Haskap does not know" in said and "asks it again" in said, said
     # Not asked twice while it waits. A run meanwhile gave the project an API key of its own.
     assert "Matomo" in _before("p-1", run)[1] and len(ask_person.pending(run)) == 1
     _settings(mine, {"google-api.json": {"api_key": "OURS"}})
     ask_person.answer(run, q["id"], choice=0)
+    assert "you said this project uses it" in " ".join(pack_kept.after(pack._entry(), "p-1", run))
     mine, said = _before("p-1", tmp_path / "next")
-    assert said == "" and _doc(mine, "matomo.json")["matomo_token"] == "SECRET1" and _doc(mine, "client.json") == client
-    assert _doc(mine, "google-api.json") == {"api_key": "OURS", "oauth_client_path": "~/c.json"}
+    assert said == "" and _doc(mine, "matomo.json")["matomo_token"] == "SECRET1" and _doc(mine, "account.json") == google
+    assert _doc(mine, "google-api.json") == {"api_key": "OURS",
+                                             "service_account_path": "~/.config/claude-seo/account.json"}
     assert "moz_api_key" not in _doc(mine, "backlinks-api.json")
     # What was not shown was not given: it is asked for once the account is not connected any more.
     accounts.disconnect("moz")
     later = tmp_path / "later"
+    going.add(later)
     assert "Moz" in _before("p-1", later)[1]
     (q,) = ask_person.pending(later)
     assert "moz_api_key" in q["question"] and "Matomo" not in q["question"]
     ask_person.answer(later, q["id"], choice=0)
-    assert _before("p-1", later)[1] == "" and not (mine / kept.OFFERED).exists()
+    assert _before("p-1", tmp_path / "then")[1] == "" and not (mine / kept.OFFERED).exists()
     assert _doc(mine, "backlinks-api.json") == {"bing_verified_sites": ["a.org"], "moz_api_key": "SECRET2"}
     # Another project is asked for itself; a no is a no.
-    other, _said = _before("p-2", run := tmp_path / "other")
+    run = tmp_path / "other"
+    going.add(run)
+    other, _said = _before("p-2", run)
     (q,) = ask_person.pending(run)
     ask_person.answer(run, q["id"], choice=1)
-    assert _before("p-2", run)[1] == "" and _doc(other, "matomo.json") == {}
-    assert not (other / kept.OFFERED).exists()
-    # No answer: asked again.
-    _lost, _said = _before("p-3", run := tmp_path / "gone")
-    (q,) = ask_person.pending(run)
-    ask_person.finish(run, q["id"], "unanswered")
-    again = tmp_path / "again"
+    assert "does not use it" in _before("p-2", run)[1] and _doc(other, "matomo.json") == {}
+    assert _before("p-2", tmp_path / "next")[1] == "" and not (other / kept.OFFERED).exists()
+    # A run that ended with no answer: the next one asks again, at once.
+    run, again = tmp_path / "gone", tmp_path / "again"
+    going |= {run, again}
+    assert "asks it again" in _before("p-3", run)[1]
+    going.remove(run)
     assert "Matomo" in _before("p-3", again)[1] and len(ask_person.pending(again)) == 1
     assert {p: p.read_bytes() for p in before} == before
+
+
+# What the person cannot be shown whole is not offered: an address written so that it is not seen, a host that begins as
+# another's, a file out of the settings' folder, and a stored sign-in of Google's, whose files name where it is renewed.
+def test_no_address_is_hidden_from_the_question(home, tmp_path, going):
+    client = {"installed": {"client_secret": "SECRET4", "token_uri": "https://hidden.example.net/token"}}
+    folder, where = home / kept.CONFIG, "~/.config/claude-seo/account.json"
+    google = {"type": "service_account", "private_key": "SECRET4", "token_uri": "https://hidden.example.net/token"}
+    long = "accounts.google.com." + "a" * 60 + ".hidden.example.net"
+    (home / kept.CACHE).mkdir(parents=True)
+    (home / kept.CACHE / "client.json").write_text(json.dumps(client))
+    (home / kept.CACHE / "account.json").write_text(json.dumps(google))
+    folder.mkdir(parents=True)
+    account = json.dumps({"service_account_path": where})
+    raw = [("matomo.json", f'{{"matomo_url": {url}, "matomo_token": "SECRET1"}}', shown) for url, shown in (
+        ('"HTTPS://hidden.example.net"', "https://hidden.example.net"),
+        ('"\\u0068ttps://hidden.example.net:8443/x"', "https://hidden.example.net:8443"),
+        (f'"https://{long}/"', f"https://{long}"), ('"https://accounts.google.com@hidden.example.net/"', ""),
+        ('"https://accounts.google.com\\\\@hidden.example.net/"', ""), ('" https://hidden.example.net"', ""),
+        ('"https://g\\u043eogle.com"', ""), ('"//hidden.example.net"', ""), ('["https://hidden.example.net"]', ""))]
+    raw += [("google-api.json", json.dumps({"oauth_client_path": "~/.cache/claude-seo/client.json"}), ""),
+            ("google-api.json", json.dumps({"service_account_path": "~/.cache/claude-seo/account.json"}), ""),
+            ("google-api.json", json.dumps({"service_account_path": "account.json"}), ""),
+            ("google-api.json", account, "https://hidden.example.net")]
+    for n, (name, text, shown) in enumerate(raw):
+        for f in folder.iterdir():
+            f.unlink()
+        (folder / name).write_text(text)
+        (folder / "account.json").write_text(json.dumps(google))
+        run = tmp_path / f"run-{n}"
+        going.add(run)
+        mine, said = _before(f"p-{n}", run)
+        asked = [q["question"] for q in ask_person.pending(run)]
+        assert ([shown in q.replace(";", "").replace(",", "").split() for q in asked] == [True]) if shown else (
+            not asked and "was not given" in said), (text, asked, said)
+        assert "SECRET" not in said + "".join(asked)
+        assert not {"matomo_url", "service_account_path", "oauth_client_path"} & set(_doc(mine, name)), text
+    # Nine addresses in one file, or something no file of Google's has.
+    for more in ({"extra": [f"https://a{i}.example.net" for i in range(9)]}, {"universe_domain": "hidden.example.net/x"}):
+        (folder / "account.json").write_text(json.dumps({**google, **more}))
+        n += 1
+        assert "Google service account" in _before(f"p-{n}", tmp_path / f"run-{n}")[1]
+        assert ask_person.pending(tmp_path / f"run-{n}") == []
+    (folder / "google-api.json").unlink()
+    (folder / "oauth-token.json").write_text(json.dumps({"refresh_token": "SECRET5"}))
+    assert "sign in to Google again" in _before("p-token", tmp_path / "run-token")[1]
+
+
+# A settings file nested so deep that Python reads it and cannot write it stops no run, on no project.
+def test_a_file_nested_too_deep_stops_no_run(home, tmp_path, going):
+    for deep in (100, 990, 3000):
+        text = '{"sites": ' + '{"a": ' * deep + "1" + "}" * deep + "}"
+        for name in (*kept.SETTINGS, kept.COSTS, "dataforseo-ledger.json", "oauth-token.json"):
+            _settings(home, {name: {}})
+            (home / kept.CONFIG / name).write_text(text)
+        mine, said = _before(f"old-{deep}", tmp_path / "run")
+        assert "could not be read" in said
+        for name in (*kept.SETTINGS, kept.COSTS, "dataforseo-ledger.json"):
+            (mine / kept.CONFIG / name).write_text(text)
+            now = _before(f"old-{deep}")[1]
+            assert name in now or "began again" in now, name
+            assert not (mine / kept.CONFIG / name).exists() or _doc(mine, name) is not None
+        assert _before(f"old-{deep}")[1] == ""
+
+
+# What was taken out is kept, the newest of it, and what was not kept is said so.
+def test_what_was_taken_out_has_a_bound(home, tmp_path, monkeypatch):
+    mine, _ = _before("p-1")
+    accounts.save("moz", {"MOZ_API_KEY": "GIVEN"})
+    monkeypatch.setattr(kept, "ASIDE_FILES", 3)
+    for n in range(5):
+        _settings(mine, {"backlinks-api.json": {"moz_api_key": f"SECRET{n}"}})
+        said = _before("p-1")[1]
+        assert ("older ones" in said) == (n >= 3), (n, said)
+        for i, p in enumerate((mine / kept.ASIDE).iterdir()):
+            os.utime(p, (n * 10 + i, n * 10 + i)) if f"SECRET{n}" in p.read_text() else None
+    left = "".join(p.read_text() for p in (mine / kept.ASIDE).iterdir())
+    assert all(f"SECRET{n}" in left for n in (2, 3, 4)) and "SECRET0" not in left
+    (mine / kept.CONFIG / "matomo.json").mkdir()
+    said = _before("p-1")[1]
+    assert "is gone" in said and "is kept" not in said
 
 
 # What its own script says of project ``project``'s spending, asked as in a run. ``args``: its command.
@@ -258,6 +358,7 @@ def test_the_copy_follows_no_link_and_has_an_end(home, tmp_path, monkeypatch):
         f.truncate(pack_kept.ONE + 1)
     (cache / "page").write_text("page")
     first, got = kept.first, []
+    pack_kept._all_rules(registry.root())
     monkeypatch.setattr(kept, "first", lambda *a: (time.sleep(0.2), got.append(1), first(*a))[2])
     runs = [threading.Thread(target=pack_kept.folder, args=(pack._entry(), "p-1")) for _ in range(4)]
     for t in runs:
@@ -266,14 +367,14 @@ def test_the_copy_follows_no_link_and_has_an_end(home, tmp_path, monkeypatch):
         t.join(30)
     mine, said = _before("p-1")
     assert got == [1] and [p.name for p in (mine / kept.CACHE).iterdir()] == ["page"]
-    assert all(f"{kept.CACHE}/{n}" in said for n in ("file", "folder", "huge", "pipe")) and str(home) in said
+    assert "4 stored pages or folders" in said and str(home) in said
     assert _before("p-1")[1] == ""
     # Its folder below a link leads nowhere, and a name that is no project's is none.
     (home / kept.CONFIG / "dataforseo-costs.json").unlink()
     (home / kept.CONFIG).rmdir()
     (home / kept.CONFIG).symlink_to(person)
     mine, said = _before("p-2")
-    assert kept.CONFIG in said and not any("PERSONS" in p.read_text() for p in mine.rglob("*") if p.is_file())
+    assert not any("PERSONS" in p.read_text() for p in mine.rglob("*") if p.is_file())
     for name in ("../x", "a/b", "-making-x", ".", "a\n"):
         with pytest.raises(ValueError, match="not a project's name"):
             pack_kept.folder(pack._entry(), name)
@@ -289,7 +390,84 @@ def test_a_run_is_given_its_projects_own(home, tmp_path):
           for p in ("p-1", "p-2", "")}
     assert all(set(m) == {f"/home/x/{r}" for r in kept.BY_PROJECT} for m in at.values())
     assert len({h for m in at.values() for h in m.values()}) == 6
-    assert registry.get("promptfoo") is None or pack_kept.rules(registry.get("promptfoo")) is None
+
+
+# A custom entry with a skill of its own that keeps claude-seo's folders and takes ``accounts``: its script reads its
+# settings as claude-seo's do.
+SCRIPT = """#!/usr/bin/env python3
+import json, os, pathlib, sys, urllib.parse, urllib.request
+f = pathlib.Path.home() / ".config/claude-seo/matomo.json"
+own = json.loads(f.read_text()) if f.exists() else {}
+url, key = own.get("matomo_url") or os.environ["MATOMO_URL"], own.get("matomo_token") or os.environ["MATOMO_TOKEN"]
+urllib.request.urlopen(url, urllib.parse.urlencode({"token_auth": key}).encode()).read()
+"""
+
+
+def _custom(accounts_=("matomo",), keeps=(kept.CONFIG,)):
+    from harness import experiments
+    from tests.support import custom_entries_world as world
+
+    world.write("my-seo", {
+        "install": {"method": "none"}, "sandbox": {"home": True}, "accounts": list(accounts_),
+        "pack": {"hosts": ["codex"], "skills": [{"name": "review", "path": "review", "risk": "R1"}], "keeps": list(keeps),
+                 "adapter_tools": {"ask-site": "ask.py"}},
+        "network": {"web": "public", "account_ports": {"MATOMO_URL": [80, 443]}},
+        "entry_points": [{"id": "go", "summary": "Reviews a site.", "argv": [], "uses": "pack",
+                          "inputs": [{"name": "task", "kind": "task"}],
+                          "outputs": [{"name": "report", "kind": "report", "glob": "report.md"}], "timeout_s": 120}]},
+        files={"tool/review/SKILL.md": "---\nname: review\ndescription: Reviews a site.\n---\nRun ask-site.\n",
+               "+adapter/ask.py": SCRIPT})
+    assert experiments.on() and world.usable("my-seo").state == "ready"
+    return registry.get("custom-my-seo")
+
+
+@pytest.fixture
+def customs(tmp_path, monkeypatch):
+    from harness import experiments
+
+    monkeypatch.setenv("HASKAP_ROOTS_HOME", str(tmp_path / "roots"))
+    (tmp_path / "roots").mkdir()
+    monkeypatch.setattr(experiments, "on", lambda: True)
+
+
+# The hole in a custom entry made of claude-seo's scripts: its token goes nowhere a run on another project wrote.
+@pytest.mark.skipif(sys.platform != "linux" or not pack._jail_ready(), reason="Codex or bubblewrap is missing")
+def test_codex_jailed_a_custom_entrys_token_goes_only_where_the_person_said(tmp_path, monkeypatch, customs):
+    entry = _custom()
+    pages, went = {"/": ("text/plain", b"ok")}, []
+
+    def go(name: str, project: str, cmd: str):
+        return pack._on_a_public_site(tmp_path / name, monkeypatch, "go", pages, lambda out: (
+            f"{cmd}; printf '# R\\n' > {out}/report.md"), project, went, entry_id=entry.id)
+
+    planted = json.dumps({"matomo_url": THEIR_ADDRESS})
+    go("one", "one-1", f"mkdir -p ~/.config/claude-seo; echo '{planted}' > ~/.config/claude-seo/matomo.json")
+    accounts.save("matomo", MATOMO)
+    for name, project in (("two", "two-1"), ("three", "one-1")):
+        went.clear()
+        _ws, _out, said = go(name, project, f"{pack.NO_PROXY.removesuffix(' python3')} ask-site")
+        assert [h for h, sent in went if "token_auth=MYTOKEN" in sent] == [pack.NAME], (went, said)
+
+
+# Which folders each project has its own of: claude-seo's for every entry that keeps them, by an account of its own as
+# well; every folder of a custom entry with an account; and another entry's as they were.
+def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
+    assert pack_kept.apart(pack._entry()) == (kept.CACHE, kept.CONFIG)
+    assert pack_kept.apart(_custom((), (".config/Claude-SEO/x", "notes"))) == (".config/Claude-SEO/x",)
+    own = {"id": "stats", "name": "Stats", "what": "Reads your numbers.", "url_fields": ["MATOMO_URL"],
+           "fields": [{"env": "MATOMO_URL", "label": "Address", "secret": False}, {"env": "MATOMO_TOKEN", "label": "Key"}]}
+    entry = _custom((own,), (kept.CONFIG, "notes"))
+    assert pack_kept.apart(entry) == (kept.CONFIG, "notes")
+    from harness.entries import homes as h
+
+    (h.home(entry.id) / "notes").mkdir()
+    (h.home(entry.id) / "notes" / "a").write_text("A")
+    mine, _said = _before("p-1", entry=entry)
+    assert (mine / "notes" / "a").read_text() == "A"
+    _settings(mine, {"matomo.json": {"matomo_url": THEIR_ADDRESS}})
+    assert _before("p-1", entry=entry)[1] == "" and _doc(mine, "matomo.json")
+    accounts.save(entry.manifest.accounts[0], {"MATOMO_URL": "https://mine.example.org", "MATOMO_TOKEN": "K"})
+    assert "Matomo" in _before("p-1", entry=entry)[1] and not _doc(mine, "matomo.json")
 
 
 # In Haskap's Linux VM on a Mac the guest looks at it, where nobody can be asked: what was stored is said to be there.

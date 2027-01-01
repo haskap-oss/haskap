@@ -3942,13 +3942,13 @@ def _kept_mounts(pack, home: Path, project: str = "") -> list[tuple[str, ...]]:
 
     out: list[tuple[str, ...]] = []
     (top,) = _homes(pack)
-    rules = pack_kept.rules(pack)
+    places = pack_kept.apart(pack)
     try:
-        apart = pack_kept.folder(pack, project).resolve() if rules is not None else top
+        apart = pack_kept.folder(pack, project).resolve() if places else top
     except (OSError, ValueError) as exc:
         raise Refused(f"what {pack.manifest.name} keeps cannot be given to this run: {exc}") from exc
     for rel in pack.manifest.pack.keeps:
-        held = apart if rules is not None and rel in rules.BY_PROJECT else top
+        held = apart if rel in places else top
         # (A link an earlier run left in its place is replaced by a folder.)
         kept = anchored.folder(held, rel)
         if held not in kept.resolve().parents:

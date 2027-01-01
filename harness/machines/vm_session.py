@@ -422,8 +422,10 @@ class Session:
     def pack(self, pack, point, *, outputs_dir: Path, scratch: Path, checkout: bool,
              said=None, project: str = "", kept: list | None = None) -> tuple[str, Path | None]:
         self.push([scratch])
+        store = {} if self._keys_dir is None else {
+            "accounts_store": self.there(self._keys_dir / "entry-accounts.json")}
         got = self._guest("pack", input=json.dumps({
-            "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
+            **store, "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
             "scratch": self.there(scratch), "checkout": checkout, "project": project}).encode() + b"\n",
             timeout=INSTALL_TIMEOUT)
         if got.get("refused"):

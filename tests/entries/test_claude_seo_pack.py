@@ -579,7 +579,7 @@ NO_PROXY = "env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python
 # Returns: (the working copy, the outputs folder, what the command printed). Asserts the run
 #   completed.
 def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd, project: str = "",
-                      posted=None):
+                      posted=None, entry_id: str = "claude-seo"):
     import http.server
     import shutil
     import socket
@@ -638,7 +638,7 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd,
                       writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            "claude-seo", entry_point, proxy_state=proxy.ProxyState({}, generations={}),
+            entry_id, entry_point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
             scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
             model="openai/gpt-5.4", checker=_Allow(tmp_path), project=project,
