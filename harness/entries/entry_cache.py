@@ -35,8 +35,9 @@
 # hard-linked from elsewhere), and removing a link removes the link alone. The record is kept
 # beside the folder the jail sees, where the run cannot write it.
 # A file is the pinned revision's when its git id is the listed one (_as_listed), whoever wrote it, the
-# first time and also where an earlier version recorded it unchecked. An entry with no such list would have
-# its first download trusted: none of the catalog's is without.
+# first time and also where an earlier version recorded it unchecked, and a blob is called what the Hub
+# calls it. An entry with no such list would have its first download trusted: none of the catalog's is
+# without.
 
 from __future__ import annotations
 
@@ -347,7 +348,11 @@ class Session:
             except OSError:
                 out[name] = None
                 continue
-            out[name] = (got[0], _signature(got[1]), {k for k in keys if self._pinned(k, blob, got)})
+            # (The Hub names the file a snapshot's link leads to by its sha256 or git id. Every project's runs see it.)
+            named_by = None if len(name.parts) != 3 or name.parts[1] != "blobs" or self._listed is None else {
+                got[0], *(self._listed[k]["git"] for k in keys if k in self._listed)}
+            is_its = named_by is None or name.name in named_by
+            out[name] = (got[0], _signature(got[1]), {k for k in keys if is_its and self._pinned(k, blob, got)})
         return out
 
     # Keeps ``record`` of its files. Returns: What its other downloads' folder held, and the space both take.

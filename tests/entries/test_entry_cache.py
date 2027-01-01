@@ -576,6 +576,81 @@ def test_what_a_run_on_one_project_leaves_among_its_downloads_is_never_given_to_
     assert entry_cache.view(e)["bytes"] == 0 and not (where / entry_cache.HUBS).exists()
 
 
+# Every project's runs are given the pinned revision's own folder: nothing but its files, and the folders they are in, is
+#   there after a run, so no run can say anything there to one on another project.
+def test_no_folder_a_run_on_one_project_made_in_the_pinned_files_is_there_for_another(tc, hub, monkeypatch):
+    nested = {**FILES, "sub/inner/more.json": b"{}"}
+    monkeypatch.setattr(entry_cache, "listed", lambda _e: {f"model:{REPO}@{REV}/{n}": _in_git(b) for n, b in nested.items()})
+    e = _deepspot()
+
+    # Returns: All the names in the folder a launch of ``s`` has of the pinned repository.
+    def there(s) -> set[str]:
+        (at,) = [Path(here) for _how, here, to in s.binds() if to.endswith(SNAP.parts[0])]
+        return {p.relative_to(at).as_posix() for p in at.rglob("*")}
+
+    s = entry_cache.Session(e, "theirs-1")
+    s.begin()
+    _run_client(s.files, hub)
+    (s.files / SNAP / "sub" / "inner").mkdir(parents=True)
+    (s.files / SNAP / "sub" / "inner" / "more.json").write_bytes(b"{}")
+    s.finish()
+    whole = there(s)
+    assert f"snapshots/{REV}/sub/inner/more.json" in whole
+
+    s = entry_cache.Session(e, "theirs-1")
+    s.begin()
+    for words in ("the key is 1234", "sub/the key is 1234", "sub/inner/the key is 1234", "/".join(["the", "key"] * 15)):
+        (s.files / SNAP / words).mkdir(parents=True)
+    # (And one with a file in it, which is not one of the revision's: both go.)
+    for words in ("read me", "sub/read/me"):
+        (s.files / SNAP / words).mkdir(parents=True)
+        (s.files / SNAP / words / "x").write_text("x", encoding="utf-8")
+    done = s.finish()
+    assert there(s) == whole and (done["removed"], len(done["foreign"])) == (4, 2)
+    # What an earlier version left is gone before the next run.
+    (s.files / SNAP / "the key is 1234").mkdir()
+    s = entry_cache.Session(e, "mine-2")
+    got = s.begin()
+    assert there(s) == whole and (got["checked"], got["unchanged"], got["removed"]) == (4, 4, 1)
+    s.finish()
+    # A file that is gone takes the folders it was alone in with it.
+    s.begin()
+    (s.files / SNAP / "sub" / "inner" / "more.json").write_bytes(b"{1")
+    s.finish()
+    assert there(s) == {n for n in whole if not n.startswith(f"snapshots/{REV}/sub")}
+
+
+# Nor can it say anything in the name of a file itself: the Hub names each by its sha256 or its git id.
+def test_a_pinned_file_kept_by_another_name_than_the_hubs_is_downloaded_again(tc, hub):
+    s = entry_cache.Session(_deepspot(), "theirs-1")
+    s.begin()
+    _run_client(s.files, hub)
+    link, blobs = s.files / SNAP / "config.json", s.files / SNAP.parts[0] / "blobs"
+    link.resolve().rename(blobs / "the key is 1234")
+    link.unlink()
+    link.symlink_to("../../blobs/the key is 1234")
+    tokens = s.files / SNAP / "tokens.csv"
+    git = _in_git(FILES["tokens.csv"])["git"]
+    tokens.resolve().rename(blobs / git)
+    tokens.unlink()
+    tokens.symlink_to(f"../../blobs/{git}")
+    done = s.finish()
+    assert done["foreign"] == [f"{REPO}/config.json"]
+    assert {p.name for p in blobs.iterdir()} == {git, hashlib.sha256(FILES["model.safetensors"]).hexdigest()}
+    # One that is recorded and called something else then goes before the next run begins, which downloads it anew.
+    s = entry_cache.Session(_deepspot(), "theirs-1")
+    s.begin()
+    (blobs / git).rename(blobs / "the key is 1234")
+    tokens.unlink()
+    tokens.symlink_to("../../blobs/the key is 1234")
+    s.finish()
+    s = entry_cache.Session(_deepspot(), "mine-2")
+    assert s.begin()["foreign"] == [f"{REPO}/tokens.csv"]
+    assert "the key is 1234" not in {p.name for p in s.files.rglob("*")}
+    _run_client(s.files, hub)
+    assert s.finish()["files"] == len(FILES)
+
+
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
     e = _deepspot()
     s = entry_cache.Session(e)
