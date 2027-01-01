@@ -149,6 +149,48 @@ def test_a_key_with_something_before_each_line_is_taken_out(before):
 
 
 # A text that begins in the middle of a key's first line.
+# What may stand around a key's lines, line ``i`` of them being ``x``: code, a page, and what changes from one line to the next.
+AROUND = {
+    "js": lambda i, x: f'  "{x}" +', "sh": lambda i, x: f"echo {x} >> k", "html": lambda i, x: f"{x}<br>",
+    "xml": lambda i, x: f"<l>{x}</l>", "level": lambda i, x: ["[INFO] ", "[DEBUG] "][i % 2] + x,
+    "container": lambda i, x: ["web", "worker-long", "a"][i % 3] + " | " + x, "hex id": lambda i, x: f"[{i * 7919:x}] {x}",
+    "uuid": lambda i, x: f"{i * 40503:08x}-{i * 271:04x} {x}", "clock": lambda i, x: f"{i % 12 + 1}:05:07 {'AP'[i % 2]}M {x}",
+    "seconds": lambda i, x: f"#12 {i * 0.5:g} {x}", "quote": lambda i, x: "> " * (i % 3 + 1) + x,
+    "not the first": lambda i, x: ("web | " if i else "") + x, "a checksum": lambda i, x: f"{base64.b64encode(bytes([i] * 32)).decode()} {x}"}
+
+
+# A key that has no end here is known by its lines' one width, whatever is put around them, also where others come between.
+@pytest.mark.parametrize("name", list(AROUND))
+@pytest.mark.parametrize("between", [False, True])
+def test_a_key_with_no_end_is_known_by_the_width_of_its_lines(name, between):
+    for width in (64, 70, 76):
+        k = key(20, width=width)
+        lines = [y for i, x in enumerate(k[:14]) for y in ([AROUND[name](i, x), f"db-1 | query {i} ok"] if between and i % 4 == 2
+                                                           else [AROUND[name](i, x)])]
+        text = "\n".join(["before", *lines])
+        for out in (redaction.redact(text), redaction.Redactor().free_text(["before", *lines]), activity.tail(text, "")["lines"],
+                    project_sources.redact(text)):
+            assert not read_in(k, out), (name, out)
+            assert "before" in str(out) and (not between or "query 10 ok" in str(out))
+
+
+# What a line that only speaks of a key is followed by stays: checksums, other keys' public parts, addresses, long names.
+def test_checksums_and_public_keys_after_a_mention_stay():
+    def b64(n: int) -> str:
+        return base64.b64encode(RANDOM.randbytes(n)).decode()
+
+    after = [x for i in range(6) for x in (
+        f"  integrity sha512-{b64(64)}", f'      "integrity": "sha512-{b64(64)}",', f"  /p{i}@1.0.0: {{integrity: sha512-{b64(64)}}}",
+        f"github.com/x/y{i} v1.2.{i} h1:{b64(32)}", f'<script integrity="sha384-{b64(48)}"></script>', f'hash = "sha256-{b64(32)}";',
+        f"ssh-rsa {b64(279)} me@host", f"ssh-ed25519 {b64(51)} me@host", f"{b64(20)}.{b64(60)}.{b64(32)}",
+        f'<img src="data:image/png;base64,{b64(200)}">', "getUserAccountSettingsFromRemoteServer2WithRetry()",
+        "src/ApplicationConfigurationManagerFactoryBuilder2/Index.tsx")]
+    first = f"It starts with {key()[0]}"
+    for lines in ([first, *after], [first, "", "def other():", "    return 1", *after]):
+        for out in (redaction.redact("\n".join(lines)).split("\n"), redaction.Redactor().free_text(lines)):
+            assert out[1:] == lines[1:]
+
+
 @pytest.mark.parametrize("kind", ["RSA ", "", "PGP "])
 def test_a_text_cut_off_within_a_keys_first_line_shows_no_part_of_it(kind):
     k = [x.replace(" KEY-", " KEY BLOCK-") if kind == "PGP " else x for x in key(12, kind)]

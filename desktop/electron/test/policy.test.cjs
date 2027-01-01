@@ -152,3 +152,29 @@ test('a part of a private key is taken out of a text, also where its first line 
   const certificate=KEYS.rsa.join('\n').replaceAll(`RSA ${PRIVATE}`,'CERTIFICATE');
   for(const text of [certificate,BODY.join('\n'),'-----\ndone','a '+PRIVATE+' is never shown'])assert.equal(p.redact(text),text);
 });
+test('a key whose lines stand in code or in a page, or have another line between them, is taken out where its end is missing',()=>{
+  const around={js:x=>'  "'+x+'\\n" +',sh:x=>'echo '+x+' >> k',html:x=>x+'<br>',xml:x=>'<l>'+x+'</l>',level:(x,i)=>['[INFO] ','[DEBUG] '][i%2]+x,
+    id:(x,i)=>`[${(i*7919).toString(16)}] `+x,clock:(x,i)=>`${i%12+1}:05:07 ${i%2?'AM':'PM'} `+x,quote:(x,i)=>'> '.repeat(i%3+1)+x,number:(x,i)=>`#12 ${i*0.5} `+x,first:(x,i)=>(i?'web | ':'')+x};
+  for(const [name,put] of Object.entries(around))for(const between of [false,true]){
+    const lines=KEYS.rsa.slice(0,12).map(put).flatMap((x,i)=>between&&i%4===2?[x,`db-1 | query ${i} ok`]:[x]),text=['before',...lines].join('\n');
+    for(const out of [p.redact(text),logged(text,[]),logged(text,Array.from({length:Math.floor(text.length/50)},(_,i)=>i*50))]){
+      hides(out,name+between+out);assert.ok(out.startsWith('before\n')&&(!between||out.includes('query 10 ok')),name+out);
+    }
+  }
+});
+test('checksums, addresses and other keys stay after a line that only speaks of a private key',()=>{
+  const sum=n=>'aB3dE5/gH7+j'.repeat(20).slice(0,n-2)+'==';
+  const after=['integrity sha512-'+sum(88),'"integrity": "sha384-'+sum(64)+'"','x v1.2.0 h1:'+sum(44),'ssh-rsa AAAAB3'+sum(366)+' me@host','ssh-ed25519 '+sum(68)+' me@host',
+    sum(28)+'.'+sum(80)+'.'+sum(44),'<img src="data:image/png;base64,'+sum(268)+'">','getUserAccountSettingsFromRemoteServer2WithRetry()','added 312 packages in 4s'];
+  const text=['it starts with '+KEYS.rsa[0],...after,'the end'].join('\n');
+  for(const out of [p.redact(text),logged(text,[]),logged(text,Array.from({length:Math.floor(text.length/9)},(_,i)=>i*9))])for(const line of [...after,'the end'])assert.ok(out.includes(line),line+out);
+});
+test('a very long line takes a time that grows with its length, in one piece and in many',()=>{
+  const n=30000,data=BODY.slice(0,12).join('').repeat(50).slice(0,n);
+  const long={json:'{"a":"'+'x1","b":"'.repeat(n/9)+'".',data:'url(data:image/png;base64,'+data+').',address:'https://example.com/?q='+'a%20b&c='.repeat(n/8)+'%',dots:'.'.repeat(n),
+    begins:KEYS.rsa[0].repeat(1100),ends:KEYS.rsa.at(-1).repeat(1100),after:KEYS.rsa[0]+'\n'+'.'.repeat(n),lines:(KEYS.rsa[0]+'\n').repeat(5000)};
+  for(const [name,text] of Object.entries(long))for(const size of [text.length,1024,30]){
+    const at=performance.now();logged(text,Array.from({length:Math.floor(text.length/size)},(_,i)=>i*size));p.redact(text);
+    const took=performance.now()-at;assert.ok(took<1500,`${name} in pieces of ${size}: ${Math.round(took)} ms`);
+  }
+});

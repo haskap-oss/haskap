@@ -2,142 +2,268 @@
 // desktop/electron/private_key.cjs
 // Purpose: Takes private keys out of what the startup window shows: whole ones, parts of one, and one that comes in pieces
 //   cut anywhere. Where a key begins or ends, its armour says; what is its own between, what a key's lines look like. The
-//   same words and rules as harness/platform/shared/native/src/record/private_key.rs, which cleans everything else.
+//   same words and rules as harness/platform/shared/native/src/record/private_key.rs, which cleans everything else. Each part
+//   of a text is looked at once, however long its lines are and however small the pieces.
 // Used by: policy.cjs (redact, redactor), test/policy.test.cjs.
 
 const MARK='[private]';
-const BEGINS=/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-{4,5}|Private-Lines: ?\d+/;
-const ENDS=/-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-{4,5}|Private-MAC:(?: ?[0-9a-fA-F]+)?/;
+const SIGNS=/(-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-{4,5}|Private-Lines: ?\d+)|(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-{4,5}|Private-MAC:(?: ?[0-9a-fA-F]+)?)/g;
+// Any other armour: nothing after it is the key's.
+const ARMOUR=/-----(?:BEGIN|END) /;
 // What is said of a key before its lines.
 const HEADER=/^[^A-Za-z]*(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):/;
 const COLOURS=/\x1b\[[^@-~]*[@-~]/g;
 // How much after its first line may still be a key's.
 const MOST=262144;
+// How many letters a key's lines have, and how many of any other number are sure to be one's.
+const WIDTHS=[64,70,72,76],SURE=40;
+// How many other lines may come between a key's first line and the next of it.
+const FEW=6;
+// How much of a line is looked at for what stands before a key, and for a sign that was cut.
+const NEAR=200;
+// Returns: where in text its keys may begin and end, in order: {from, to, begins}.
+const signs=text=>[...text.matchAll(SIGNS)].map(found=>({from:found.index,to:found.index+found[0].length,begins:!!found[1]}));
+// A line with its end.
+const LINES=/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g;
 const plain=text=>text.replace(COLOURS,'');
 const isWord=run=>/^[A-Za-z]?[a-z]*$|^[A-Z]*$/.test(run);
 const isOther=run=>/^\d{1,7}$|^[0-9A-F]{16,}$/.test(run);
-const isLine=run=>run.length>=16&&/[a-z]/.test(run)&&/[A-Z]/.test(run)&&(run.length>=40||/\d/.test(run));
-// (A long path is letters in a row too, with more slashes than a key has.)
-const isWide=run=>run.length>=40&&isLine(run)&&run.split('/').length-1<=run.length/12;
+const isLine=run=>run.length>=16&&/[a-z]/.test(run)&&/[A-Z]/.test(run)&&(run.length>=SURE||/\d/.test(run));
+const letters=text=>[...text.matchAll(/[A-Za-z0-9+/]+={0,2}/g)];
+const isAlone=text=>!/[^A-Za-z0-9+/=\s\\"'`,[\]|>:\-#*;]/.test(text);
 // What the program that passes a key on puts before each line, as a pattern: one number in it is as good as another.
-function before(text){
-  const own=plain(text).slice(-200);
-  return own.trim()?new RegExp('^'+own.split(/(\d+|[ ]+)/).map(part=>/^\d/.test(part)?'\\d+':/^ /.test(part)?' *':part.replace(/[^A-Za-z0-9]/g,'\\$&')).join('')):null;
+function pattern(own){
+  return own.trim()?new RegExp('^'+own.split(/(\d+|[ ]+)/).map(part=>/^\d/.test(part)?'\\d+':/^ /.test(part)?' *':part.replace(/[^A-Za-z0-9]/g,'\\$&')).join('')):/^/;
 }
-// Returns: What line is where a key's may stand: 'key', 'last' (its last one, shorter, or what it is checked by), 'empty' (also
-// what is said before its lines) or '' (none of it). prefix: what the others have before them (before); went: whether one of
-// them was there already.
-function judged(line,prefix,went){
-  const own=plain(line).replace(prefix||'','').trim();
+const before=text=>pattern(plain(text.slice(-NEAR)));
+// Returns: what line is before a key's last line: 'key', 'last' (shorter), 'empty' (also what is said before a key's lines) or ''
+// (none of it). prefix: what stands before each of them.
+function judged(line,prefix){
+  const own=plain(line).replace(prefix,'').trim();
   if(!own||HEADER.test(own))return 'empty';
   const runs=own.match(/[A-Za-z0-9+/=]+/g)||[];
-  if(runs.some(isWide))return 'key';
+  // (A long path is letters in a row too, with more slashes than a key has.)
+  if(runs.some(run=>run.length>=SURE&&isLine(run)&&run.split('/').length-1<=run.length/12))return 'key';
   const [run]=runs;
-  if(runs.length!==1||run.length<2||isWord(run)||isOther(run)||/[^A-Za-z0-9+/=\s\\"'`,[\]|>:\-#*;]/.test(own))return '';
-  return isLine(run)?'key':went?'last':'';
+  if(runs.length!==1||run.length<2||isWord(run)||isOther(run)||!isAlone(own))return '';
+  return isLine(run)?'key':'last';
 }
-const CLOSED={open:false};
-// Goes over line, where what was before it left state. tail: whether more of this line may come.
-// Returns: {parts: what is shown of it in order ({from, to, text}, a mark's from being where its key's part begins), state}.
-function looked(line,state,tail=false){
-  const parts=[];let at=0,now={...state};
-  const hide=(from,to)=>{if(!now.marked)parts.push({from,to,text:(now.gap?'\n':'')+MARK,mark:true});now.marked=true;now.gap=/[\r\n]$/.test(line.slice(from,to));};
-  const show=(from,to)=>{if(from===to)return;parts.push({from,to,text:(now.gap?'\n':'')+line.slice(from,to)});now.gap=now.marked=false;};
-  for(;;){
-    const rest=line.slice(at);
-    if(now.open){
-      const end=ENDS.exec(rest);
-      if(end){
-        const own=at+end.index;
-        if(now.foreign&&!judged(line.slice(at,own),now.prefix,true))show(at,own);
-        hide(at,own+end[0].length);at=own+end[0].length;now={...CLOSED,marked:true};
-        continue;
-      }
-      let is=judged(rest,at?null:now.prefix,now.went&&!now.foreign);
-      // (What there is of a line may be the beginning of a key's.)
-      if(tail&&!is&&!now.foreign&&/^\S{2,}$/.test(rest)&&judged(rest,at?null:now.prefix,true))is='last';
-      if(is==='empty'&&now.foreign)is='';
-      now.left-=rest.length;
-      if(/-----(?:BEGIN|END) /.test(rest)||now.left<0)now={...now,open:false};
-      else if(is){hide(at,line.length);if(is!=='empty')now.went=true;if(is==='last')now.foreign=true;return{parts,state:now};}
-      else{
-        // (Another line; of what comes after it only what is surely a key's is taken out.)
-        show(at,line.length);return{parts,state:{...now,foreign:true}};
+// Returns: the longest letters in a row of line that may be a key's, {from, to}: no checksum that says it is one, and no path,
+// which has more slashes than most of a key's lines, unless sure.
+function longest(line,sure){
+  let best=null;
+  for(const found of letters(line)){
+    const run=found[0];
+    if(best&&run.length<=best.to-best.from||!isLine(run)||!sure&&run.split('/').length-1>run.length/12)continue;
+    if(/sha\d+[-:=]$/.test(line.slice(Math.max(0,found.index-9),found.index)))continue;
+    best={from:found.index,to:found.index+run.length};
+  }
+  return best;
+}
+// A key that began: what of the lines after it is its own. In all of them but the last stand as many letters in a row, whatever
+// is put around them.
+class Key{
+  constructor(prefix){Object.assign(this,{prefix,head:/^/,tail:'',width:0,short:0,others:0,went:false,ended:false,left:MOST,over:false});}
+  // Returns: what line is: 'key' (one of its own), 'empty', or '' (another; over: nothing after it is the key's). cut: more of it
+  // may come.
+  next(line,cut=false){
+    if(this.over)return '';
+    this.left-=line.length;
+    if(this.left<0||ARMOUR.test(line)){this.over=true;return '';}
+    line=plain(line).trimEnd();
+    const own=line.replace(this.prefix,'');
+    if(!own.trim()||HEADER.test(own))return 'empty';
+    const first=!this.width&&!this.others;
+    // (Nothing else in it but, at most, what stands before the key's first line, too.)
+    const alone=(own.length<line.length||/^[A-Za-z0-9+/=]/.test(own))&&isAlone(own)&&letters(own).length===1,run=longest(line,this.width>0||alone),fits=n=>this.width?n===this.width:WIDTHS.includes(n);
+    if(run){
+      // (A patch's mark of a new line is no letter of it.)
+      if(!run.from&&line[0]==='+'&&fits(run.to-1))run.from=1;
+      const long=run.to-run.from;
+      // (As wide as most keys' lines are; of another width, or all of the key in one line, the very next line alone.)
+      if(fits(long)||first&&alone){
+        Object.assign(this,{width:long,short:0,went:true,head:pattern(line.slice(0,run.from)),tail:line.slice(run.to)});
+        return 'key';
       }
     }
-    const begin=BEGINS.exec(line.slice(at));
-    if(!begin){show(at,line.length);return{parts,state:{...CLOSED,gap:now.gap,marked:now.marked}};}
-    const from=at+begin.index;
-    show(at,from);now={...now,open:true,prefix:before(line.slice(at,from)),went:false,foreign:false,left:MOST,marked:false};
-    at=from+begin[0].length;hide(from,at);
+    if(this.isLast(line,run?run.to-run.from:0,cut))return 'key';
+    this.went=false;this.short=0;
+    if(!this.width&&++this.others>FEW)this.over=true;
+    return '';
+  }
+  // Returns: whether line, whose longest letters in a row are long, is the key's last one, what it is checked by, or a part of one
+  // that was cut in two.
+  isLast(line,long,cut){
+    const first=!this.width&&!this.others,head=first?this.prefix:this.head;
+    const rest=head.test(line)?line.replace(head,''):'',run=(/^[A-Za-z0-9+/]+={0,2}/.exec(rest)||[''])[0],after=rest.slice(run.length);
+    const alike=after===this.tail||cut&&!after;
+    if(this.short&&!this.went){
+      const joined=alike&&this.short+run.length===this.width;
+      if(joined||/^=[A-Za-z0-9+/]{4}$/.test(rest)){this.went=joined;this.short=0;return true;}
+    }
+    const isShorter=n=>n>1&&(n<this.width||!this.width),isRun=isShorter(run.length)&&!isWord(run)&&!isOther(run);
+    const is=this.went?alike&&isRun||isShorter(long)
+      :first?cut&&isRun&&!after
+      // (Where another line came between.)
+      :!this.ended&&this.width>0&&alike&&isRun&&run.endsWith('=');
+    if(is){this.went=false;this.ended=this.width>0;this.short=alike?run.length:long;}
+    return is;
   }
 }
-// Returns: text with MARK for each key that is there whole, whatever is in it.
-function whole(text){
-  let out='',at=0;
-  for(;;){
-    const begin=BEGINS.exec(text.slice(at));
-    if(!begin)return out+text.slice(at);
-    const from=at+begin.index,first=from+begin[0].length,end=ENDS.exec(text.slice(first,first+MOST)),next=BEGINS.exec(text.slice(first,first+MOST));
-    const is=end&&!(next&&next.index<end.index);
-    out+=text.slice(at,from)+(is?MARK:begin[0]);at=is?first+end.index+end[0].length:first;
+// How far apart two of a key's letters in a row are where it is written as one line, and the first of them from its first line.
+const APART=120;
+// Returns: where rest, what follows a key's first line in the same line, ends to be the key's, where the key is written as one
+// line, its own line ends as some other sign ("%0A", "&#10;", "\\/" for "/"); 0 where it is not.
+function inLine(rest){
+  const text=rest.trimEnd(),isSure=to=>{const run=longest(text.slice(0,to),false);return !!run&&run.to-run.from>=SURE;};
+  let end=0;
+  if(isSure(text.length)){
+    for(const run of letters(text))if(isLine(run[0])){if(run.index>end+APART)break;end=run.index+run[0].length;}
+    if(!isSure(end))end=0;
+    else if(text.length-end<APART&&!/\s/.test(text.slice(end)))end=text.length;
   }
+  return Math.max(onward(text),end);
 }
-const lines=text=>text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g)||[];
+// Returns: where what follows a key's first line, in the same line, ends, where its parts have only what stands between lines between
+// them; 0 where none do.
+function onward(rest){
+  let end=0;
+  for(const found of rest.matchAll(/([\s\\"'`,[\]|>:\-#*;]*)([A-Za-z0-9+/=]*)/g)){
+    const run=found[2];
+    if(isLine(run)||end&&run.length>1&&run.endsWith('='))end=found.index+found[0].length;
+    else if(!run||!['n','r','Proc','Type','ENCRYPTED','DEK','Info','AES','DES','EDE3','CBC','Version','Comment'].includes(run)&&!isOther(run))break;
+  }
+  return end;
+}
+// Returns: where in text, from at to to, the lines of key are, those with nothing between them as one: [from, to] each. What is
+// first there is left of the key's first line.
+function ahead(text,key,at,to){
+  const out=[],rest=/^[^\r\n]*(?:\r\n|\n|\r)?/.exec(text.slice(at,to))[0],end=inLine(rest);
+  if(end)out.push([at,at+end]);
+  // (Up to where only nothing is after the last one.)
+  let near=isAlone(rest.slice(end))?at+rest.length:-1;
+  for(const found of text.slice(at+rest.length,to).matchAll(LINES)){
+    const line=found[0],from=at+rest.length+found.index,long=line.trimEnd().length,past=from+line.length;
+    const is=key.next(line,past===text.length&&long===line.length);
+    if(key.over)break;
+    if(is==='empty'&&near===from)near=past;
+    if(is!=='key')continue;
+    if(near===from&&out.length)out[out.length-1][1]=from+long;else out.push([from,from+long]);
+    near=past;
+  }
+  // (With its first line, where nothing is between.)
+  if(out.length&&/^[\s\\"'`,[\]|>:\-#*;]*$/.test(text.slice(at,out[0][0])))out[0][0]=at;
+  return out;
+}
+// Returns: where in text, not before floor, the lines of a key begin whose last line is at to; to where none are.
+function back(text,floor,to){
+  const all=[...text.slice(floor,to).matchAll(LINES)],prefix=before(text.slice(floor,to).split(/[\r\n]/).pop());
+  let from=to,own=floor;
+  for(let i=all.length-1;i>=0;i--){
+    const at=floor+all[i].index,is=judged(all[i][0],prefix);
+    // (What is left of the first line, where the text begins in the middle of it.)
+    const is_cut=at===0&&from<to&&/^\S{2,}\s*$/.test(all[i][0])&&!isWord(all[i][0].trim());
+    if(!is&&!is_cut||is==='last'&&own>floor&&!is_cut)break;
+    if(is!=='empty'){from=at;own=at;}
+  }
+  return from;
+}
 // Returns: text without its private keys, also without one whose first lines or last lines were cut off.
 function without(text){
-  const all=lines(whole(text));let state=CLOSED;
+  const all=signs(text),places=[];let floor=0;
   // (Cut off within its first line: that one's end is all there is of it.)
-  const first=/^-{0,4}([A-Z0-9 ]*)-{1,5}[ \t]*[\r\n]+$/.exec(all[0]||'');
-  if(first&&['PRIVATE KEY','PRIVATE KEY BLOCK'].some(name=>name.endsWith(first[1])||first[1].endsWith(name))&&judged(all[1]||'',null,false)==='key')
-    state={open:true,prefix:null,went:false,foreign:false,left:MOST,start:true};
-  const shown=[];
-  all.forEach((line,i)=>{
-    if(i===0&&state.start){state={...state,start:false,marked:true,gap:true};shown.push(MARK);return;}
-    const end=state.open?null:ENDS.exec(line),begin=end&&BEGINS.exec(line);
-    if(end&&!(begin&&begin.index<end.index)){
-      // Its first line is not here: back to the first that is its own.
-      const prefix=before(line.slice(0,end.index)),own=judged(line.slice(0,end.index),null,true);let from=i;
-      for(let k=i-1;k>=0;k--){const is=judged(all[k],prefix,true);if(!is&&!(k===0&&/^\S{2,}\s*$/.test(all[k])&&from===1&&!isWord(all[k].trim())))break;if(is!=='empty')from=k;if(is==='last'&&k<i-1&&k>0)break;}
-      if(from<i||own==='key'){
-        for(let k=from;k<i;k++)shown[k]='';
-        shown.push((own==='key'||from<i?'':line.slice(0,end.index))+MARK+without(line.slice(end.index+end[0].length)));state=CLOSED;return;
-      }
+  const cut=/^-{0,4}([A-Z0-9 ]*)-{1,5}[ \t]*(?=[\r\n])/.exec(text.slice(0,NEAR));
+  if(cut&&['PRIVATE KEY','PRIVATE KEY BLOCK'].some(name=>name.endsWith(cut[1])||cut[1].endsWith(name))&&!(all[0]&&all[0].from<cut[0].length)
+    &&ahead(text,new Key(/^/),cut[0].length,Math.min(text.length,1024)).length)all.unshift({from:0,to:cut[0].length,begins:true});
+  all.forEach((sign,i)=>{
+    if(sign.from<floor)return;
+    const next=all[i+1];
+    if(!sign.begins){
+      const from=back(text,floor,sign.from);
+      if(from<sign.from)places.push([from,sign.to]);else floor=sign.to;
+    }else if(next&&!next.begins&&next.from-sign.to<=MOST)places.push([sign.from,next.to]);
+    else{
+      const own=ahead(text,new Key(before(text.slice(Math.max(0,sign.from-NEAR),sign.from).split(/[\r\n]/).pop())),sign.to,next?next.from:text.length);
+      if(!own.length||own[0][0]>sign.to)places.push([sign.from,sign.to]);else own[0][0]=sign.from;
+      places.push(...own);
     }
-    const got=looked(line,state);state=got.state;shown.push(got.parts.map(part=>part.text).join(''));
+    if(places.length)floor=Math.max(floor,places[places.length-1][1]);
   });
-  return shown.join('');
+  let out='',at=0;
+  for(const [from,to] of places){out+=text.slice(at,from)+MARK;at=to;}
+  return out+text.slice(at);
 }
-// What of an unfinished line waits for its rest, so that a key's first line, or another secret, is known though it was cut: its
-// last word, unless a sentence ends with it, or what may be that first line.
-const WAITS=/-----BEGIN[A-Z0-9 -]*$|\S*[^\s.!?\u2026%)]$/;
 // A text that comes in pieces. Returns: {add(piece): what may be shown now; rest(): what waited, all of it, the line going on;
-// end(): the same, and what comes next is another text}.
+// end(): the same, and what comes next is another text}. What waits is a word that may be a secret's beginning, until the word or
+// a sentence ends, what may be a key's first line, and after that one each line until it ends.
 function stream(){
-  let line='',shown=0,marks=[],state=CLOSED;
-  // Returns: What of parts is before to and was not shown yet.
-  const beyond=(parts,to)=>parts.filter(part=>part.from<to&&(part.mark?!marks.includes(part.from):part.to>shown)).map(part=>{
-    if(part.mark){marks.push(part.from);return part.text;}
-    const first=part.from>=shown?part.text.slice(0,part.text.length-(part.to-part.from)):'';
-    return first+line.slice(Math.max(part.from,shown),Math.min(part.to,to));
-  }).join('');
-  const next=()=>{line='';shown=0;marks=[];};
-  // Shows of the unfinished line what is before to.
-  const upTo=to=>{const got=looked(line,state,true);const out=beyond(got.parts,to);shown=Math.max(shown,to);return out;};
-  const add=piece=>{
-    let out='';
-    const all=lines(line+(line||state.open?piece:whole(piece)));line='';
-    for(const one of all){
-      line=one;
-      if(!/[\r\n]$/.test(one)&&one.length<65536)break;
-      const got=looked(one,state);out+=beyond(got.parts,one.length);state=got.state;next();
-    }
-    if(!line)return out;
-    const waits=WAITS.exec(line);
-    if(!looked(line,state,true).state.open)out+=upTo(waits?waits.index:line.length);
-    return out;
+  // line: what of the line at hand waits; seen: how much of it was looked at; word: where its last word begins; begun: the last
+  // of it that was shown; within: whether it is what is left of a key's first line. marked: 1 after a mark, 2 after its line.
+  let line,seen,word,begun,within,key,marked,out='';
+  const reset=()=>{line='';seen=word=0;begun='';within=false;key=null;marked=0;};reset();
+  const show=text=>{
+    if(text.trim()){out+=text;marked=0;return;}
+    if(marked===2&&text)return;
+    out+=text;if(marked&&text.endsWith('\n'))marked=2;
   };
-  const rest=()=>line?upTo(line.length):'';
-  return{add,rest,end(){const out=rest();next();state=CLOSED;return out;}};
+  const hide=text=>{if(!marked){out+=MARK;marked=1;}show(/[\r\n]*$/.exec(text)[0]);};
+  // Takes the first n characters of line away: they were shown, or a mark was.
+  const pass=n=>{begun=(begun+line.slice(0,n)).slice(-NEAR);line=line.slice(n);seen=Math.max(0,seen-n);word=Math.max(0,word-n);};
+  // Returns: whether text, which goes on from begun, is the key's. cut: its line goes on, and is looked at whole again then.
+  const isIts=(text,cut=false)=>{const was={...key},is=key.next(begun+text,cut)==='key';if(cut)Object.assign(key,was);return is;};
+  // Shows what line has up to its end, or all there is of it where it is cut.
+  const over=cut=>{
+    if(key&&key.over)key=null;
+    if(!key)show(line);
+    else if(within){const end=inLine(line);if(end)hide('');show(line.slice(end));}
+    else if(isIts(line,cut))hide(line);
+    else show(line);
+    pass(line.length);
+  };
+  // Goes over line's signs; one at its very end may go on, unless it is flushed.
+  const go=flush=>{
+    for(;;){
+      // (One may have begun in what was shown; those that ended there are done with.)
+      const text=begun+line,at=begun.length;SIGNS.lastIndex=Math.max(0,at+seen-NEAR);
+      let sign=SIGNS.exec(text);while(sign&&sign.index+sign[0].length<=at)sign=SIGNS.exec(text);
+      if(!sign||sign.index+sign[0].length===text.length&&!flush)return;
+      const to=sign.index+sign[0].length-at,part=text.slice(at,Math.max(at,sign.index));
+      if(sign[1]){
+        const prefix=before(text.slice(0,sign.index));
+        if(key&&!within&&isIts(part))hide(part);else show(part);
+        hide('');key=new Key(prefix);within=true;
+      }else if(key){
+        if(!within&&!isIts(part)&&!judged(begun+part,key.prefix))show(part);
+        hide('');key=null;within=false;
+      }else show(line.slice(0,to));
+      pass(to);
+    }
+  };
+  const take=()=>{const text=out;out='';return text;};
+  const rest=()=>{go(true);if(line)over(true);return take();};
+  return{
+    add(piece){
+      let from=0;
+      for(const end of piece.matchAll(/\r\n|\n|\r/g)){
+        const to=end.index+end[0].length;
+        line+=piece.slice(from,to);from=to;
+        go(true);over(false);begun='';within=false;
+      }
+      const last=piece.slice(from);
+      if(!last)return take();
+      for(let i=last.length;i>0;i--)if(/\s/.test(last[i-1])){word=line.length+i;break;}
+      line+=last;go(false);
+      if(line.length>=65536)return rest();
+      if(!key||key.over){
+        const near=line.slice(-NEAR),begins=/-----BEGIN[A-Z0-9 -]*$/.exec(near);
+        const n=begins?line.length-near.length+begins.index:/[.!?\u2026%)]$/.test(near)?line.length:word;
+        show(line.slice(0,n));pass(n);
+      }
+      seen=line.length;
+      return take();
+    },
+    rest,
+    end(){const text=rest();reset();return text;},
+  };
 }
 module.exports={MARK,without,stream};
