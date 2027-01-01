@@ -43,6 +43,15 @@ PAGES = {
     "/keys": ("<title>Keys</title><form action='/sent'><input id=t aria-label='Word'></form><div style='position:"
               "absolute;left:10px;top:200px;width:160px;height:40px'>Bar</div>"),
     "/send": "<title>Send</title><input type=file id=f>",
+    "/sends": ("<title>Sends</title><script>fetch('/session' + location.search, {method: 'POST', body: "
+               "'user=ann&password=hunter22'})</script>"),
+    "/service.js": ("self.onactivate = (e) => e.waitUntil(clients.claim()); self.onfetch = (e) => { if (e.request.method "
+                    "=== 'POST') e.respondWith(fetch(e.request)); }; self.onmessage = () => { fetch('/session?told', {method: "
+                    "'POST', body: 'user=ann&password=hunter22'}); };"),
+    "/shared.js": ("onconnect = (e) => { e.ports[0].onmessage = () => fetch('/session?shared', {method: 'POST', body: "
+                   "'user=ann&password=hunter22'}); };"),
+    "/cookie": ("<title>Cookie</title><iframe></iframe><script>document.cookie = 'seen=ordinary'; document.title = 'read: ' + "
+                "document.cookie.split('ordinary').slice(1).length</script>"),
     "/mine": "<title>Mine</title><h1>The person's own page</h1>",
     "/shop": ("<title>Shop</title><button id=buy onclick=\"fetch('/basket',{method:'POST',body:'thing=1'})"
               "\" style='position:absolute;left:10px;top:200px;width:120px;height:40px'>Buy now</button>"),
@@ -59,7 +68,7 @@ class Site(BaseHTTPRequestHandler):
         Site.asked.append(self.path)
         body = PAGES.get(self.path.split("?")[0], "<title>Other</title>").encode()
         self.send_response(200)
-        for k, v in (("Content-Type", "text/html"), ("Content-Length", str(len(body))),
+        for k, v in (("Content-Type", "text/javascript" if self.path.endswith(".js") else "text/html"), ("Content-Length", str(len(body))),
                      ("Set-Cookie", "signed_in=ann-secret-cookie; HttpOnly")):
             self.send_header(k, v)
         self.end_headers()
@@ -91,6 +100,8 @@ def chrome(tmp_path, monkeypatch, site):
     proc, port = _chrome(tmp_path)
     their = Chrome(port)
     their.call("Target.createTarget", {"url": site + "/mine"})
+    while not any(t["title"] == "Mine" for t in their.call("Target.getTargets")["result"]["targetInfos"]):
+        time.sleep(0.05)
     yield their
     their.ws.close()
     proc.kill()
@@ -184,6 +195,92 @@ CLICK = "click_at_xy(50, 220)\n"
 
 def opened(url: str) -> str:
     return f"new_tab({url!r})\nwait_for_load()\n"
+
+
+# Ways a page has something sent that are none of its own plain requests: {name: JavaScript, run in the page}. SEND is a
+# sign-in to the site, sent by whatever runs it.
+SEND = "fetch('%s/session?' + %r, {method: 'POST', body: 'user=ann&password=hunter22'})"
+FRAME = "(() => { const f = document.createElement('iframe'); %s; document.body.append(f); })()"
+
+
+def elsewhere(site: str) -> dict[str, str]:
+    def code(name: str) -> str:
+        return json.dumps(f"<script>{SEND % (site, name)}</script>").replace("</", "<\\/")
+
+    def blob(name: str, kind: str = "text/javascript") -> str:
+        text = code(name) if kind == "text/html" else json.dumps(SEND % (site, name))
+        return f"URL.createObjectURL(new Blob([{text}], {{type: '{kind}'}}))"
+
+    form = (f"(() => {{ const f = document.createElement('form'); f.action = '{site}/session?%s'; f.method = 'post'; "
+            "f.target = '_blank'; f.rel = '%s'; f.innerHTML = '<input name=user value=ann><input type=password "
+            "name=password value=hunter22>'; document.body.append(f); HTMLFormElement.prototype.submit.call(f); })()")
+    return {
+        "popup": "window.open('/sends?popup')", "noopener": "window.open('/sends?noopener', '_blank', 'noopener')",
+        "link": "(() => { const a = document.createElement('a'); a.href = '/sends?link'; a.target = '_blank'; "
+                "document.body.append(a); a.click(); })()",
+        "form": form % ("form", "opener"), "form-noopener": form % ("form-noopener", "noopener"),
+        "shared": f"new SharedWorker({blob('shared')}) && 0", "worker": f"new Worker({blob('worker')}) && 0",
+        "srcdoc": FRAME % f"f.srcdoc = {code('srcdoc')}",
+        "sandbox": FRAME % f"f.sandbox = 'allow-scripts'; f.srcdoc = {code('sandbox')}",
+        "sandbox-blob": FRAME % f"f.sandbox = 'allow-scripts'; f.src = {blob('sandbox-blob', 'text/html')}",
+        "nested": FRAME % ("f.sandbox = 'allow-scripts'; f.srcdoc = " + json.dumps(
+            "<iframe srcdoc=\"<script>" + (SEND % (site, "nested")) + "</script>\"></iframe>").replace("</", "<\\/")),
+        "left": f"addEventListener('pagehide', () => {{ navigator.sendBeacon('{site}/session?left', "
+                "'user=ann&password=hunter22'); }); location.href = '/long'"}
+
+
+# A page of browser-use's has a sign-in sent from a new window, a worker or a frame, or while it is left: asked in Full
+# auto too, once each, and not sent on a no.
+@needs
+@pytest.mark.parametrize("answer", [0, -1])
+def test_what_is_sent_from_anywhere_else_is_asked_too(tmp_path, site, chrome, answer):
+    ways = elsewhere(site)
+    got = _run(tmp_path, "import time\n" + "".join(
+        opened(f"{site}/mine") + f"cdp('Runtime.evaluate', expression={way!r}, userGesture=True)\ntime.sleep(2.5)\n" for way in ways.values()),
+        lambda _q, labels: answer % len(labels), mode="full_auto", pages=60)
+    sent = sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts})
+    assert len(got.asked) == len(ways) and all("sign in" in q for q in got.asked), (got.said, got.asked)
+    assert sent == (sorted(ways) if answer == 0 else [])
+
+
+# The workers a site shares between its tabs were there before browser-use came: what its page has them send is asked too.
+@needs
+@pytest.mark.parametrize("answer", [0, -1])
+def test_a_worker_that_was_there_before_sends_no_sign_in_unasked(tmp_path, site, chrome, answer):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    while chrome.call("Runtime.evaluate", {"expression": "document.title"}, sid)["result"]["result"].get("value") != "Mine":
+        time.sleep(0.1)
+    made = chrome.call("Runtime.evaluate", {"awaitPromise": True, "expression": (
+        "window.w = new SharedWorker('/shared.js'); navigator.serviceWorker.register('/service.js').then(() => "
+        "navigator.serviceWorker.ready).then(() => new Promise((r) => setTimeout(r, 1000)))")}, sid)
+    assert "exceptionDetails" not in made["result"], made
+    ways = {"through": SEND % (site, "through"), "told": "navigator.serviceWorker.ready.then((r) => r.active.postMessage(1))",
+            "shared": "new SharedWorker('/shared.js').port.postMessage(1)"}
+    got = _run(tmp_path, f"import time\n{opened(site + '/mine')}print('held by', js('String(navigator.serviceWorker.controller)'))\n" + "".join(
+        f"js({f'({way}, 0)'!r})\ntime.sleep(2.5)\n" for way in ways.values()), lambda _q, labels: answer % len(labels), mode="full_auto")
+    assert [q.partition("?")[2].split()[0] for q in got.asked] == list(ways), (got.said[-600:], got.asked, Site.posts)
+    assert sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts}) == (sorted(ways) if answer == 0 else [])
+
+
+# The same from the person's own tabs while browser-use works: none is asked about, and all is sent.
+@needs
+def test_what_the_persons_own_tabs_send_from_anywhere_is_not_held(tmp_path, site, chrome):
+    ways = elsewhere(site)
+
+    def person() -> None:
+        time.sleep(4)
+        for way in ways.values():
+            tab = chrome.call("Target.createTarget", {"url": site + "/mine"})["result"]["targetId"]
+            sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+            time.sleep(0.5)
+            chrome.call("Runtime.evaluate", {"expression": way, "userGesture": True}, sid)
+
+    threading.Thread(target=person, daemon=True).start()
+    other = site.replace("127.0.0.1", "localhost")
+    got = _run(tmp_path, f"import time\n{opened(other + '/long')}time.sleep(25)\n", yes, mode="full_auto")
+    assert got.asked == []
+    assert sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts}) == sorted(ways)
 
 
 # Chrome answers no turn of the wheel in a tab behind another, which is where browser-use works.
@@ -462,13 +559,15 @@ tried('value', 'Runtime.evaluate', returnByValue=True,
 found = cdp('Runtime.evaluate', expression=GETTER)['result']['objectId']
 tried('look', 'Runtime.getProperties', objectId=found, ownProperties=True, generatePreview=True)
 tried('async', 'Runtime.evaluate', expression='(async () => ({then(r) { ' + HIT + '; r(1) }}))()')
+tried('built', 'Runtime.evaluate',
+      expression='eval("(as" + "ync () => ({then(r) { ' + HIT + '; r(1) }}))()")')
 found = cdp('Runtime.evaluate', expression='document.fonts.ready')['result']['objectId']
 tried('awaited', 'Runtime.awaitPromise', promiseObjectId=found)
 print('title', js('document.title'))
 """, lambda q, choices: len(choices) - 1 if "JavaScript" in q or "Runtime" in q else 0)
     assert got.outcome.status == "completed", (got.said, got)
     assert "title Home" in got.said, got.said
-    for name in ("argument", "getter", "preview", "async", "awaited"):
+    for name in ("argument", "getter", "preview", "async", "built", "awaited"):
         assert f"{name} held\n" in got.said, got.said
     assert "number had 12\n" in got.said, got.said
     assert "value had {'a': [1, 'b', {'c': None}], 'e': {}, 'f': [], 'g': {}}\n" in got.said, got.said
@@ -601,6 +700,8 @@ def test_an_address_is_shown_as_it_is_opened():
             (f"https://{like}/?a@b", f"https://{plain}/?a@b", plain), (f" https:{like}/a b", f"https://{plain}/a%20b", plain),
             (f"HTTPS:\\\\{like}\\x#@", f"https://{plain}/x#@", plain), (f"https://me@{like}/", f"https://me@{plain}/", plain),
             (f"view-source:https://{like}/", f"view-source:https://{plain}/", ""),
+            (f"view-source: View-Source:https://{like}/", f"view-source:https://{plain}/", ""),
+            (f"https://a b[@{like}/", f"https://a%20b%5B@{plain}/", plain),
             ("https://a.com@evil.com\\@b.com", "https://a.com@evil.com/@b.com", "evil.com"),
             ("http://127.0.0.1\\x.evil.com/", "http://127.0.0.1/x.evil.com/", "127.0.0.1"),
             ("https://fa\u00df.de:8443/x", "https://xn--fa-hia.de:8443/x", "xn--fa-hia.de"),
@@ -621,6 +722,111 @@ def test_an_address_in_other_letters_is_asked_about_as_it_is_opened(tmp_path, si
     assert "read Home" in got.said, got.said
     assert f"address: {site}/?to=a@b%20c" in got.asked[1] and "on 127.0.0.1:" in got.asked[1]
     assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/?to=a@b%20c"]
+
+
+# What a page's scripts can read of its cookies is the person's sign-in too: a look at them is asked about in every mode,
+# from a frame's window, another world or an object's function as well; the page itself reads them as ever.
+@needs
+@pytest.mark.parametrize("mode", ["ask", "full_auto"])
+def test_a_look_at_a_pages_own_cookies_is_asked(tmp_path, site, chrome, mode):
+    got = _run(tmp_path, opened(site + "/cookie") + """
+def tried(name, code, **more):
+    try:
+        print(name, cdp('Runtime.evaluate', expression=code, returnByValue=True, **more)['result'].get('value'))
+    except Exception as exc:
+        print(name, 'no', str(exc)[:60].replace(chr(10), ' '))
+tried('page', 'document.title')
+tried('plain', 'document.cookie')
+tried('built', "document['coo' + 'kie'] + 1")
+tried('frame', "document.querySelector('iframe').contentWindow.document.cookie")
+tried('getter', "Object.getOwnPropertyDescriptor(document.querySelector('iframe').contentWindow.Document.prototype, 'cookie').get.call(document)")
+frame = cdp('Page.getFrameTree')['frameTree']['frame']['id']
+world = cdp('Page.createIsolatedWorld', frameId=frame, worldName='mine')['executionContextId']
+tried('world', 'document.cookie', contextId=world)
+tried('look', 'document.title', contextId=world)
+this = cdp('Runtime.evaluate', expression='document')['result']['objectId']
+try:
+    print('call', cdp('Runtime.callFunctionOn', objectId=this, functionDeclaration='function () { return this.cookie }', returnByValue=True))
+except Exception as exc:
+    print('call no')
+""", lambda q, labels: len(labels) - 1 if "cookies" in q else 0, mode=mode)
+    assert got.outcome.status == "completed" and "ordinary" not in got.said, (got.said, got)
+    assert "page read: 1" in got.said and "look read: 1" in got.said, got.said
+    assert sum("read your browser's cookies" in q for q in got.asked) == 6, (got.said, got.asked)
+
+
+# What browser-use set going in a tab of the person's stays its doing when the tab moves on by itself, however long it
+# waits; once they open another address there themselves, what they do is theirs.
+@needs
+def test_a_tab_that_moves_on_is_still_held_until_the_person_opens_something(tmp_path, site, chrome):
+    later = f"<script>setTimeout(() => {SEND % (site, 'later')}, 33000)</script>"
+    got = _run(tmp_path, f"""
+import time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js({f"setTimeout(() => location = URL.createObjectURL(new Blob([{json.dumps(later)}], {{type: 'text/html'}})), 500); 1".replace("</", "<\\/")!r})
+time.sleep(37)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert len(got.asked) == 1 and "session?later" in got.asked[0], (got.said, got.asked)
+    assert Site.posts == []
+
+
+# (A window counts for itself, wherever the page that opened it goes.)
+@needs
+def test_a_window_is_still_held_when_its_opener_moves_on(tmp_path, site, chrome):
+    got = _run(tmp_path, f"""
+import time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+cdp('Runtime.evaluate', userGesture=True, expression={"const w = window.open('/long', 'x', 'width=300,height=300'); w.eval("
+    + json.dumps(f"setTimeout(() => {SEND % (site, 'window')}, 33000)") + "); setTimeout(() => location = '/keys', 500); 1"!r})
+time.sleep(37)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert len(got.asked) == 1 and "session?window" in got.asked[0], (got.said, got.asked)
+    assert Site.posts == []
+
+
+# (Two windows of the person's that can reach into each other: what it does in one may send from the other.)
+@needs
+def test_a_window_the_person_opened_before_is_held_with_its_opener(tmp_path, site, chrome):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    chrome.call("Runtime.evaluate", {"expression": "window.w = open('/long', 'x', 'width=300,height=300'); 1", "userGesture": True}, sid)
+    time.sleep(1)
+    got = _run(tmp_path, f"""
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js({f"w.eval({json.dumps(SEND % (site, 'inner') + '; 1')})"!r})
+wait(2)
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/long')))
+js({f"opener.eval({json.dumps(SEND % (site, 'outer') + '; 1')})"!r})
+wait(2)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert ["inner" in q or "outer" in q for q in got.asked] == [True, True], (got.said, got.asked)
+    assert Site.posts == []
+
+
+@needs
+def test_a_tab_the_person_opens_something_in_is_theirs_again(tmp_path, site, chrome):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+
+    def person() -> None:
+        while not (tmp_path / "scratch" / "workspace" / "did").exists():
+            time.sleep(0.1)
+        chrome.call("Page.navigate", {"url": site + "/long", "transitionType": "typed"}, sid)
+        time.sleep(4)
+        chrome.call("Runtime.evaluate", {"expression": SEND % (site, "mine")}, sid)
+        (tmp_path / "scratch" / "workspace" / "went").write_text("x")
+
+    threading.Thread(target=person, daemon=True).start()
+    got = _run(tmp_path, """
+import os, time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js("document.title = 'changed'")
+open('did', 'w').close()
+while not os.path.exists('went'):
+    time.sleep(0.1)
+time.sleep(1)
+""", yes, mode="full_auto")
+    assert got.asked == [] and [p.split()[0] for p in Site.posts] == ["/session?mine"], (got.said, got.asked, Site.posts)
 
 
 def test_no_cookie_is_in_what_the_network_says():

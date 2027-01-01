@@ -68,11 +68,17 @@ def text(root: Path, rel: str) -> str:
 def log(root: Path, name: str) -> BinaryIO:
     for _ in range(2):
         try:
-            return os.fdopen(os.open(root / name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK | file_lock.NOFOLLOW
-                                     | file_lock.BINARY, 0o600), "ab")
+            fh = os.fdopen(os.open(root / name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK | file_lock.NOFOLLOW
+                                   | file_lock.BINARY, 0o600), "ab")
         except OSError:
             # (A link, or what is no file.)
             anchored.remove(root, name)
+            continue
+        if os.fstat(fh.fileno()).st_nlink == 1:
+            return fh
+        # (Another name of a file that may be the person's.)
+        fh.close()
+        anchored.remove(root, name)
     raise OSError(f"{root / name} cannot be written")
 
 

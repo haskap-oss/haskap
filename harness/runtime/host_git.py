@@ -544,14 +544,34 @@ class _Watch:
         return ""
 
 
+# The most memory one git in an agent's repository may have of its own: a quarter of this computer's, within these.
+LEAST_MEMORY, MOST_MEMORY = 1 << 30, 4 << 30
+
+
+# Holds ``git``, just started in a repository an agent wrote, and all it starts to that much memory each: a file there that has
+# no end (a link to /dev/zero, a hole of terabytes) would be read until this computer has none left. (What git maps of the
+# repository's own packs does not count. Linux alone can set it for another program.)
+def _hold_to_memory(git: subprocess.Popen) -> None:
+    if sys.platform != "linux":
+        return
+    import resource
+
+    most = min(max(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 4, LEAST_MEMORY), MOST_MEMORY)
+    # (ProcessLookupError: it has ended already.)
+    with contextlib.suppress(OSError, ValueError):
+        resource.prlimit(git.pid, resource.RLIMIT_DATA, (most, most))
+
+
 # Runs ``argv``, a confined git in ``repo`` that may read ``may``, in _confined_env as subprocess.run does, but ends one
-# that waits at a named pipe the repository holds (_Watch).
+# that waits at a named pipe the repository holds (_Watch). ``persons``: as run_confined's; any other is held to some memory.
 # Returns: Its CompletedProcess, its output as bytes; for one ended so, git's own code for a failure, and stderr says where the pipe is.
 # Errors: subprocess.TimeoutExpired after ``timeout`` seconds.
-def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -> subprocess.CompletedProcess:
+def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, persons: bool = False, **how) -> subprocess.CompletedProcess:
     ends, watch = time.monotonic() + timeout, _Watch(repo, may)
     with subprocess.Popen(argv, env=_confined_env(extra_env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, **how) as git:
+        if not persons:
+            _hold_to_memory(git)
         while True:
             try:
                 out, err = git.communicate(timeout=min(watch.wait, max(ends - time.monotonic(), 0)))
@@ -608,7 +628,7 @@ def run_confined_bytes(repo: Path | str, *args: str, writable: Sequence[Path | s
 # Runs one git command for run_confined and run_confined_bytes, its output as bytes.
 def _confined(repo, args, writable, timeout, hidden, readable, persons, extra_env):
     argv, cwd, may = _confined_start(repo, args, writable, hidden, readable, persons)
-    got = _run_past_pipes(argv, repo, [*may, *writable], extra_env, timeout=timeout, cwd=cwd)
+    got = _run_past_pipes(argv, repo, [*may, *writable], extra_env, timeout=timeout, persons=persons, cwd=cwd)
     return _with_reason(got, repo, [*may, *writable], persons)
 
 
@@ -647,6 +667,8 @@ def reading(repo: Path | str, *args: str, asked: bytes = b"", confined: bool = F
         given.write(asked)
         given.seek(0)
         proc = subprocess.Popen(argv, stdin=given, stdout=subprocess.PIPE, stderr=said, cwd=cwd, env=env)
+        if confined:
+            _hold_to_memory(proc)
         ends, over, held = time.monotonic() + timeout, threading.Event(), []
 
         # Ends git once it waits at a pipe (``held`` then says so) or its time is over, unless ``over`` comes first.
