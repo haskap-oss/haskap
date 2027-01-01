@@ -5774,6 +5774,12 @@
  "How steps run": "步骤如何运行",
  "How a step is going": "步骤的状态",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "图中每种颜色的含义。步骤的方框和通向它的线条颜色相同。",
+ "Left out, as the project’s .gitignore says: {names}": "已排除（按项目的 .gitignore）：{names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "已排除（副本中独立的 Git 仓库）：{names}",
+ "Changed too, but not shown here: {names}": "也已更改，但此处未显示：{names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "在运行的副本中已更改，但不属于此更改：{names}",
+ "Part of this change, but not as the run’s copy has it now: {names}": "属于此更改，但与运行副本中现在的内容不同：{names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "你的项目中已不再有此次运行开始时的提交。Haskap 与运行自身副本中的提交进行了比较，而该副本可被其智能体更改。",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "它保存在你移动到的 {folder} 中：该文件夹中的所有内容都会被删除。",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短、由普通单词组成，或是一个电子邮件地址。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。"
 }

@@ -35,6 +35,7 @@
 #                                           started it for in the background, and what it waits
 #                                           on: questions and browser approvals)
 # GET  /api/entry-runs/<id>               one run's page
+# POST /api/entry-runs/ahead              one may be started soon: what it needs is loaded
 # POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
 # POST /api/entry-runs/<id>/pause         pause before its next step
 # POST /api/entry-runs/<id>/resume {max_usd, compute}           resume a paused or stopped run,
@@ -630,11 +631,36 @@ def working(run_id: str) -> bool:
         return _alive(run_id)
 
 
+# Returns: The folder and environment a process of ``kind`` is started with.
+def _where(kind: str) -> dict:
+    from harness.custom_entries import registry as custom_registry
+    from harness.runtime.run_env import subprocess_env
+
+    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
+    # (A run that began while custom entries were on uses its own to its end, resumed too. With none there it is told
+    # nothing, so that it is forked from the same process as those that start: harness.host.forker.)
+    if custom_registry.on() or (kind != "start" and custom_registry.entries(hidden=True)):
+        how["env"][custom_registry.GOING] = "1"
+    return how
+
+
+# Has what a run needs loaded, and its agent's program checked where that is due, before one is started (POST /api/entry-runs/ahead, when the page shows that one may be:
+#   page/run_ahead.js), so that its start does not wait for it.
+# Returns: (200, {"ok"}), whether or not there is anything to do.
+def ahead(state) -> tuple[int, dict]:
+    from harness.host import check_ahead, forker
+
+    if getattr(state, "host_spawn", None) is None:
+        forker.ahead(**_where("start"))
+        # (It waits until that has loaded.)
+        check_ahead.begin()
+    return 200, {"ok": True}
+
+
 # Starts the process for _spawn.
 def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
     from harness.host import forker
     from harness.runtime import child_reaper
-    from harness.runtime.run_env import subprocess_env
 
     # What it is for, kept in this window's folder for the run (which this makes); its output,
     # 0600 and never through a link, beside it, as UIState.spawn_run keeps a run's.
@@ -643,12 +669,7 @@ def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Pop
     fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_APPEND | file_lock.NOFOLLOW | file_lock.CLOEXEC,
                  0o600)
     spawn, proc = getattr(state, "host_spawn", None), None
-    how = {"cwd": str(Path.cwd()), "env": subprocess_env()}
-    from harness.custom_entries import registry as custom_registry
-
-    if kind != "start" or custom_registry.on():
-        # (A run that began while custom entries were on uses its own to its end, resumed too.)
-        how["env"][custom_registry.GOING] = "1"
+    how = _where(kind)
     try:
         if spawn is None:
             # Beside the runs going on already, sharing what they have loaded (Linux).
@@ -2784,6 +2805,9 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
+    if path == "/api/entry-runs/ahead":
+        handler._json(*ahead(handler.state))
+        return True
     m = _RUN.match(path)
     if m and m.group(2):
         rid, act = m.group(1), m.group(2)

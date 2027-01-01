@@ -3,7 +3,7 @@
 //   [flow, collections], comments and anchors, each as PyYAML's safe loader reads it. What is rarer than that
 //   (tags, merges, dates, tabs, a mistake) is not read here at all: the caller asks PyYAML for that file, so
 //   it is read, or refused, in its words.
-// Used by: entries/manifest.rs, entries/registry.rs.
+// Used by: entries/manifest_part.rs, entries/packs.rs, custom_entries/manifest.rs.
 
 use std::collections::HashMap;
 
@@ -18,11 +18,18 @@ struct Reader<'a> {
     texts: &'a mut Texts,
     // What each &anchor names.
     named: HashMap<&'a str, Value>,
+    // Whether one of them stands anywhere again (*name).
+    aliased: bool,
     deep: usize,
 }
 
 // Returns: The document ``text``, or None when PyYAML has to read it.
 pub fn read(text: &str, texts: &mut Texts) -> Option<Value> {
+    read_told(text, texts).map(|(made, _)| made)
+}
+
+// Returns: The same, and whether an alias (*name) stands in it.
+pub fn read_told(text: &str, texts: &mut Texts) -> Option<(Value, bool)> {
     let odd = |c: char| {
         (c < ' ' && c != '\n')
             || ('\x7f'..='\u{9f}').contains(&c)
@@ -41,12 +48,13 @@ pub fn read(text: &str, texts: &mut Texts) -> Option<Value> {
         at: 0,
         texts,
         named: HashMap::new(),
+        aliased: false,
         deep: 0,
     };
     r.skip();
     r.peek()?;
     let made = r.block(-1)?;
-    r.peek().is_none().then_some(made)
+    r.peek().is_none().then_some((made, r.aliased))
 }
 
 fn blank(c: Option<u8>) -> bool {
@@ -253,6 +261,7 @@ impl<'a> Reader<'a> {
         match self.peek()? {
             b'*' => {
                 self.at += 1;
+                self.aliased = true;
                 let name = self.name()?;
                 self.named.get(name).cloned()
             }

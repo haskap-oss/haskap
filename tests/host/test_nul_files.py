@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import random
+import shutil
 import subprocess
 import time
 
@@ -118,14 +119,18 @@ def test_the_lines_of_such_a_file_count(tmp_path, monkeypatch):
     assert "max_diff_lines" in gate.failures and "903 lines" in res["detail"]
 
 
-def test_the_change_page_shows_it_before_any_check(repo, tmp_path):
+@pytest.mark.parametrize("of_a_project", [False, True])
+def test_the_change_page_shows_it_before_any_check(repo, tmp_path, of_a_project):
     base = repo({"old.js": b"// \0\na();\n", "pic.png": PNG, "gone.js": b"x\0y\n"})
-    (repo.at / "old.js").write_bytes(b"// \0\nb();\n")
-    (repo.at / "pic.png").write_bytes(PNG + b"1")
-    (repo.at / "gone.js").unlink()
-    (repo.at / "new.js").write_bytes(b"\0\nc();\n")
-    (repo.at / "new.png").write_bytes(PNG)
-    files = {f["path"]: f for f in deliverables.parse_patch(deliverables._working_patch(repo.at, base))}
+    ws = tmp_path / "run" / "host" / "workspace"
+    shutil.copytree(repo.at, ws)
+    (ws / "old.js").write_bytes(b"// \0\nb();\n")
+    (ws / "pic.png").write_bytes(PNG + b"1")
+    (ws / "gone.js").unlink()
+    (ws / "new.js").write_bytes(b"\0\nc();\n")
+    (ws / "new.png").write_bytes(PNG)
+    patch, _look = deliverables._working_patch(ws, {"base": base, "repo": str(repo.at) if of_a_project else ""})
+    files = {f["path"]: f for f in deliverables.parse_patch(patch)}
     said = {p: [x[3] for h in f["hunks"] for x in h["lines"] if x[0] in ("add", "del")] for p, f in files.items()}
     assert said == {"old.js": ["a();", "b();"], "pic.png": [], "gone.js": ["x<U+0000>y"],
                     "new.js": ["<U+0000>", "c();"], "new.png": []}

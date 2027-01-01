@@ -81,9 +81,9 @@ _SEARCH_CHECKS_LOCK = threading.Lock()
 
 HERE = Path(__file__).resolve().parent
 INDEX = HERE / "index.html"
-# Parts of the page kept in files of their own (``page/*.js``, in name order),
-# added to it as inline scripts before ``</body>``: the page's policy allows
-# only its own inline script, and nothing in a request names one.
+# What runs before anything of the page is drawn, and the parts of the page kept in files of
+# their own (``page/*.js``, in name order).
+PAGE_START = HERE / "start.js"
 PAGE_PARTS = HERE / "page"
 
 
@@ -93,23 +93,45 @@ PAGE_PARTS = HERE / "page"
 _PAGE_CACHE = _PAGE.Pages()
 
 
+# Returns: The files the page is made of, in a language.
+def _page_files(lang: str) -> dict:
+    from harness.ui import words
+
+    return {"index": INDEX, "start": PAGE_START, "parts": PAGE_PARTS, "files": ASSET_FILES,
+            "words": words.WORDS / f"{lang}.json" if lang and lang != "en" else None,
+            "versions": _derived_versions()}
+
+
 # Returns: What Pages needs to make the page for a demo's sentence and a language: the files it
-# is made of, the two, and what reads the main file in that language (harness.ui.words).
+# is made of, the two, and what reads the main file and the words in that language
+# (harness.ui.words).
 def _page_of(demo: str, lang: str) -> tuple:
     from harness.ui import words
 
-    files = {"index": INDEX, "parts": PAGE_PARTS, "files": ASSET_FILES,
-             "words": words.WORDS / f"{lang}.json" if lang and lang != "en" else None,
-             "versions": _derived_versions()}
-    return files, demo, lang, lambda: words.localise(INDEX.read_bytes(), lang)
+    return (_page_files(lang), demo, lang,
+            lambda: (words.localise(INDEX.read_bytes(), lang), words.script(lang)))
 
 
-# Returns the page as served: index.html with each page/*.js part (in name order) added as an
-# inline script before </body>, every asset named by its version, and a demo's sentence as its
-# banner, there before the first paint so that nothing moves when the page's own script runs.
+# Returns the page as served: index.html, whose head names the script that runs before anything
+# is drawn and which has, in the place of its own script, that script, the page/*.js parts (in
+# name order, as one) and the words of its language as files under /page/ (page_script), every
+# one and every asset named by its version; and a demo's sentence as its banner, there before
+# the first paint so that nothing moves when the page's own script runs.
 # Errors: OSError when a page file cannot be read.
 def page_bytes(demo: str = "", lang: str = "") -> bytes:
     return _PAGE_CACHE.get(*_page_of(demo, lang))[0]
+
+
+# Returns: Script ``name`` of the page as it is sent ("start", "main", "parts", or "words-fr"),
+# None for any other name.
+# Errors: OSError when a page file cannot be read.
+def page_script(name: str) -> bytes | None:
+    from harness.ui import words
+
+    kind, _, lang = name.partition("-")
+    if kind == "words":
+        return words.script(lang) if lang in language.BY_CODE else None
+    return _PAGE.script(_page_files(""), name)
 
 
 # Returns: whether a file of a content type is worth compressing.
@@ -137,7 +159,7 @@ def _derived_versions() -> dict[str, str]:
     from harness.ui import brand
 
     return dict.fromkeys(brand.DERIVED, brand.digest())
-# The page may load only from this server: its own inline script and styles,
+# The page may load only from this server: its own scripts and styles,
 # and the assets above. A font, image or request to anywhere else is refused
 # by the browser.
 # The frames it embeds are the 3D viewer of a glTF result (harness.ui.model_frame,
@@ -148,10 +170,21 @@ def _derived_versions() -> dict[str, str]:
 # (harness.ui.background_frame, /background-frame/, sandboxed by its own policy); and the page a run's
 # step built, on an origin of its own (harness.ui.site_view, http://<token>.localhost). Audio and
 # video results, and a background video, play from blobs the page holds itself (media-src blob:).
-PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+# Its scripts are the page's own files alone (/page/, {scripts}): none that is written into the
+# page, and none of another file of this server.
+PAGE_POLICY = ("default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; "
                "font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
                "frame-src 'self' http://*.localhost:*; media-src blob:; "
                "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+
+# Returns: PAGE_POLICY for the page asked of ``host`` (the request's Host). A policy cannot name a
+# folder of an address written in brackets: there it names this server.
+def page_policy(host: str) -> str:
+    own = re.fullmatch(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?", host or "")
+    return PAGE_POLICY.format(scripts=f"{host}/page/" if own else "'self'")
+
 
 MAX_BODY = 64 * 1024
 
@@ -283,6 +316,8 @@ class UIState:
     # How long after the start the first of them is: it reads the whole catalog, which a slow computer
     # would do at the same time as the first page.
     FIRST_SECONDS = 4.0
+    # How long after that the page, opened as Haskap starts, has all it asks for even from a slow disk (_keep_loaded).
+    LOADED_SECONDS = 25.0
 
     # Ticks catalog entries' long-lived services and the notifications FIRST_SECONDS from now, then every
     # TICK_SECONDS until stop_control, the saved workflows whose time has come, and the entries'
@@ -300,7 +335,7 @@ class UIState:
             from harness.entries import listening, schedules, services
             from harness.ui import workflow_schedules
 
-            fired = time.monotonic()
+            begun = fired = time.monotonic()
 
             # Catalog entries' long-lived services (a messaging gateway): started when what
             # they need is there, started again when they stop, stopped when turned off.
@@ -319,7 +354,11 @@ class UIState:
 
             run_services()
             watch()
+            kept = False
             while not self._control_stop.wait(self.TICK_SECONDS):
+                if not kept and time.monotonic() - begun >= self.LOADED_SECONDS:
+                    kept = True
+                    _keep_loaded()
                 run_services()
                 # The saved workflows that run at set times (harness.ui.workflow_schedules).
                 workflow_schedules.tick(self)
@@ -336,8 +375,8 @@ class UIState:
         self._control_thread = threading.Thread(target=loop, name="control", daemon=True)
         self._control_thread.start()
 
-    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews and the
-    # project context index (after its current pass).
+    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews, the process that
+    # runs are started from and the project context index (after its current pass).
     def stop_control(self) -> None:
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
@@ -352,6 +391,9 @@ class UIState:
         from harness.crews import node as crews_node
 
         crews_node.stop_current()
+        from harness.host import forker
+
+        forker.let_go()
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)
@@ -919,12 +961,13 @@ class UIState:
 
         return library_view.delete(self, body)
 
-    def library_storage(self, body: dict | None = None) -> dict:
+    # Inputs: ``counted`` False leaves out what takes long to count (library_view.summary).
+    def library_storage(self, body: dict | None = None, *, counted: bool = True) -> dict:
         from harness.ui import library_view
 
         if body is not None:
             return library_view.save_limit(body)
-        return library_view.summary(self)
+        return library_view.summary(self, counted=counted)
 
     # ---- Machines (harness.machines; Settings, Machines) ----------------------
 
@@ -2304,9 +2347,25 @@ class Handler(BaseHTTPRequestHandler):
             # nothing is sent while nothing changed. Compressed, a phone or another computer on
             # a slow link loads 0.7 MB, not 2.5 MB; with no data in it that reveals nothing.
             self._sent_status = self.wfile.page(
-                self.headers, _PAGE_CACHE, *_page_of(self.state.demo, language.current()), PAGE_POLICY,
+                self.headers, _PAGE_CACHE, *_page_of(self.state.demo, language.current()),
+                page_policy(self.headers.get("Host") or ""),
                 f"Accept-Encoding, Accept-Language, {language.HEADER}")
             return None
+
+        if path.startswith("/page/"):
+            # The page's scripts, which hold no more of anybody than the page. By version, as an
+            # asset is: a browser keeps one, compiled, until Haskap has another. Compressed for a
+            # browser on another computer; on this one that would only cost both time.
+            from harness.ui import asset_version
+
+            body = page_script(path[len("/page/"):-len(".js")]) if path.endswith(".js") else None
+            if body is None:
+                return self._json(404, {"error": "no such script"})
+            cache, etag = asset_version.policy(_PAGE.version_of(body), (query.get("v") or [""])[0])
+            gzip = not self._is_local() and _accepts_gzip(self.headers.get("Accept-Encoding") or "")
+            return self._send(200, _PAGE.squeezed(body) if gzip else body,
+                              "text/javascript; charset=utf-8", cache=cache, etag=etag,
+                              encoding="gzip" if gzip else "", vary="Accept-Encoding")
 
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
@@ -2617,7 +2676,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.library_answer(
                 {key: values[0] for key, values in query.items() if values}))
         if path == "/api/library/storage":
-            return self._json(200, self.state.library_storage())
+            # ?counted=0: without what takes long to count.
+            counted = (query.get("counted") or [""])[0] != "0"
+            return self._json(200, self.state.library_storage(counted=counted))
         if path == "/api/uploads/settings":
             from harness.ui import uploads
 
@@ -3455,6 +3516,20 @@ def _linux_vm():
     from harness.machines import kvm_vm, local_vm, windows_vm
 
     return {"darwin": local_vm, "win32": windows_vm}.get(sys.platform, kvm_vm)
+
+
+# Keeps which files Haskap has read since its start, the page's and the catalog's with them, so that they are read ahead the
+#   next time (harness.host.read_ahead).
+def _keep_loaded() -> None:
+    from harness.entries import registry, upstream
+    from harness.host import read_ahead
+
+    page = Path(__file__).parent
+    more = [page / "index.html", page / "start.js", *page.glob("page/*.js")]
+    with contextlib.suppress(Exception):       # (an entry that does not load: the catalog says so)
+        for e in registry.entries().values():
+            more += [e.adapter_dir / "manifest.yaml", *([e.source_dir / upstream.RECORD] if e.source_dir else [])]
+    read_ahead.keep(read_ahead.WINDOW, more)
 
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the

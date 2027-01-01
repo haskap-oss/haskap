@@ -1,12 +1,15 @@
 // harness/platform/shared/native/src/ui/page.rs
-// Purpose: The page as it is served, put together from its files with a version on each picture, font and sound it
-//   names, and compressed: what the first load of Haskap waits for.
+// Purpose: The page as it is served, put together from its files with a version on each script, picture, font and sound
+//   it names, and compressed: what the first load of Haskap waits for. Its scripts are files of their own, which a
+//   browser keeps, read and compiled, from one start of Haskap to the next.
 // Used by: harness/ui/server.py, harness/ui/asset_version.py and ui/front.rs, through harness/platform/shared/native/src/lib.rs.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io::{self, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
@@ -91,28 +94,96 @@ fn versioned(page: &[u8], files: &Files, versions: &Versions) -> io::Result<Vec<
     Ok(out)
 }
 
-// Returns: ``html`` with ``banner`` (when there is one) before the app and each of ``parts`` as an inline script at
-//   the end of its body. ("</script" inside a part would end it: written "<\/script".)
-fn assembled(html: &[u8], banner: &[u8], parts: &[PathBuf]) -> io::Result<Vec<u8>> {
-    let mut scripts = Vec::new();
-    for part in parts {
-        let part = fs::read(part)?;
-        scripts.extend_from_slice(b"<script>\n");
-        let mut done = 0;
-        for at in memmem::find_iter(&part, b"</script") {
-            scripts.extend_from_slice(&part[done..at]);
-            scripts.extend_from_slice(b"<\\/script");
-            done = at + b"</script".len();
-        }
-        scripts.extend_from_slice(&part[done..]);
-        scripts.extend_from_slice(b"\n</script>\n");
+// Where the page's scripts are asked for (server.py do_GET).
+const PAGE: &str = "/page/";
+
+// Returns: The place of ``html``'s one script block and of what is in it.
+fn own_script(html: &[u8]) -> Option<(Range<usize>, Range<usize>)> {
+    let (open, close) = (b"<script>", b"</script>");
+    let start = memmem::find(html, open)?;
+    let inside = start + open.len();
+    let end = inside + memmem::find(&html[inside..], close)?;
+    Some((start..end + close.len(), inside..end))
+}
+
+// Returns: The page itself, of its main file ``html``: ``banner`` (when there is one) before the app, and in place of
+//   its script those it is kept in, each by its version: what must be there before anything is drawn first, the others
+//   (``words``' among them) where the script was. ``last``: nothing is drawn before those ran either, so that no word
+//   is seen in English first.
+fn document(html: &[u8], banner: &[u8], scripts: &[(String, String)], last: bool) -> Vec<u8> {
+    let tag = |(name, version): &(String, String), more: &str| {
+        format!("<script src=\"{PAGE}{name}.js?v={version}\"{more}></script>\n")
+    };
+    let script = own_script(html).map_or(html.len()..html.len(), |(whole, _)| whole);
+    let (first, others) = scripts
+        .split_first()
+        .map_or((None, &[][..]), |(f, o)| (Some(f), o));
+    let more = if last { " blocking=\"render\"" } else { "" };
+    let others: String = others.iter().map(|s| tag(s, more)).collect();
+    let mut put = vec![(script, others.into_bytes())];
+    if let Some(app) = memmem::find(html, b"<div class=\"app\">").filter(|_| !banner.is_empty()) {
+        put.push((app..app, banner.to_vec()));
     }
-    let app = memmem::find(html, b"<div class=\"app\">").filter(|_| !banner.is_empty());
-    let (before, rest) = html.split_at(app.unwrap_or(0));
-    let body = memmem::rfind(rest, b"</body>").filter(|_| !parts.is_empty());
-    let (page, end) = rest.split_at(body.unwrap_or(rest.len()));
-    let banner = if app.is_some() { banner } else { b"" };
-    Ok([before, banner, page, &scripts, end].concat())
+    if let Some(first) = first {
+        // (After its styles, which its own go before.)
+        let head = memmem::find(html, b"</style>").map_or(0, |at| at + b"</style>".len());
+        put.push((head..head, tag(first, "").into_bytes()));
+    }
+    put.sort_by_key(|(at, _)| at.start);
+    let (mut out, mut done) = (Vec::with_capacity(html.len()), 0);
+    for (at, text) in put {
+        out.extend_from_slice(&html[done..at.start]);
+        out.extend_from_slice(&text);
+        done = at.end;
+    }
+    out.extend_from_slice(&html[done..]);
+    out
+}
+
+// Returns: Script ``text`` with every character beyond ASCII written as an escape, which it may be wherever one stands
+//   in Haskap's scripts (a text, a pattern, a comment): the browser then holds the script in one byte a character, not
+//   two, and reads it faster.
+fn escaped_script(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 32);
+    // (Whether an odd number of "\\" stands right before: it is then the escape's own.)
+    let mut slash = false;
+    for c in text.chars() {
+        if c.is_ascii() {
+            out.push(c);
+            slash = c == '\\' && !slash;
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            let _ = write!(out, "{}u{unit:04x}", if slash { "" } else { "\\" });
+            slash = false;
+        }
+    }
+    out
+}
+
+// Returns: Script ``name`` of the page as it is sent: "start" (what is there before anything is drawn), "main" (its main
+//   file's own) or "parts" (the files of its parts, one after another in name order); None for another.
+fn script(of: &Sources, name: &str) -> io::Result<Option<Vec<u8>>> {
+    let text = match name {
+        "start" => fs::read(&of.start)?,
+        "main" => {
+            let html = fs::read(&of.index)?;
+            let inside = own_script(&html).map_or(0..0, |(_, inside)| inside);
+            html[inside].to_vec()
+        }
+        "parts" => {
+            let mut all = Vec::new();
+            for part in of.parts() {
+                all.extend(fs::read(part)?);
+                // (A file that ends in a comment, or without its last ";", ends there.)
+                all.extend_from_slice(b"\n;\n");
+            }
+            all
+        }
+        _ => return Ok(None),
+    };
+    let text = String::from_utf8_lossy(&text);
+    versioned(escaped_script(&text).as_bytes(), &of.files, &of.versions).map(Some)
 }
 
 // Returns: The ETag of ``bytes``.
@@ -212,12 +283,13 @@ pub fn has(header: &str, etag: &str) -> bool {
     })
 }
 
-// What the page is made of: its main file, the folder of its parts, the words of its language, the files it may name
-// and the versions of those that are made, not kept.
+// What the page is made of: its main file, its first script, the folder of its parts, the words of its language, the
+// files it may name and the versions of those that are made, not kept.
 #[derive(FromPyObject)]
 #[pyo3(from_item_all)]
 pub struct Sources {
     index: PathBuf,
+    start: PathBuf,
     parts: PathBuf,
     words: Option<PathBuf>,
     files: Files,
@@ -250,7 +322,7 @@ impl Sources {
 
     // Returns: What the page made now would be made from.
     fn signature(&self) -> Signature {
-        let own = [&self.index].into_iter().chain(&self.words);
+        let own = [&self.index, &self.start].into_iter().chain(&self.words);
         let mut files: Vec<Stamp> = own.map(|p| stamp(p)).collect();
         files.extend(self.parts().iter().map(|p| stamp(p)));
         let mut named: Vec<_> = self.files.values().collect();
@@ -271,21 +343,22 @@ struct Kept {
     lang: String,
     of: Signature,
     // Plain, then compressed.
-    forms: [Option<Form>; 2],
+    forms: [Form; 2],
 }
 
-// The pages in use (each language's, and a demo's), kept until one of their files changes: making one reads about
-// 2.6 MB and compresses it. Of a page only the forms browsers asked for are kept.
+// The pages in use (each language's, and a demo's), kept until one of their files changes: making one reads its scripts
+// too, 2.4 MB, for the versions it names them by. The scripts themselves are not kept: a browser asks for one once.
 #[pyclass(frozen)]
 #[derive(Default)]
 pub struct Pages(Mutex<Vec<Kept>>);
 
-// The most bytes of them; the one asked for last is kept whatever its size.
-const PAGES: usize = 12 << 20;
+// The most of them; the ones asked for last are kept.
+const PAGES: usize = 6;
 
 impl Pages {
     // Returns: The page for ``demo`` (a sentence for its banner, "" for none) and ``lang``, compressed when ``small``,
-    //   and its ETag. ``html``: called for the main file's bytes in that language when the page is made.
+    //   and its ETag. ``made``: called for the main file's bytes in that language and the script with its words (None for
+    //   a language that has none) when the page is made.
     // Errors: OSError when one of its files cannot be read.
     pub fn kept(
         &self,
@@ -293,70 +366,66 @@ impl Pages {
         of: &Sources,
         demo: &str,
         lang: &str,
-        html: &Bound<'_, PyAny>,
+        made: &Bound<'_, PyAny>,
         small: bool,
     ) -> PyResult<Form> {
         let now = py.detach(|| of.signature());
-        let which = usize::from(small);
-        let copy = |(page, tag): &Form| (page.clone_ref(py), tag.clone());
-        let place = |all: &[Kept], as_of: &Signature| {
-            let same = |k: &Kept| k.demo == demo && k.lang == lang && k.of == *as_of;
-            all.iter().position(same)
+        let copy = |k: &Kept| {
+            let (page, tag) = &k.forms[usize::from(small)];
+            (page.clone_ref(py), tag.clone())
         };
         {
             let mut all = held(&self.0);
-            if let Some(at) = place(&all, &now)
-                && let Some(had) = all[at].forms[which].as_ref().map(copy)
-            {
+            let same = |k: &Kept| k.demo == demo && k.lang == lang && k.of == now;
+            if let Some(at) = all.iter().position(same) {
                 // (The one asked for last is kept longest.)
                 let last = all.remove(at);
+                let had = copy(&last);
                 all.push(last);
                 return Ok(had);
             }
         }
-        let html: PyBackedBytes = html.call0()?.extract()?;
-        let (bytes, tag, then) = py.detach(|| -> io::Result<_> {
+        let (html, words): (PyBackedBytes, Option<PyBackedBytes>) = made.call0()?.extract()?;
+        let ([plain, zipped], then) = py.detach(|| -> io::Result<_> {
             let banner = if demo.is_empty() {
                 String::new()
             } else {
                 let demo = escaped(demo);
                 format!("<body class=\"demo\"><div class=\"demo-banner\">{demo}</div>\n")
             };
-            let whole = assembled(&html, banner.as_bytes(), &of.parts())?;
-            let mut page = versioned(&whole, &of.files, &of.versions)?;
-            drop(whole);
-            if small {
-                page = gzip(&page)?;
+            let mut scripts = Vec::new();
+            for name in ["start", "main", "parts"] {
+                if let (Some(words), "main") = (&words, name) {
+                    scripts.push((format!("words-{lang}"), hash(words, 6)));
+                }
+                let script = script(of, name)?.unwrap_or_default();
+                scripts.push((name.to_owned(), hash(&script, 6)));
             }
-            let tag = etag(&page);
-            Ok((page, tag, of.signature()))
+            let page = document(&html, banner.as_bytes(), &scripts, words.is_some());
+            let page = versioned(&page, &of.files, &of.versions)?;
+            let small = gzip(&page)?;
+            let forms = [page, small].map(|p| {
+                let tag = etag(&p);
+                (p, tag)
+            });
+            Ok((forms, of.signature()))
         })?;
-        let made = (PyBytes::new(py, &bytes).unbind(), tag);
+        let form = |(page, tag): (Vec<u8>, String)| (PyBytes::new(py, &page).unbind(), tag);
+        let made = Kept {
+            demo: demo.into(),
+            lang: lang.into(),
+            of: now,
+            forms: [form(plain), form(zipped)],
+        };
         let out = copy(&made);
         // (One whose files changed while it was made is sent, and not kept.)
-        if then == now {
+        if then == made.of {
             let mut all = held(&self.0);
-            let at = place(&all, &now);
-            let mut kept = at.map_or_else(
-                || Kept {
-                    demo: demo.into(),
-                    lang: lang.into(),
-                    of: now,
-                    forms: [None, None],
-                },
-                |at| all.remove(at),
-            );
-            kept.forms[which] = Some(made);
             // (An older making of the same page is of no more use.)
             all.retain(|k| k.demo != demo || k.lang != lang);
-            all.push(kept);
-            let size = |k: &Kept| {
-                let forms = k.forms.iter().flatten();
-                forms.map(|(p, _)| p.as_bytes(py).len()).sum::<usize>()
-            };
-            while all.len() > 1 && all.iter().map(size).sum::<usize>() > PAGES {
-                all.remove(0);
-            }
+            all.push(made);
+            let over = all.len().saturating_sub(PAGES);
+            all.drain(..over);
         }
         Ok(out)
     }
@@ -376,9 +445,9 @@ impl Pages {
         of: Sources,
         demo: &str,
         lang: &str,
-        html: &Bound<'_, PyAny>,
+        made: &Bound<'_, PyAny>,
     ) -> PyResult<Form> {
-        self.kept(py, &of, demo, lang, html, false)
+        self.kept(py, &of, demo, lang, made, false)
     }
 
     fn clear(&self) {
@@ -424,9 +493,36 @@ fn with_versions<'py>(
     Ok(PyBytes::new(py, &versioned(page, &files, &versions)?))
 }
 
+// Returns: Script ``name`` of the page as it is sent (see script); None for one it has not.
+// Errors: OSError when one of its files cannot be read.
+#[pyfunction(name = "script")]
+fn script_of<'py>(
+    py: Python<'py>,
+    of: Sources,
+    name: &str,
+) -> PyResult<Option<Bound<'py, PyBytes>>> {
+    let made = py.detach(|| script(&of, name))?;
+    Ok(made.map(|text| PyBytes::new(py, &text)))
+}
+
+#[pyfunction(name = "squeezed")]
+fn squeezed_of<'py>(py: Python<'py>, body: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
+    let small = py.detach(|| squeezed(body))?;
+    Ok(PyBytes::new(py, &small))
+}
+
+// Returns: The version of ``body``, which the page names it by.
+#[pyfunction]
+fn version_of(body: &[u8]) -> String {
+    hash(body, 6)
+}
+
 // What harness/ui/server.py and harness/ui/asset_version.py call.
 #[pymodule(name = "page")]
 pub mod part {
     #[pymodule_export]
-    use super::{Pages, accepts_gzip, compressible, digest, with_versions};
+    use super::{
+        Pages, accepts_gzip, compressible, digest, script_of, squeezed_of, version_of,
+        with_versions,
+    };
 }

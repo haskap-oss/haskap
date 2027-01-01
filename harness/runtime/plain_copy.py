@@ -36,6 +36,14 @@ def copy_tree(src: Path, dest: Path, *, rel: str = "", links: bool = True, leave
     return _copy(Path(src), Path(dest), links, list(leave_out), over, rel, list(beside), most)
 
 
+# Has git trust the index in each of ``copies`` [(a working copy, its copy, time.time() before it was made)], new copies
+#   that nothing has run in yet: else it would read every file there again at each status. Waits up to a second for all of
+#   them together where one has many files; does nothing but on Linux, on its own disks (native git_index.settle).
+def settle_indexes(copies: Iterable[tuple[Path, Path, float]]) -> None:
+    if sys.platform == "linux":
+        native.part("git_index").settle([(Path(a), Path(b), began) for a, b, began in copies])
+
+
 # Copies the plain files and folders of ``src`` into ``dest`` and leaves out every link (dangling or not), so the host
 #   never reads through a link the confined code made to some file outside the folder.
 # Errors: OSError when src cannot be read or dest written.

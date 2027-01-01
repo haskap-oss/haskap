@@ -1,6 +1,6 @@
 // harness/ui/page/control_states.js
 // Purpose: Keep control text paired with its actual surface across custom themes and interaction states.
-// Used by: inlined by harness.ui.server.page_bytes after the base workspace styles.
+// Used by: the page (harness.ui.server.page_script) after the base workspace styles.
 // These rules affect the control itself: font samples, theme preview artwork,
 // semantic child labels and bespoke layouts keep their own styles.
 const CONTROL_STATES_CSS = `

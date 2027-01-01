@@ -10,12 +10,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -240,6 +242,32 @@ _BACKUP = re.compile(r"^(?:\.(?P<swap>.+)\.sw[op]|\.#(?P<lock>.+)|(?P<stem>.+?)"
                      r"(?:\.bak\d*|\.orig|\.rej|~))$")
 SCRATCH_DIRS = ("workspace/", "scratch/", "tmp/")
 SCRATCH_NAMES = ("*.tmp",)
+
+
+# The size of an index from which on it is worth a wait of a part of a second: about 2,000 files.
+_MANY = 200_000
+
+
+# Has git trust the index of the new working copy ``repo``, which no step has run in yet. Its files and its index are
+# written in the same second, and git tells times by the second: any of those files could have changed after the index
+# was written, so git reads every one of them again at each status, for as long as the index stays as it is (the agents'
+# own programs ask for one as they start, and leave the index alone). Once that second is over the index is given the
+# time it is now: what changes from here on has a later time than the index holds for it, and is seen.
+# Nothing may have changed a file of the copy since it was made. For a copy with many files it waits for that second to
+# end; a small one is read again in no time, and is left as it is when the second is not over. On Windows nothing is done:
+# there git takes the time a file was made, which no later change moves, for the one that tells of every change.
+def settle_index(repo: Path) -> None:
+    if sys.platform == "win32":
+        return
+    index = Path(repo) / ".git" / "index"
+    with contextlib.suppress(OSError):
+        held = os.lstat(index)
+        # (A little more: what the system stamps a file with can lag behind the clock.)
+        left = int(held.st_mtime) + 1.05 - time.time()
+        if not stat.S_ISREG(held.st_mode) or left > 1.05 or (left > 0 and held.st_size < _MANY):
+            return
+        time.sleep(max(left, 0))
+        os.utime(index)
 
 
 # Returns HEAD of the working copy or a worktree, read with confined git and nothing

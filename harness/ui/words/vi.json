@@ -5774,6 +5774,12 @@
  "How steps run": "Các bước chạy thế nào",
  "How a step is going": "Tình trạng của một bước",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Ý nghĩa của từng màu trong đồ thị. Ô của một bước và các đường dẫn đến nó có cùng màu.",
+ "Left out, as the project’s .gitignore says: {names}": "Đã bỏ qua, theo .gitignore của dự án: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Đã bỏ qua, vì là một kho Git riêng bên trong bản sao: {names}",
+ "Changed too, but not shown here: {names}": "Cũng đã thay đổi, nhưng không hiển thị ở đây: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Đã thay đổi trong bản sao của lượt chạy, nhưng không thuộc thay đổi này: {names}",
+ "Part of this change, but not as the run’s copy has it now: {names}": "Là một phần của thay đổi này, nhưng không giống như hiện có trong bản sao của lượt chạy: {names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "Dự án của bạn không còn chứa commit mà lượt chạy này bắt đầu. Haskap đã so sánh với commit trong bản sao riêng của lượt chạy, mà các tác nhân của nó có thể thay đổi.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Nó được giữ ở {folder}, nơi bạn đã chuyển nó đến: mọi thứ trong thư mục đó sẽ bị xóa.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Giá trị này ngắn, gồm các từ thông thường, hoặc là một địa chỉ email. Haskap ẩn giá trị của khóa trong mọi thứ gửi cho các tác nhân và người đánh giá, nên cùng đoạn văn bản đó trong mã và kết quả của bạn cũng bị ẩn. Một giá trị dài hơn và ngẫu nhiên sẽ tránh được điều này."
 }

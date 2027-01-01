@@ -64,6 +64,8 @@ def _code_run(root: Path) -> Path:
         "approval_mode": {"mode": "ask", "mode_name": "Ask", "why": "You decide."}}), encoding="utf-8")
     folder = d / "host" / "candidates" / "abc123def456"
     (folder / "change.patch").write_text(_patch(), encoding="utf-8")
+    (folder / "left_out.json").write_text(json.dumps({
+        "left": [["hidden.py", "not_taken"], ["dist/", "ignored"], ["app.py", "otherwise"]], "copied": True}), encoding="utf-8")
     (d / "host" / "candidate.json").write_text(json.dumps({"id": "abc123def456",
                                                            "folder": str(folder)}), encoding="utf-8")
     (d / "host" / "changes.json").write_text(json.dumps({"added": ["docs/long.md"],
@@ -97,7 +99,7 @@ POP = """const w = document.querySelector('[data-part=entry-run-deliverable-popu
     firstLines: [...files[0].querySelectorAll('[data-part=entry-run-diff-lines] > div')].map(x => [...x.children].map(c => c.textContent)),
     longRows: files[1].querySelectorAll('[data-part=entry-run-diff-lines] > div').length,
     more: (files[1].querySelector('.er-diff-more') || {}).innerText || '',
-    binary: files[3].innerText,
+    binary: files[3].innerText, body: body.innerText,
     add: bg(row('add')), del: bg(row('del')), ctx: bg(row('ctx')),
     addSign: getComputedStyle(row('add').querySelector('.s')).color,
     centred: Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 4 && Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 4,
@@ -142,6 +144,10 @@ def test_a_code_change_opens_as_its_diff(journey, tmp_path):
                 assert got["head"] == ["Code change", "Close"], got["head"]
                 assert "4 files" in got["summary"] and "+422" in got["summary"] and "−2" in got["summary"]
                 assert "as Haskap checked it" in got["summary"], got["summary"]
+                # (What changed in the copy and is not in it is named, not passed over.)
+                assert "not part of this change: hidden.py" in got["body"] and ".gitignore says: dist/" in got["body"]
+                assert "not as the run’s copy has it now: app.py" in got["body"], got["body"]
+                assert "no longer holds the commit this run began from" in got["body"], got["body"]
                 assert got["paths"] == ["app.py", "docs/long.md", "old.txt", "logo.png"]
                 assert got["files"][0] == "app.py Changed +2 −1" and "New file" in got["files"][1]
                 assert "Deleted" in got["files"][2] and "binary" in got["binary"].lower()
@@ -173,6 +179,15 @@ def test_a_code_change_opens_as_its_diff(journey, tmp_path):
                     page.js("const w = document.querySelector('[data-part=entry-run-deliverable-popup]');"
                             " w.dispatchEvent(new MouseEvent('click', {bubbles: true}));"
                             " await until(() => !document.querySelector('[data-part=entry-run-deliverable-popup]'), 5000); return 1")
+        # Nothing shown but something left out: neither place says that nothing changed.
+        (state.host_runs_root / RID / "host" / "candidates" / "abc123def456" / "change.patch").write_text("", encoding="utf-8")
+        page.size(1280, 900)
+        page.js("location.reload(); return 1")
+        bare = page.js("""await until(() => window.wsSetOpen && document.querySelector('[data-part=ws-open][data-state]'), 20000);
+          document.querySelector('[data-part=ws-open]').click(); document.getElementById('ws-tab-changes').click();
+          const sec = await until(() => { const n = document.querySelector('[data-part=run-changes]'); return n && n.innerText.includes('hidden.py') && n; }, 20000);
+          return sec.innerText""", timeout=60)
+        assert "not part of this change: hidden.py" in bare and "changed no code" not in bare and "No code changed" not in bare, bare
         # The theme's own colours: the added lines' colour differs between light and dark.
         assert shots[0][2] != shots[2][2] and shots[0][3] != shots[2][3], shots
         assert not page.errors, page.errors

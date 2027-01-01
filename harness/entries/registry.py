@@ -391,6 +391,28 @@ def _checkout_one(entry_id: str) -> Entry | None:
     return load_one(entry_id) if entry_id in _checkout_listed() else None
 
 
+# Returns: The listed entries whose manifest gives field ``fields[0]``, or another of them, anywhere ("service:"),
+#   as entries() has them. Only those are loaded, for what looks for the few that have it.
+# Errors: ValueError when one of them does not load.
+def naming(*fields: str) -> dict[str, Entry]:
+    found = ((i, get(i)) for i in _checkout_naming(fields))
+    return {i: e for i, e in found if e is not None}
+
+
+@cache
+def _checkout_naming(fields: tuple[str, ...]) -> tuple[str, ...]:
+    names = [f"{f}:".encode() for f in fields]
+
+    def is_one(entry_id: str) -> bool:
+        try:
+            text = _manifest_path(root(), entry_id).read_bytes()
+        except OSError:
+            return True                            # (Loading it says what is wrong.)
+        return any(n in text for n in names)
+
+    return tuple(i for i in listed() if is_one(i))
+
+
 @cache
 def _checkout_listed() -> frozenset[str]:
     return frozenset(listed())

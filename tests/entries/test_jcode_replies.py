@@ -393,7 +393,7 @@ def test_what_cannot_be_read_is_said_once(world):
 # Haskap itself looks, one look at a time, and starts the cycle at once.
 def test_haskap_listens_and_starts_the_cycle(world, monkeypatch):
     w = world
-    monkeypatch.setattr(setup, "every_entry", lambda: [registry.get("jcode")])
+    monkeypatch.setattr(setup, "every_entry", lambda **_how: [registry.get("jcode")])
     w.chats.telegram("Go on")
     assert not listening.tick()
     listening._LOOKS["jcode"].join(20)

@@ -2536,6 +2536,6 @@ installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted; if o
 * Its dependencies, installed the same way: langchain 1.5.2, langchain-anthropic 1.7.12,
   langchain-openai 1.8.5, trustcall 0.0.39 and dydantic 0.0.8 (all MIT), with the LangGraph
   host's packages above. Haskap uses LangMem's rolling summary and its memory search tool
-  (`harness/haskap_agents/recall.py`); it gives LangMem no provider client: the summary is
+  (`harness/haskap_agents/recall.py`, `langmem_work.py`); it gives LangMem no provider client: the summary is
   written by the conversation's own connection, and the search is keyword search (SQLite FTS5,
   BM25) in Haskap's own store, with no embedding model. LangSmith tracing is never turned on.

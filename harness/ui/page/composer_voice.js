@@ -7,7 +7,7 @@
 //   be written under the composer, only what the person can act on is shown under the list (the
 //   link to choose Haskap's model when it has none, a Try again at a limit, the backup note);
 //   never what the model is billed to or the catalog sentence.
-// Used by: inlined into the page by harness.ui.server.page_bytes; attaches once the page's parts
+// Used by: the page, as one of its parts (harness.ui.server.page_script); attaches once the page's parts
 //   have all run (composer.js and voice.js are parts), so window.HaskapComposer exists by then.
 //
 // What is said goes into the box at the cursor and is never sent by itself: Send stays the

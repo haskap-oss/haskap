@@ -149,7 +149,7 @@ def examined(where: Path) -> tuple[str, manifest.Authored | None, tuple, CustomR
     try:
         digest = folder.quick_digest(where)
         a = manifest.authored(where)
-        packages = tuple(manifest.locked(where))
+        packages = tuple(manifest.locked(where, a))
         rows = {i.rel for i in folder.files(where)}
         # (An entry point an agent does is started by no runner.py.)
         starts = any(not p.uses and not manifest.is_call(a.full, p) for p in a.entry_points)
@@ -172,8 +172,9 @@ def taken_names(slug: str = "") -> dict[str, str]:
         got = registry.requirement(i)
         if got is not None:
             out[i] = got.manifest.name
+    rows = _read()["entries"]
     for s in folder.slugs():
-        if s == slug or not record(s).get("approved"):
+        if s == slug or not (rows.get(s) or {}).get("approved"):
             continue
         try:
             out[manifest.PREFIX + s] = manifest.authored(folder.of(s)).name
@@ -182,23 +183,30 @@ def taken_names(slug: str = "") -> dict[str, str]:
     return out
 
 
-# Returns: Why the entry named ``name`` in folder ``slug`` cannot have that name, or None.
-def name_refusal(name: str, slug: str) -> CustomRefused | None:
-    other = manifest.name_refusal(name, taken_names(slug))
+# Returns: Why the entry named ``name`` in folder ``slug`` cannot have that name, or None. ``taken``: every
+#   name taken (taken_names of no entry), when it is known already.
+def name_refusal(name: str, slug: str, taken: dict[str, str] | None = None) -> CustomRefused | None:
+    if any("\ud800" <= c <= "\udfff" for c in name):
+        # (Half of an emoji: no file and no page can hold it.)
+        return CustomRefused("Its manifest cannot be used: {why}.",
+                             why="name: a text may not hold control or invisible characters")
+    others = taken_names(slug) if taken is None else {
+        i: n for i, n in taken.items() if i != manifest.PREFIX + slug}
+    other = manifest.name_refusal(name, others)
     return CustomRefused("The name “{name}” is taken or too close to another entry's: "
                          "“{other}”.", name=name, other=other) if other else None
 
 
-# Returns: Entry ``slug`` as it is now.
+# Returns: Entry ``slug`` as it is now (``taken``: as name_refusal's).
 # Errors: CustomRefused when there is no such folder.
-def view(slug: str) -> View:
+def view(slug: str, taken: dict[str, str] | None = None) -> View:
     where = folder.of(slug)
     if where.is_symlink() or not where.is_dir():
         raise CustomRefused("There is no such custom entry.")
     rec = record(slug)
     digest, a, packages, why = examined(where)
     if why is None:
-        why = name_refusal(a.name, slug)
+        why = name_refusal(a.name, slug, taken)
     works = working(rec)
     if why is not None:
         return View(slug, "broken", digest, a, packages, why, rec, works)
@@ -219,7 +227,8 @@ def view(slug: str) -> View:
 def _more(slug: str, approved: str, a: manifest.Authored, packages) -> list[str]:
     try:
         old = version_dir(slug, approved)
-        return manifest.grew(manifest.access(manifest.authored(old), manifest.locked(old)),
+        was = manifest.authored(old)
+        return manifest.grew(manifest.access(was, manifest.locked(old, was)),
                              manifest.access(a, list(packages)))
     except CustomRefused:
         return ["files"]
@@ -227,10 +236,12 @@ def _more(slug: str, approved: str, a: manifest.Authored, packages) -> list[str]
 
 # Returns: Every custom entry whose folder is there, by name.
 def views() -> list[View]:
-    out = []
-    for slug in folder.slugs():
+    out, slugs = [], folder.slugs()
+    # (Each name is read once for them all: a list of many entries would read every one for each.)
+    taken = taken_names() if slugs else {}
+    for slug in slugs:
         try:
-            out.append(view(slug))
+            out.append(view(slug, taken))
         except CustomRefused:
             continue
     return sorted(out, key=lambda v: (v.authored.name if v.authored else v.slug).casefold())
@@ -247,7 +258,8 @@ def difference(v: View) -> dict:
         old = version_dir(v.slug, approved)
         out.update(folder.changes(folder.listing(old), folder.listing(folder.of(v.slug))))
         if v.authored is not None:
-            was = manifest.access(manifest.authored(old), manifest.locked(old))
+            kept = manifest.authored(old)
+            was = manifest.access(kept, manifest.locked(old, kept))
             now = manifest.access(v.authored, list(v.packages))
             out["access"] = [k for k in now if k not in ("points", "reasons", "confirm",
                                                          "requests") and was[k] != now[k]]

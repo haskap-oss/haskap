@@ -5,7 +5,8 @@
 #   on the conversation's own connection, a chunk at a time, each extending the summary with
 #   only the new messages; it is kept beside the conversation and folded again only once enough
 #   new messages wait; nothing is sent while a turn would not be; its requests count as the
-#   conversation's; LangSmith never traces it. The archive (a LangGraph store in SQLite, keyword
+#   conversation's; LangSmith never traces it, and
+#   LangMem's work is done by a process of its own. The archive (a LangGraph store in SQLite, keyword
 #   search with BM25) keeps every message, and search_memory (LangMem's memory search tool over
 #   it) finds an old decision, in this conversation or across all of them.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -15,10 +16,13 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
+import sys
+from pathlib import Path
 
-from langgraph.store.base import PutOp
+import pytest
 
-from harness.haskap_agents import conversation, ledger, planner, recall
+from harness.haskap_agents import conversation, langmem_work, ledger, planner, recall
 from tests.support.memory_standin import MemoryStandin
 
 CLAUDE = "claude-code/claude-haiku-5-5"
@@ -102,7 +106,70 @@ def test_a_summary_that_cannot_be_written_keeps_the_last_one(tmp_path):
     assert s["text"] == "" and recall.summary(conv.id, root=tmp_path / "c")["through"] == -1
 
 
-def test_langsmith_never_traces_a_fold(tmp_path, monkeypatch):
+# LangMem, with LangChain, LangGraph and LangSmith, is loaded by a process of its own: the window has none of them after a
+# fold and a search, that process is given no key of the window's nor LangSmith's switches, and it ends (a search's after
+# a while without another).
+def test_langmem_never_comes_into_the_window(tmp_path):
+    code = """
+import json, os, sys, time
+from pathlib import Path
+from harness.haskap_agents import langmem_work, recall
+from tests.haskap_agents.test_recall import DECISION, _long
+from tests.support.memory_standin import MemoryStandin
+for name in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"):
+    os.environ[name] = "true"
+os.environ["ANTHROPIC_API_KEY"] = "a-key-of-the-window"
+started, real = [], langmem_work._Process.__init__
+def begin(self):
+    real(self); started.append(self.proc)
+langmem_work._Process.__init__ = begin
+langmem_work.LINGER = 1.5
+conv = _long(Path(sys.argv[1]), 99)
+print(DECISION in recall.fold(conv, MemoryStandin().open, force=True)["text"], [p.poll() is not None for p in started])
+recall.archive_new(conv)
+found = [recall.search(conv.id, "streaming", root=conv.root)[0]["text"] for _ in range(2)]
+print(found[0] == found[1] == f"[Person] {DECISION}", len(started), started[1].poll())
+if sys.platform == "linux":
+    env = Path(f"/proc/{started[1].pid}/environ").read_bytes()
+    print([x in env for x in (b"LANG" + b"SMITH", b"LANGCHAIN", b"a-key")])
+until = time.monotonic() + 30
+while started[1].poll() is None and time.monotonic() < until: time.sleep(0.05)
+print(started[1].poll() is not None)
+print([m for m in ("langmem", "langchain_core", "langgraph", "langsmith") if m in sys.modules])
+"""
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path)], capture_output=True, text=True, timeout=120,
+                         check=False, cwd=Path(__file__).resolve().parents[2])
+    want = ["True [True]", "True 2 None", "[False, False, False]", "True", "[]"]
+    assert out.stdout.splitlines() == [w for w in want if w[0] != "[" or w == "[]" or sys.platform == "linux"], out.stderr
+
+
+# A process that ends in the middle, or says it cannot, keeps the summary as it was; the next search has a new one.
+def test_a_langmem_process_that_ends_is_no_ones_trouble(tmp_path, monkeypatch):
+    conv = _long(tmp_path, 99)
+    recall.archive_new(conv)
+    started, real = [], langmem_work._Process.__init__
+
+    def begin(self):
+        real(self)
+        started.append(self)
+
+    monkeypatch.setattr(langmem_work._Process, "__init__", begin)
+
+    def opener(**_kw):
+        started[-1].proc.kill()
+        return MemoryStandin().open(**_kw)
+
+    assert recall.fold(conv, opener, force=True)["text"] == ""
+    assert recall.search(conv.id, "streaming", root=conv.root)[0]["text"] == f"[Person] {DECISION}"
+    started[-1].proc.kill()
+    started[-1].proc.wait()
+    assert recall.search(conv.id, "streaming", root=conv.root)[0]["text"] == f"[Person] {DECISION}"
+    with pytest.raises(RuntimeError, match="KeyError"):
+        langmem_work.work({"do": "nothing of the kind"}, lambda *_: None)
+
+
+# LangSmith is asked nothing, whatever the environment says.
+def test_langsmith_never_traces_langmems_work(monkeypatch):
     import langsmith.client
 
     made = []
@@ -115,10 +182,13 @@ def test_langsmith_never_traces_a_fold(tmp_path, monkeypatch):
         real(self, *a, **kw)
 
     monkeypatch.setattr(langsmith.client.Client, "__init__", spy)
-    conv = _long(tmp_path, 99)
-    assert DECISION in recall.fold(conv, MemoryStandin().open, force=True)["text"]
-    recall.search(conv.id, "streaming", root=tmp_path / "c")
-    assert made == []
+    said = []
+    with langmem_work.untraced():
+        langmem_work.fold({"messages": [[0, False, "one"], [1, True, "two"], [2, False, "three"]], "older": 2, "text": "",
+                           "through": -1, "chunk": 30, "tokens": 700},
+                          lambda name, given: said.append((name, given)) or "Summary: one, two")
+        langmem_work.search({"namespace": ["haskap"], "query": "x", "limit": 3}, lambda *_: [])
+    assert made == [] and said[-1] == ("save", {"text": "Summary: one, two", "through": 1})
 
 
 def test_the_archive_keeps_every_message_and_search_memory_finds_an_old_decision(tmp_path):
@@ -149,6 +219,8 @@ def test_the_archive_keeps_every_message_and_search_memory_finds_an_old_decision
 
 
 def test_the_archive_store_is_a_langgraph_store(tmp_path):
+    from langgraph.store.base import PutOp
+
     s = recall.ArchiveStore(tmp_path / "a.sqlite3")
     s.put(("haskap", "c1", "message"), "1", {"content": "Use the lab box for builds", "who": "P"})
     s.put(("haskap", "c1", "run"), "r", {"content": "Run r ended completed", "who": "H"})

@@ -34,7 +34,7 @@ WHY = {
         "harness/runtime/confine_check.py": "jail_probe _probe_one", "harness/runtime/container.py": "problem",
         "harness/runtime/container_engine.py": "_run_exec", "harness/runtime/display.py": "start",
         "harness/runtime/browser_relay.py": "start _start_mac _start_windows",
-        "harness/runtime/host_git.py": "_confined run_confined_each", "harness/runtime/podman_engine.py": "begin",
+        "harness/runtime/host_git.py": "_run_past_pipes", "harness/runtime/podman_engine.py": "begin",
         "harness/runtime/service_stack.py": "start", "harness/runtime/toolchain_install.py": "run_confined npm_run",
         "harness/runtime/untrusted.py": "run", "harness/tool_search/worker.py": "start", "harness/voice/worker.py": "start",
         "harness/subscription/antigravity_cli.py": "run", "harness/subscription/antigravity_runtime.py": "start",
@@ -89,6 +89,7 @@ WHY = {
     "Haskap's own program or one it pinned, in a folder of its own that no jail may write": {
         "harness/documents/install.py": "install_documents", "harness/documents/runtime.py": "_probe",
         "harness/entries/install.py": "uv_run", "harness/entries/local_pins.py": "start",
+        "harness/haskap_agents/langmem_work.py": "__init__",
         "harness/host/forker.py": "_start", "harness/install.py": "start",
         "harness/local_llm/install.py": "_vllm_env", "harness/machines/install.py": "install_ansible",
         "harness/machines/vm_link.py": "client serve",

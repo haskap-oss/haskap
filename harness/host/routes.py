@@ -55,7 +55,7 @@ from pathlib import Path
 from harness.host import live_driving, route_copies, step_starts
 from harness.host import workflow as hw
 from harness.record import events
-from harness.runtime import file_lock
+from harness.runtime import file_lock, plain_copy
 from harness.ui.words import N_
 
 FOLDER = "routes"
@@ -368,12 +368,13 @@ def _copy_out(run, node, folder: Path, copies: route_copies.Copies, held: State)
     folder.mkdir(parents=True, exist_ok=True)
     base = ""
     if run.workspace is not None:
-        base = copies.snapshot(route_copies.RUN, run.workspace)
+        base, made = copies.snapshot(route_copies.RUN, run.workspace), []
         for r in node.routes:
             dest = folder / r.id / "workspace"
             if dest.exists():
                 file_lock.rmtree(dest)
-            route_copies.copy_tree(run.workspace, dest)
+            made.append(route_copies.copy_tree(run.workspace, dest))
+        plain_copy.settle_indexes(made)
     held.save(base=base)
 
 

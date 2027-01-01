@@ -5789,6 +5789,12 @@
  "How steps run": "Como os passos são executados",
  "How a step is going": "Como está um passo",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "O que cada cor significa num gráfico. A caixa de um passo e as linhas que chegam a ele têm a mesma.",
+ "Left out, as the project’s .gitignore says: {names}": "Deixado de fora, como diz o .gitignore do projeto: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "Deixado de fora, por ser um repositório Git próprio dentro da cópia: {names}",
+ "Changed too, but not shown here: {names}": "Também mudou, mas não é mostrado aqui: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "Mudou na cópia da execução, mas não faz parte desta alteração: {names}",
+ "Part of this change, but not as the run’s copy has it now: {names}": "Parte desta alteração, mas não como está agora na cópia da execução: {names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "Seu projeto não contém mais o commit do qual esta execução partiu. O Haskap comparou com o da própria cópia da execução, que os agentes dela podem alterar.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Fica em {folder}, para onde você o moveu: tudo nessa pasta será excluído.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Este valor é curto, é feito de palavras comuns ou é um endereço de e-mail. O Haskap oculta o valor de uma chave em tudo o que dá aos agentes e revisores, então o mesmo texto no seu código e nos resultados também fica oculto para eles. Um valor mais longo e aleatório evita isso."
 }

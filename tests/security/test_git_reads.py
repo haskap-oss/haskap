@@ -143,8 +143,8 @@ def test_a_repositorys_program_finds_no_key_in_any_environment(ws, monkeypatch, 
 def test_the_process_that_confines_git_is_given_no_key(ws, monkeypatch):
     monkeypatch.setenv("MY_SERVICE_TOKEN", SECRET)
     given = []
-    real = subprocess.run
-    monkeypatch.setattr(host_git.subprocess, "run", lambda *a, **k: given.append(k.get("env")) or real(*a, **k))
+    real = subprocess.Popen
+    monkeypatch.setattr(host_git.subprocess, "Popen", lambda *a, **k: given.append(k.get("env")) or real(*a, **k))
     assert host_git.run_confined(ws, "rev-parse", "HEAD").returncode == 0
     assert host_git.run_confined_bytes(ws, "rev-parse", "HEAD").returncode == 0
     assert host_git.run_confined_each(ws, ("rev-parse", "HEAD"))[0].returncode == 0

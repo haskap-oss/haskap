@@ -148,7 +148,8 @@ def test_it_is_shown_the_change_itself_as_it_is_now(tmp_path, monkeypatch):
     from tests.host.host_world import FIXED
 
     w = World(tmp_path, monkeypatch, git=True)
-    w.script = {"coder": lambda n: act(workspace={"app.py": FIXED, "FINDINGS.md": "The cause is app.py\n"},
+    w.script = {"coder": lambda n: act(workspace={"app.py": FIXED, "FINDINGS.md": "The cause is app.py\n",
+                                                  "blob.bin": "a\0b", ".gitignore": "*.tmp\n", "x.tmp": "x"},
                                        outputs={"log": ("data", "log.json", "x" * 9000)})}
     w.host({"format": "haskap-host/1", "name": "t", "start": "code", "nodes": [
         {"id": "code", "type": "entry", "entry": "coder", "entry_point": "solve"}],
@@ -166,6 +167,8 @@ def test_it_is_shown_the_change_itself_as_it_is_now(tmp_path, monkeypatch):
     assert "FINDINGS.md +1 -0" in told and "+The cause is app.py" in told
     assert "-    return 'hello'" in told and "+    return 'hello, world'" in told
     assert "as it was" not in told
+    # (What it is not shown of the change is said by name.)
+    assert "  blob.bin\n" in told and "x.tmp (the project's .gitignore leaves it out)" in told
     assert "log.json" in told and "x" * driving.DATA_CHARS in told and "x" * 1000 not in told
 
 

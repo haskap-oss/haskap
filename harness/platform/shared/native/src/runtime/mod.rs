@@ -6,6 +6,8 @@ pub mod browser_relay;
 pub mod changed;
 pub mod chrome_files;
 pub mod flushed;
+#[cfg(unix)]
+pub mod git_index;
 pub mod language;
 pub mod licences;
 pub mod plain_copy;

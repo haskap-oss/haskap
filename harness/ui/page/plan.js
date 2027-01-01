@@ -17,7 +17,7 @@
 //   saved workflow says "From your workflow <name>" under its title (hostPlanFromWorkflow). The
 //   workflow's graph (hostWorkflowGraphInto) is also Haskap's proposed workflow piece's and the Workspace
 //   panel's Plan tab's (page/workspace_panel.js).
-// Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
+// Used by: the page, as one of its parts (harness.ui.server.page_script); page/new_planner.js
 //   (renderAgentConversation's draw: hostPlanChat); index.html (render: hostPlanLeave); page/voice_call.js (the call's stage, and the
 //   pictures of the card on its slides: hostPlanCard with a scope of its own).
 //
@@ -682,6 +682,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false,
     p.says = says;
   }
   if (!loading && (!f || f.error)) return;
+  if (f && !f.error && !(p && p.earlier)) runAhead('plan ' + cid + ' ' + f.task_version);
   const draw = () => {
     const back = loading ? null : hostPlanKept(node, pressed);
     hostPlanDraw(v, f, node, loading, {say, scope, picture});

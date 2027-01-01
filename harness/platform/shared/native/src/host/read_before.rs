@@ -16,32 +16,41 @@ use sha2::{Digest, Sha256};
 use crate::walk::{About, Folder};
 
 // The working copies remembered: a run's own, and those of its routes at work at the same time.
-const MOST: usize = 8;
-// A file written this shortly before it was read may be written again with the same times (some disks tell whole seconds).
+pub const MOST: usize = 8;
+// A file written this shortly before it was read may be written again with the same times: some disks tell whole seconds,
+//   and a network disk's clock is another's.
 const SETTLED_NS: i128 = 2_000_000_000;
+// The same on a disk of this computer's that tells them finer: more than what its times lag behind the clock.
+const LAG_NS: i128 = 50_000_000;
 
 pub type Sha = [u8; 32];
 
+#[derive(Clone, Copy)]
 struct Seen {
+    ino: u64,
     size: u64,
-    changed: i128,
-    altered: i128,
+    changed: i64,
+    altered: i64,
     sha: Sha,
 }
 
-// What was read of a working copy: when that began, and each file by what the disk calls it.
+// What was read of a working copy: when that began, and each file, by what the disk calls it, in the order they were read.
 #[derive(Default)]
 struct Before {
     at: i128,
-    files: HashMap<u64, Seen>,
+    files: Vec<Seen>,
 }
 
 static HELD: Mutex<Vec<(PathBuf, Arc<Before>)>> = Mutex::new(Vec::new());
 
 // One going over of a working copy.
 pub struct Reading {
+    lag: i128,
     was: Arc<Before>,
     now: Before,
+    // Which of ``was`` is most likely the next, and where each of them is, for when it is not.
+    next: usize,
+    places: Option<HashMap<u64, usize>>,
 }
 
 impl Reading {
@@ -54,18 +63,48 @@ impl Reading {
         let at = at.map_or(0, |at| at.as_nanos() as i128);
         let now = Before {
             at,
-            files: HashMap::with_capacity(was.files.len()),
+            files: Vec::with_capacity(was.files.len()),
         };
-        Reading { was, now }
+        #[cfg(unix)]
+        let own = crate::runtime::git_index::by_its_clock(root);
+        #[cfg(not(unix))]
+        let own = false;
+        let lag = if own { LAG_NS } else { SETTLED_NS };
+        Reading {
+            lag,
+            was,
+            now,
+            next: 0,
+            places: None,
+        }
+    }
+
+    // Returns: What was read of file ``ino`` before (of the last of its names, when it has several).
+    fn before(&mut self, ino: u64) -> Option<Seen> {
+        let all = &self.was.files;
+        let is_it = |n: &usize| all.get(*n).is_some_and(|was| was.ino == ino);
+        let n = Some(self.next).filter(is_it).or_else(|| {
+            let places = || all.iter().enumerate().map(|(n, s)| (s.ino, n)).collect();
+            self.places.get_or_insert_with(places).get(&ino).copied()
+        })?;
+        self.next = n + 1;
+        all.get(n).copied()
     }
 
     // Returns: The sha256 of plain file ``name`` in ``at``, of which the system says ``about``. Errors: Folder::file's.
     pub fn sha(&mut self, at: &Folder, name: &OsStr, about: &About) -> io::Result<Sha> {
-        let settled = about.changed.max(about.altered) < self.was.at - SETTLED_NS;
-        let was = self.was.files.get(&about.ino).filter(|was| {
+        // (A time without a part of a second is one the disk may have cut.)
+        let lag = if about.altered % 1_000_000_000 == 0 {
+            SETTLED_NS
+        } else {
+            self.lag
+        };
+        let settled = about.changed.max(about.altered) < self.was.at - lag;
+        let was = self.before(about.ino).filter(|was| {
             settled
-                && (was.size, was.changed, was.altered)
-                    == (about.size, about.changed, about.altered)
+                && was.size == about.size
+                && i128::from(was.changed) == about.changed
+                && i128::from(was.altered) == about.altered
         });
         let sha = match was {
             Some(was) => was.sha,
@@ -75,14 +114,16 @@ impl Reading {
                 sha.finalize().into()
             }
         };
-        let (size, changed, altered) = (about.size, about.changed, about.altered);
-        let seen = Seen {
-            size,
-            changed,
-            altered,
-            sha,
-        };
-        self.now.files.insert(about.ino, seen);
+        // (One with a time past the year 2262 is read each time.)
+        if let (Ok(changed), Ok(altered)) = (about.changed.try_into(), about.altered.try_into()) {
+            self.now.files.push(Seen {
+                ino: about.ino,
+                size: about.size,
+                changed,
+                altered,
+                sha,
+            });
+        }
         Ok(sha)
     }
 

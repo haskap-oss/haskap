@@ -115,6 +115,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
+    use crate::custom_entries::manifest::part as custom_entry_manifest;
+    #[pymodule_export]
     use crate::documents::file_kinds::part as file_kinds;
     #[pymodule_export]
     use crate::entries::accounts::part as accounts;
@@ -201,6 +203,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::publish::part as publish;
     #[pymodule_export]
+    use crate::host::read_ahead::part as read_ahead;
+    #[pymodule_export]
     use crate::host::refusals::part as refusals;
     #[pymodule_export]
     use crate::host::replan::part as replan;
@@ -278,6 +282,9 @@ mod haskap_native {
     use crate::runtime::changed::part as changed;
     #[pymodule_export]
     use crate::runtime::chrome_files::part as chrome_files;
+    #[cfg(unix)]
+    #[pymodule_export]
+    use crate::runtime::git_index::part as git_index;
     #[pymodule_export]
     use crate::runtime::language::part as language;
     #[pymodule_export]

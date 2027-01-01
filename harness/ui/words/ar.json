@@ -5795,6 +5795,12 @@
  "How steps run": "كيف تعمل الخطوات",
  "How a step is going": "كيف تسير الخطوة",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ما يعنيه كل لون في الرسم البياني. لمربع الخطوة والخطوط المؤدية إليها اللون نفسه.",
+ "Left out, as the project’s .gitignore says: {names}": "مستبعد، كما يحدد ملف ‎.gitignore الخاص بالمشروع: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "مستبعد، لأنه مستودع Git مستقل داخل النسخة: {names}",
+ "Changed too, but not shown here: {names}": "تغيّر أيضًا، لكنه غير معروض هنا: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "تغيّر في نسخة التشغيل، لكنه ليس جزءًا من هذا التغيير: {names}",
+ "Part of this change, but not as the run’s copy has it now: {names}": "جزء من هذا التغيير، لكن ليس كما هو الآن في نسخة التشغيل: {names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "لم يعد مشروعك يحتوي على الإيداع الذي بدأ منه هذا التشغيل. قارن Haskap بالإيداع الموجود في نسخة التشغيل نفسها، التي يستطيع وكلاؤه تغييرها.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "محفوظ في {folder} حيث نقلته: سيُحذف كل ما في ذلك المجلد.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "هذه القيمة قصيرة، أو مكوّنة من كلمات عادية، أو عنوان بريد إلكتروني. يحجب Haskap قيمة المفتاح في كل ما يعطيه للوكلاء والمراجعين، لذا يُحجب عنهم النص نفسه في الكود والنتائج أيضًا. قيمة أطول وعشوائية تجنّب ذلك."
 }

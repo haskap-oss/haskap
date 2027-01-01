@@ -5774,6 +5774,12 @@
  "How steps run": "चरण कैसे चलते हैं",
  "How a step is going": "चरण कैसा चल रहा है",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "ग्राफ़ में हर रंग का मतलब। चरण के बॉक्स और उस तक आने वाली रेखाओं का रंग एक ही होता है।",
+ "Left out, as the project’s .gitignore says: {names}": "छोड़ा गया, जैसा प्रोजेक्ट की .gitignore कहती है: {names}",
+ "Left out, as a Git repository of its own inside the copy: {names}": "छोड़ा गया, क्योंकि यह कॉपी के अंदर अपनी अलग Git रिपॉज़िटरी है: {names}",
+ "Changed too, but not shown here: {names}": "यह भी बदला, लेकिन यहाँ नहीं दिखाया गया: {names}",
+ "Changed in the run’s copy, but not part of this change: {names}": "रन की कॉपी में बदला, लेकिन इस बदलाव का हिस्सा नहीं: {names}",
+ "Part of this change, but not as the run’s copy has it now: {names}": "इस बदलाव का हिस्सा, लेकिन वैसा नहीं जैसा अब रन की कॉपी में है: {names}",
+ "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "आपके प्रोजेक्ट में अब वह कमिट नहीं है जिससे यह रन शुरू हुआ था। Haskap ने रन की अपनी कॉपी वाले कमिट से तुलना की, जिसे उसके एजेंट बदल सकते हैं।",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "यह {folder} में रखा है, जहाँ आपने इसे ले जाया था: उस फ़ोल्डर की हर चीज़ हटा दी जाएगी।",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "यह मान छोटा है, आम शब्दों से बना है या एक ईमेल पता है। Haskap एजेंटों और समीक्षकों को जो कुछ भी देता है, उसमें कुंजी का मान छिपा देता है, इसलिए आपके कोड और नतीजों में वही टेक्स्ट भी उनसे छिप जाता है। लंबा, रैंडम मान इससे बचाता है।"
 }

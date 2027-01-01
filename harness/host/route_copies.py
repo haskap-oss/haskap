@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -73,24 +74,27 @@ class Merged:
 # Copies the working copy ``src`` whole to ``dest`` (which must not exist), links as links. On a
 #   file system that shares unchanged data between copies (Btrfs, XFS, APFS) it takes almost no
 #   room or time.
+# Returns: What plain_copy.settle_indexes takes, for the caller to give it before anything runs in the copy: once for all
+#   the copies it makes, since that can wait for a second.
 # Errors: CopiesError when it cannot be copied (what was copied is removed).
-def copy_tree(src: Path, dest: Path) -> None:
+def copy_tree(src: Path, dest: Path) -> tuple[Path, Path, float]:
     from harness.runtime import plain_copy
     from harness.runtime.run_env import subprocess_env
 
-    src, dest = Path(src), Path(dest)
+    src, dest, began = Path(src), Path(dest), time.time()
     dest.parent.mkdir(parents=True, exist_ok=True)
     if sys.platform == "darwin" and shutil.which("cp"):
         got = subprocess.run(["cp", "-cRp", str(src), str(dest)], check=False, env=subprocess_env(),
                              capture_output=True, text=True, errors="replace")
         if got.returncode == 0:
-            return
+            return src, dest, began
         file_lock.rmtree(dest, ignore_errors=True)
     try:
         plain_copy.copy_tree(src, dest)
     except OSError as exc:
         file_lock.rmtree(dest, ignore_errors=True)
         raise CopiesError(f"the working copy could not be copied: {exc}") from exc
+    return src, dest, began
 
 
 # The snapshots and merges of one group of routes, kept in ``folder``. ``leave_out`` names files

@@ -410,6 +410,13 @@ fn touched(py: Python<'_>, root: PathBuf) -> PyResult<f64> {
     })
 }
 
+// Returns: The content of file ``rel`` of the entry in ``root``. Errors: Python's, as folder.py's read.
+pub fn whole(py: Python<'_>, root: &Path, rel: &str) -> PyResult<Vec<u8>> {
+    let (most, path, rel) = (Limits::now(py)?.file, root.join(rel), Text::from(rel));
+    py.detach(|| content(&path, &rel, most))
+        .map_err(|stop| stop.raised(py))
+}
+
 // Returns: The bytes of the file at ``path``, ``rel`` in its entry.
 #[pyfunction]
 fn read<'py>(py: Python<'py>, path: PathBuf, rel: Text) -> PyResult<Bound<'py, PyBytes>> {

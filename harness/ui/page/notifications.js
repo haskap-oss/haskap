@@ -25,7 +25,7 @@
 //   once from one conversation are one notification ("3 updates in <conversation>"); clicking
 //   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings), with
 //   the tray and Start Haskap when I log in (notifLogin, also read by page/workflow_schedules.js).
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html (the bell in the
+// Used by: the page, as one of its parts (harness.ui.server.page_script); index.html (the bell in the
 //   sidebar's foot, syncDocTitle, Settings' section list), page/trash.js,
 //   page/myagents.js, page/projects.js, page/projctx.js, index.html renamedToast and the
 //   provider cards, and every Settings row through setSaved (page/settings_kit.js) (notifySaved),
