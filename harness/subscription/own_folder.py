@@ -18,13 +18,20 @@ from typing import BinaryIO
 from harness.runtime import anchored, file_lock
 
 
-# Makes ``root`` and the folders ``rels`` in it, each the person's alone (0700).
-# Errors: OSError when a file is in the place of one.
+# Makes ``root`` and the folders ``rels`` in it, each the person's alone (0700); a file that the program left in the place
+#   of one goes, as it would keep every later start from beginning.
+# Errors: OSError.
 def made(root: Path, rels: Iterable[str] = ()) -> None:
     root.mkdir(parents=True, exist_ok=True)
     os.chmod(root, 0o700)
     for rel in rels:
-        anchored.folder(root, rel, mode=0o700, always=True)
+        try:
+            anchored.folder(root, rel, mode=0o700, always=True)
+        except anchored.UnsafePath:
+            for at in (*reversed(PurePosixPath(rel).parents[:-1]), rel):
+                if os.path.lexists(root / at) and not (root / at).is_dir():
+                    anchored.remove(root, str(at))
+            anchored.folder(root, rel, mode=0o700, always=True)
 
 
 # Puts file ``rel`` with ``text`` in ``root``, unless just that is there; a program that reads it meanwhile reads the old
