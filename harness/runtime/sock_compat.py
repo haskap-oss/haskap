@@ -4,7 +4,9 @@
 #   Windows (winsock_unix, where the file's ACL is the user's own). The process's umask is never
 #   changed: it is the whole process's, so a folder another thread made meanwhile would have
 #   lost its owner's execute bit.
-# Used by: harness.entries.risk_service, meter_service, ask_person, harness.runtime.proxy_socket.
+#   Also lets a socket that programs in a sandbox call take no open files from them (no_files).
+# Used by: harness.entries.risk_service, meter_service, ask_person, harness.runtime.proxy_socket; no_files also by all that
+#   make such a socket themselves (harness.entries.broker, intercept, remote, harness.runtime.switchgate, ...).
 
 from __future__ import annotations
 
@@ -21,8 +23,25 @@ def listen_private(path: str, backlog: int) -> socket.socket:
         return winsock_unix.unix_listen(path, backlog)
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     bind_private(srv, path)
+    no_files(srv)
     srv.listen(backlog)
     return srv
+
+
+# Lets Unix socket ``srv``, and every connection it accepts, take no open files from who sends to it: the sender is refused
+#   (Linux 6.16; before it, and elsewhere, this does nothing). None of Haskap's wants any. One left in a message nobody has
+#   read stays open when its sandbox is gone: a connection to Haskap that it had made would then pass for one of a program
+#   outside (harness.access.peers).
+def no_files(srv: socket.socket) -> None:
+    if sys.platform == "linux":
+        try:
+            srv.setsockopt(socket.SOL_SOCKET, _SO_PASSRIGHTS, 0)
+        except OSError:
+            pass
+
+
+# (Python has no name for it.)
+_SO_PASSRIGHTS = 83
 
 
 # Binds Unix socket ``srv`` at ``path`` with mode 0600, never reachable by anyone else on the

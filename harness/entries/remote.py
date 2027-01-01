@@ -85,7 +85,7 @@ from adapters._shared.injail import unix_client
 from harness.entries import brought_home
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
-from harness.runtime import file_lock, no_core, plain_copy
+from harness.runtime import file_lock, no_core, plain_copy, sock_compat
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The rules on trees sent and brought back (native/src/entries/places.rs).
@@ -271,6 +271,7 @@ class _Relay:
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(self.there)
         os.chmod(self.there, 0o600)
+        sock_compat.no_files(srv)
         srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True).start()
@@ -1528,6 +1529,7 @@ class PullGate:
             self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self._srv.bind(str(self.path))
             os.chmod(self.path, 0o600)
+            sock_compat.no_files(self._srv)
             self._srv.listen(16)
         threading.Thread(target=self._accept, daemon=True, name="pull-gate").start()
 

@@ -52,7 +52,14 @@ from http.client import responses as HTTP_REASONS
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from harness.runtime import container, container_files, jail, jail_tie, memory_limit
+from harness.runtime import (
+    container,
+    container_files,
+    jail,
+    jail_tie,
+    memory_limit,
+    sock_compat,
+)
 
 # The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
 # enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
@@ -173,6 +180,7 @@ class Engine:
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._srv.bind(str(self.path))
         os.chmod(self.path, 0o600)
+        sock_compat.no_files(self._srv)
         self._srv.listen(16)
         self._lock = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)

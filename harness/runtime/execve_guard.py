@@ -639,6 +639,9 @@ class _Bridge:
         self.path = os.path.join(self._dir, "decide.sock")
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._srv.bind(self.path)
+        from harness.runtime import sock_compat
+
+        sock_compat.no_files(self._srv)
         self._srv.listen(64)
         threading.Thread(target=self._accept, daemon=True, name="execve-guard-bridge").start()
 

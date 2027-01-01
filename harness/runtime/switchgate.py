@@ -40,7 +40,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from harness.platform import native
-from harness.runtime import socket_path
+from harness.runtime import sock_compat, socket_path
 
 _NATIVE = native.part("processes")
 
@@ -396,6 +396,7 @@ class Gate:
                     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                     s.bind(str(path))
                     os.chmod(path, 0o600)
+                    sock_compat.no_files(s)
                     s.listen(16)
                 self._sock = s
                 from harness.runtime import served

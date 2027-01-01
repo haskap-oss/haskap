@@ -31,7 +31,7 @@ import threading
 from pathlib import Path
 
 from harness.entries import terminal_words
-from harness.runtime import file_lock
+from harness.runtime import file_lock, sock_compat
 
 # The in-jail bridge's socket in its folder (preview_bridge.py's).
 BRIDGE = "bridge.sock"
@@ -249,6 +249,7 @@ def dial_socket(path: Path) -> socket.socket:
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(path))
     os.chmod(path, 0o600)
+    sock_compat.no_files(srv)
     srv.listen(64)
     return srv
 
@@ -328,8 +329,6 @@ def serve_machine_bridge(dial: socket.socket, folder: Path):
     import os
     import queue
     import time
-
-    from harness.runtime import sock_compat
 
     folder = Path(folder)
     stop = threading.Event()

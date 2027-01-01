@@ -87,6 +87,7 @@ from harness.runtime import (
     file_lock,
     jail,
     no_core,
+    sock_compat,
     winsock_unix,
 )
 from harness.runtime.run_env import subprocess_env
@@ -923,6 +924,7 @@ class Broker:
                 srv.bind(str(made))
                 os.chmod(made, 0o600)
                 file_lock.replace(made, self.path)
+            sock_compat.no_files(srv)
             srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()

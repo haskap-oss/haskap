@@ -37,6 +37,7 @@
 # read yet): in doubt again, also with no sandbox running. What this leaves open: a run started
 # from a terminal shares that terminal's group, and when something that cannot be looked into is
 # there too (an ssh-agent), a connection handed on so, by a sandbox that is gone, passes for its.
+# Haskap's own sockets take no such message, from Linux 6.16 on (harness.runtime.sock_compat.no_files).
 # A program of the person's that cannot be looked into and shares its group with a sandbox that
 # runs is in doubt, as above. Where the group is not told (before Linux 5.9, more than one tree
 # of groups) and no sandbox runs, it is SAME.

@@ -47,6 +47,7 @@ from pathlib import Path
 
 from adapters._shared.injail import unix_client
 from harness.entries.contract import AgentJail
+from harness.runtime import sock_compat
 
 SOCKET_INSIDE = "/run/haskap-agents.sock"
 # The longest request line accepted from inside.
@@ -307,6 +308,7 @@ class Launcher:
             self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self._srv.bind(str(self.path))
             os.chmod(self.path, 0o600)
+            sock_compat.no_files(self._srv)
             self._srv.listen(16)
         self._lock = threading.Lock()
         self._live: set = set()

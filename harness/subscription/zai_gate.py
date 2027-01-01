@@ -105,6 +105,9 @@ class Gate:
             self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.sock.bind(str(self.path))
             os.chmod(self.path, 0o600)
+            from harness.runtime import sock_compat
+
+            sock_compat.no_files(self.sock)
             self.sock.listen(32)
         from harness.runtime import served
 

@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from pathlib import Path
@@ -16,7 +18,8 @@ from pathlib import Path
 import pytest
 
 from harness.access import peers
-from harness.runtime import memory_limit, sandbox
+from harness.entries import inbound
+from harness.runtime import memory_limit, sandbox, sock_compat, winsock_unix
 from harness.ui import server as server_module
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="reads Linux's /proc")
@@ -195,6 +198,47 @@ def test_a_sandbox_that_ends_cannot_hand_its_connection_on(monkeypatch, after, a
                     assert peers.of_connection(conn) == peers.GONE
                 finally:
                     client.kill()
+
+
+# Haskap's own sockets, which programs in a sandbox call, take no open file: left unread in one, a connection would outlive the
+# sandbox that made it. The same for a connection Haskap makes to a socket of a sandbox.
+def test_no_socket_of_haskap_takes_an_open_file(tmp_path):
+    with socket.socket(socket.AF_UNIX) as probe:
+        try:
+            probe.setsockopt(socket.SOL_SOCKET, 83, 0)
+        except OSError:
+            pytest.skip("this kernel cannot refuse them (before Linux 6.16)")
+    folder = Path(tempfile.mkdtemp(dir=tmp_path) if len(str(tmp_path)) < 70 else tempfile.mkdtemp())
+    for n, listen in enumerate((lambda p: sock_compat.listen_private(p, 4), winsock_unix.unix_listen, lambda p: inbound.dial_socket(Path(p)))):
+        path = str(folder / f"{n}.sock")
+        with listen(path) as server, socket.socket(socket.AF_UNIX) as client:
+            client.connect(path)
+            for waits in (True, False):
+                with pytest.raises(PermissionError):
+                    socket.send_fds(client, [b"q"], [0])
+                client.sendall(b"x")
+                if waits:
+                    conn, _ = server.accept()
+                assert conn.recv(9) == b"x"
+            conn.close()
+            with winsock_unix.unix_connect(path), server.accept()[0] as back, pytest.raises(PermissionError):
+                socket.send_fds(back, [b"q"], [0])
+    shutil.rmtree(folder)
+    # Every other one that is made in Haskap itself does the same.
+    root, left = Path(sock_compat.__file__).parents[1], []
+    for file in root.rglob("*.py"):
+        text = file.read_text(encoding="utf-8")
+        if re.search(r"socket\(\s*(?:\w+\.)?AF_UNIX|unix_serve\(", text) and re.search(r"\.listen\(|unix_serve\(", text) \
+                and not re.search(r"no_files\(|SOL_SOCKET, 83, 0", text):
+            left.append(file.relative_to(root).as_posix())
+    assert set(left) <= NOT_CALLED, left
+
+
+# Those no program of a sandbox outside them calls: what runs in the sandbox or on another machine itself, the link to a machine, and
+# what is for macOS alone.
+NOT_CALLED = {"entries/remote_agent.py", "runtime/podman_sandbox.py", "machines/vm_link.py", "subscription/claude_forward.py",
+              "platform/macos/macos_jail.py", "platform/macos/macos_seatbelt.py", "platform/linux/netjail_forward.py",
+              "platform/shared/sandbox-helpers/bench.py"}
 
 
 # What runs in one of Haskap's own sandboxes cannot leave its control group: the folders of this computer's groups are not there

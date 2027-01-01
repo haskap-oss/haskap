@@ -101,7 +101,7 @@ from urllib.parse import urlsplit
 
 from harness.platform import native
 from harness.record import jsonl
-from harness.runtime import file_lock, no_core
+from harness.runtime import file_lock, no_core, sock_compat
 
 # What passes between the entry and the browser is read and judged in Rust.
 _NATIVE = native.part("browser_relay")
@@ -1131,6 +1131,7 @@ class BrowserService:
         else:
             self._server = unix_serve(self._client, str(self.socket), process_request=http,
                                       max_size=MAX_MESSAGE, compression=None)
+            sock_compat.no_files(self._server.socket)
             os.chmod(self.socket, 0o600)
         threading.Thread(target=self._server.serve_forever, daemon=True,
                          name="browser-relay-endpoint").start()

@@ -25,7 +25,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.runtime import socket_path
+from harness.runtime import sock_compat, socket_path
 
 PROTOCOL = "2025-06-18"
 MAX_LINE = 64 * 1024 * 1024
@@ -69,6 +69,7 @@ class Tools:
             self.sock.bind(str(staged))
             os.chmod(staged, 0o600)
             os.rename(staged, self.path)
+            sock_compat.no_files(self.sock)
             self.sock.listen(4)
         self.pending: dict[str, Pending] = {}
         self._lock = threading.Lock()

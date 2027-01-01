@@ -26,7 +26,7 @@ from pathlib import Path, PurePath
 
 from adapters._shared.injail import unix_client
 from harness.entries import adapter_accounts
-from harness.runtime import file_lock, winsock_unix
+from harness.runtime import file_lock, sock_compat, winsock_unix
 
 ROUTES = "routes.json"
 CA_FILE = "ca.pem"
@@ -890,6 +890,7 @@ class KeyGate:
             self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self._srv.bind(str(self.path))
             os.chmod(self.path, 0o600)
+            sock_compat.no_files(self._srv)
             self._srv.listen(64)
         threading.Thread(target=self._accept, daemon=True, name="key-gate").start()
 

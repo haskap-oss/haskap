@@ -243,6 +243,10 @@ def _listen(path: str) -> socket.socket:
             os.rmdir(where)
         except OSError:
             pass
+    if sys.platform == "linux":
+        # (As harness.runtime.sock_compat.no_files, which says why. 83: SO_PASSRIGHTS.)
+        with contextlib.suppress(OSError):
+            srv.setsockopt(socket.SOL_SOCKET, 83, 0)
     srv.listen(32)
     return srv
 

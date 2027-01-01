@@ -364,11 +364,19 @@ def unix_listen(path: str, backlog: int = 64) -> socket.socket:
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         sock.bind(path)
+        _no_files(sock)
         sock.listen(backlog)
     except BaseException:
         sock.close()
         raise
     return sock
+
+
+# As harness.runtime.sock_compat.no_files, which says why (this file imports nothing of Haskap).
+def _no_files(sock: socket.socket) -> None:
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            sock.setsockopt(socket.SOL_SOCKET, 83, 0)    # SO_PASSRIGHTS
 
 
 # Returns: an AF_UNIX socket bound to the path on any platform and not listening, so a connect
@@ -397,6 +405,7 @@ def unix_connect(path: str, timeout: float | None = None) -> socket.socket:
         return connect(path, timeout)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
+        _no_files(sock)
         sock.settimeout(timeout)
         sock.connect(path)
     except BaseException:
