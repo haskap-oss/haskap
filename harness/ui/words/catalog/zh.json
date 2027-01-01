@@ -5365,5 +5365,6 @@
  "When you ask for it with \"options: --auto-pr\".": "当你用 \"options: --auto-pr\" 提出要求时。",
  "If you asked for a pull request": "如果你要求了拉取请求",
  "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode.": "任务中写有 browser: chrome 时，它会在你打开的 Chrome 中以你的登录状态工作：它可以读取那里打开的每个页面。除非你的批准模式是“全自动”，否则 Haskap 会在每次更改前询问你；而在登录、付款、购买或使用你的 Cookie 之前，任何模式下都会询问。",
- "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "claude-seo 对你所有项目合计的每日上限，以美元计（留空：由 claude-seo 自行设定；达到后，除非你调高或清空它，否则到午夜前一直有效）"
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "claude-seo 对你所有项目合计的每日上限，以美元计（留空：由 claude-seo 自行设定；达到后，除非你调高或清空它，否则到午夜前一直有效）",
+ "In Full auto, JavaScript that it runs in a page of your own Chrome can do what that page's own scripts can, such as read the cookies they can read, without a question.": "在 “全自动” 模式下，它在你自己的 Chrome 页面中运行的 JavaScript 可以不经询问就做该页面自身脚本能做的事，例如读取这些脚本能读取的 Cookie。"
 }

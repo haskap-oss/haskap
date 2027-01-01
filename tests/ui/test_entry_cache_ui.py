@@ -107,7 +107,7 @@ def test_its_setup_shows_the_cache_and_clear_empties_it(journey, tmp_path, monke
 def test_its_other_downloads_are_said_beside_its_checked_weights_and_cleared_with_them(
         journey, tmp_path, monkeypatch):
     files = _installed(monkeypatch, tmp_path)
-    hub = files.parent / entry_cache.HUB
+    hub = files.parent / entry_cache.HUBS / "one"
     repo = hub / "models--stand--other"
     body = b"O" * (2 * 1024 * 1024)
     sha = hashlib.sha256(body).hexdigest()

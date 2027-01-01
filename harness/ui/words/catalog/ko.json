@@ -5365,5 +5365,6 @@
  "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\"로 요청했을 때.",
  "If you asked for a pull request": "풀 리퀘스트를 요청했다면",
  "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode.": "작업에 browser: chrome이 있으면 열려 있는 Chrome에서 로그인된 상태로 작업하며, 그곳에 열려 있는 모든 페이지를 읽을 수 있습니다. 승인 모드가 “완전 자동”일 때를 제외하면 Haskap이 변경할 때마다 묻고, 로그인, 결제, 구매 또는 쿠키 사용 전에는 모든 모드에서 묻습니다.",
- "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "모든 프로젝트를 합친 claude-seo의 하루 한도, 미국 달러(비워 두면 claude-seo가 직접 정한 값; 한도에 이르면 올리거나 비우지 않는 한 자정까지 유지됩니다)"
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "모든 프로젝트를 합친 claude-seo의 하루 한도, 미국 달러(비워 두면 claude-seo가 직접 정한 값; 한도에 이르면 올리거나 비우지 않는 한 자정까지 유지됩니다)",
+ "In Full auto, JavaScript that it runs in a page of your own Chrome can do what that page's own scripts can, such as read the cookies they can read, without a question.": "“완전 자동”에서는 사용자의 Chrome 페이지에서 실행하는 JavaScript가 그 페이지의 스크립트가 할 수 있는 일(예: 스크립트가 읽을 수 있는 쿠키 읽기)을 묻지 않고 할 수 있습니다."
 }
