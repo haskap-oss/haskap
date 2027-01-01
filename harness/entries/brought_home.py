@@ -181,32 +181,136 @@ def _put_by(fh: IO[bytes], sent: Sent) -> None:
 # ---- And back
 
 # Returns: (what the run there made or changed of ``sent``, what it took away), by the names in the home; ``got`` is what
-#   came back, without what is in its places ``covered``, which it could not change.
-def changed(got: Path, sent: Sent, covered: Iterable[str] = ()) -> tuple[list[str], list[str]]:
+#   came back, without what is in its places ``covered``, which it could not change, and without the links ``left`` out of
+#   it (harness.entries.remote.unpack), which it did not take away.
+def changed(got: Path, sent: Sent, covered: Iterable[str] = (), left: Iterable[tuple[str, str]] = ()
+            ) -> tuple[list[str], list[str]]:
     now = {_joined(sent.at, r): v for r, v in _PLACES.seen(got)[1].items()}
-    shut = [_joined(sent.at, c) for c in covered]
+    shut = [_joined(sent.at, c) for c in [*covered, *(rel for rel, _ in left)]]
     gone = [r for r in sent.was if r not in now and not any(r == c or r.startswith(c + "/") for c in shut)]
     return [r for r, v in now.items() if v != sent.was.get(r)], gone
 
 
-# Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back.
-# Returns: What the person should know of it, "" for nothing.
+# Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back but for
+#   the links ``left`` out of it (harness.entries.remote.unpack). A link that was sent and leads out of its place stays here as
+#   it is, whatever came back in its stead. A link by which one that is here already would lead out is left out.
+# Returns: What the person should know of it, a sentence each.
 # Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
-def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str) -> str:
-    if not made and not gone:
-        return ""
-    held = anchored.lock_file(sent.lock, LOCK)
-    try:
-        file_lock.flock(held, file_lock.LOCK_EX)
-        back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
-        back.all(made, gone)
-    finally:
-        os.close(held)
-    if not back.beside:
-        return ""
-    what = ", ".join(named(rel) for rel in back.beside[:3]) + (f" and {len(back.beside) - 3} more" if len(back.beside) > 3 else "")
-    return (f"While this run was on the machine, another run changed {what} of what {name} keeps too. What is here stays as "
-            f"it is; what came from the machine is in {sent.home / back.apart}.")
+def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str, left: Iterable[tuple[str, str]] = ()
+             ) -> list[str]:
+    said = [("link" if to else "other", _joined(sent.at, rel), to) for rel, to in left
+            if sent.was.get(_joined(sent.at, rel)) != ("link", 0, to)]
+    back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
+    if made or gone:
+        own = _own_links(sent)
+        held = anchored.lock_file(sent.lock, LOCK)
+        try:
+            file_lock.flock(held, file_lock.LOCK_EX)
+            links = _foreseen(got, sent, made, gone, own)
+            # (Nothing that came goes into a link that is left out, and what is in its place here stays.)
+            out = [_joined(sent.at, rel) for _, rel, _ in links.left]
+            said += [(kind, _joined(sent.at, rel), to) for kind, rel, to in links.left]
+            made, gone = ([r for r in all_ if not _is_in(r, out)] for all_ in (made, gone))
+            own += [_joined(sent.at, rel) for rel in links.stays]
+            kept = {r: _is_in(r, own) for r in (*made, *gone)}
+            try:
+                back.all([r for r in made if not kept[r]], [r for r in gone if not kept[r]])
+            finally:
+                if links.came or links.before:
+                    said += [(kind, _joined(sent.at, rel), to) for kind, rel, to in _PLACES.righted(
+                        sent.home, sent.at, links.before, links.own, links.came, os.name == "nt")]
+            beside, back.beside = back.beside, []
+            for rel in (r for r in made if kept[r]):
+                is_link = (_thing(*back._there(rel)) or OTHER)[0] == "link"
+                if is_link:
+                    said.append(("changed", rel, ""))
+                else:
+                    back._apart(rel)
+            said += back.left + [("apart", rel, "") for rel in back.beside] + [("gone", rel, "") for rel in gone if kept[rel]]
+        finally:
+            os.close(held)
+    else:
+        beside = []
+    apart = sent.home / back.apart
+    out = told(f"{name}'s own folder", dict.fromkeys(said), apart)
+    if beside:
+        out.append(f"While this run was on the machine, another run changed {some(beside)} of what {name} keeps too. What is here "
+                   f"stays as it is; what came from the machine is in {apart}.")
+    return out
+
+
+# What is known of the links of a place before what a run changed is put in it, by their names in the place (places.rs,
+# foreseen).
+@dataclass
+class _Links:
+
+    # Those in the place now, those of them that lead out of it, and those that came.
+    before: list[tuple[str, str]] = field(default_factory=list)
+    own: list[tuple[str, str]] = field(default_factory=list)
+    came: list[tuple[str, str]] = field(default_factory=list)
+    # Those that came and are left out, as told takes them.
+    left: list[tuple[str, str, str]] = field(default_factory=list)
+    # Those that are here and stay, as others would lead out without them.
+    stays: list[str] = field(default_factory=list)
+
+
+# Returns: That for the place of ``sent``, where ``got`` came back with what was ``made`` in it and without what is ``gone``;
+#   ``own``: the links sent that lead out of it. Nothing, when no link was made, changed or taken away.
+def _foreseen(got: Path, sent: Sent, made: list[str], gone: list[str], own: list[str]) -> _Links:
+    if os.path.islink(got) or not got.is_dir():
+        return _Links()
+    start = f"{sent.at}/" if sent.at else ""
+
+    def in_place(names: Iterable[str]) -> list[str]:
+        return [r.removeprefix(start) for r in names if r != sent.at]
+
+    had, leads_out = _links_of(sent), set(own)
+    seen = _PLACES.foreseen(sent.home, sent.at, got, in_place(made), in_place(gone), had,
+                            [(rel, to) for rel, to in had if start + rel in leads_out], os.name == "nt")
+    return _Links(*seen) if seen else _Links()
+
+
+# Returns: The links of ``sent`` as they were here: (the name in the place, what it leads to).
+def _links_of(sent: Sent) -> list[tuple[str, str]]:
+    start = f"{sent.at}/" if sent.at else ""
+    return [(rel.removeprefix(start), is_[2]) for rel, is_ in sent.own.items() if is_[0] == "link" and rel != sent.at]
+
+
+# Returns: Those of them that lead out of the place, by their names in the home.
+def _own_links(sent: Sent) -> list[str]:
+    return [_joined(sent.at, rel) for rel in _PLACES.leading_out(_links_of(sent), os.name == "nt")]
+
+
+# Returns: Whether ``rel`` is one of ``places`` or in one.
+def _is_in(rel: str, places: Iterable[str]) -> bool:
+    return any(rel == p or rel.startswith(p + "/") for p in places)
+
+
+# Returns: ``names`` for a sentence, the first few of them.
+def some(names: Iterable[str]) -> str:
+    names = [named(n) for n in dict.fromkeys(names)]
+    if len(names) > 6:
+        return ", ".join(names[:5]) + f" and {len(names) - 5} more"
+    return " and ".join(p for p in (", ".join(names[:-1]), *names[-1:]) if p)
+
+
+# Returns: What is ``said`` of what came back to the place that the person knows as ``at``, a sentence for each kind: (what it
+#   is, its name there, what it leads to); ``apart``: where what could not be put in place is.
+def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str]:
+    by: dict[str, list[str]] = {}
+    for kind, rel, _ in said:
+        by.setdefault(kind, []).append(rel)
+    stays = f"lead out of {at}, or others would without them, were there before and stay as they were"
+    what = {
+        "link": f"Left out of what came back from the machine, since they are links that lead out of {at}: {{names}}.",
+        "way": f"Left out of what came back from the machine, since links that are here already would lead out of {at} by them: "
+               "{names}.",
+        "out": f"These links lead out of {at} now, since the run on the machine changed what was on their way: {{names}}.",
+        "gone": f"These links {stays}, though the run took them away on the machine: {{names}}.",
+        "changed": f"These links {stays}, though the run made them lead elsewhere on the machine: {{names}}.",
+        "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}.",
+        "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
+    return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
 
 # Errors: ``exc`` when it is that the disk takes nothing more, which is no fault of what a run left.
@@ -305,6 +409,8 @@ class _Back:
     # The folder of the home for what cannot be put in place, and what is in it.
     apart: str
     beside: list[str] = field(default_factory=list)
+    # Links that may not be in it either: from there they would lead out of the home; as told takes them.
+    left: list[tuple[str, str, str]] = field(default_factory=list)
 
     @property
     def home(self) -> Path:
@@ -363,6 +469,9 @@ class _Back:
                 anchored.put_file(root, at, self.home, f"{self.apart}/{name}")
                 if name == rel:
                     self.beside.append(rel)
+            elif thing is not None and thing[0] == "link" \
+                    and _PLACES.leading_out([(f"{self.apart}/{name}", thing[2])], os.name == "nt"):
+                self.left.append(("link", name, thing[2]))
             elif thing is not None and thing[0] == "link":
                 with anchored.own_way(self.home, f"{self.apart}/{name}") as (d, last):
                     anchored.symlink_at(d, last, thing[2])

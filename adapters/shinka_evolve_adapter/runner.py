@@ -261,7 +261,7 @@ class _Runner:
         # (Every run of the project's stays, for its viewer.)
         results = project_home.last(ctx, kept, name=again if isinstance(again, str) else "") if again \
             else project_home.new(ctx, kept)
-        alike = kept_by_project.scored(kept, results.name, kept_by_project.state(folder), bool(again))
+        alike = kept_by_project.scored(kept, results.name, kept_by_project.state(folder, ctx.workspace), bool(again))
         if not alike:
             _SEVERAL.add(str(ctx.scratch))
         # The ensemble its evolution draws from (the run's one model without a "models:" line) and

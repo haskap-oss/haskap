@@ -7,7 +7,9 @@
 # It reads one line, a JSON object: "do", "to" (the database that is made or changed), "cpu" (seconds of processor time),
 # "file" (how long one file may become), and what that function below names. It answers with what the function returns,
 # or as run_database_read.py. ``add`` and ``join`` are a talk instead: it says "ready" once it has the database to itself, reads
-# "go" (anything else: it changes nothing), says "writing", from when on it is not to be ended, and "done"; or the reason.
+# "go" (anything else: it changes nothing), says "writing", from when on it is not to be ended, and "written", reads "there"
+# (anything else: what it wrote is in a log that was taken away, as if it had changed nothing), and says "done"; or the reason.
+# Before it says that there is a clash it says "looked", and reads the same.
 
 from __future__ import annotations
 
@@ -17,13 +19,15 @@ import os
 import sqlite3
 import sys
 import uuid
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 # The memory SQLite may use, and this whole process, in bytes.
 HEAP, MEMORY = 512 << 20, 1 << 30
 # The last words of ``join`` but "done": that, and something is not in it; and nothing is, a row was changed in both.
 PARTLY, CLASH = "partly", "a row was changed in both"
+# That of both when what they wrote is in a log no agent reads any more.
+GONE = "it was replaced meanwhile"
 # How often it looks what sessions are in a database that others write in, before they wait for it.
 TRIES = 4
 
@@ -45,9 +49,34 @@ def _open(at: str, ask: dict, mode: str = "rwc") -> sqlite3.Connection:
     os.environ["SQLITE_TMPDIR"] = os.path.dirname(ask["to"])
     b = sqlite3.connect(f"{Path(at).absolute().as_uri()}?mode={mode}", uri=True, isolation_level=None,
                         timeout=float(ask.get("wait", 5)))
+    # (The log of an agent's database may be one the agent was done with by now, and took away: SQLite would write that into the
+    #   database again as it is closed. What is written here goes in by ``_settled``.)
+    if mode != "rwc":
+        b.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        b.execute("PRAGMA wal_autocheckpoint=0")
     b.execute(f"PRAGMA hard_heap_limit={HEAP}")
     b.execute("PRAGMA trusted_schema=OFF")
     return b
+
+
+# Commits what was done in database "main"; once whoever started this says that it is in the log an agent reads, takes it from
+#   there into the database itself, as far as no agent reads it now. (While this has it open, no other takes its log away.)
+# Returns: Whether it is.
+def _settled(b: sqlite3.Connection) -> bool:
+    print("writing", flush=True)
+    b.execute("COMMIT")
+    print("written", flush=True)
+    if sys.stdin.readline().strip() != "there":
+        return False
+    with suppress(sqlite3.Error):
+        b.execute("PRAGMA main.wal_checkpoint(PASSIVE)").fetchall()
+    return True
+
+
+# Returns: That there is a clash, once it is known that it was seen in the log an agent reads.
+def _clash() -> str:
+    print("looked", flush=True)
+    return CLASH if sys.stdin.readline().strip() == "there" else GONE
 
 
 # Copies the database "from" to "to"; "wait": for how many seconds a lock is waited for.
@@ -130,9 +159,7 @@ def add(ask: dict) -> str:
             if both:
                 names = ", ".join(f'"{c}"' for c in both)
                 b.execute(f'INSERT OR IGNORE INTO main."{table}" ({names}) SELECT {names} FROM extra."{table}"')
-        print("writing", flush=True)
-        b.execute("COMMIT")
-    return "done"
+        return "done" if _settled(b) else GONE
 
 
 # Puts in "to" what was changed in "there", a copy of it made when it was "was" (None for one made anew), by "columns" as
@@ -149,7 +176,7 @@ def join(ask: dict) -> str:
             b.execute(f"ATTACH DATABASE ? AS {name}", (f"{Path(at).absolute().as_uri()}?mode=ro" if at else ":memory:",))
         b.text_factory = lambda raw: raw.decode("utf-8", "surrogateescape")
         if _made(b, "main") != _made(b, "there"):
-            return CLASH
+            return _clash()
         of = {t: c for t in _tables(b, "there") if (c := columns.get(t) or columns.get("*")) in _columns(b, t, "there")}
         had, new = (_sessions(b, schema, of, anew) for schema in ("was", "there"))
         for n in range(TRIES + 1):
@@ -188,7 +215,7 @@ def join(ask: dict) -> str:
             if table not in of:
                 if not _rows(b, table, table in anew) and not columns:
                     b.execute("ROLLBACK")
-                    return CLASH
+                    return _clash()
                 continue
             names = [c for c in _columns(b, table, "there") if not (table in anew and c == "id")]
             named = links.get(table) or links.get("*") or ()
@@ -200,8 +227,8 @@ def join(ask: dict) -> str:
             there = b.execute(f'SELECT count(*) FROM main."{table}" m WHERE EXISTS (SELECT 1 FROM haskap_in i WHERE '
                               f'i.name IS m."{of[table]}")').fetchone()[0]
             whole = whole and there >= b.execute(f"SELECT count(*) {rows}").fetchone()[0]
-        print("writing", flush=True)
-        b.execute("COMMIT")
+        if not _settled(b):
+            return GONE
     return "done" if whole else PARTLY
 
 

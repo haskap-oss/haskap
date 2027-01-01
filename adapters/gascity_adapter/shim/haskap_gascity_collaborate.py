@@ -878,7 +878,10 @@ def relative_links(root: Path, places=()) -> None:
 # (gc stop), the supervisor, and every tmux server under this jail's tmux folder; then its
 # work folder's links made ones that can be brought back (relative_links: the city folder,
 # and ``places``, the jail's other writable places under it).
-def teardown(city: Path, sup, places=()) -> None:
+# Returns: The tree of ``rig``'s files as the city left them, before those links were changed: a link
+#   of the person's own that is taken out of the work folder is none they deleted. ("" without a
+#   rig, or when it could not be had.)
+def teardown(city: Path, sup, places=(), rig: Path | None = None) -> str:
     if (city / "city.toml").is_file():
         run(["gc", "stop", str(city)], cwd=city, check=False, timeout=180)
     if sup is not None and sup.poll() is None:
@@ -890,10 +893,16 @@ def teardown(city: Path, sup, places=()) -> None:
             sup.wait()
     for sock in _sockets():
         run(["tmux", "-S", str(sock), "kill-server"], check=False, timeout=30, quiet=True)
+    after = ""
+    try:
+        after = tree_of(rig) if rig is not None else ""
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        say(f"what was changed in the rig's folder could not be read: {exc}")
     keep_home()
     # (The city folder is a place of its own, bound over it with its .claude folder, which holds
     # Haskap's sealed settings.)
     relative_links(city.parent, (city, city / ".claude", *places))
+    return after
 
 
 # Waits, looking every POLL seconds at the city ``city`` (its work folder ``work``), until every
@@ -1166,13 +1175,13 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
         _quiet_log.clear()
 
 
-# Writes into the working copy ``ws`` what was changed in the rig's own folder ``rig`` since the
-# city started (its files' tree then: ``before``): the work of an agent, or of the person, that
-# works there rather than in a worktree whose branch the Refinery merges. A file the merged
-# change (``record``'s, of the upstream ``repo``) has too keeps the merged one, and is named.
+# Writes into the working copy ``ws`` what was changed in the rig's own folder ``rig`` from when the
+# city started (its files' tree then: ``before``) to when it stopped (``after``, of teardown): the
+# work of an agent, or of the person, that works there rather than in a worktree whose branch the
+# Refinery merges. A file the merged change (``record``'s, of the upstream ``repo``) has too keeps
+# the merged one, and is named.
 # Returns: The paths changed.
-def in_the_rig(rig: Path, before: str, repo: Path, record: dict, ws: Path) -> list[str]:
-    after = tree_of(rig)
+def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws: Path) -> list[str]:
     merged = set(record["changed"])
     g = [*GIT, "--git-dir", str(rig / ".git")]
     names = [n for n in run([*g, "diff", "--no-renames", "--name-only", "-z", before, after],
@@ -1186,7 +1195,15 @@ def in_the_rig(rig: Path, before: str, repo: Path, record: dict, ws: Path) -> li
     if both:
         record["kept_merged"] = both
         say(f"changed in the rig's folder too, where the merged one was kept: {', '.join(both[:8])}")
-    return write_back(rig / ".git", before, after, ws, only=set(own)) if own else []
+    got = write_back(rig / ".git", before, after, ws, only=set(own)) if own else []
+    # (A new link into the rig by its whole path leads to the same file of the project.)
+    for path in got:
+        at = ws / path
+        target = os.readlink(at) if at.is_symlink() else ""
+        if target.startswith(f"{os.path.abspath(rig)}/"):
+            at.unlink()
+            at.symlink_to(os.path.relpath(target, rig / os.path.dirname(path)))
+    return got
 
 
 def main() -> int:
@@ -1250,7 +1267,7 @@ def main() -> int:
                     "usage": {}, "why": "", "ok": False,
                     "agents": dict(x.split("=", 1) for x in a.pack_agent)}
     signal.signal(signal.SIGTERM, _stopped)
-    sup, rig_tree = None, ""
+    sup, rig_tree, rig_after = None, "", ""
     try:
         task = Path(a.task).read_text(encoding="utf-8") if a.task else ""
         for k, v in (*IDENTITY, ("init.defaultBranch", "main")):
@@ -1285,7 +1302,7 @@ def main() -> int:
     finally:
         if a.kept and sup is not None and sup.poll() is None:
             keep_beads(city, a.rig, Path(a.kept))
-        teardown(city, sup, a.place)
+        rig_after = teardown(city, sup, a.place, rig if a.open and rig_tree else None)
     if a.codex_home:
         meter_codex(Path(a.codex_home), meter)
     used, usage, sessions = metered(meter)
@@ -1301,8 +1318,10 @@ def main() -> int:
                 [*GIT, "--git-dir", str(repo), "log", "--format=%h %s",
                  f"{record['base']}..{final}"], quiet=True).stdout.splitlines() if ln]
             record["changed"] = write_back(repo, record["base"], final, ws)
-            if a.open and rig_tree:
-                record["changed"] += in_the_rig(rig, rig_tree, repo, record, ws)
+            if rig_after:
+                record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws)
+            elif a.open and rig_tree:
+                record["why"] = record["why"] or "what was changed in the rig's folder could not be read"
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = record["why"] or f"its merged change could not be read: {exc}"[:1000]
     if a.open:

@@ -293,6 +293,8 @@ def test_a_voice_call_in_a_conversation(auth, world, tmp_path, acting_on):
         # The chat panel: what was said, marked spoken with its voice; the shared plan as a card.
         page.click("[data-vc=chat]")
         _until(page, "/Shared: the plan/.test(document.querySelector('[data-part=vc-chat]').innerText)")
+        # (A line said beside a turn that runs is written once that turn has ended.)
+        _until(page, "/You stopped Haskap's share/.test(document.querySelector('[data-part=vc-chat]').innerText)", 30000)
         text = page.js("return document.querySelector('[data-part=vc-chat]').innerText")
         assert "spoken · Nora" in text and "Tell me the plan." in text, text
         assert "The plan looks sound to me." in text

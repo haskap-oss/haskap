@@ -51,8 +51,9 @@
 #     (harness.runtime.memory_limit): a machine that can set neither is refused;
 #   * afterwards: what the entry wrote (its writable places) is brought back (in an instance:
 #     Incus's file pull, checked against the fingerprints the instance gave), checked as an
-#     archive (tarfile's "data" filter: no absolute or escaping links, no devices), mirrored
-#     into the same places here (what it keeps between runs is not: only what the run changed
+#     archive (unpacked: nothing in it goes through a link), mirrored into the same places here,
+#     but for the links that lead out of them (the person's own stay as they are here, new ones are
+#     left out; what was left out is told) (what it keeps between runs is not: only what the run changed
 #     of it is put there, harness.entries.brought_home), and its outputs are checked here as always
 #     (harness.entries.run); pause, resume and stop go to the machine over the same session,
 #     and a lost connection stops the jail there.
@@ -78,6 +79,7 @@ import tarfile
 import tempfile
 import threading
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -85,12 +87,17 @@ from adapters._shared.injail import unix_client
 from harness.entries import brought_home
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
-from harness.runtime import file_lock, no_core, plain_copy, sock_compat
+from harness.runtime import anchored, file_lock, no_core, plain_copy, sock_compat
+from harness.runtime.text_words import named
 
 AGENT = Path(__file__).resolve().with_name("remote_agent.py")
 # The rules on trees sent and brought back (native/src/entries/places.rs).
 _PLACES = native.part("places")
 _DIGESTS = _PLACES.Digests()
+# What the folder is called that keeps what came back and could not be put in place (in spool_dir).
+KEPT = "hx-kept-"
+# The system's own folders, of which every machine has its own.
+_SYSTEM = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/sys", "/dev", "/run")
 # The machine's Python the agent runs with (the in-jail forwarder needs /usr/bin/python3).
 REMOTE_PYTHON = "python3"
 # The oldest Python the exec check runs on there (it is Haskap's own code).
@@ -528,15 +535,16 @@ class Machine:
             raise RemoteRefused(self._why(p, command.split()[0]))
 
     # Brings back each path there (as "0", "1", ...) into ``into`` here.
-    # Errors: RemoteRefused for an archive that is unsafe (tarfile's "data" filter) or that
-    #   could not be fetched.
+    # Returns: What was left out of each path's copy, by its index (unpack).
+    # Errors: RemoteRefused for an archive that is unsafe or that could not be fetched; what is in one that was refused is
+    #   kept (kept_by).
     #   A path's ``covered`` places (relative paths in it that the jail binds read-only, which
     #   it could not change: what comes back there is what was shipped) are left out of its
     #   copy, so a link in them (a configuration folder's link to /proc/self/cwd) is not
     #   brought back or judged.
     def fetch(self, paths: list[str], into: Path, covered: dict[int, list[str]] | None = None
-              ) -> None:
-        with tempfile.TemporaryFile(dir=spool_dir()) as fh:
+              ) -> dict[int, list[tuple[str, str]]]:
+        with _spooled() as fh:
             try:
                 p = self.t.run(agent_command("pack", *paths), stdout=fh, timeout=SHIP_TIMEOUT)
             except (OSError, subprocess.TimeoutExpired) as exc:
@@ -547,24 +555,139 @@ class Machine:
                                     f"brought back (exit {p.returncode})")
             fh.seek(0)
             try:
-                with tarfile.open(fileobj=fh, mode="r:") as tar:
-                    problem = _archived_link_problem(tar.getmembers(), covered)
-                    if problem:
-                        raise RemoteRefused("what the entry wrote on the machine was refused "
-                                            f"when brought back: {problem}")
-                    tar.extractall(into, filter=covered_filter(covered))
-            except (tarfile.TarError, OSError) as exc:
+                left = unpack(fh, into, covered)
+                judge(into, covered, left)
+            except BROKEN as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
-                                    f"when brought back: {exc}") from None
-        drop_covered(into, covered)
-        # (The "data" filter holds links inside ``into``; each path is put back on a place
-        # of its own, so its links must stay inside its own copy.)
-        for i in range(len(paths)):
-            if os.path.lexists(into / str(i)):
-                problem = _escaping_link(into / str(i), tuple((covered or {}).get(i, ())))
-                if problem:
-                    raise RemoteRefused("what the entry wrote on the machine was refused "
-                                        f"when brought back: {problem}")
+                                    f"when brought back: {why_not(exc)}{kept_by(fh)}") from None
+        return left
+
+
+# What an archive that is unsafe, broken or too deep, or a full disk, ends with (a RemoteRefused is a ValueError).
+BROKEN = (tarfile.TarError, OSError, ValueError, RecursionError)
+
+
+# Returns: Why ``exc``, one of BROKEN, ended it, for a sentence.
+def why_not(exc: BaseException) -> str:
+    if isinstance(exc, RecursionError):
+        return "its folders are too deep in one another"
+    return str(getattr(exc, "strerror", None) or exc)
+
+
+# Returns: An open file without a name in spool_dir; on Linux one that kept_by can still give a name.
+def _spooled():
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            # (tempfile opens its own with O_EXCL, which is that it never gets one.)
+            return os.fdopen(os.open(spool_dir() or tempfile.gettempdir(), os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600), "w+b")
+    return tempfile.TemporaryFile(dir=spool_dir())
+
+
+# Keeps archive ``fh`` of what came back, which was refused, as a file here: the machine's copy goes when the run ends.
+# Returns: What is said of it: where it is, or that it could not be kept.
+def kept_by(fh) -> str:
+    def keep(d: Path) -> Path:
+        to = d / "came-back.tar"
+        fh.flush()
+        if sys.platform == "linux":
+            # (The file itself, which takes no more of a disk that may be full.)
+            at = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                os.link(f"/proc/self/fd/{fh.fileno()}", to.name, dst_dir_fd=at, follow_symlinks=True)
+                return to
+            except OSError:
+                pass
+            finally:
+                os.close(at)
+        fh.seek(0)
+        with open(to, "xb") as out:
+            shutil.copyfileobj(fh, out)
+        return to
+    return _kept(keep, ", as the machine sent it: nothing has checked what is in it")
+
+
+# Has ``keep`` put what came back in a folder made for it. Returns: What is said of it: where it is (what ``keep`` gives),
+#   with ``more`` after it, or that it could not be kept (then nothing of it is left).
+def _kept(keep, more: str = "") -> str:
+    d = None
+    try:
+        d = Path(tempfile.mkdtemp(prefix=KEPT, dir=spool_dir()))
+        return f". All that came back is in {keep(d)}{more}"
+    except OSError as exc:
+        if d is not None:
+            file_lock.rmtree(d, ignore_errors=True)
+        return f". What came back could not be kept here either, so it is lost: {why_not(exc)}"
+
+
+# Unpacks archive ``fh`` of what came back (each path's copy "<index>/...") into folder ``into``: first its folders and files,
+#   so that no link is there yet for one of them to go through, then its links, each where nothing is.
+# Returns: What was left out of each path's copy, by its index: (its name there, what it leads to) of a link that leads out of
+#   it, or to one of the path's ``covered`` places (Machine.fetch), or whose name something else has; ("its name", "") of a
+#   pipe or a device.
+# Errors: RemoteRefused, before anything is unpacked, for an archive that Haskap did not pack so (a name outside, a name that is
+#   twice in it, a hard link to no file in it), for a copy that is itself a link, and for a folder on the way to a covered
+#   place that came back as a link; tarfile.TarError, OSError.
+#   (Judged before, from the archive, too: this computer may not make the links at all. Windows, without the right to make
+#   links, unpacks a link as a copy of what it names or drops it, so the unpacked copy no longer shows them.)
+def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, list[tuple[str, str]]]:
+    left: dict[int, list[tuple[str, str]]] = {}
+
+    def leave(member: tarfile.TarInfo) -> None:
+        index, _, rel = os.path.normpath(member.name).replace(os.sep, "/").partition("/")
+        if index.isdecimal():
+            left.setdefault(int(index), []).append((rel, member.linkname if member.issym() else ""))
+
+    with tarfile.open(fileobj=fh, mode="r:") as tar:
+        members = tar.getmembers()
+        problem, out = _archived(members, covered)
+        if problem:
+            raise RemoteRefused(problem)
+        for _, index, rel, to in out:
+            left.setdefault(index, []).append((rel, to))
+        led = {number for number, *_ in out}
+        keep = covered_filter(covered)
+        tar.extractall(into, [m for m in members if m.isreg() or m.isdir() or m.islnk()], filter=keep)
+        for number, member in enumerate(members):
+            if member.issym() and number not in led and not _covers(member.name, covered):
+                if not _make_link(tar, member, into, keep):
+                    leave(member)
+            elif not (member.issym() or member.isreg() or member.isdir() or member.islnk()):
+                leave(member)
+    return left
+
+
+# Makes link ``member`` of ``tar`` in ``into``. Returns: Whether that could be: its folder is one, and nothing is there.
+def _make_link(tar: tarfile.TarFile, member: tarfile.TarInfo, into: Path, keep) -> bool:
+    try:
+        with anchored.parent_of(into, os.path.normpath(member.name)) as (d, name):
+            with contextlib.suppress(FileNotFoundError):
+                anchored.lstat_at(d, name)
+                return False
+            if not _on_windows():
+                # (As it was: tarfile would shorten what it leads to.)
+                anchored.symlink_at(d, name, member.linkname)
+                return True
+    except (FileNotFoundError, anchored.UnsafePath):
+        return False
+    tar.extract(member, into, set_attrs=False, filter=keep)
+    return True
+
+
+# Takes each path's ``covered`` places (Machine.fetch) out of its copy ``into/<index>`` (drop_covered), and the links that
+#   lead out of it as the copy is now: the system here may take two names for one that the machine does not ("A" and "a").
+#   They are added to ``left`` (unpack's).
+# Errors: RemoteRefused for a copy that is itself a link, and drop_covered's.
+def judge(into: Path, covered: dict[int, list[str]] | None, left: dict[int, list[tuple[str, str]]]) -> None:
+    drop_covered(into, covered)
+    for copy in into.iterdir():
+        if copy.name.isdecimal():
+            i = int(copy.name)
+            problem, out = _PLACES.led_out(copy, list((covered or {}).get(i, ())), _on_windows())
+            if problem:
+                raise RemoteRefused(problem)
+            for rel, to in out:
+                _PLACES.remove(copy / rel)
+                left.setdefault(i, []).append((rel, to))
 
 
 # Removes each path's ``covered`` places (Machine.fetch) from its copy ``into/<index>``.
@@ -580,35 +703,31 @@ def drop_covered(into: Path, covered: dict[int, list[str]] | None) -> None:
             continue
         problem = _PLACES.way_problem(root, list(rels), _on_windows())
         if problem:
-            raise RemoteRefused("what the entry wrote on the machine was refused when brought "
-                                f"back: {problem}")
+            raise RemoteRefused(problem)
     for i, rels in (covered or {}).items():
         for rel in rels:
             _PLACES.remove(into / str(i) / rel)
 
 
-# Returns: "" or why an archive Machine.fetch brought back (each path's copy "<index>/...") may
-#   not be unpacked, judged from its ``members`` before anything is unpacked, the way
-#   drop_covered and _escaping_link judge the unpacked copy: a folder on the way to one of a
-#   path's ``covered`` places came back as a link, a copy is itself a link, or a link in a copy
-#   leads out of it. (This computer may not make the links at all: Windows, without the right
-#   to make links, unpacks a link as a copy of what it names or drops it, so the unpacked copy
-#   no longer shows them.) A link inside a covered place is left out, as covered_filter does.
-def _archived_link_problem(members: list[tarfile.TarInfo],
-                           covered: dict[int, list[str]] | None) -> str:
-    return _PLACES.archived_problem(
-        members, {i: list(rels) for i, rels in (covered or {}).items()}, _on_windows())
+# Returns: (why an archive with these ``members`` may not be unpacked at all, "" when it may; its links that are left out:
+#   (the member's number, its path's index, its name there, what it leads to)), as unpack tells.
+def _archived(members: list[tarfile.TarInfo], covered: dict[int, list[str]] | None
+              ) -> tuple[str, list[tuple[int, int, str, str]]]:
+    return _PLACES.archived(members, {i: list(rels) for i, rels in (covered or {}).items()}, _on_windows())
 
 
-# Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch:
-#   "<index>/<relative path>" members the jail bound read-only) is left out, not refused: it is
-#   as it was shipped, and the place is removed from the copy after.
+# Returns: Whether ``name`` ("<index>/<relative path>") is one of the ``covered`` places (Machine.fetch), or in one.
+def _covers(name: str, covered: dict[int, list[str]] | None) -> bool:
+    name = os.path.normpath(name)
+    return any(name == n or name.startswith(n + os.sep) for n in (
+        os.path.normpath(f"{i}/{rel}") for i, rels in (covered or {}).items() for rel in rels))
+
+
+# Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch) is left out, not refused:
+#   it is as it was shipped, and the place is removed from the copy after.
 def covered_filter(covered: dict[int, list[str]] | None):
-    names = [f"{i}/{os.path.normpath(rel)}" for i, rels in (covered or {}).items() for rel in rels]
-
     def keep(member: tarfile.TarInfo, dest: str):
-        name = os.path.normpath(member.name)
-        if member.issym() and any(name == n or name.startswith(n + "/") for n in names):
+        if member.issym() and _covers(member.name, covered):
             return None
         return tarfile.data_filter(member, dest)
     return keep
@@ -650,31 +769,45 @@ def build_kit(into: Path) -> Path:
 
 # Makes ``dst`` (here) what ``src`` (an unpacked copy) is: files written, links made,
 # what is no longer there removed (byte-code caches and what was never shipped kept).
-# Links in ``dst`` are never followed.
-# Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link or
-#   holds a link that leads out of it (_escaping_link).
+# Nothing is ever written, read or removed through a link in ``dst``.
 #   ``kept`` (relative paths of places the jail could not change, Machine.fetch's ``covered``)
-#   are left as they are in ``dst``.
-#   The folders on the way to them must have come back as folders (_covered_way_problem),
-#   and a link that leads into one of them is refused (_escaping_link): they are not in
-#   ``src``, and here they hold what the jail could not change (a link to /proc/self/cwd).
-def mirror(src: Path, dst: Path, kept: tuple[str, ...] = ()) -> None:
+#   are left as they are in ``dst``. So is every link there that leads out of it (the person's own, to data on another
+#   disk), whatever came back in its place or instead of a folder on the way to it: what is no link is kept beside.
+#   ``left``: what was left out of ``src`` (Machine.fetch): what is there in ``dst`` stays. A link in ``src`` that leads out
+#   of it, or to a place that stays, is left out too, and one by which a link that is here already would lead out.
+#   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in.
+# Returns: What the person should know of it, a sentence each.
+# Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or no folder where ``dst`` is
+#   one, or a folder on the way to a kept place did not come back as one; OSError.
+def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tuple[str, str]] = (),
+           sent: Iterable[Path] | None = None) -> list[str]:
     windows = _on_windows()
-    problem = _escaping_link(src, kept) or (
-        _PLACES.way_problem(src, list(kept), windows) if os.path.lexists(src) else "")
+    problem = (_PLACES.led_out if os.path.islink(src) else _PLACES.way_problem)(src, list(kept), windows)
+    problem = problem if isinstance(problem, str) else problem[0]
+    if not problem and dst.is_dir() and not dst.is_symlink() and os.path.lexists(src) and not src.is_dir():
+        problem = f"{named(dst.name)} is a folder here and came back as something else"
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
-    _PLACES.put_back(src, dst, list(kept), windows)
+    apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
+    links = [(rel, to) for rel, to in left if to]
+    said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows)
+    at = named(dst.name) if sent is None else "the project"
+    return [*brought_home.told(at, [*said, *(("other", rel, "") for rel, to in left if not to)], apart),
+            *([] if sent is None else _led_nowhere(dst, own, sent))]
 
 
-# Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the
-#   place: it is itself a link (the place would become one), or a link in it is absolute
-#   or leads out of it, followed the way the system will follow it once it is the place,
-#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught),
-#   or leads into one of the ``kept`` places (relative paths left out of the copy, whose
-#   content here, a link to /proc/self/cwd, was never judged).
-def _escaping_link(root: Path, kept=()) -> str:
-    return _PLACES.link_problem(root, list(kept), _on_windows())
+# Returns: What the person should know when links of project ``dst`` that lead out of it (``own``: their names, and what they
+#   lead to) lead to something here that the run on the machine did not have: nothing outside the project and the ``sent``
+#   places goes there, and of the system's own folders the machine has its own.
+def _led_nowhere(dst: Path, own: list[tuple[str, str]], sent: Iterable[Path]) -> list[str]:
+    there = [os.path.realpath(p) for p in (dst, *sent)] + list(_SYSTEM)
+    missed = []
+    for rel, _ in own:
+        to = os.path.realpath(dst / rel)
+        if os.path.lexists(to) and not any(to == p or to.startswith(p.rstrip(os.sep) + os.sep) for p in there):
+            missed.append(rel)
+    return [(f"What these links of the project lead to was not sent to the machine, so the run there worked without it: "
+            f"{brought_home.some(missed)}.")] if missed else []
 
 
 # ---------------------------------------------------------------------------------------
@@ -1178,48 +1311,65 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
     with file_lock.temporary_folder(prefix="hx-back-", dir=spool_dir()) as d:
         try:
             covered = getattr(plan, "covered", None) or {}
-            if covered:
-                m.fetch(paths, Path(d), covered)
-            else:
-                m.fetch(paths, Path(d))
+            left = (m.fetch(paths, Path(d), covered) if covered else m.fetch(paths, Path(d))) or {}
         except RemoteRefused as exc:
             return str(exc)
-        try:
-            for i, (_there, here) in enumerate(plan.back):
-                got = Path(d) / str(i)
-                sent, kept = plan.sent.get(i), tuple(covered.get(i, ()))
-                if os.path.lexists(got):
-                    # (Before the keys are back in it: compared with what was sent.)
-                    made, gone = brought_home.changed(got, sent, kept) if sent is not None else ([], [])
-                    if getattr(launch.keys, "swaps", None):
-                        # Presigned URLs its jail made with an account's placeholder, signed
-                        # again with the key here (harness.entries.intercept.resign_outputs).
-                        from harness.entries import intercept
-
-                        launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
-                    _unscrub(got, here, launch.keys)
-                    if sent is None:
-                        mirror(got, here, kept)
-                    else:
-                        try:
-                            said = brought_home.put_back(got, sent, made, gone, launch.entry_name)
-                        except OSError as exc:
-                            # (A full disk: what came back is not taken away with this folder.)
-                            kept_in = Path(tempfile.mkdtemp(prefix="hx-kept-", dir=spool_dir())) / got.name
-                            os.rename(got, kept_in)
-                            return (f"what {launch.entry_name} keeps could not all be put back here: {exc.strerror or exc}. "
-                                    f"All that came back is in {kept_in}")
-                        plan.told += [said] if said else []
-            if record and launch.guard and launch.guard.get("record"):
-                got = Path(d) / str(len(plan.back))
+        lost = []
+        for i, (_there, here) in enumerate(plan.back):
+            got = Path(d) / str(i)
+            if os.path.lexists(got):
+                sent = plan.sent.get(i)
+                what = "what the entry wrote" if sent is None else f"what {launch.entry_name} keeps"
+                try:
+                    plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch)
+                except BROKEN as exc:
+                    # (A full disk, for one: what came back is not taken away with this folder.)
+                    lost.append(f"{what} could not all be put back here: {why_not(exc)}{kept_copy(got)}")
+        if record and launch.guard and launch.guard.get("record"):
+            got = Path(d) / str(len(plan.back))
+            try:
                 if got.is_file():
                     with open(launch.guard["record"], "ab") as out:
                         out.write(got.read_bytes())
-        except RemoteRefused as exc:
-            return str(exc)
-        except OSError as exc:
-            return f"what the entry wrote could not be put back here: {exc}"
-    return ""
+            except OSError as exc:
+                lost.append(f"the record of the programs it started could not be kept here: {exc}")
+    return "\n".join(lost)
+
+
+# Puts ``got``, the copy of a place that came back, on the place, ``here``: for one the entry keeps (``sent``, else None) only what
+#   the run changed. ``kept``: what the jail could not change in it; ``left``: what was left out of it (Machine.fetch).
+# Returns: What the person should know of it, a sentence each. Errors: RemoteRefused, OSError.
+def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple[str, ...], left: list[tuple[str, str]],
+              launch: Launch) -> list[str]:
+    # (Before the keys are back in it: compared with what was sent.)
+    made, gone = brought_home.changed(got, sent, kept, left) if sent is not None else ([], [])
+    if getattr(launch.keys, "swaps", None):
+        # Presigned URLs its jail made with an account's placeholder, signed again with the key
+        # here (harness.entries.intercept.resign_outputs).
+        from harness.entries import intercept
+
+        launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
+    _unscrub(got, here, launch.keys)
+    if sent is None:
+        return mirror(got, here, kept, left, _had_there(launch, here))
+    return brought_home.put_back(got, sent, made, gone, launch.entry_name, left)
+
+
+# Keeps ``got``, a copy of what came back that could not all be put in place, here.
+# Returns: What is said of it: where it is, or that it could not be kept.
+def kept_copy(got: Path) -> str:
+    def keep(d: Path) -> Path:
+        os.rename(got, d / got.name)
+        return d / got.name
+    return _kept(keep)
+
+
+# Returns: When ``here`` is the project the run works in, the places it had on the machine too, at their paths here; else None.
+def _had_there(launch: Launch, here: Path) -> list[Path] | None:
+    at = Path(getattr(launch.spec, "chdir", "") or "/")
+    if here != at and here not in at.parents:
+        return None
+    return [Path(g[2]) for g in launch.spec.mounts if len(g) == 3 and g[0] in ("--ro-bind", "--bind")]
 
 
 # Returns: ``cmd`` (a transparent way out's jail command built here) as the machine runs it:

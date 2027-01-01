@@ -50,7 +50,7 @@ class Trip:
 
         def go(fh, digest):
             with tarfile.open(fileobj=fh, mode="r:") as tar:
-                tar.extractall(tmp / "sent", filter="data")
+                tar.extractall(tmp / "sent", filter="tar")
             assert remote.tree_digest(tmp / "sent" / "t") == digest
             (tmp / "sent" / "t").rename(self.there)
 
@@ -59,8 +59,12 @@ class Trip:
     def back(self, covered=()) -> str:
         got = self.tmp / "got"
         plain_copy.copy_tree(self.there, got) if self.there.is_dir() else shutil.copy2(self.there, got)
-        made, gone = brought_home.changed(got, self.sent, covered)
-        return brought_home.put_back(got, self.sent, made, gone, "echo-agent")
+        # (As what comes back from a machine is judged.)
+        left = remote._PLACES.led_out(got, list(covered), False)[1] if got.is_dir() else []
+        for rel, _ in left:
+            (got / rel).unlink()
+        made, gone = brought_home.changed(got, self.sent, covered, left)
+        return " ".join(brought_home.put_back(got, self.sent, made, gone, "echo-agent", left))
 
 
 @pytest.fixture
@@ -319,7 +323,7 @@ def test_a_folder_that_takes_the_place_of_a_link(home, trip, here):
         assert said == "" and files == {"sessions/here.jsonl": "here\n", "sessions/old.jsonl": "old\n",
                                         "sessions/there.jsonl": "there\n"}
     else:
-        assert "sessions/old.jsonl, sessions/there.jsonl" in said
+        assert "sessions/old.jsonl and sessions/there.jsonl" in said
         assert (home / "sessions").read_text() == "here\n" if here == "file" else os.readlink(home / "sessions") == "other"
         assert sorted(v for n, v in files.items() if n.startswith("from-machines/")) == ["old\n", "there\n"]
 
@@ -374,7 +378,7 @@ def test_what_finds_no_room_here_is_kept_where_it_came(tmp_path, monkeypatch, tr
         raise OSError(errno.ENOSPC, "No space left on device")
     monkeypatch.setattr(brought_home.anchored, "put_file", full)
     plan = remote._Plan(mounts=[], back=[("/there", home)], forwards=[], sent={0: t.sent})
-    machine = SimpleNamespace(fetch=lambda _paths, into: plain_copy.copy_tree(t.there, into / "0"))
+    machine = SimpleNamespace(fetch=lambda _paths, into: plain_copy.copy_tree(t.there, into / "0") and {})
     said = remote._bring_back(machine, plan, SimpleNamespace(keys=None, entry_name="Echo", guard=None), "/run", None)
     assert (home / "a").read_text() == "a" and "No space left" in said
     [there] = tmp_path.glob("hx-kept-*/0")

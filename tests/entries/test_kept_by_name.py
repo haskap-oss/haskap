@@ -282,6 +282,43 @@ def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
         srv.shutdown()
 
 
+# What a link in the task folder leads to is part of it, as ShinkaEvolve is given it; what it writes there itself is not, nor is
+#   what the run is not given. A pipe, or a link that leads round in a circle, holds nothing up.
+@pytest.mark.skipif(not linux, reason="links and pipes as Linux has them")
+def test_shinkas_task_folder_is_also_what_its_links_lead_to(tmp_path):
+    from adapters.shinka_evolve_adapter import kept_by_project as kept_shinka
+
+    task, shared, outside = tmp_path / "ws" / "task", tmp_path / "ws" / "shared", tmp_path / "outside.py"
+    for rel in ("task/evolved.d", "task/results", "shared/data/deep", "shared/results_base"):
+        (tmp_path / "ws" / rel).mkdir(parents=True)
+    counted = [shared / "evaluate.py", shared / "data" / "deep" / "one.json", shared / "far.json", shared / "results_base" / "b.json",
+               task / "evolved.d" / "cases.json", shared / "data" / "evolved.json"]
+    none = [task / "evolved.py", task / "results" / "r.json", shared / "other.py", shared / "data" / "results.json", outside]
+    for p in (*counted, *none):
+        p.write_text("1", encoding="utf-8")
+    for at, to in ((task / "evaluate.py", "../shared/evaluate.py"), (task / "data", "../shared/data"), (task / "base.json",
+                   "../shared/results_base/b.json"), (shared / "data" / "far.json", "../far.json"), (task / "out.py", outside),
+                   (task / "gone", "nowhere"), (task / "self", "self"), (task / "round", "."), (shared / "data" / "up", "../data"),
+                   (task / "pipe.json", "../shared/pipe")):
+        at.symlink_to(to)
+    os.mkfifo(shared / "pipe")
+    began = time.monotonic()
+    was = kept_shinka.state(task, tmp_path / "ws")
+    for p in none:
+        p.write_text("2", encoding="utf-8")
+        assert kept_shinka.state(task, tmp_path / "ws") == was, p
+    for p in counted:
+        p.write_text("2", encoding="utf-8")
+        now = kept_shinka.state(task, tmp_path / "ws")
+        assert now != was, p
+        was = now
+    # The project's next working copy is another folder, and the same task.
+    shutil.copytree(tmp_path / "ws", tmp_path / "next", symlinks=True, ignore=shutil.ignore_patterns("pipe"))
+    os.mkfifo(tmp_path / "next" / "shared" / "pipe")
+    assert kept_shinka.state(tmp_path / "next" / "task", tmp_path / "next") == was
+    assert time.monotonic() - began < 10
+
+
 @pytest.mark.skipif(not (linux and test_ralph_build._jailed_ready("codex")),
                     reason="Ralph or Codex is not installed here, or no sandbox")
 def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
@@ -371,7 +408,8 @@ def run(tmp_path, home):
     def run(name: str, **more) -> tuple[SimpleNamespace, Path, bool]:
         ctx = _ctx(tmp_path, "bernstein", more.pop("project", "app-1"), name)
         at, again = project_home.turn(ctx, project_home.folder(ctx, "orchestrations"), KIND,
-                                      resume=more.get("resume", False), must=more.get("must", False))
+                                      resume=more.get("resume", False), must=more.get("must", False),
+                                      stopped=more.get("stopped", ("", project_home.Work())))
         (at / "project").mkdir(exist_ok=True)       # (As their runners do at once.)
         return ctx, at, again
 
@@ -518,12 +556,56 @@ def test_what_a_turn_holds_is_looked_at_once_and_bounded(tmp_path, home, run, mo
 # A run on the same working copy that was stopped while Ralph's state was in it is found by Haskap's own mark of that copy.
 def test_ralphs_stopped_run_is_known_by_its_working_copy(tmp_path):
     place, mark = tmp_path / "loops", kept_ralph.copy_mark(tmp_path / "ws")
-    for name, text in (("20270101-000000", json.dumps({"of": mark, "mine": []})), ("20270101-000001", "[]"),
+    for name, text in (("20270101-000000", json.dumps({"of": mark, "mine": ["agent/ours.md"]})), ("20270101-000001", "[]"),
                        ("20270101-000002", json.dumps({"of": kept_ralph.copy_mark(tmp_path / "other"), "mine": []}))):
         (place / name).mkdir(parents=True)
         (place / name / kept_ralph.OPEN).write_text(text, encoding="utf-8")
-    assert kept_ralph.stopped_in(place, mark) == "20270101-000000"
-    assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ""
+    assert kept_ralph.stopped_in(place, mark) == ("20270101-000000", ["agent/ours.md"])
+    assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ("", [])
+
+
+# What cannot be looked at, as where an agent took the rights to it away, may be work: it is not passed over as none.
+@pytest.mark.skipif(sys.platform == "win32" or not os.getuid(), reason="rights that bind nobody here")
+@pytest.mark.parametrize("closed", [".ralph", ".ralph/agent", ".ralph/agent/notes.md"])
+def test_ralphs_state_that_nobody_may_read_counts_as_work(tmp_path, closed):
+    at = tmp_path / ".ralph" / "agent" / "notes.md"
+    at.parent.mkdir(parents=True)
+    at.write_text("much", encoding="utf-8")
+    (tmp_path / closed).chmod(0)
+    try:
+        left = kept_ralph.work_in(tmp_path, [])
+    finally:
+        (tmp_path / closed).chmod(0o700)
+    assert left and not left.whole
+
+
+# A run that goes on does so from the one stopped in its own working copy, where that did anything, before any other kept; what
+#   that one did is none of the later run's, so an idle one takes nothing away.
+def test_a_stopped_run_of_the_same_copy_is_gone_on_with_first(run):
+    a, first, _ = run("a")
+    (first / "project" / "WORK").write_text("hours", encoding="utf-8")
+    project_home.ended(a)
+    b, second, _ = run("b")
+    (second / "open.json").touch()
+    project_home.ended(b)
+    left = (second.name, project_home.Work({"WORK": 6}))
+    c, at, again = run("c", resume=True, must=True, stopped=left)
+    assert (at, again) == (second, True)
+    (second / "project" / "WORK").write_text("12345", encoding="utf-8")
+    project_home.completed(c)
+    project_home.ended(c)
+    assert first.is_dir()
+    # One that did nothing comes after those with work, and is enough where there is no other; not asked to go on, none is.
+    shutil.rmtree(second / "project")
+    (second.parent / f"{second.name}{project_home.WORKED}").write_text("no", encoding="utf-8")
+    e, at, _ = run("e", resume=True, stopped=(second.name, project_home.Work()))
+    assert at == first
+    project_home.ended(e)
+    shutil.rmtree(first)
+    f, at, again = run("f", resume=True, must=True, stopped=(second.name, project_home.Work()))
+    assert (at, again) == (second, True)
+    project_home.ended(f)
+    assert run("g", stopped=left)[1:] != (second, True)
 
 
 # What Ralph writes of a loop whose agents did nothing is no work; a note of theirs is, or a step they reported, and not a
