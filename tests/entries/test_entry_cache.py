@@ -22,11 +22,15 @@
 from __future__ import annotations
 
 import copy
+import ctypes
 import dataclasses
+import errno
 import hashlib
 import json
 import os
+import platform
 import re
+import select
 import shutil
 import stat
 import struct
@@ -838,11 +842,11 @@ def test_a_large_file_is_copied_between_two_runs(tc, hub, monkeypatch):
     real, later = entry_cache.Session._begin, entry_cache._copies_later
     monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, **k: threads.append(later(*a, **k)) or threads[-1])
 
-    def held(self):
+    def held(self, *more):
         if threading.current_thread().name == "haskap-model-cache":
             making.set()
             assert go.wait(20)
-        return real(self)
+        return real(self, *more)
 
     monkeypatch.setattr(entry_cache.Session, "_begin", held)
     s = entry_cache.Session(e)
@@ -932,10 +936,130 @@ def test_a_folder_half_made_anew_is_put_together_again(tc, hub, which, moved):
     for n in names[:{"none": 0, "part": max(1, len(names) // 2)}.get(moved, len(names))]:
         (of / n).rename(of / "haskap-anew" / n)
     if moved == "up":
-        (of / "haskap-anew").rename(of.parent / "haskap-whole")
+        (of / "haskap-anew").rename(of.parent / f"haskap-whole-{of.stat().st_ino}")
     found = s.begin()
     assert (found["unchanged"], found["missing"], found["removed"]) == (len(FILES), [], 0)
     assert not [p for p in s.where.rglob("haskap-*")]
+    s.finish()
+
+
+# The system's numbers of the calls that give something another name, and that change a file's length.
+RENAMES, LENGTHS = ((38, 276), (46,)) if platform.machine() == "aarch64" else ((82, 264, 316), (77,))
+
+
+# Runs ``do`` with the disk "full" for each of its ``calls`` (numbers) that ``refuses`` (given how many came before) says.
+# Returns: (what it returned, or the error it raised; how many calls there were).
+def _full_for(calls: tuple[int, ...], refuses, do) -> tuple:
+    import fcntl
+
+    libc, came, out, held = ctypes.CDLL(None, use_errno=True), [], [], []
+    call, ready = libc.syscall, threading.Event()
+    # (Each instruction: what it does, where to go on, its value: the number is looked at, a call in ``calls`` asks.)
+    told = [(0x20, 0, 0, 0), *((0x15, len(calls) - i, 0, n) for i, n in enumerate(calls)), (0x06, 0, 0, 0x7FFF0000),
+            (0x06, 0, 0, 0x7FC00000)]
+    code = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *one) for one in told))
+    program = struct.pack("HxxxxxxQ", len(told), ctypes.addressof(code))
+
+    def work() -> None:
+        assert libc.prctl(38, 1, 0, 0, 0) == 0
+        held.append(call(277 if RENAMES[0] == 38 else 317, 1, 8, program))
+        ready.set()
+        try:
+            out.append(do())
+        except OSError as exc:
+            out.append(exc)
+
+    one = threading.Thread(target=work)
+    one.start()
+    assert ready.wait(10) and held[0] >= 0
+    asks = select.poll()
+    asks.register(held[0], select.POLLIN)
+    while one.is_alive():
+        # (It says too when the thread is gone.)
+        if any(what & select.POLLIN for _fd, what in asks.poll(20)):
+            asked, answer = bytearray(80), bytearray(24)
+            fcntl.ioctl(held[0], 0xC0502100, asked)
+            error = -errno.ENOSPC if refuses(len(came)) else 0
+            came.append(error)
+            struct.pack_into("QqiI", answer, 0, struct.unpack_from("Q", asked)[0], 0, error, 0 if error else 1)
+            fcntl.ioctl(held[0], 0xC0182101, answer)
+    os.close(held[0])
+    return out[0], len(came)
+
+
+# A disk that is full for one rename, or for each from then on, wherever that is: no pinned file is lost, and a start that cannot
+# put a folder together says so; the next one does that.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' way to answer a program's calls")
+@pytest.mark.parametrize("more", [0, 1, 10_000])
+def test_a_disk_too_full_to_rename_costs_no_pinned_file(tmp_path, more):
+    from harness.platform import native
+
+    # (The first has nothing of its own yet.)
+    revisions = [("model", "a/a", REV), ("model", "a/b", REV)]
+    had = {"blobs/a": b"a" * 5000, "blobs/b": b"", f"snapshots/{REV}/a": b"a" * 5000, f"snapshots/{REV}/more/b": b""}
+    refused, point = 0, 0
+    while True:
+        files = tmp_path / str(point) / "files"
+        repo = files / "models--a--b"
+        (files / "models--a--a").mkdir(parents=True)
+        (repo / "blobs").mkdir(parents=True)
+        (repo / "snapshots" / REV / "more").mkdir(parents=True)
+        for name in ("a", "b"):
+            (repo / "blobs" / name).write_bytes(had[f"blobs/{name}"])
+        (repo / "snapshots" / REV / "a").symlink_to("../../blobs/a")
+        (repo / "snapshots" / REV / "more" / "b").symlink_to("../../../blobs/b")
+
+        def start(files=files):
+            return native.part("entry_cache").Cache(files, revisions, {}).removed
+
+        got, came = _full_for(RENAMES, lambda n, point=point: point <= n <= point + more, start)
+        assert got == 0 or got.errno == errno.ENOSPC, (point, got)
+        refused += got != 0
+        assert start() == 0, point
+        assert {p.relative_to(repo).as_posix(): p.read_bytes() for p in repo.rglob("*") if p.is_file()} == had, point
+        assert not list(files.parent.rglob("haskap-*")), point
+        if came <= point:
+            break
+        point += 1
+    assert point > 20 and (refused > 5) == (more > 0), (point, refused)
+
+
+# A start does not begin with half of what was there, whatever it finds there, and what a run put in the place of Haskap's own
+# folders does not keep it from beginning.
+@pytest.mark.skipif(os.name == "nt", reason="no folder is made anew there")
+def test_what_a_run_calls_as_haskap_does_is_removed(tc, hub):
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    repo = s.files / SNAP.parts[0]
+    for at in (s.files, repo, repo / "blobs", s.files / SNAP):
+        for name in {"haskap-anew", f"haskap-whole-{at.stat().st_ino}", f"haskap-whole-{repo.stat().st_ino}", "haskap-whole-"}:
+            (at / name / "closed").mkdir(parents=True)
+            for taken in [p.name for p in at.iterdir() if not p.name.startswith("haskap-")]:
+                (at / name / taken).write_bytes(b"another's")
+            (at / name / "closed").chmod(0)
+    (repo / "snapshots" / "haskap-anew").write_bytes(b"x")
+    s.finish()
+    found = s.begin()
+    assert (found["unchanged"], found["missing"]) == (len(FILES), []) and not list(s.where.rglob("haskap-*"))
+    assert not list(s.where.rglob("closed"))
+    s.finish()
+
+
+# The person stops the run while its files are read: it ends, and what was found until then is said to the next run.
+@pytest.mark.parametrize("after", [0, 2, len(FILES) - 1])
+def test_a_start_can_be_stopped_while_the_files_are_read(tc, hub, after):
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    (s.files / "stray").mkdir()
+    asked = []
+    with pytest.raises(entry_cache.Stopped):
+        s.begin(stop=lambda: asked.append(1) or len(asked) > after)
+    assert len(asked) == after + 1
+    found = s.begin()
+    assert (found["unchanged"], found["removed"], found["missing"]) == (len(FILES), 1, [])
     s.finish()
 
 
@@ -1007,6 +1131,26 @@ print(json.dumps([cache.removed, {{p.name: [p.stat().st_size, p.stat().st_blocks
     got = json.loads(_on_a_small_disk(tmp_path, "size=2400000", script))
     # (The blob, and the link to it.)
     assert got == [1, {"a": [1_000_000, True, True]}]
+
+
+# A file whose length the disk, being full, does not set back at once stays as it was.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' small disks in memory")
+def test_a_file_stays_when_its_length_is_not_set_back_at_once(tmp_path):
+    script = f"""
+import json, os, pathlib, sys
+sys.path.insert(0, {str(Path(__file__).parents[2])!r})
+from harness.platform import native
+from tests.entries.test_entry_cache import LENGTHS, _full_for
+files, rev = pathlib.Path(sys.argv[1], "files"), {REV!r}
+repo = files / "models--a--b"
+(repo / "blobs").mkdir(parents=True)
+(repo / "snapshots" / rev).mkdir(parents=True)
+(repo / "blobs" / "a").write_bytes(b"W" * 900_000)
+(repo / "snapshots" / rev / "a").symlink_to("../../blobs/a")
+got = _full_for(LENGTHS, lambda n: n in (1, 2), lambda: native.part("entry_cache").Cache(files, [("model", "a/b", rev)], {{}}).removed)
+print(json.dumps([*got, (repo / "blobs" / "a").read_bytes() == b"W" * 900_000]))
+"""
+    assert json.loads(_on_a_small_disk(tmp_path, "size=1500000", script)) == [0, 4, True]
 
 
 # The person is told so as the run starts: which entry and file, and what room is needed; also when that was found as Haskap

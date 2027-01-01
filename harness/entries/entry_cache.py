@@ -183,7 +183,7 @@ def _signature(st: os.stat_result) -> list[int]:
 
 # Returns: (the sha256 of regular file ``path``, its stat), read without following a link.
 # Errors: OSError when it is not a regular file with one link, or cannot be read.
-def _sha256(path: Path) -> tuple[str, os.stat_result]:
+def _sha256(path: Path, step: Callable[[], None] = lambda: None) -> tuple[str, os.stat_result]:
     fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     try:
         st = os.fstat(fd)
@@ -192,6 +192,7 @@ def _sha256(path: Path) -> tuple[str, os.stat_result]:
         h = hashlib.sha256()
         while chunk := os.read(fd, _CHUNK):
             h.update(chunk)
+            step()
         return h.hexdigest(), st
     finally:
         os.close(fd)
@@ -290,6 +291,8 @@ def _lock_after_copies(where: Path, waits: Callable[[], None] = lambda: None, st
 
 # What Haskap found when it made its copies (Session._begin), by the cache's folder, until a run is told.
 _FOUND: dict[Path, dict] = {}
+# The names of files in it, by what was wrong with them.
+_NOTHING = {"replaced": (), "unrecorded": (), "foreign": (), "missing": ()}
 
 
 # Has Haskap make its copies of what a run on ``entry`` (``project``) downloaded, with the lowest priority, so that the next
@@ -399,7 +402,7 @@ class Session:
     # Returns: What it found ({"phase": "checked", "what", "checked", "unchanged", "replaced",
     #   "unrecorded", "foreign", "missing", "removed", "bytes"}).
     #   ``waits`` is given what is waited for, {"phase": "copies", "what", "bytes"}, when that takes long; ``stop`` tells
-    #   whether the person stopped the run meanwhile.
+    #   whether the person stopped the run, and is asked again and again.
     # Errors: Busy when another launch of it holds the cache (nothing is changed then); Stopped (Haskap goes on with its
     #   copies, for the next run).
     def begin(self, waits: Callable[[dict], None] = lambda _said: None, stop: Callable[[], bool] = lambda: False) -> dict:
@@ -423,7 +426,13 @@ class Session:
                     step()
                     copies.join(0.1)
                 self._fd = _lock_after_copies(self.where, step=step)
-            return self._with(self._begin(), _FOUND.pop(self.where, {}))
+            found = self._with(self._begin(step), _FOUND.pop(self.where, {}))
+            try:
+                step()
+            except Stopped:
+                _FOUND[self.where] = found
+                raise
+            return found
         except BaseException:
             self.release()
             raise
@@ -431,7 +440,7 @@ class Session:
     # Returns: ``found``, with what ``earlier`` says that was removed then.
     def _with(self, found: dict, earlier: dict) -> dict:
         found["removed"] += self._removed + earlier.get("removed", 0)
-        for k in ("replaced", "unrecorded", "foreign", "missing"):
+        for k in _NOTHING:
             found[k] = list(dict.fromkeys([*earlier.get(k, ()), *found[k]]))
         if "no_room" in earlier:
             found.setdefault("no_room", earlier["no_room"])
@@ -456,13 +465,13 @@ class Session:
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
     # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
-    #   that cannot be read}.
-    def _read(self, files: list[tuple[Path, list[str]]]) -> dict:
+    #   that cannot be read}. ``step`` is called again and again meanwhile.
+    def _read(self, files: list[tuple[Path, list[str]]], step: Callable[[], None] = lambda: None) -> dict:
         out = {}
         for name, keys in files:
             blob = self.files / name
             try:
-                got = _sha256(blob)
+                got = _sha256(blob, step)
             except OSError:
                 out[name] = None
                 continue
@@ -495,7 +504,18 @@ class Session:
                     out += st.st_size if free >= _for_a_copy(st.st_size) else max(0, st.st_size - st.st_blocks * 512)
         return out
 
-    def _begin(self) -> dict:
+    # Returns: What is said of the files of ``first`` that were deleted for want of room, ``lost`` ({one: its size}).
+    def _no_room(self, first, lost: dict) -> dict:
+        listed_as, needs, names = self._listed or {}, 0, []
+        for blob, keys in first.files():
+            if blob in lost:
+                needs += (listed_as.get(keys[0]) or {"size": lost[blob]})["size"]
+                names += [f"{k.split(':', 1)[1].split('@')[0]}/{k.split('@', 1)[1].split('/', 1)[1]}" for k in keys]
+        return {"entry": self.entry.manifest.name, "files": names, "bytes": needs,
+                "short": max(0, needs - shutil.disk_usage(self.files).free)}
+
+    # ``step``: called again and again while it reads the files. What was found is kept for the next run when that raises.
+    def _begin(self, step: Callable[[], None] = lambda: None) -> dict:
         _make(self.where)
         recorded, first, free = self._recorded(), self._seen(), shutil.disk_usage(self.files).free
         sizes = {blob: (self.files / blob).lstat().st_size for blob, _ in first.files()}
@@ -503,20 +523,19 @@ class Session:
         # (One whose place on the disk a run chose, and that Haskap has no room to write anew, is given to no run.)
         lost = {blob: n for blob, n in sizes.items() if free < _for_a_copy(n) and not os.path.lexists(self.files / blob)}
         os.chmod(self.files, 0o700)
-        found, self._record = seen.begin(recorded, self._read(seen.files()))
-        found["removed"] += first.removed
-        found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
+        also = {"no_room": self._no_room(first, lost)} if lost else {}
+        try:
+            read = self._read(seen.files(), step)
+        except Stopped:
+            _FOUND[self.where] = self._with({"removed": first.removed + seen.removed - len(lost), **_NOTHING, **also},
+                                            _FOUND.pop(self.where, {}))
+            raise
+        found, self._record = seen.begin(recorded, read)
+        found["removed"] += first.removed - len(lost)
+        found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record), **also}
         if lost:
-            listed_as, needs = self._listed or {}, 0
-            for blob, keys in first.files():
-                needs += (listed_as.get(keys[0]) or {"size": lost[blob]})["size"] if blob in lost else 0
-            names = [f"{k.split(':', 1)[1].split('@')[0]}/{k.split('@', 1)[1].split('/', 1)[1]}"
-                     for blob, keys in first.files() if blob in lost for k in keys]
             for k in ("replaced", "unrecorded", "missing"):
-                found[k] = [n for n in found[k] if n not in names]
-            found["removed"] -= len(lost)
-            found["no_room"] = {"entry": self.entry.manifest.name, "files": names, "bytes": needs,
-                                "short": max(0, needs - shutil.disk_usage(self.files).free)}
+                found[k] = [n for n in found[k] if n not in also["no_room"]["files"]]
         self._link_pinned()
         return found
 
