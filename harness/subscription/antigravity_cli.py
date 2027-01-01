@@ -37,8 +37,8 @@ import threading
 from pathlib import Path
 
 from harness.paths import antigravity_home, is_loopback, local_only
-from harness.runtime import file_lock
 from harness.runtime.language import kept
+from harness.subscription import own_folder
 from harness.ui.words import saying
 
 ROUTE = "antigravity"
@@ -183,25 +183,16 @@ def refusal() -> str:
 #   left as they are.
 # Returns: The CLI's settings folder.
 def prepare_home() -> Path:
-    root = antigravity_home()
-    for d in (root, home_dir(), home_dir() / ".gemini", config_home(), work_root()):
-        d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o700)
-    for rel in OWN_FILES_REMOVED:
-        p = home_dir() / rel
-        if p.is_dir() and not p.is_symlink():
-            file_lock.rmtree(p, ignore_errors=True)
-        else:
-            p.unlink(missing_ok=True)
+    root, config = antigravity_home(), config_home()
+    own_folder.made(root, [d.relative_to(root).as_posix() for d in (
+        home_dir(), home_dir() / ".gemini", config, work_root())])
+    own_folder.without(home_dir(), OWN_FILES_REMOVED)
     want = dict(SETTINGS)
     if standin_model():
         want["modelProvider"] = "gemini"
-    settings = config_home() / "settings.json"
-    tmp = settings.with_name(".settings.json.tmp")
-    tmp.write_text(json.dumps(want, indent=1) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    file_lock.replace(tmp, settings)
-    return config_home()
+    own_folder.put(root, f"{config.relative_to(root).as_posix()}/settings.json",
+                   json.dumps(want, indent=1) + "\n", mode=0o600)
+    return config
 
 
 # Returns: The CLI's whole environment: its HOME, updates off and its sign-in kept in a file in its
