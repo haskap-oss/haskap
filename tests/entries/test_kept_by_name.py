@@ -282,6 +282,43 @@ def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
         srv.shutdown()
 
 
+# What a link in the task folder leads to is part of it, as ShinkaEvolve is given it; what it writes there itself is not, nor is
+#   what the run is not given. A pipe, or a link that leads round in a circle, holds nothing up.
+@pytest.mark.skipif(not linux, reason="links and pipes as Linux has them")
+def test_shinkas_task_folder_is_also_what_its_links_lead_to(tmp_path):
+    from adapters.shinka_evolve_adapter import kept_by_project as kept_shinka
+
+    task, shared, outside = tmp_path / "ws" / "task", tmp_path / "ws" / "shared", tmp_path / "outside.py"
+    for rel in ("task/evolved.d", "task/results", "shared/data/deep", "shared/results_base"):
+        (tmp_path / "ws" / rel).mkdir(parents=True)
+    counted = [shared / "evaluate.py", shared / "data" / "deep" / "one.json", shared / "far.json", shared / "results_base" / "b.json",
+               task / "evolved.d" / "cases.json", shared / "data" / "evolved.json"]
+    none = [task / "evolved.py", task / "results" / "r.json", shared / "other.py", shared / "data" / "results.json", outside]
+    for p in (*counted, *none):
+        p.write_text("1", encoding="utf-8")
+    for at, to in ((task / "evaluate.py", "../shared/evaluate.py"), (task / "data", "../shared/data"), (task / "base.json",
+                   "../shared/results_base/b.json"), (shared / "data" / "far.json", "../far.json"), (task / "out.py", outside),
+                   (task / "gone", "nowhere"), (task / "self", "self"), (task / "round", "."), (shared / "data" / "up", "../data"),
+                   (task / "pipe.json", "../shared/pipe")):
+        at.symlink_to(to)
+    os.mkfifo(shared / "pipe")
+    began = time.monotonic()
+    was = kept_shinka.state(task, tmp_path / "ws")
+    for p in none:
+        p.write_text("2", encoding="utf-8")
+        assert kept_shinka.state(task, tmp_path / "ws") == was, p
+    for p in counted:
+        p.write_text("2", encoding="utf-8")
+        now = kept_shinka.state(task, tmp_path / "ws")
+        assert now != was, p
+        was = now
+    # The project's next working copy is another folder, and the same task.
+    shutil.copytree(tmp_path / "ws", tmp_path / "next", symlinks=True, ignore=shutil.ignore_patterns("pipe"))
+    os.mkfifo(tmp_path / "next" / "shared" / "pipe")
+    assert kept_shinka.state(tmp_path / "next" / "task", tmp_path / "next") == was
+    assert time.monotonic() - began < 10
+
+
 @pytest.mark.skipif(not (linux and test_ralph_build._jailed_ready("codex")),
                     reason="Ralph or Codex is not installed here, or no sandbox")
 def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
