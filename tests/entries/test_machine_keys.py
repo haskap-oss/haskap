@@ -2359,8 +2359,9 @@ def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tm
             shutil.copytree(p, Path(d) / str(i))
 
     m = SimpleNamespace(fetch=fetch)
-    plan = SimpleNamespace(back=[(str(there), here)], sent={})
-    launch = SimpleNamespace(keys=kp, guard=None)
+    plan = SimpleNamespace(back=[(str(there), here)], sent={}, told=[])
+    launch = SimpleNamespace(keys=kp, guard=None, entry_name="Echo",
+                             spec=SimpleNamespace(chdir="", mounts=()))
     monkeypatch.setattr(remote, "spool_dir", lambda: tmp_path)
     assert remote._bring_back(m, plan, launch, "/run", None) == ""
     assert (here / "result.md").read_text(encoding="utf-8") == \
