@@ -5,8 +5,9 @@
 //   told from ordinary words: a name or a word in a person's code stays readable beside a key.
 // Used by: harness/record/redaction.py (hiding, stands_for_a_value), which names the secrets.
 
-use std::collections::{BTreeSet, HashSet};
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use base64::Engine;
 use base64::alphabet::STANDARD;
@@ -41,6 +42,8 @@ const JSON_DEPTH: usize = 8;
 const JSON_FIELDS: usize = 2000;
 // How many marks' surroundings are kept.
 const TOLD_MOST: usize = 5000;
+// How many characters before and after a mark say where it stands.
+const AROUND: usize = 6;
 // A text longer than this is read while the server's other work goes on.
 const LONG: usize = 4096;
 
@@ -551,6 +554,8 @@ fn is_telling(piece: &[u8], first: bool) -> bool {
 // A value of which a part is known too: its bytes, and how many of them at its start and at its end are enough.
 struct Value {
     all: Vec<u8>,
+    // How many characters it has.
+    long: usize,
     first: Finder<'static>,
     last: Finder<'static>,
 }
@@ -565,6 +570,7 @@ impl Value {
         Value {
             first: Finder::new(first).into_owned(),
             last: Finder::new(last).into_owned(),
+            long: signs.len(),
             all,
         }
     }
@@ -613,21 +619,19 @@ impl Value {
 //   square.)
 fn without(text: &[u8], all: &[&Finder<'static>]) -> Vec<u8> {
     let next = |w: &Finder<'_>, at: usize| w.find(&text[at..]).map(|i| at + i);
-    let mut places: Vec<_> = all.iter().map(|w| (next(w, 0), *w)).collect();
+    // (Where each is next, the nearest at the top; of those that are as near, the first of ``all``.)
+    let first = all.iter().enumerate();
+    let mut places: BinaryHeap<_> = first
+        .filter_map(|(n, w)| Some(Reverse((next(w, 0)?, n))))
+        .collect();
     let (mut out, mut at) = (Vec::with_capacity(text.len()), 0);
-    // (The first of those that are as near.)
-    while let Some((i, w)) = { places.iter() }
-        .filter_map(|(i, w)| Some(((*i)?, *w)))
-        .min_by_key(|(i, _)| *i)
-    {
-        out.extend_from_slice(&text[at..i]);
-        out.extend(KNOWN.bytes());
-        at = i + w.needle().len();
-        for (i, w) in &mut places {
-            if i.is_some_and(|i| i < at) {
-                *i = next(w, at);
-            }
+    while let Some(Reverse((i, n))) = places.pop() {
+        if i >= at {
+            out.extend_from_slice(&text[at..i]);
+            out.extend(KNOWN.bytes());
+            at = i + all[n].needle().len();
         }
+        places.extend(next(all[n], at).map(|i| Reverse((i, n))));
     }
     out.extend_from_slice(&text[at..]);
     out
@@ -635,22 +639,54 @@ fn without(text: &[u8], all: &[&Finder<'static>]) -> Vec<u8> {
 
 // What stood around each mark that was put in the place of a value, in this process: a text may also hold the same words
 // because it is about them.
-static TOLD: LazyLock<Mutex<HashSet<Secret>>> = LazyLock::new(Mutex::default);
+// (Each what was before it, a line end, and what was after it. Whoever reads them takes them as they are now: the lock is
+// held for no work on a text, which may be long.)
+static TOLD: LazyLock<Mutex<Arc<HashSet<Vec<u8>>>>> = LazyLock::new(Mutex::default);
 
-// Returns: The few characters before and after each mark in ``text``, on its line.
-fn around(text: &[u8]) -> HashSet<Secret> {
+// Returns: The few characters (AROUND) before and after each mark in ``text``, on its line.
+fn around(text: &[u8]) -> HashSet<(&[u8], &[u8])> {
     let marks = memchr::memmem::find_iter(text, KNOWN);
     let on_line = |at: usize| {
-        let before = chars::end(&text[..at], 6);
-        let after = chars::cut(&text[at + KNOWN.len()..], 6);
+        let before = chars::end(&text[..at], AROUND);
+        let after = chars::cut(&text[at + KNOWN.len()..], AROUND);
         let line = before
             .iter()
             .rposition(|b| *b == b'\n')
             .map_or(0, |i| i + 1);
-        (before[line..].to_vec(), head_of(after, b"\n").0.to_vec())
+        (&before[line..], head_of(after, b"\n").0)
     };
     marks.map(on_line).collect()
 }
+
+// Returns: Whether what stood around a mark, ``before`` and ``after``, is in ``told``, or holds what is: the end of the one
+//   and the start of the other, of more than 3 characters together. (Looked for by each of the few such it can be, however
+//   many are told.)
+fn is_told(told: &HashSet<Vec<u8>>, before: &[u8], after: &[u8]) -> bool {
+    let starts = |of: &[u8]| -> Vec<usize> {
+        let all = chars::each(of).map(|(i, _)| i);
+        all.chain([of.len()]).collect()
+    };
+    let (ends, starts) = (starts(before), starts(after));
+    let mut key = Vec::with_capacity(before.len() + after.len() + 1);
+    for (n, from) in ends.iter().rev().enumerate() {
+        for (m, to) in starts.iter().enumerate() {
+            let is_all = *from == 0 && *to == after.len();
+            if n + m <= 3 && !is_all {
+                continue;
+            }
+            key.clear();
+            key.extend_from_slice(&before[*from..]);
+            key.push(b'\n');
+            key.extend_from_slice(&after[..*to]);
+            if told.contains(&key) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+type Grams = HashMap<Vec<u8>, Vec<usize>>;
 
 // What takes the values ``known_secrets`` named out of a text (harness.record.redaction.hiding).
 #[pyclass(module = "harness.record.redaction", frozen)]
@@ -663,8 +699,9 @@ struct Hider {
     // The ones too ordinary for that, and where alone each is known: the ways it is written, and what finds it there.
     ordinary: Vec<Vec<u8>>,
     placed: Vec<(Vec<Finder<'static>>, Vec<Regex>)>,
-    // Every few characters of a piece: what a line can begin or end with to be looked at for a piece of a value.
-    grams: Option<HashSet<Vec<u8>>>,
+    // Every few characters of a piece, and the pieces that have them: what a line can begin or end with to be looked at for
+    // one of these.
+    grams: Option<Grams>,
 }
 
 impl Hider {
@@ -697,12 +734,16 @@ impl Hider {
         let mut known: Vec<_> = all.into_iter().collect();
         known.sort_by_key(|w| std::cmp::Reverse(chars::len(w)));
         let grams = ends.then(|| {
-            let mut grams = HashSet::new();
-            for v in &pieces {
+            let mut grams = Grams::new();
+            for (n, v) in pieces.iter().enumerate() {
                 let mut at: Vec<usize> = chars::each(v).map(|(i, _)| i).collect();
                 at.push(v.len());
-                let pairs = at.iter().zip(at.iter().skip(LEAST_PIECE));
-                grams.extend(pairs.map(|(a, b)| v[*a..*b].to_vec()));
+                for (a, b) in at.iter().zip(at.iter().skip(LEAST_PIECE)) {
+                    let has = grams.entry(v[*a..*b].to_vec()).or_default();
+                    if has.last() != Some(&n) {
+                        has.push(n);
+                    }
+                }
             }
             grams
         });
@@ -751,28 +792,31 @@ impl Hider {
     }
 
     // Returns: ``line`` without the end of a value that it begins with, or the start of one that it ends with.
-    fn cut_ends(&self, line: &[u8], grams: &HashSet<Vec<u8>>) -> Option<Vec<u8>> {
+    fn cut_ends(&self, line: &[u8], grams: &Grams) -> Option<Vec<u8>> {
         // (What a program puts after words it cut, and the end of its line.)
         let bare = |line: &[u8]| {
             let gone = |c| matches!(c, 0x20 | 0x2e | 0x2026 | 0x0d);
             chars::rstrip(line, gone).len()
         };
+        // The first piece from the ``n``th on that has what ``line`` begins or ends with.
+        let next = |line: &[u8], n: usize| {
+            let (start, end) = (chars::cut(line, LEAST_PIECE), chars::end(line, LEAST_PIECE));
+            let has = [start, end].into_iter().filter_map(|of| grams.get(of));
+            has.filter_map(|has| has.get(has.partition_point(|p| *p < n)))
+                .min()
+                .copied()
+        };
         let mut body = bare(line);
-        if !grams.contains(chars::cut(&line[..body], LEAST_PIECE))
-            && !grams.contains(chars::end(&line[..body], LEAST_PIECE))
-        {
-            return None;
-        }
+        let mut n = next(&line[..body], 0)?;
         let (mut out, mut changed) = (line.to_vec(), false);
-        for v in &self.pieces {
-            let v = v.all.as_slice();
-            let start = chars::cut(&out[..body], LEAST_PIECE).to_vec();
+        loop {
+            let Value { all: v, long, .. } = &self.pieces[n];
+            let start = Finder::new(chars::cut(&out[..body], LEAST_PIECE)).into_owned();
             // (No longer piece than the line is.)
-            let least = chars::len(v)
-                .saturating_sub(chars::len(&out[..body]))
-                .max(1);
+            let here = chars::len(chars::cut(&out[..body], *long));
+            let least = (long - here).max(1);
             let mut from = chars::at(v, least);
-            while let Some(at) = v.get(from..).and_then(|v| chars::find(v, &start)) {
+            while let Some(at) = v.get(from..).and_then(|v| start.find(v)) {
                 let at = from + at;
                 if out[..body].starts_with(&v[at..]) && is_telling(&v[at..], false) {
                     out.splice(..v.len() - at, KNOWN.bytes());
@@ -782,13 +826,11 @@ impl Hider {
                 from = at + 1;
             }
             body = bare(&out);
-            if chars::len(&out[..body]) < LEAST_PIECE {
-                continue;
-            }
-            let end = chars::end(&out[..body], LEAST_PIECE).to_vec();
+            // (As long as that still: what it began with went for a mark.)
+            let end = Finder::new(chars::end(&out[..body], LEAST_PIECE)).into_owned();
             let mut from = 0;
-            while let Some(at) = v.get(from..).and_then(|v| chars::find(v, &end)) {
-                let to = from + at + end.len();
+            while let Some(at) = v.get(from..).and_then(|v| end.find(v)) {
+                let to = from + at + end.needle().len();
                 if to > body {
                     break;
                 }
@@ -800,8 +842,11 @@ impl Hider {
                 from += at + 1;
             }
             body = bare(&out);
+            match next(&out[..body], n + 1) {
+                Some(more) => n = more,
+                None => return changed.then_some(out),
+            }
         }
-        changed.then_some(out)
     }
 
     // Returns: ``text`` without them, None when it has none.
@@ -861,11 +906,13 @@ impl Hider {
             }
         }
         let now = now.filter(|now| now != text)?;
+        let there = around(&now).into_iter();
+        let there: Vec<_> = there.map(|(a, b)| [a, b"\n", b].concat()).collect();
         let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
         if told.len() > TOLD_MOST {
-            told.clear();
+            *told = Arc::default();
         }
-        told.extend(around(&now));
+        Arc::make_mut(&mut told).extend(there);
         Some(now)
     }
 }
@@ -899,21 +946,23 @@ impl Hider {
 
 // Returns: Whether a mark in ``text`` stands in the place of a value, as far as this process put it there.
 #[pyfunction]
-fn stands_for_a_value(text: Text) -> bool {
-    let all = around(text.as_ref());
-    if all.is_empty() {
-        return false;
+fn stands_for_a_value(py: Python<'_>, text: Text) -> bool {
+    let text: &[u8] = text.as_ref();
+    let stands = || {
+        let all = around(text);
+        if all.is_empty() {
+            return false;
+        }
+        let told = { TOLD.lock().unwrap_or_else(PoisonError::into_inner) }.clone();
+        // (The line may have been put behind other words since, or before them.)
+        all.iter()
+            .any(|(before, after)| is_told(&told, before, after))
+    };
+    if text.len() > LONG {
+        py.detach(stands)
+    } else {
+        stands()
     }
-    let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
-    // (The line may have been put behind other words since, or before them.)
-    all.iter().any(|there| {
-        told.contains(there)
-            || told.iter().any(|(before, after)| {
-                chars::len(before) + chars::len(after) > 3
-                    && there.0.ends_with(before)
-                    && there.1.starts_with(after)
-            })
-    })
 }
 
 // What harness/record/redaction.py calls.
@@ -953,6 +1002,26 @@ mod tests {
         for behind in ["@", "api key", "x.y-z", "Pwd"] {
             let places = places(b"a+b(c", behind.as_bytes());
             assert_eq!(places.len(), if behind == "@" { 2 } else { 1 }, "{behind}");
+        }
+    }
+
+    #[test]
+    fn a_mark_is_known_by_what_stands_around_it() {
+        let told = HashSet::from([b"key=\n;".to_vec(), b"a\nb".to_vec(), "é: \nz".into()]);
+        for (before, after, known) in [
+            ("key=", ";", true),
+            ("my key=", "; x", true),
+            ("key=", ".", false),
+            ("a", "b", true),
+            (" a", "b", false),
+            ("né: ", "z", true),
+            ("", "", false),
+        ] {
+            assert_eq!(
+                is_told(&told, before.as_bytes(), after.as_bytes()),
+                known,
+                "{before}|{after}"
+            );
         }
     }
 
