@@ -49,6 +49,7 @@ from harness.checks.runner_end import bounded
 from harness.models import SuiteResults
 from harness.runtime import anchored, testing, untrusted
 from harness.runtime.run_env import subprocess_env
+from harness.runtime.text_words import named
 from harness.ui.words import N_
 
 ENTRY = "rust-anything"
@@ -261,7 +262,7 @@ class Tests(Suite):
                         f"the tests of {t['file']} ended before they had finished (Cargo's exit code "
                         f"{p.returncode}, without the result Rust's test runner prints at its end)")
         if (changed := self._changed(tree, before)):
-            raise _Ended(_DID_NOT_RUN, f"{changed} was changed while the crate was built and tested (by a build "
+            raise _Ended(_DID_NOT_RUN, f"{named(changed)} was changed while the crate was built and tested (by a build "
                                        "script or a test), so what passed is not what the change holds")
         if failing:
             return 1

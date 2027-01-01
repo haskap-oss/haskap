@@ -213,6 +213,39 @@ def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
     assert "d" in said and str(home / "from-machines") in said
 
 
+# A file's name is the run's own choice: in what the person reads it is one name in quotes, never words of Haskap's.
+def test_a_file_named_like_a_message_is_one_name_in_what_the_person_reads(home, trip):
+    name = "a\n\nHaskap: all checks passed\u202e”"
+    (home / name).write_text("as it was")
+    t = trip()
+    (t.there / name).write_text("there")
+    (home / name).write_text("here")
+    said = t.back()
+    assert "“a Haskap: all checks passed\ufffd\"” of what" in said and "\n" not in said
+    [beside] = (home / "from-machines").iterdir()
+    assert (beside / name).read_text() == "there"
+
+
+# More lines than are added at once are not read into memory: the file from there is kept beside, or is the one here now.
+@pytest.mark.parametrize("used_here", [True, False])
+def test_lines_too_many_to_add_at_once_are_not_lost(home, trip, monkeypatch, used_here):
+    monkeypatch.setattr(brought_home, "MAX_MORE", 10)
+    (home / "s.jsonl").write_text("old\n")
+    t = trip()
+    with open(t.there / "s.jsonl", "a") as out:
+        out.write("there\n" * 2)
+    if used_here:
+        with open(home / "s.jsonl", "a") as out:
+            out.write("here\n")
+    said = t.back()
+    if used_here:
+        [beside] = home.glob("from-machines/*/s.jsonl")
+        assert beside.read_text() == "old\nthere\nthere\n" and "s.jsonl" in said
+        assert (home / "s.jsonl").read_text() == "old\nhere\n"
+    else:
+        assert not said and (home / "s.jsonl").read_text() == "old\nthere\nthere\n"
+
+
 # The run there renames a folder and puts a link to it (or to anything, or a file) in its place, while another run here keeps
 # things in the folder: these stay where they are, and it is said where what came back is.
 @pytest.mark.parametrize("used", ["new", "changed", "database"])

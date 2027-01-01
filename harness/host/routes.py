@@ -56,6 +56,7 @@ from harness.host import live_driving, route_copies, step_starts
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import file_lock, plain_copy
+from harness.runtime.text_words import named
 from harness.ui.words import N_
 
 FOLDER = "routes"
@@ -781,7 +782,7 @@ def _settle(run, journal, node, visit: int, route: hw.Route, conflicts: list[str
             return ""
         if answer.get("decision") != "revise":
             return (f"{name} and the routes before it changed the same places in "
-                    f"{', '.join(left[:5])}, and you stopped the run there")
+                    f"{', '.join(named(f) for f in left[:5])}, and you stopped the run there")
         note = str(answer.get("note") or "").strip() or "Settle every place that is still marked."
 
 
@@ -799,7 +800,7 @@ def _merge_task(name: str, files: list[str], note: str) -> str:
 # Returns: The question the person is asked about files ``files`` route ``name`` changed as well.
 def conflict_question(name: str, files: list[str]) -> str:
     more = f" and {len(files) - 5} more" if len(files) > 5 else ""
-    return (f"{name} and another route changed the same places in {', '.join(files[:5])}{more}. "
+    return (f"{name} and another route changed the same places in {', '.join(named(f) for f in files[:5])}{more}. "
             "Go on with these files as they are now?")
 
 
