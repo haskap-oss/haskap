@@ -326,21 +326,23 @@ def test_thousands_of_files_hide_none_of_the_persons(tmp_path, monkeypatch):
         (group,) = setup.kept(e)["groups"]
         return group, {i["name"]: i for i in group["items"]}
 
-    for rel in ("config/mine.md", "config/plans/z-mine.md"):
+    persons = {"mine": "config/mine.md", "z-mine": "config/plans/z-mine.md", "far": "config/plans/deep/er/far.md"}
+    for rel in persons.values():
         put(rel)
     time.sleep(0.02)
-    assert list(kept()[1]) == ["mine", "z-mine"]
+    assert {*kept()[1]} == {*persons}
     for n in range(50):
         put(f"config/a{n:02}.md")
         put(f"config/plans/b{n:02}.md")
         put(f"config/0/{n:02}/deep/c.md")
+        put(f"config/{n:02}/M.md")
     group, got = kept()
-    assert {"mine", "z-mine"} <= {*got} and group["count"] == 152 and len(group["items"]) == 21
-    assert (group["items"][-1]["name"], group["items"][-1]["id"]) == ("132 more files", "")
+    assert {*persons} <= {*got} and group["count"] == 203 and len(group["items"]) == 21
+    assert (group["items"][-1]["name"], group["items"][-1]["id"]) == ("183 more files", "")
     time.sleep(0.02)
-    for rel in ("config/mine.md", "config/plans/z-mine.md"):
+    for rel in persons.values():
         put(rel)
-    assert {"mine", "z-mine"} <= {*kept()[1]} and setup.kept(e)["summary"] == "152 memory files"
+    assert {*persons} <= {*kept()[1]} and setup.kept(e)["summary"] == "203 memory files"
 
 
 # Two projects whose folders have the same name are told apart by where they are, and a name a run chose is shown as it is.

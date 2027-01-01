@@ -301,9 +301,10 @@ def _listing_of(entry, home: Path | None) -> dict:
 MEMORY_FILES = 200
 
 
-# Returns: Those of ``rels``, files of ``home``, that are listed, in their order: all, or where there are more the first few
-#   of each folder, its longest unchanged and its last changed ones, and folders further up before those further in.
-#   (A run can write thousands of them: those do not hide one that was there before, or was changed since.)
+# Returns: Those of ``rels``, files of ``home``, that are listed, in their order: all, or where there are more, half of them
+#   the longest unchanged and the last changed ones of the home, and then the first few of each folder, by the same, and
+#   folders further up before those further in. (A run can write thousands, in as many folders: they do not hide those
+#   that were there long before. How many are not listed is said.)
 def _listed(home: Path, rels: list[str]) -> list[str]:
     if len(rels) <= MEMORY_FILES:
         return rels
@@ -315,11 +316,17 @@ def _listed(home: Path, rels: list[str]) -> list[str]:
             return 0
 
     folders: dict[str, list[tuple[int, str]]] = {}
-    for rel in rels:
-        folders.setdefault(rel.rpartition("/")[0], []).append((changed(rel), rel))
+    every = sorted((changed(rel), rel) for rel in rels)
+    for at, rel in every:
+        folders.setdefault(rel.rpartition("/")[0], []).append((at, rel))
     order = sorted((min(n, len(files) - 1 - n), rel.count("/"), rel)
-                   for files in folders.values() for n, (_at, rel) in enumerate(sorted(files)))
-    first = {rel for _turn, _deep, rel in order[:MEMORY_FILES]}
+                   for files in folders.values() for n, (_at, rel) in enumerate(files))
+    some = MEMORY_FILES // 4
+    first = dict.fromkeys(rel for _at, rel in (*every[:some], *every[-some:]))
+    for _turn, _deep, rel in order:
+        if len(first) >= MEMORY_FILES:
+            break
+        first[rel] = None
     return [rel for rel in rels if rel in first]
 
 
