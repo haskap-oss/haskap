@@ -55,15 +55,15 @@ COMPLETE = "LOOP_COMPLETE"
 MAX_QUESTION = 4000
 
 
-# Returns: What each of Ralph's iterations since ``since`` (a file time) reported (its hat's
-#   backend, model requests, tokens), and whether the loop published its completion, from its
-#   events files.
-def iterations(ralph_dir: Path, since: float = 0) -> tuple[list[dict], bool]:
+# Returns: What each of this run's iterations reported (its hat's backend, model requests, tokens), and whether its loop
+#   published its completion, from Ralph's files of events past their lengths as it began (``had``).
+def iterations(ralph_dir: Path, had: dict[str, int]) -> tuple[list[dict], bool]:
     rows, done = [], False
     for events in sorted(ralph_dir.glob("events-*.jsonl")):
-        if events.stat().st_mtime < since:
-            continue
-        for line in events.read_text(encoding="utf-8", errors="replace").splitlines():
+        with open(events, "rb") as f:
+            f.seek(had.get(events.name, 0))
+            new = f.read().decode("utf-8", "replace")
+        for line in new.splitlines():
             try:
                 e = json.loads(line)
             except ValueError:
@@ -82,6 +82,28 @@ def iterations(ralph_dir: Path, since: float = 0) -> tuple[list[dict], bool]:
                          **{k: p[k] for k in ("hat", "num_turns", "input_tokens",
                                               "output_tokens", "duration_ms") if k in p}})
     return rows, done
+
+
+# Returns: How long each file of events in ``ralph_dir`` is.
+def lengths(ralph_dir: Path) -> dict[str, int]:
+    return {p.name: p.stat().st_size for p in ralph_dir.glob("events*.jsonl") if p.is_file()}
+
+
+# Leaves in the files of events ``laid`` in ``ralph_dir``, which an earlier run left, the steps its agents reported alone. Ralph
+#   takes up what was reported after its last loop ended: that the work is done or given up (``ends``, as its configuration calls
+#   it) would end this loop by a word that was said of another state of the project, and one of a person's would be no person's.
+def only_steps(ralph_dir: Path, laid: list[str], ends: set[str]) -> None:
+    for name in laid:
+        path, new = ralph_dir / name, ralph_dir / f"{name}.haskap"
+        with open(path, "rb") as src, open(new, "wb") as out:
+            for line in src:
+                try:
+                    topic = json.loads(line)["topic"]
+                except (ValueError, LookupError, TypeError, RecursionError):
+                    continue
+                if isinstance(topic, str) and topic not in ends and not topic.startswith("human."):
+                    out.write(line.rstrip(b"\r\n") + b"\n")
+        os.replace(new, path)
 
 
 # Prints each line Ralph writes to ``log`` as one of its hats begins (" ITERATION 2 | ... builder
@@ -141,6 +163,8 @@ class State:
     def __init__(self, workspace: Path, kept: Path, mark: str) -> None:
         self.own, self.kept, self.mark = workspace / ".ralph", kept / "ralph", mark
         self.note = kept / self.NOTE
+        # The files of events of an earlier run that it laid there.
+        self.events: list[str] = []
 
     # Returns: What the note says is the project's own, None when Ralph's state is not in this working copy.
     def _mine(self) -> list[Path] | None:
@@ -167,6 +191,8 @@ class State:
         if resume and found:
             for rel in set(_files(self.kept)) - set(mine):
                 _put(self.kept / rel, self.own / rel)
+                if rel.match("events*.jsonl") and len(rel.parts) == 1 and (self.own / rel).is_file():
+                    self.events.append(rel.name)
             # (`ralph run --continue` refuses to start without its scratchpad, which hats need not have written.)
             pad = self.own / "agent" / "scratchpad.md"
             if not os.path.lexists(pad):
@@ -264,6 +290,17 @@ def build(args, front: list[str], record: dict, env: dict) -> int:
     if "--" in more:
         at = words.index("--")
         words = [*words[:at], *words[-2:], *words[at:-2]]
+    if args.laid:
+        ends = {COMPLETE, "loop.cancel"}
+        with contextlib.suppress(haskap_ralph.Bad):
+            loop = (haskap_ralph.resolve(words[len(front):], settings, args.workspace, set())[1] or {}).get("event_loop") or {}
+            ends |= {str(loop[k]) for k in ("completion_promise", "cancellation_promise") if loop.get(k)}
+        for at, w in enumerate(words):
+            flag, sep, value = w.partition("=")
+            if flag == "--completion-promise":
+                ends.add(value if sep else words[min(at + 1, len(words) - 1)])
+        only_steps(args.workspace / ".ralph", args.laid, ends)
+        args.had = lengths(args.workspace / ".ralph")
     record["limit"] = args.max_iterations or settings["base"]["event_loop"]["max_iterations"]
     with open(log, "wb") as out:
         ended = threading.Event()
@@ -365,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     sys.path.append(str(args.settings.parent))
     record: dict = {"exit": None, "mode": args.mode}
-    status, began = 1, time.time() - 1
+    status = 1
     ended = threading.Event()
     state, watch, helpers = State(args.workspace, args.kept, args.mark), None, None
     task = args.task.read_text(encoding="utf-8") if args.task else ""
@@ -375,6 +412,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.stopped:
             State(args.workspace, args.stopped, args.mark).close()
         record["resumed"] = state.open(args.resume)
+        args.laid, args.had = state.events, lengths(state.own)
         allowed = {a.strip() for a in env.pop("HASKAP_RALPH_ALLOWED", "").split(",") if a.strip()}
         if allowed:
             import haskap_ralph_telegram
@@ -411,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
                 watch.close()
                 if watch.hit.is_set():
                     record["why"], status = watch.why, 2
-        rows, done = iterations(state.kept, began) if state.kept.is_dir() else ([], False)
+        rows, done = iterations(state.kept, args.had) if state.kept.is_dir() else ([], False)
         record.update(iterations=rows, complete=done)
         args.out.mkdir(parents=True, exist_ok=True)
         (args.out / "report.md").write_text(report_text(

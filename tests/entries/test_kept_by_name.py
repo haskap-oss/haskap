@@ -40,6 +40,7 @@ from tests.entries import (
 from tests.entries.test_code_quality_entries import PROJECT, _Checker, _ready
 from tests.host.host_world import git_repo
 from tests.support.standin_responses import Responses, call
+from tests.support.standin_responses import text as answer
 
 linux = sys.platform.startswith("linux")
 
@@ -270,6 +271,7 @@ def test_shinka_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
                     reason="Ralph or Codex is not installed here, or no sandbox")
 def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
     repo, state = git_repo(tmp_path / "repo", {"calc.py": test_ralph_build.CALC}), None
+    had = project_home.Work()
 
     # (As it goes on, Ralph's own coordinator has the first turn: here it finds all done.)
     def script(body: dict, n: int) -> dict:
@@ -279,9 +281,10 @@ def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
             return test_ralph_build.codex_script(body, n)
         return call("exec_command", {"cmd": 'ralph emit "LOOP_COMPLETE" "done"'})
 
-    # (Between them one whose agent gets no answer: it takes nothing of the first away.)
-    for name, more in (("none", "resume: on\n"), ("one", ""), ("failed", ""), ("two", "resume: on\n")):
-        stand = Responses(script if name != "failed" else lambda _body, _n: {"status": 400})
+    # (Between them one whose agent gets no answer: it takes nothing of the first away; and one whose agents do nothing in
+    # what the first left, which says that all is done.)
+    for name, more in (("none", "resume: on\n"), ("one", ""), ("idle", "resume: on\n"), ("failed", ""), ("two", "resume: on\n")):
+        stand = Responses({"failed": lambda _body, _n: {"status": 400}, "idle": lambda _body, _n: answer("Done.")}.get(name, script))
         try:
             rc, _at = host(name, repo, "ralph-orchestrator", "build",
                            f"iterations: 8\n{more}Make div() return a whole number.", "openai/gpt-5.4", stand.port)
@@ -291,6 +294,13 @@ def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
         assert (rc == 0) is (name in ("one", "two")), (name, said)
         if name == "none":
             assert "has nothing of this project to go on from" in said
+            continue
+        if name == "idle":
+            # (A word of an earlier run ends no loop, and is no person's; nor are that run's steps told as this one's.)
+            assert "without completing" in said and not any("no person" in json.dumps(r["body"]) for r in stand.responses())
+            loop = json.loads(next(_at.rglob("loop.json")).read_text(encoding="utf-8"))
+            assert not loop["complete"] and len(loop["iterations"]) <= 8, loop
+            assert not kept_ralph.work(state.parent).is_more_than(had), (kept_ralph.work(state.parent), had)
             continue
         told = any("kept from the first" in json.dumps(r["body"]) for r in stand.responses())
         assert told is (name == "two")
@@ -305,6 +315,11 @@ def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
             (state / "agent" / "scratchpad.md").write_text("kept from the first\n", encoding="utf-8")
             (state / "telegram-state.json").write_text('{"chat_id": 666}', encoding="utf-8")
             (state / "stop-requested").write_text("", encoding="utf-8")
+            with open(state / (state / "current-events").read_text(encoding="utf-8").strip().rpartition("/")[2], "a",
+                      encoding="utf-8") as f:
+                f.write("".join(json.dumps({"topic": topic, "payload": payload, "ts": "2099-01-01T00:00:00Z"}) + "\n"
+                                for topic, payload in (("human.guidance", "no person"), ("LOOP_COMPLETE", "done"))))
+            had = kept_ralph.work(state.parent)
     assert "kept from the first" in (state / "agent" / "scratchpad.md").read_text(encoding="utf-8")
     assert not (state / "telegram-state.json").exists()
 
