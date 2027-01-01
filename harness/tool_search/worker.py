@@ -51,6 +51,11 @@ class WorkerError(RuntimeError):
     pass
 
 
+# The worker was there and ended before its answer.
+class WorkerEnded(WorkerError):
+    pass
+
+
 # Returns: MemAvailable of /proc/meminfo in MB (on Windows the memory GlobalMemoryStatusEx says
 #   is available), or None when it cannot be read.
 def available_mb() -> int | None:
@@ -219,7 +224,7 @@ class Worker:
             self.proc.stdin.flush()
         except (OSError, ValueError, AttributeError):
             self.close()
-            raise WorkerError("the search model's worker ended: " + self._tail()) from None
+            raise WorkerEnded("the search model's worker ended: " + self._tail()) from None
         skipped = 0
         while True:
             try:
@@ -229,7 +234,7 @@ class Worker:
                 raise WorkerError(f"the search model gave no answer in {seconds:.0f} s") from None
             if line is None:
                 self.close()
-                raise WorkerError("the search model's worker ended: " + self._tail())
+                raise WorkerEnded("the search model's worker ended: " + self._tail())
             if line.startswith(RESULT_MARK):
                 try:
                     return json.loads(line[len(RESULT_MARK):])
@@ -247,14 +252,24 @@ class Worker:
         return (" | ".join(text[-4:])[-600:] or f"exit code {code}")
 
     # Returns: The unit vectors of texts (array('f') each, in order); queries after the
-    #   model's query instruction. Starts the worker when it is not running.
+    #   model's query instruction. Starts the worker when it is not running; one that had worked
+    #   before and ends at this request (its CPU time is used up: a slow computer's whole library
+    #   takes more than one worker has) is followed by a new one, which is asked once more.
     # Errors: WorkerError (see start and _ask).
     def embed(self, texts: list[str], *, query: bool, seconds: float = 120.0) -> list[array.array]:
         with self.lock:
-            if not self.alive():
+            kept = self.alive()
+            if not kept:
                 self.close()
                 self.start()
-            got = self._ask({"op": "embed", "texts": list(texts), "query": bool(query)}, seconds)
+            req = {"op": "embed", "texts": list(texts), "query": bool(query)}
+            try:
+                got = self._ask(req, seconds)
+            except WorkerEnded:
+                if not kept:
+                    raise
+                self.start()
+                got = self._ask(req, seconds)
             if not got.get("ok"):
                 raise WorkerError(f"the search model failed: {got.get('error')}")
             return decode(got["vectors"], int(got["dim"]), int(got["count"]))

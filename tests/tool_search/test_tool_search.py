@@ -474,3 +474,44 @@ def test_the_index_is_embedded_a_batch_at_a_time(monkeypatch):
     calls.clear()
     m(["a query"], query=True)
     assert calls == [(1, True, 60.0)]
+
+
+# A kept worker whose CPU time is used up at a request is followed by a new one, which answers it, so
+# the library's index is made whole on a slow computer too; one that ends at its first request is not
+# started again and again.
+def test_a_worker_that_used_up_its_time_is_followed_by_a_new_one(monkeypatch):
+    import base64
+
+    from harness.tool_search import worker
+
+    started, has = [], 2    # (Each worker answers two requests.)
+
+    class Proc:
+        def __init__(self):
+            self.left = has
+
+        def poll(self):
+            return None
+
+    def start(self):
+        started.append(1)
+        self.proc = Proc()
+
+    def ask(self, req, seconds):
+        if not self.proc.left:
+            self.proc = None
+            raise worker.WorkerEnded("the search model's worker ended: ")
+        self.proc.left -= 1
+        n = len(req["texts"])
+        return {"ok": True, "dim": 1, "count": n, "vectors": base64.b64encode(bytes(4 * n)).decode()}
+    monkeypatch.setattr(worker.Worker, "start", start)
+    monkeypatch.setattr(worker.Worker, "_ask", ask)
+    w = worker.Worker(type("Rt", (), {"home": "/none"})())
+    for _ in range(5):
+        assert len(w.embed(["a", "b"], query=False)) == 2
+    assert len(started) == 3
+    w.proc, has = None, 0
+    with pytest.raises(worker.WorkerEnded):
+        w.embed(["a"], query=False)
+    assert len(started) == 4
+    w.proc = None

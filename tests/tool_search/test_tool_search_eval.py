@@ -69,7 +69,7 @@ def test_the_right_skill_is_in_the_top_20(tmp_path, capsys):
     assert embed is not None, why
     try:
         index = ts.refresh(skills, embed, path=where)
-        assert len(index["rows"]) == len(skills)
+        assert len(index) == len(skills)
         found = []
         for q in queries:
             got = ts.search(q["query"], 20, embed=embed, skills=skills, index=where)
