@@ -510,6 +510,48 @@ def test_its_pipeline_checks_its_configuration_in_its_jail(tmp_path, monkeypatch
 
 
 
+# With Codex as its agent it starts as with any other: its jail, which has no working copy in it, covers Codex's skill
+# folders where Codex works.
+@needs_it
+@pytest.mark.skipif(install.installed(registry.get("codex")) is None, reason="Codex is not installed")
+@pytest.mark.parametrize("point", ["study", "doctor"])
+def test_it_starts_with_codex_as_its_agent(point, tmp_path):
+    from adapters.ai_scientist_v3_adapter import runner
+
+    plans = []
+
+    class Dry(runner._Runner):
+        def prepare(self, ctx):
+            p = super().prepare(ctx)
+            plans.append(p)
+            return dataclasses.replace(p, env={**p.env, "HASKAP_AGSCI_DRY_RUN": "1"})
+
+    ptmp = Path(tempfile.mkdtemp(prefix="hxac-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    # (A project with skills of its own for Codex, as a person's may be.)
+    (tmp_path / "ws" / ".agents" / "skills" / "mine").mkdir(parents=True)
+    (tmp_path / "rec").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("agent: codex\nexample: circpack\nideas: 1\nPack circles.\n", encoding="utf-8")
+    try:
+        outcome = entry_run.run_entry(
+            "ai-scientist-v3", point, proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=9, provider="openai", workspace=tmp_path / "ws",
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={"task": task},
+            connection="api_key", model="openai/gpt-x", checker=Checker(tmp_path / "rec"),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=Dry())
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert "is not inside what it may use" not in str(outcome), outcome
+    log = (tmp_path / "scratch" / "work" / "agsci.log").read_text(encoding="utf-8")
+    # (Its setup's check ends with what is missing here, as its agent image.)
+    assert ("--agent codex" if point == "study" else "agent=codex") in log, log[-3000:]
+    assert outcome.status == "completed" or point == "doctor", outcome
+    work = tmp_path / "scratch" / "work"
+    assert {work / ".agents" / "skills", work / ".codex" / "skills"} <= set(plans[0].hidden)
+
+
 # Its investigation alone, started in its jail on two agents: both are ready there, and the one it
 # drew for the cycle is started by its own scripts. (Without its containers here, and with nothing
 # behind the run's grant, so that agent's call ends without an idea.)
