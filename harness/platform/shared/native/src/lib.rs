@@ -125,6 +125,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::entries::bridge::part as bridge;
     #[pymodule_export]
+    use crate::entries::entry_cache::part as entry_cache;
+    #[pymodule_export]
     use crate::entries::file_watch::part as file_watch;
     #[pymodule_export]
     use crate::entries::install::part as install;
@@ -134,6 +136,8 @@ mod haskap_native {
     use crate::entries::key_sign::part as key_sign;
     #[pymodule_export]
     use crate::entries::manifest_part::part as manifest;
+    #[pymodule_export]
+    use crate::entries::meter::part as meter;
     #[pymodule_export]
     use crate::entries::pack_parts::part as pack_parts;
     #[pymodule_export]

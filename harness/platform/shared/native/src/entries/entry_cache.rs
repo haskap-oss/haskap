@@ -1,0 +1,781 @@
+// harness/platform/shared/native/src/entries/entry_cache.rs
+// Purpose: What an entry's model cache holds, seen and put in order before and after a run that could write anything in
+//   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and of its
+//   other downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
+//   nothing is too deep to be found, whatever a run left.
+// Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/entry_cache.py, which reads the files.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+
+use crate::data::dict;
+use crate::disk;
+use crate::files;
+use crate::py::{Text, joined};
+use crate::val::{self, Dict, Val};
+use crate::walk::{Folder, Kind, python, text};
+
+// How deep a snapshot's folders may go.
+const DEEPEST: usize = 32;
+// What the Hugging Face Hub client writes at the top of its cache on every download.
+const HOUSEKEEPING: [&str; 2] = [".locks", "CACHEDIR.TAG"];
+const SNAPSHOTS: &str = "snapshots";
+const BLOBS: &str = "blobs";
+
+// ------------------------------------------------------------------ one thing in a folder
+
+struct Seen {
+    kind: Kind,
+    // How many names it has.
+    names: u64,
+    #[cfg(unix)]
+    mode: u32,
+    // What tells it as it is now: its inode, size, modification and change times (the change time cannot be set back by a
+    // program, so any write changes it).
+    now: [i128; 4],
+}
+
+impl Seen {
+    fn is_own_file(&self) -> bool {
+        self.kind == Kind::File && self.names == 1
+    }
+}
+
+#[cfg(unix)]
+mod system {
+    use super::*;
+    use rustix::fs::{AtFlags, Mode, chmodat, mkdirat, renameat, statat, unlinkat};
+
+    // Returns: What ``name`` in ``at`` is itself, None when it cannot be looked at.
+    // (The widths of these differ from one system to another.)
+    #[allow(clippy::unnecessary_cast)]
+    pub fn seen(at: &Folder, name: &OsStr) -> Option<Seen> {
+        let is = statat(at, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+        let ns = |s: i128, n: i128| s * 1_000_000_000 + n;
+        let mode = is.st_mode as u32;
+        Some(Seen {
+            kind: match mode & 0o170_000 {
+                0o100_000 => Kind::File,
+                0o040_000 => Kind::Folder,
+                0o120_000 => Kind::Link,
+                _ => Kind::Other,
+            },
+            names: is.st_nlink as u64,
+            mode: mode & 0o7777,
+            now: [
+                is.st_ino as i128,
+                is.st_size as i128,
+                ns(is.st_mtime as i128, is.st_mtime_nsec as i128),
+                ns(is.st_ctime as i128, is.st_ctime_nsec as i128),
+            ],
+        })
+    }
+
+    // Returns: The folder ``name`` in ``at``, its permissions given back where a run took them away; None for what is no
+    //   folder of its own.
+    pub fn folder(at: &Folder, name: &OsStr) -> Option<Folder> {
+        let is = seen(at, name).filter(|is| is.kind == Kind::Folder)?;
+        if is.mode & 0o700 != 0o700 {
+            let mode = Mode::from_raw_mode((is.mode | 0o700) as _);
+            let _ = chmodat(at, name, mode, AtFlags::empty());
+        }
+        at.folder(name).ok()
+    }
+
+    pub fn make(at: &Folder, name: &OsStr) -> io::Result<()> {
+        Ok(mkdirat(at, name, Mode::from_raw_mode(0o777))?)
+    }
+
+    // Removes ``name`` in ``at``, a folder with everything in it, as far as it can be.
+    pub fn remove(at: &Folder, name: &OsStr) {
+        let Some(top) = folder(at, name) else {
+            let _ = unlinkat(at, name, AtFlags::empty());
+            let _ = unlinkat(at, name, AtFlags::REMOVEDIR);
+            return;
+        };
+        // (What lay too deep is brought up, and gone over again.)
+        let mut count = 0;
+        while empty(&top, &top, 0, &mut count) {}
+        let _ = unlinkat(at, name, AtFlags::REMOVEDIR);
+    }
+
+    // Removes all that is in ``at``, ``depth`` folders below ``top``; a folder too deep to hold open all those above it is
+    // moved into ``top``. Returns: Whether one was.
+    fn empty(at: &Folder, top: &Folder, depth: usize, count: &mut u64) -> bool {
+        let mut moved = false;
+        for (name, _) in at.list().unwrap_or_default() {
+            if let Some(below) = folder(at, &name) {
+                if depth >= DEEPEST {
+                    // (A name that is taken there is passed over.)
+                    for _ in 0..1000 {
+                        *count += 1;
+                        let to = format!("haskap-{count}");
+                        if seen(top, to.as_ref()).is_none() {
+                            moved |= renameat(at, &name, top, &*to).is_ok();
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                moved |= empty(&below, top, depth + 1, count);
+                let _ = unlinkat(at, &name, AtFlags::REMOVEDIR);
+            } else {
+                let _ = unlinkat(at, &name, AtFlags::empty());
+            }
+        }
+        moved
+    }
+}
+
+#[cfg(not(unix))]
+mod system {
+    use super::*;
+
+    // (How many names a file has, and a junction, Windows tells Python alone.)
+    pub fn seen(at: &Folder, name: &OsStr) -> Option<Seen> {
+        let path = at.path.join(name);
+        Python::attach(|py| -> PyResult<Seen> {
+            let is = py.import("os")?.call_method1("lstat", (&path,))?;
+            let number = |k: &str| is.getattr(k)?.extract::<i128>();
+            let leads = is
+                .getattr("st_reparse_tag")
+                .is_ok_and(|t| t.is_truthy().unwrap_or(true));
+            let kind = match number("st_mode")? & 0o170_000 {
+                0o100_000 => Kind::File,
+                0o040_000 if !leads => Kind::Folder,
+                0o120_000 => Kind::Link,
+                _ => Kind::Other,
+            };
+            Ok(Seen {
+                kind,
+                names: is.getattr("st_nlink")?.extract()?,
+                now: [
+                    number("st_ino")?,
+                    number("st_size")?,
+                    number("st_mtime_ns")?,
+                    number("st_ctime_ns")?,
+                ],
+            })
+        })
+        .ok()
+    }
+
+    pub fn folder(at: &Folder, name: &OsStr) -> Option<Folder> {
+        seen(at, name).filter(|is| is.kind == Kind::Folder)?;
+        at.folder(name).ok()
+    }
+
+    pub fn make(at: &Folder, name: &OsStr) -> io::Result<()> {
+        std::fs::create_dir(at.path.join(name))
+    }
+
+    pub fn remove(at: &Folder, name: &OsStr) {
+        let path = at.path.join(name);
+        if let Some(below) = folder(at, name) {
+            for (name, _) in below.list().unwrap_or_default() {
+                remove(&below, &name);
+            }
+        } else if std::fs::remove_file(&path).is_ok() {
+            return;
+        }
+        // (A junction, or a link to a folder: the link itself, never what it leads to. One that may only be read is
+        // made writable first.)
+        if std::fs::remove_dir(&path).is_err() && path.symlink_metadata().is_ok_and(|m| m.is_file())
+        {
+            let _ = Python::attach(|py| {
+                py.import("os")?
+                    .call_method1("chmod", (&path, 0o600))
+                    .map(|_| ())
+            });
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+use system::{folder, remove, seen};
+
+// Returns: What is in folder ``at``, none when it cannot be read.
+fn names(at: &Folder) -> impl Iterator<Item = OsString> {
+    at.list().unwrap_or_default().into_iter().map(|(n, _)| n)
+}
+
+// Returns: Where a link in ``at`` that says ``to`` leads by its own text, below ``top``, which holds ``at``; None for one
+//   that leads out of it, or says a whole path.
+fn lands(at: &Folder, to: &Path, top: &Folder) -> Option<PathBuf> {
+    if to.is_absolute() {
+        return None;
+    }
+    #[cfg(unix)]
+    let normal = |p: &Path| Some(disk::path_of(&disk::normal(&disk::bytes_of(p.as_os_str()))));
+    #[cfg(not(unix))]
+    let normal = |p: &Path| -> Option<PathBuf> {
+        Python::attach(|py| {
+            let path = py.import("os.path")?;
+            path.call_method1("normpath", (p,))?.extract()
+        })
+        .ok()
+    };
+    let lands = normal(&at.path.join(to))?;
+    let below = lands.strip_prefix(normal(&top.path)?).ok()?;
+    Some(below.to_owned()).filter(|p| !p.as_os_str().is_empty())
+}
+
+// ------------------------------------------------------------------ its pinned files
+
+// A pinned revision: its repository's folder in the Hub's cache, its own, and what its files' keys in the record begin with.
+struct Revision {
+    repo: OsString,
+    name: OsString,
+    key: Text,
+}
+
+impl Revision {
+    fn new(kind: &str, repo: &str, revision: &str) -> Self {
+        Revision {
+            repo: format!("{kind}s--{}", repo.replace('/', "--")).into(),
+            name: revision.into(),
+            key: format!("{kind}:{repo}@{revision}/").into(),
+        }
+    }
+}
+
+// A file of a pinned revision: its key in the record, its place in the snapshot and that of the file itself, both below the
+// folder that was looked through.
+struct Kept {
+    key: Text,
+    snap: PathBuf,
+    blob: PathBuf,
+}
+
+struct Prune<'a> {
+    kept: Vec<Kept>,
+    removed: u64,
+    // The folder it looks through.
+    files: &'a Folder,
+}
+
+impl Prune<'_> {
+    fn gone(&mut self, at: &Folder, name: &OsStr) {
+        remove(at, name);
+        self.removed += 1;
+    }
+
+    // Goes through repository ``repo``, which ``revision`` is of.
+    fn repo(&mut self, repo: &Folder, revision: &Revision) {
+        for part in names(repo) {
+            let own = part == SNAPSHOTS || part == BLOBS;
+            if !own || folder(repo, &part).is_none() {
+                self.gone(repo, &part);
+            }
+        }
+        let blobs = folder(repo, BLOBS.as_ref());
+        if let Some(snapshots) = folder(repo, SNAPSHOTS.as_ref()) {
+            for name in names(&snapshots) {
+                match folder(&snapshots, &name) {
+                    Some(snapshot) if name == revision.name => {
+                        let key = revision.key.clone();
+                        self.snapshot(&snapshot, &key, blobs.as_ref(), 0);
+                    }
+                    _ => self.gone(&snapshots, &name),
+                }
+            }
+        }
+        if let Some(blobs) = blobs {
+            let here = below(&blobs.path, self.files);
+            let used: HashSet<PathBuf> = self.kept.iter().map(|k| k.blob.clone()).collect();
+            for name in names(&blobs) {
+                if !used.contains(&here.join(&name)) {
+                    self.gone(&blobs, &name);
+                }
+            }
+        }
+    }
+
+    // Keeps each file below folder ``at`` of a snapshot, ``key`` what their keys begin with: a link to one of ``blobs`` by
+    // its own text, or a file with one name. All else is removed.
+    fn snapshot(&mut self, at: &Folder, key: &Text, blobs: Option<&Folder>, depth: usize) {
+        for name in names(at) {
+            let Some(is) = seen(at, &name) else { continue };
+            let own = joined(&[key, &text(&name)]);
+            if is.kind == Kind::Folder && depth < DEEPEST {
+                match folder(at, &name) {
+                    Some(inner) => {
+                        self.snapshot(&inner, &joined(&[&own, &"/"]), blobs, depth + 1);
+                    }
+                    None => self.gone(at, &name),
+                }
+                continue;
+            }
+            let snap = below(&at.path, self.files).join(&name);
+            let blob = match is.kind {
+                Kind::Link => blobs.and_then(|blobs| blob_of(at, &name, blobs, self.files)),
+                _ => is.is_own_file().then(|| snap.clone()),
+            };
+            match blob {
+                Some(blob) => self.kept.push(Kept {
+                    key: own,
+                    snap,
+                    blob,
+                }),
+                None => self.gone(at, &name),
+            }
+        }
+    }
+}
+
+// Returns: ``path``, which was found below ``top``, as from there.
+fn below(path: &Path, top: &Folder) -> PathBuf {
+    path.strip_prefix(&top.path).unwrap_or(path).to_owned()
+}
+
+// Returns: The file directly in ``blobs`` that the link ``name`` in ``at`` leads to, below ``files``; None when it leads
+//   to none with one name.
+fn blob_of(at: &Folder, name: &OsStr, blobs: &Folder, files: &Folder) -> Option<PathBuf> {
+    let to = lands(at, &at.link(name).ok()?, blobs)?;
+    let mut parts = to.components();
+    let (Some(only), None) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    let only = only.as_os_str();
+    seen(blobs, only)
+        .filter(Seen::is_own_file)
+        .map(|_| below(&blobs.path, files).join(only))
+}
+
+// Removes from folder ``files`` everything that is not a file of ``revisions`` as the Hub keeps it:
+//   models--<org>--<name>/snapshots/<revision>/ holding links to blobs/<name> of the same folder (or the files themselves).
+//   Other repositories, other revisions, refs, locks, partial downloads, blobs no kept link leads to, links leading
+//   anywhere else, and anything that is not a folder, a link or a regular file with one link go.
+// Returns: (the files kept, how many things were removed).
+fn prune(files: &Folder, revisions: &[Revision]) -> (Vec<Kept>, u64) {
+    let mut all = Prune {
+        kept: Vec::new(),
+        removed: 0,
+        files,
+    };
+    for name in names(files) {
+        let pinned = revisions.iter().rev().find(|r| r.repo == name);
+        match pinned.and_then(|r| Some((folder(files, &name)?, r))) {
+            Some((repo, revision)) => all.repo(&repo, revision),
+            None => {
+                remove(files, &name);
+                // (The Hub client's own, made anew on every download, are not counted as something the run left.)
+                all.removed += u64::from(!HOUSEKEEPING.iter().any(|h| name == *h));
+            }
+        }
+    }
+    (all.kept, all.removed)
+}
+
+// ------------------------------------------------------------------ its other downloads
+
+// Returns: Whether ``name`` is a repository's folder in the Hub's cache ("models--org--name", a dataset's or a Space's).
+fn is_repo(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    let kinds = ["models--", "datasets--", "spaces--"];
+    let rest = kinds.iter().find_map(|kind| name.strip_prefix(kind));
+    // (Python's "$" lets one line end stand after it.)
+    rest.map(|r| r.strip_suffix('\n').unwrap_or(r))
+        .is_some_and(|r| {
+            let fits = |b: &u8| b.is_ascii_alphanumeric() || b"._-".contains(b);
+            !r.is_empty() && r.as_bytes().iter().all(fits)
+        })
+}
+
+// Keeps in folder ``hub`` only the Hub's own layout: each repository's folder with its folders, its regular files with one
+//   link (never a partial download) and links that lead, by their own text, to such a file in the same repository's folder;
+//   the place of each pinned repository (``pinned``) an empty folder, over which its checked files are bound.
+// Returns: How many things were removed. Errors: The system's when such a place cannot be made.
+fn tidy(hub: &Folder, pinned: &[OsString]) -> Result<u64, (io::Error, PathBuf)> {
+    let mut removed = 0;
+    let mut gone = |at: &Folder, name: &OsStr| {
+        remove(at, name);
+        removed += 1;
+    };
+    for name in names(hub) {
+        if HOUSEKEEPING.iter().any(|h| name == *h) {
+            remove(hub, &name);
+            continue;
+        }
+        let is_pinned = pinned.contains(&name);
+        match folder(hub, &name) {
+            Some(repo) if is_pinned => names(&repo).for_each(|inner| gone(&repo, &inner)),
+            Some(repo) if is_repo(&name) => tidy_repo(&repo, &repo, 0, &mut gone),
+            _ => gone(hub, &name),
+        }
+    }
+    for name in pinned {
+        if folder(hub, name).is_none() {
+            system::make(hub, name).map_err(|e| (e, hub.path.join(name)))?;
+        }
+    }
+    Ok(removed)
+}
+
+fn tidy_repo(at: &Folder, top: &Folder, depth: usize, gone: &mut impl FnMut(&Folder, &OsStr)) {
+    for name in names(at) {
+        let Some(is) = seen(at, &name) else { continue };
+        if is.kind == Kind::Folder && depth < DEEPEST {
+            match folder(at, &name) {
+                Some(inner) => tidy_repo(&inner, top, depth + 1, gone),
+                None => gone(at, &name),
+            }
+            continue;
+        }
+        let partial = disk::bytes_of(&name).ends_with(b".incomplete");
+        let stays = match is.kind {
+            Kind::Link => is_inside(at, &name, top),
+            _ => is.is_own_file() && !partial,
+        };
+        if !stays {
+            gone(at, &name);
+        }
+    }
+}
+
+// Returns: Whether the link ``name`` in ``at`` leads, by its own text, to a regular file with one link inside ``top``, each
+//   folder on its way a folder and not a link.
+fn is_inside(at: &Folder, name: &OsStr, top: &Folder) -> bool {
+    let to = at.link(name).ok().and_then(|to| lands(at, &to, top));
+    let Some(to) = to else { return false };
+    let Some((way, last)) = to.parent().zip(to.file_name()) else {
+        return false;
+    };
+    let mut held: Option<Folder> = None;
+    for part in way.components() {
+        match folder(held.as_ref().unwrap_or(top), part.as_os_str()) {
+            Some(next) => held = Some(next),
+            None => return false,
+        }
+    }
+    seen(held.as_ref().unwrap_or(top), last).is_some_and(|is| is.is_own_file())
+}
+
+// ------------------------------------------------------------------ against the record
+
+// How a person reads the record key ``key`` ("ratschlab/DeepSpotM/model.safetensors").
+fn shown(key: &Text) -> Text {
+    let key = key.as_ref();
+    let after = |text: &[u8], mark: u8| text.iter().position(|b| *b == mark).map(|at| at + 1);
+    let key = &key[after(key, b':').unwrap_or(0)..];
+    let repo = key.iter().position(|b| *b == b'@').unwrap_or(key.len());
+    let rest = key.get(repo + 1..).unwrap_or_default();
+    let rel = &rest[after(rest, b'/').unwrap_or(rest.len())..];
+    joined(&[&&key[..repo], &"/", &rel])
+}
+
+fn number(n: i128) -> Val {
+    i64::try_from(n).map_or_else(|_| Val::Big(n.to_string().into()), Val::Int)
+}
+
+fn mark(now: &[i128; 4]) -> Val {
+    Val::List(now.iter().map(|n| number(*n)).collect())
+}
+
+// A file as Python read it: its sha256, what told it then, and the keys it is the pinned revision's file for.
+#[derive(FromPyObject)]
+struct Read(Text, [i128; 4], HashSet<Text>);
+
+type Files = HashMap<PathBuf, Option<Read>>;
+
+fn said<'a>(record: &'a Dict, key: &Text) -> Option<&'a Dict> {
+    record.get(key).and_then(Val::dict)
+}
+
+fn is_recorded(rec: &Dict, got: Option<&Read>) -> bool {
+    got.is_some_and(|got| val::get(rec, "sha256").and_then(Val::text) == Some(got.0.as_ref()))
+}
+
+// What of a cache stayed when it was gone through.
+struct Found {
+    files: PathBuf,
+    kept: Vec<Kept>,
+    removed: u64,
+}
+
+// What a run's start or end found, and the record after it.
+#[derive(Default)]
+struct Told {
+    replaced: Vec<Text>,
+    unrecorded: Vec<Text>,
+    foreign: Vec<Text>,
+    missing: Vec<Text>,
+    changed: Vec<Text>,
+    new: Vec<(Text, Text, i128)>,
+    record: Dict,
+}
+
+impl Found {
+    // Returns: Its files by their keys.
+    fn sorted(&self) -> Vec<&Kept> {
+        let mut all: Vec<&Kept> = self.kept.iter().collect();
+        all.sort_by(|a, b| a.key.as_ref().cmp(b.key.as_ref()));
+        all
+    }
+
+    fn open(&self) -> Option<Folder> {
+        opened(&self.files).ok()
+    }
+
+    // Returns: What tells the file ``blob`` now.
+    fn now(top: Option<&Folder>, blob: &Path) -> Option<[i128; 4]> {
+        let (at, name) = top?.way(blob).ok()?;
+        seen(&at, name).map(|is| is.now)
+    }
+
+    // Removes every file of a snapshot that leads to one of ``bad``, and those; ``each`` is told of each first.
+    fn clear(&self, bad: &HashSet<&Path>, mut each: impl FnMut(&Text)) {
+        let top = self.open();
+        let gone = |path: &Path| {
+            if let Some((at, name)) = top.as_ref().and_then(|top| top.way(path).ok()) {
+                remove(&at, name);
+            }
+        };
+        for k in self.kept.iter().filter(|k| bad.contains(&*k.blob)) {
+            each(&k.key);
+            gone(&k.snap);
+            if k.blob != k.snap {
+                gone(&k.blob);
+            }
+        }
+    }
+
+    // Before a run: each file against its record ``record``, one that changed, that Haskap never recorded or that is not
+    // its pinned revision's deleted, so that the run downloads it again.
+    fn begin(&self, mut record: Dict, files: &Files) -> Told {
+        let mut told = Told::default();
+        let here: HashSet<&Text> = self.kept.iter().map(|k| &k.key).collect();
+        let missing = record.keys().filter(|k| !here.contains(k)).map(shown);
+        told.missing = missing.collect();
+        let mut bad = HashSet::new();
+        for k in self.sorted() {
+            let got = files.get(&k.blob).and_then(Option::as_ref);
+            let rec = record.get_mut(&k.key).and_then(|rec| match rec {
+                Val::Dict(rec) => Some(rec),
+                _ => None,
+            });
+            let to = match (rec, got) {
+                (Some(rec), Some(got)) if is_recorded(rec, Some(got)) => {
+                    if got.2.contains(&k.key) {
+                        rec.insert("stat".into(), mark(&got.1));
+                        continue;
+                    }
+                    // (An earlier version recorded whatever the first run had left.)
+                    &mut told.foreign
+                }
+                (Some(_), _) => &mut told.replaced,
+                (None, _) => &mut told.unrecorded,
+            };
+            to.push(shown(&k.key));
+            bad.insert(&*k.blob);
+        }
+        self.clear(&bad, |key| {
+            // (One that matched its record went with the file it shares: it is missing now.)
+            let name = shown(key);
+            let is_said = told.replaced.contains(&name) || told.foreign.contains(&name);
+            if record.shift_remove(key).is_some() && !is_said {
+                told.missing.push(name);
+            }
+        });
+        record.retain(|k, _| here.contains(k));
+        told.missing.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
+        told.record = record;
+        told
+    }
+
+    // After a run: a file that changed meanwhile or is not its revision's deleted, each new one recorded (``at``).
+    fn finish(&self, mut record: Dict, files: &Files, at: f64) -> Told {
+        let mut told = Told::default();
+        let here: HashSet<&Text> = self.kept.iter().map(|k| &k.key).collect();
+        record.retain(|k, _| here.contains(k));
+        let top = self.open();
+        let mut bad = HashSet::new();
+        for k in self.sorted() {
+            let Some(now) = Found::now(top.as_ref(), &k.blob) else {
+                bad.insert(&*k.blob);
+                continue;
+            };
+            let got = files.get(&k.blob).and_then(Option::as_ref);
+            if let Some(Val::Dict(rec)) = record.get_mut(&k.key) {
+                if val::get(rec, "stat").is_some_and(|s| val::same(s, &mark(&now))) {
+                    continue;
+                }
+                if let Some(got) = got.filter(|got| is_recorded(rec, Some(got))) {
+                    rec.insert("stat".into(), mark(&got.1));
+                    continue;
+                }
+                told.changed.push(shown(&k.key));
+            } else if let Some(got) = got {
+                if got.2.contains(&k.key) {
+                    let mut rec = Dict::new();
+                    rec.insert("sha256".into(), Val::Str(got.0.clone()));
+                    rec.insert("size".into(), number(got.1[1]));
+                    rec.insert("recorded_at".into(), Val::Float(at));
+                    rec.insert("stat".into(), mark(&got.1));
+                    record.insert(k.key.clone(), Val::Dict(rec));
+                    told.new.push((shown(&k.key), got.0.clone(), got.1[1]));
+                    continue;
+                }
+                told.foreign.push(shown(&k.key));
+            } else {
+                told.changed.push(shown(&k.key));
+            }
+            bad.insert(&*k.blob);
+        }
+        self.clear(&bad, |key| {
+            let name = shown(key);
+            told.new.retain(|n| n.0 != name);
+            if record.shift_remove(key).is_some() && !told.changed.contains(&name) {
+                told.changed.push(name);
+            }
+        });
+        told.record = record;
+        told
+    }
+}
+
+// Returns: Folder ``path`` itself, its permissions given back. Errors: The system's; for a link, too.
+fn opened(path: &Path) -> io::Result<Folder> {
+    let (above, name) = (path.parent(), path.file_name());
+    let (Some(above), Some(name)) = (above, name) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    let above = Folder::open(above)?;
+    folder(&above, name).ok_or_else(|| io::ErrorKind::NotADirectory.into())
+}
+
+#[pymodule(submodule, name = "entry_cache")]
+pub mod part {
+    use super::*;
+
+    #[pymodule_export]
+    use super::Cache;
+
+    // Removes ``path`` (a link or file alone; a folder with everything in it, made writable first where a run took its
+    // permissions away), as far as it can be. Links are removed, never followed; so is a junction.
+    #[pyfunction]
+    fn remove(py: Python<'_>, path: PathBuf) {
+        py.detach(|| {
+            if let (Some(above), Some(name)) = (path.parent(), path.file_name())
+                && let Ok(above) = Folder::open(above)
+            {
+                super::remove(&above, name);
+            }
+        });
+    }
+
+    // Returns: tidy's for folder ``hub`` and the pinned repositories' folder names ``pinned``. Errors: OSError.
+    #[pyfunction]
+    fn tidy(py: Python<'_>, hub: PathBuf, pinned: Vec<OsString>) -> PyResult<u64> {
+        py.detach(|| {
+            let folder = opened(&hub).map_err(|e| (e, hub));
+            folder.and_then(|hub| super::tidy(&hub, &pinned))
+        })
+        .map_err(|(e, path)| python(&e, &path))
+    }
+
+    // Returns: The record in file ``path``: {key: {"sha256", "size", "recorded_at", "stat"}}; an empty one when there is
+    //   none or it cannot be read.
+    #[pyfunction]
+    fn record(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyDict>> {
+        let held = files::json(&path).ok().flatten();
+        let all = held.as_ref().and_then(|d| d.get("files"));
+        let mut out = all.and_then(Val::dict).cloned().unwrap_or_default();
+        out.retain(|_, v| matches!(v, Val::Dict(_)));
+        val::as_dict(py, &out)
+    }
+}
+
+// An entry's folder of checked files as it is once all that is not of its pinned revisions is removed.
+#[pyclass(frozen)]
+pub struct Cache(Found);
+
+#[pymethods]
+impl Cache {
+    // That of folder ``files`` and ``revisions`` [(kind, repository, revision)]. Errors: OSError.
+    #[new]
+    fn new(
+        py: Python<'_>,
+        files: PathBuf,
+        revisions: Vec<(String, String, String)>,
+    ) -> PyResult<Self> {
+        let all: Vec<_> = revisions
+            .iter()
+            .map(|(k, r, v)| Revision::new(k, r, v))
+            .collect();
+        let found = py.detach(|| opened(&files).map(|top| prune(&top, &all)));
+        let (kept, removed) = found.map_err(|e| python(&e, &files))?;
+        Ok(Cache(Found {
+            files,
+            kept,
+            removed,
+        }))
+    }
+
+    // Returns: [(the file below its folder, its keys)] of all there are, in the order of their keys; with ``record``,
+    //   without those that are as that says.
+    #[pyo3(signature = (record=None))]
+    fn files(&self, record: Option<Val>) -> Vec<(PathBuf, Vec<Text>)> {
+        let record = record.as_ref().and_then(Val::dict);
+        let top = self.0.open();
+        let as_said = |k: &Kept| {
+            let rec = record.and_then(|all| said(all, &k.key))?;
+            let now = mark(&Found::now(top.as_ref(), &k.blob)?);
+            Some(val::same(val::get(rec, "stat")?, &now))
+        };
+        let mut out: indexmap::IndexMap<PathBuf, Vec<Text>> = Default::default();
+        for k in self.0.sorted() {
+            if as_said(k) != Some(true) {
+                out.entry(k.blob.clone()).or_default().push(k.key.clone());
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    // Holds them against ``record`` before a run: what was ``read`` of them ({file: (its sha256, [its inode, size,
+    //   modification and change times], the keys it is the pinned revision's file for), None for one that cannot be}).
+    // Returns: ({"checked", "unchanged", "replaced", "unrecorded", "foreign", "missing", "removed"}, the record now).
+    fn begin<'py>(
+        &self,
+        py: Python<'py>,
+        record: Val,
+        read: Files,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        let pinned: Dict = record.dict().cloned().unwrap_or_default();
+        let told = py.detach(|| self.0.begin(pinned, &read));
+        let out = dict!(py, {
+            "checked" => self.0.kept.len(), "unchanged" => told.record.len(), "replaced" => told.replaced,
+            "unrecorded" => told.unrecorded, "foreign" => told.foreign, "missing" => told.missing,
+            "removed" => self.0.removed,
+        });
+        Ok((out, val::as_dict(py, &told.record)?))
+    }
+
+    // The same after a run, at ``at`` (time.time()).
+    // Returns: ({"recorded": [{"file", "sha256", "size"}], "changed", "foreign", "removed", "files"}, the record now).
+    fn finish<'py>(
+        &self,
+        py: Python<'py>,
+        record: Val,
+        read: Files,
+        at: f64,
+    ) -> PyResult<(Bound<'py, PyDict>, Bound<'py, PyDict>)> {
+        let held: Dict = record.dict().cloned().unwrap_or_default();
+        let told = py.detach(|| self.0.finish(held, &read, at));
+        let new = told.new.iter().map(|(file, sha, size)| {
+            Ok(dict!(py, {"file" => file, "sha256" => sha, "size" => size}))
+        });
+        let out = dict!(py, {
+            "recorded" => new.collect::<PyResult<Vec<_>>>()?, "changed" => told.changed, "foreign" => told.foreign,
+            "removed" => self.0.removed, "files" => told.record.len(),
+        });
+        Ok((out, val::as_dict(py, &told.record)?))
+    }
+}

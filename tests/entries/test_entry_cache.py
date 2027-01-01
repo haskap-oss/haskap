@@ -164,6 +164,31 @@ def test_the_list_of_its_pinned_files_is_whole():
 
 # ------------------------------------------------------------------ the folder
 
+# Folders in folders, further down than any path can name, one of them closed even to its owner, are nothing a run can keep there: not in a pinned
+# snapshot, nor in the folder of another repository.
+@pytest.mark.skipif(os.name == "nt", reason="made from open folders, which Windows has not")
+def test_what_lies_deeper_than_a_path_can_name_is_removed(tc):
+    s = entry_cache.Session(_deepspot(), "proj")
+    s.begin()
+    for top in (s.files / SNAP, s.hub / "models--x--y", s.files / "stray"):
+        top.mkdir(parents=True)
+        at = os.open(top, os.O_RDONLY)
+        for n in range(1500):
+            os.mkdir("deeper", 0o700, dir_fd=at)
+            below = os.open("deeper", os.O_RDONLY, dir_fd=at)
+            if n == 1499:
+                os.close(os.open("left", os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=below))
+                os.fchmod(at, 0)
+            os.close(at)
+            at = below
+        os.close(at)
+    assert s.finish()["removed"] == 2
+    left = [os.path.join(d, n) for d, _dirs, names in os.walk(s.where) for n in names]
+    assert sorted(Path(p).name for p in left) == [".lock", "record.json"]
+    assert not (s.files / "stray").exists()
+    # (Only as many of them as the Hub's own layout may have.)
+    assert max(len(Path(d).relative_to(s.where).parts) for d, _dirs, _n in os.walk(s.where)) < 40
+
 def test_its_folder_is_beside_its_installations_private_and_removed_by_uninstall(tc):
     e = _deepspot()
     assert entry_cache.folder("scientific-skills") == tc / "entries" / "scientific-skills" / "cache"

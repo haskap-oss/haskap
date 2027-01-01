@@ -45,7 +45,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 import time
@@ -57,8 +56,9 @@ from harness.platform import native
 from harness.runtime import file_lock
 from harness.runtime.text_words import named
 
-# Reads YAML as PyYAML does (harness/platform/shared/native/src/model/yaml.rs).
-_RULES = native.part("manifest")
+# What is in the folder is gone through, put in order and held against the record in Rust
+# (harness/platform/shared/native/src/entries/entry_cache.rs).
+_RULES = native.part("entry_cache")
 
 # The list of an entry's pinned files, beside its manifest.
 LISTED = "cache_files.yaml"
@@ -80,12 +80,6 @@ INSIDE = "/run/haskap-cache"
 ENV = {"huggingface-hub": {"HF_HUB_CACHE": INSIDE, "HUGGINGFACE_HUB_CACHE": INSIDE}}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _CHUNK = 1 << 20
-# How deep a snapshot's folders may go.
-_DEPTH = 32
-# What the Hugging Face Hub client writes at the top of its cache on every download.
-_HOUSEKEEPING = frozenset({".locks", "CACHEDIR.TAG"})
-# A repository's folder in the Hub's cache ("models--org--name", a dataset's or a Space's).
-_REPO = re.compile(r"^(models|datasets|spaces)--[A-Za-z0-9._-]+$")
 
 
 # (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
@@ -133,12 +127,6 @@ def _key(r, rel: str) -> str:
     return f"{r.kind}:{r.repo}@{r.revision}/{rel}"
 
 
-# Returns: How a person reads the record key ``key`` ("ratschlab/DeepSpotM/model.safetensors").
-def shown(key: str) -> str:
-    repo, _, rest = key.split(":", 1)[-1].partition("@")
-    return f"{repo}/{rest.partition('/')[2]}"
-
-
 # Returns: The files of ``entry``'s pinned revisions, by their record keys, each as git has it ({"git", "size",
 #   "lfs"}: its adapter's cache_files.yaml), or None for an entry with no such list.
 # Errors: ValueError when the list leaves out one of its manifest's revisions; OSError.
@@ -147,7 +135,7 @@ def listed(entry) -> dict[str, dict] | None:
         text = (Path(entry.adapter_dir) / LISTED).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    said = {(r["repo"], r["revision"]): r["files"] for r in _RULES.yaml(text)["revisions"]}
+    said = {(r["repo"], r["revision"]): r["files"] for r in native.part("manifest").yaml(text)["revisions"]}
     out = {}
     for r in entry.manifest.cache.revisions:
         if (r.repo, r.revision) not in said:
@@ -201,229 +189,11 @@ def _own_dir(st: os.stat_result) -> bool:
     return stat.S_ISDIR(st.st_mode) and not getattr(st, "st_reparse_tag", 0)
 
 
-# Removes ``path`` (a link or file alone; a folder with everything in it, made writable first
-# where a run took its permissions away). Links are removed, never followed; so is a junction.
-def _remove(path: Path) -> None:
-    try:
-        st = path.lstat()
-    except OSError:
-        return
-    if not _own_dir(st):
-        try:
-            path.unlink()
-        except OSError:
-            # A junction, or a link to a folder on Windows: the link itself, removed as a
-            # folder there, never what it leads to.
-            with contextlib.suppress(OSError):
-                os.rmdir(path)
-        return
-
-    def again(func, p, _exc):
-        for d in {os.path.dirname(p), p}:
-            if os.path.isdir(d) and not os.path.islink(d):
-                with contextlib.suppress(OSError):
-                    os.chmod(d, stat.S_IMODE(os.lstat(d).st_mode) | stat.S_IRWXU)
-        with contextlib.suppress(OSError):
-            func(p)
-
-    with contextlib.suppress(OSError):
-        os.chmod(path, stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
-    shutil.rmtree(path, onexc=again)
-
-
-# Returns: The entries of folder ``d`` (never following a link), or [] when it cannot be read
-#   (made readable first where a run took its permissions away).
-def _entries(d: Path) -> list[os.DirEntry]:
-    with contextlib.suppress(OSError):
-        os.chmod(d, stat.S_IMODE(os.lstat(d).st_mode) | stat.S_IRWXU)
-    try:
-        with os.scandir(d) as it:
-            return list(it)
-    except OSError:
-        return []
-
-
 def _is_dir(p: Path) -> bool:
     try:
         return _own_dir(p.lstat())
     except OSError:
         return False
-
-
-# Removes from cache folder ``files`` everything that is not a file of ``revisions`` (manifest
-#   CacheRevision) as the Hugging Face Hub keeps it: models--<org>--<name>/snapshots/<revision>/
-#   holding links to blobs/<name> of the same folder (or the files themselves). Other
-#   repositories, other revisions, refs, locks, partial downloads, blobs no kept link leads to,
-#   links leading anywhere else, and anything that is not a folder, a link or a regular file
-#   with one link are removed.
-# Returns: ({record key: (the snapshot's path, the blob's path)} of what is kept, how many
-#   things were removed).
-def _prune(files: Path, revisions) -> tuple[dict[str, tuple[Path, Path]], int]:
-    wanted = {_repo_folder(r): r for r in revisions}
-    kept: dict[str, tuple[Path, Path]] = {}
-    removed = 0
-    for e in _entries(files):
-        p = Path(e.path)
-        r = wanted.get(e.name)
-        if r is None or not _is_dir(p):
-            _remove(p)
-            # The Hub client's own lock files and cache tag, made anew on every download, are
-            # removed too but not counted as something the run left.
-            removed += e.name not in _HOUSEKEEPING
-            continue
-        blobs = p / "blobs"
-        for part in _entries(p):
-            if part.name in ("snapshots", "blobs") and _is_dir(Path(part.path)):
-                continue
-            _remove(Path(part.path))
-            removed += 1
-        snaps = p / "snapshots"
-        for s in _entries(snaps) if _is_dir(snaps) else []:
-            if s.name != r.revision or not _is_dir(Path(s.path)):
-                _remove(Path(s.path))
-                removed += 1
-                continue
-            removed += _walk(Path(s.path), Path(s.path), blobs, r, kept, 0)
-        used = {b for _s, b in kept.values()}
-        for b in _entries(blobs) if _is_dir(blobs) else []:
-            if Path(b.path) not in used:
-                _remove(Path(b.path))
-                removed += 1
-    return kept, removed
-
-
-# Keeps each file of snapshot folder ``top`` under ``d`` (a link to a blob in ``blobs`` by its
-#   own text, or a regular file with one link) in ``kept``; removes everything else.
-# Returns: How many things were removed.
-def _walk(d: Path, top: Path, blobs: Path, r, kept: dict, depth: int) -> int:
-    removed = 0
-    for e in _entries(d):
-        p = Path(e.path)
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        rel = p.relative_to(top).as_posix()
-        if _own_dir(st) and depth < _DEPTH:
-            removed += _walk(p, top, blobs, r, kept, depth + 1)
-            continue
-        if stat.S_ISLNK(st.st_mode):
-            blob = _blob_of(p, blobs)
-            if blob is not None:
-                kept[_key(r, rel)] = (p, blob)
-                continue
-        elif stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
-            kept[_key(r, rel)] = (p, p)
-            continue
-        _remove(p)
-        removed += 1
-    return removed
-
-
-# Returns: The blob link ``link`` leads to by its own text (relative, ending in a file directly
-#   in ``blobs`` that is a regular file with one link), or None.
-def _blob_of(link: Path, blobs: Path) -> Path | None:
-    try:
-        target = os.readlink(link)
-    except OSError:
-        return None
-    if os.path.isabs(target):
-        return None
-    lands = Path(os.path.normpath(os.path.join(os.path.dirname(link), target)))
-    if lands.parent != blobs or lands.name in ("", ".", ".."):
-        return None
-    try:
-        st = lands.lstat()
-    except OSError:
-        return None
-    return lands if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 else None
-
-
-# Keeps in folder ``hub`` of other Hub downloads only the Hub's own layout: each repository's
-#   folder (_REPO) with its folders, regular files with one link (never a partial download)
-#   and links that lead, by their own text, to such a file inside the same repository's folder;
-#   the place of each pinned repository (``pinned``, its folder names) an empty folder, the
-#   mount point its checked files are bound over. Everything else is removed (the Hub client's
-#   own locks and cache tag without being counted); no link is followed.
-# Returns: How many things were removed.
-def _tidy(hub: Path, pinned: set[str]) -> int:
-    removed = 0
-    for e in _entries(hub):
-        p = Path(e.path)
-        if e.name in _HOUSEKEEPING:
-            _remove(p)
-            continue
-        if e.name in pinned and _is_dir(p):
-            for inner in _entries(p):
-                _remove(Path(inner.path))
-                removed += 1
-            continue
-        if e.name in pinned or not _REPO.match(e.name) or not _is_dir(p):
-            _remove(p)
-            removed += 1
-            continue
-        removed += _tidy_repo(p, p, 0)
-    for name in pinned:
-        (hub / name).mkdir(exist_ok=True)
-    return removed
-
-
-# Keeps under folder ``d`` of repository folder ``top`` its folders, its regular files with one
-#   link (not a partial download) and its links to such a file inside ``top``; removes the rest.
-# Returns: How many things were removed.
-def _tidy_repo(d: Path, top: Path, depth: int) -> int:
-    removed = 0
-    for e in _entries(d):
-        p = Path(e.path)
-        try:
-            st = p.lstat()
-        except OSError:
-            continue
-        if _own_dir(st) and depth < _DEPTH:
-            removed += _tidy_repo(p, top, depth + 1)
-            continue
-        if stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and not e.name.endswith(".incomplete"):
-            continue
-        if stat.S_ISLNK(st.st_mode) and _inside_link(p, top):
-            continue
-        _remove(p)
-        removed += 1
-    return removed
-
-
-# Returns: Whether link ``link`` leads, by its own text (relative, never followed), to a regular
-#   file with one link inside folder ``top``.
-def _inside_link(link: Path, top: Path) -> bool:
-    try:
-        target = os.readlink(link)
-    except OSError:
-        return False
-    if os.path.isabs(target):
-        return False
-    lands = Path(os.path.normpath(os.path.join(os.path.dirname(link), target)))
-    if top not in lands.parents:
-        return False
-    # Every folder on its way is a folder, not a link (which would lead elsewhere).
-    for part in reversed(lands.parents):
-        if top in part.parents and not _is_dir(part):
-            return False
-    try:
-        st = lands.lstat()
-    except OSError:
-        return False
-    return stat.S_ISREG(st.st_mode) and st.st_nlink == 1
-
-
-# Returns: The record of entry folder ``where`` ({"files": {key: {"sha256", "size",
-#   "recorded_at", "stat"}}}); an empty one when there is none or it cannot be read.
-def _load(where: Path) -> dict:
-    try:
-        got = json.loads((where / RECORD).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"files": {}}
-    files = got.get("files") if isinstance(got, dict) else None
-    return {"files": {str(k): v for k, v in files.items() if isinstance(v, dict)}
-            if isinstance(files, dict) else {}}
 
 
 def _save(where: Path, holds: str, files: dict) -> None:
@@ -450,7 +220,7 @@ def _make(where: Path) -> Path:
     os.chmod(where, 0o700)
     files = where / FILES
     if files.is_symlink() or (files.exists() and not _is_dir(files)):
-        _remove(files)
+        _RULES.remove(files)
     files.mkdir(exist_ok=True)
     os.chmod(files, 0o700)
     return files
@@ -504,15 +274,15 @@ class Session:
         return out
 
     # Prepares its other downloads' folder (when it keeps them) for a launch, or after one:
-    #   tidied (_tidy), each pinned repository's folder of checked files there to be bound.
+    #   tidied, each pinned repository's folder of checked files there to be bound.
     # Returns: How many things were removed from it.
     def _others(self) -> int:
         if self.hub is None:
             return 0
-        _remove(self.where / EARLIER)
+        _RULES.remove(self.where / EARLIER)
         for d in (self.hub.parent, self.hub):
             if d.is_symlink() or (d.exists() and not _is_dir(d)):
-                _remove(d)
+                _RULES.remove(d)
             d.mkdir(exist_ok=True)
             os.chmod(d, 0o700)
         pinned = {_repo_folder(r) for r in self.cache.revisions}
@@ -520,7 +290,7 @@ class Session:
             (self.files / name).mkdir(exist_ok=True)
             if sys.platform == "win32" and os.path.isjunction(self.hub / name):
                 os.rmdir(self.hub / name)       # (the link alone, _link_pinned's: not counted)
-        return _tidy(self.hub, pinned)
+        return _RULES.tidy(self.hub, list(pinned))
 
     # Windows: its jail cannot show a folder over a place in another it shows (bwrap's bind
     #   over a bind, binds), so for a launch each pinned repository's place in its other
@@ -533,7 +303,7 @@ class Session:
 
         for name in sorted({_repo_folder(r) for r in self.cache.revisions}):
             place = self.hub / name
-            os.rmdir(place)                     # (_tidy left it empty)
+            os.rmdir(place)                     # (tidying left it empty)
             _winapi.CreateJunction(str((self.files / name).resolve()), str(place))
 
     # Returns: Whether the file ``key`` read as ``got`` (_sha256) is its pinned revision's (always, for an entry
@@ -561,57 +331,40 @@ class Session:
             self.release()
             raise
 
+    # Returns: Its folder with only the files of its pinned revisions left in it.
+    def _seen(self):
+        return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions])
+
+    # Reads ``files`` ([(one below its folder, its record keys)]).
+    # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
+    #   that cannot be read}.
+    def _read(self, files: list[tuple[Path, list[str]]]) -> dict:
+        out = {}
+        for name, keys in files:
+            blob = self.files / name
+            try:
+                got = _sha256(blob)
+            except OSError:
+                out[name] = None
+                continue
+            out[name] = (got[0], _signature(got[1]), {k for k in keys if self._pinned(k, blob, got)})
+        return out
+
+    # Keeps ``record`` of its files. Returns: What its other downloads' folder held, and the space both take.
+    def _settle(self, record: dict) -> dict:
+        _save(self.where, self.cache.holds, record)
+        others = self._others()
+        return {"bytes": _bytes(self.files),
+                **({"others_removed": others, "others_bytes": _bytes(self.hub)}
+                   if self.hub is not None else {})}
+
     def _begin(self) -> dict:
         _make(self.where)
-        pinned = {_key(r, "") for r in self.cache.revisions}
-        recorded = {k: v for k, v in _load(self.where)["files"].items()
-                    if any(k.startswith(p) for p in pinned)}
-        kept, removed = _prune(self.files, self.cache.revisions)
-        missing = sorted(shown(k) for k in recorded if k not in kept)
-        replaced, unrecorded, foreign = [], [], []
-        hashed: dict[Path, tuple[str, os.stat_result] | None] = {}
-        bad: set[Path] = set()
-        for key, (_snap, blob) in sorted(kept.items()):
-            rec = recorded.get(key)
-            if blob not in hashed:
-                try:
-                    hashed[blob] = _sha256(blob)
-                except OSError:
-                    hashed[blob] = None
-            got = hashed[blob]
-            if rec is not None and got is not None and got[0] == rec.get("sha256"):
-                if self._pinned(key, blob, got):
-                    rec["stat"] = _signature(got[1])
-                    continue
-                # (An earlier version recorded whatever the first run had left.)
-                foreign.append(shown(key))
-                bad.add(blob)
-                continue
-            # Changed since it was recorded, or never recorded by Haskap: deleted, so the run
-            # downloads it again.
-            (replaced if rec is not None else unrecorded).append(shown(key))
-            bad.add(blob)
-        # A blob deleted takes every file of the snapshot that leads to it (each downloaded
-        # again: one that matched its record is missing now).
-        for key, (snap, blob) in kept.items():
-            if blob in bad:
-                if key in recorded and shown(key) not in (*replaced, *foreign):
-                    missing.append(shown(key))
-                recorded.pop(key, None)
-                _remove(snap)
-                if blob != snap:
-                    _remove(blob)
-        unchanged = sum(1 for k in kept if k in recorded)
-        recorded = {k: v for k, v in recorded.items() if k in kept}
-        missing.sort()
-        _save(self.where, self.cache.holds, recorded)
-        self._record = recorded
-        others = self._others()
-        found = {"phase": "checked", "what": self.cache.what, "checked": len(kept),
-                 "unchanged": unchanged, "replaced": replaced, "unrecorded": unrecorded, "foreign": foreign,
-                 "missing": missing, "removed": removed, "bytes": _bytes(self.files),
-                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
-                    if self.hub is not None else {})}
+        pinned = tuple(_key(r, "") for r in self.cache.revisions)
+        recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
+        seen = self._seen()
+        found, self._record = seen.begin(recorded, self._read(seen.files()))
+        found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
         self._link_pinned()
         return found
 
@@ -631,60 +384,9 @@ class Session:
     def _finish(self) -> dict:
         if not _is_dir(self.files):
             _make(self.where)
-        kept, removed = _prune(self.files, self.cache.revisions)
-        recorded = {k: v for k, v in self._record.items() if k in kept}
-        new, changed, foreign = [], [], []
-        now = time.time()
-        hashed: dict[Path, tuple[str, os.stat_result] | None] = {}
-        bad: set[Path] = set()
-        for key, (_snap, blob) in sorted(kept.items()):
-            rec = recorded.get(key)
-            try:
-                st = blob.lstat()
-            except OSError:
-                bad.add(blob)
-                continue
-            if rec is not None and rec.get("stat") == _signature(st):
-                continue
-            if blob not in hashed:
-                try:
-                    hashed[blob] = _sha256(blob)
-                except OSError:
-                    hashed[blob] = None
-            got = hashed[blob]
-            if rec is not None and got is not None and got[0] == rec.get("sha256"):
-                rec["stat"] = _signature(got[1])
-                continue
-            if rec is not None or got is None:
-                # Changed during the run: it no longer matches what was recorded.
-                changed.append(shown(key))
-                bad.add(blob)
-                continue
-            if not self._pinned(key, blob, got):
-                foreign.append(shown(key))
-                bad.add(blob)
-                continue
-            sha, st = got
-            recorded[key] = {"sha256": sha, "size": st.st_size, "recorded_at": now,
-                             "stat": _signature(st)}
-            new.append({"file": shown(key), "sha256": sha, "size": st.st_size})
-        # A blob deleted takes every file of the snapshot that leads to it.
-        for key, (snap, blob) in kept.items():
-            if blob in bad:
-                if key in recorded and shown(key) not in changed:
-                    changed.append(shown(key))
-                recorded.pop(key, None)
-                new = [n for n in new if n["file"] != shown(key)]
-                _remove(snap)
-                if blob != snap:
-                    _remove(blob)
-        _save(self.where, self.cache.holds, recorded)
-        others = self._others()
-        return {"phase": "recorded", "what": self.cache.what, "recorded": new,
-                "changed": changed, "foreign": foreign, "removed": removed, "files": len(recorded),
-                "bytes": _bytes(self.files),
-                **({"others_removed": others, "others_bytes": _bytes(self.hub)}
-                   if self.hub is not None else {})}
+        seen = self._seen()
+        done, record = seen.finish(self._record, self._read(seen.files(self._record)), time.time())
+        return {"phase": "recorded", "what": self.cache.what, **done, **self._settle(record)}
 
     # Lets the cache go without recording anything (a launch refused before its jail started).
     def release(self) -> None:
@@ -793,7 +495,7 @@ def view(entry) -> dict | None:
     from harness.entries import sizes
 
     where = folder(entry.id)
-    rec = _load(where)["files"]
+    rec = _RULES.record(where / RECORD)
     pinned, others = _bytes(where / FILES), _bytes(where / HUBS) + _bytes(where / EARLIER)
     held = pinned + others
     return {"what": c.what, "bytes": held, "size_words": sizes.words(held) if held else "",
@@ -839,7 +541,7 @@ def clear(entry) -> int:
         held = [where / name for name in (FILES, HUBS, EARLIER)]
         freed = sum(_bytes(d) for d in held)
         for d in held:
-            _remove(d)
+            _RULES.remove(d)
         with contextlib.suppress(OSError):
             (where / RECORD).unlink()
         _make(where)
