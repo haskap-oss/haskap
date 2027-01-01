@@ -16,7 +16,7 @@ UNSEEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u20
 
 
 # An address of the web as a browser reads one: also of a page's source, with any number of slashes.
-_WEB = re.compile(r"(view-source:)?(https?):", re.IGNORECASE)
+_WEB = re.compile(r"((?:view-source:[\x00-\x20]*)+)?(https?):", re.IGNORECASE)
 _HOST = re.compile(r"[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})*\.?|\[[0-9a-f:.]+\]")
 
 
@@ -52,5 +52,7 @@ def spelled(url: str) -> str:
     host = ".".join(x if x.isascii() else "xn--" + x.encode("punycode").decode("ascii") for x in host.split("."))
     if not _HOST.fullmatch(host):
         raise ValueError("its host is none")
-    return f"{(web[1] or '').lower()}{web[2].lower()}://{user}{at}{host}{named[2] or ''}" + \
+    # (What stands before the "@", as browsers send it on.)
+    user = re.sub(r"[\s\x00-\x1f\x7f\[\]]", lambda m: quote(m[0]), user)
+    return f"{'view-source:' if web[1] else ''}{web[2].lower()}://{user}{at}{host}{named[2] or ''}" + \
         re.sub(r"[\s\x00-\x1f\x7f]", lambda m: quote(m[0]), slash + path + rest[2])
