@@ -41,6 +41,8 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from adapters._shared.shown_address import UNSEEN, site, spelled
+
 RECORD = "own-chrome.jsonl"
 SOCKET = "own-chrome.sock"
 # What a command that is asked about is answered with, before its ticket.
@@ -166,10 +168,7 @@ _NUMBER = re.compile(r"-?[0-9]{1,1000}n|NaN|-?Infinity|-0")
 _COPY = """function () { return JSON.stringify(this, function (k, v) {
  return typeof this[k] === 'function' ? {} : this[k]; }); }"""
 _SIDE_EFFECT = "EvalError: Possible side-effect in debug-evaluate"
-# An address a browser reads in another way than Python does (as in jcode's person_browser.py).
-_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
 _OBJECT = re.compile(r"-?\d+\.(\d+)\.\d+")
-_UNSEEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 # What stands at a point of a page or has its keys, told in the relay's own world of it.
 _AT = """(x, y) => { const e = x === null ? document.activeElement : document.elementFromPoint(x, y);
  if (!e || e === document.body && x === null) return ''; const own = e.closest('button,a,input,select,textarea,label,[role],[onclick]') || e;
@@ -186,20 +185,8 @@ _AT = """(x, y) => { const e = x === null ? document.activeElement : document.el
 # Returns: ``text`` as a question shows it: one line of it, no unseen characters, the curly quotes it
 #   is shown in not its to end, at most ``most``.
 def plain(text, most: int = 200) -> str:
-    said = _UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
+    said = UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
     return said if len(said) <= most else said[:most - 1] + "…"
-
-
-# Returns: The site of address ``url`` (its host), "" for none and for one read in two ways.
-def site(url) -> str:
-    text = str(url or "")
-    if _TWO_WAYS.search(text):
-        return ""
-    try:
-        u = urlsplit(text)
-        return (u.hostname or "") if u.scheme in ("http", "https") else ""
-    except ValueError:
-        return ""
 
 
 def _origin(url: str) -> str:
@@ -903,6 +890,12 @@ class Relay:
             params = {"targetId": target}
         if method == "Target.detachFromTarget" and str(params.get("sessionId") or "") not in client.sessions:
             return _error("that session is not this connection's")
+        if method in ("Page.navigate", "Target.createTarget") and params.get("url"):
+            # (What the person is shown is what is opened, to the letter.)
+            try:
+                params = {**params, "url": spelled(str(params["url"]))}
+            except ValueError:
+                return _error(f"Haskap refused {method}: the address cannot be read")
         rule = self.rule(method, params, target)
         params = self._by_unique(method, params, target)
         if rule == "asks" and self._looks_after_all(method, params, sid, target):
@@ -1192,7 +1185,7 @@ def _error(why: str) -> dict:
 
 
 def _lines(*rows) -> str:
-    return "\n".join(f"{k}: {_UNSEEN.sub('', str(v))}" for k, v in rows if v)
+    return "\n".join(f"{k}: {UNSEEN.sub('', str(v))}" for k, v in rows if v)
 
 
 # The keys by name that stay in a field, those that may leave it, and their numbers; the names of the keys that write

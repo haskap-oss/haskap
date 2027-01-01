@@ -136,6 +136,21 @@ def test_an_address_that_is_no_website_is_asked_each_time(tmp_path, host):
     assert not [a for a, _p in host.did if a == "navigate"]
 
 
+# A site in letters that only look like another's is asked about, and opened, in plain ones, also in a list of actions; a
+# character nobody sees is shown by its number.
+def test_an_address_is_asked_about_as_it_is_opened(tmp_path, host):
+    asked: list = []
+    ctx = _ctx(tmp_path, ["Let it", "Allow it", "Don't allow", "Don't allow"], asked)
+    assert _act(ctx, "navigate", url="https://p\u0430ypal.com/")["ok"]
+    assert "xn--pypal-4ve.com" in asked[1][0] and "\u0430" not in asked[1][0]
+    assert [p["url"] for a, p in host.did if a == "navigate"] == ["https://xn--pypal-4ve.com/"]
+    _act(ctx, "batch", commands=[{"action": "navigate", "params": {"url": "https://p\u0430ypal.com/"}}])
+    assert "xn--pypal-4ve.com" in asked[2][0] and "\u0430" not in asked[2][0]
+    _act(ctx, "type", selector="#q", text="to\u202eyou")
+    assert "to\\u202eyou" in asked[3][0]
+    assert _act(ctx, "navigate", url="https://a%2fb.com/")["error"] == "That address cannot be read."
+
+
 # Nor does it cover another tab named by its fork, a frame of another site in the page, an address
 # that only looks like the site, or another site's page it would take away.
 def test_a_site_they_allowed_covers_that_site_alone(tmp_path, host):

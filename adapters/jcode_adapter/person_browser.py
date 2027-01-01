@@ -13,12 +13,11 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
 
+from adapters._shared.shown_address import UNSEEN, site, spelled
 from adapters.jcode_adapter import asking
 
 # In the run's folder of Haskap's own files (runner.TOOLS_DIR, never writable by the jail): the
@@ -41,9 +40,6 @@ ON_PAGE = frozenset({"click", "type", "fillForm", "uploadFile", "dropFile", "eva
 # beside them the ids of the tabs jcode opened itself. Kept here, where the jail cannot write.
 _ALLOWED: dict[str, set] = {}
 _LOCK = threading.Lock()
-# What makes an address's site doubtful: browsers read "\" as "/" and drop white space, and a name
-# before "@" looks like the site.
-_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
 
 
 # Returns: Where the bridge's native hosts name themselves (rust-cli/src/registry.rs there).
@@ -105,19 +101,6 @@ def tell(ws, action: str, params: dict) -> dict:
             return got
 
 
-# Returns: The site of address ``url`` (its host), "" for a page of the browser's own, and for an
-#   address a browser may read as another site than Python does.
-def site(url) -> str:
-    text = str(url or "")
-    if not isinstance(url, str) or _TWO_WAYS.search(text):
-        return ""
-    try:
-        u = urlsplit(text)
-        return (u.hostname or "") if u.scheme in ("http", "https") else ""
-    except ValueError:
-        return ""
-
-
 # Returns: The sites the action with ``params`` works on in tab ``tab``: the page's own, or those of
 #   the frames in it that it names (a frame can be another site's: a payment's, a sign-in's).
 def sites(ws, tab: dict, params: dict) -> list[str]:
@@ -140,6 +123,15 @@ def names_file(value) -> bool:
     return isinstance(value, list) and any(names_file(v) for v in value)
 
 
+# Returns: ``value`` with every address in it ("url", also in a list of actions) spelled as the browser opens it, so
+#   that what the person is shown is what is opened.
+# Errors: ValueError when one has no host.
+def as_opened(value):
+    if isinstance(value, dict):
+        return {k: spelled(v) if k == "url" and isinstance(v, str) else as_opened(v) for k, v in value.items()}
+    return [as_opened(v) for v in value] if isinstance(value, list) else value
+
+
 # Returns: ``value`` as the person is shown it: a file's bytes as its size.
 def shown(value):
     if isinstance(value, dict):
@@ -149,10 +141,11 @@ def shown(value):
     return [shown(v) for v in value] if isinstance(value, list) else value
 
 
-# Returns: The details of ``params`` a line each, every word of them.
+# Returns: The details of ``params`` a line each, every word of them, a character that nobody sees by its number.
 def details(params: dict) -> str:
-    return "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
+    said = "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
                      for k, v in shown(params).items() if k not in ("tabId", "windowId", "focus"))
+    return UNSEEN.sub(lambda m: f"\\u{ord(m[0]):04x}", said)
 
 
 # Asks once a run whether jcode may use the person's own browser.
@@ -228,6 +221,10 @@ def act(req: dict, ctx) -> dict:
         return answer(False, error="Missing action")
     if names_file(params):
         return answer(False, error="A file is given by its bytes, not by its name.")
+    try:
+        params = as_opened(params)
+    except ValueError:
+        return answer(False, error="That address cannot be read.")
     with _LOCK:
         allowed = _ALLOWED.setdefault(str(ctx.folder), set())
     try:
