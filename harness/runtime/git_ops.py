@@ -80,7 +80,12 @@ def _agent_git(repo: Path, *args: str, writable: tuple[Path, ...] = (), readable
                check: bool = True, extra_env: dict[str, str] | None = None) -> str:
     proc = host_git.run_confined(repo, *args, writable=writable, readable=readable,
                                  **({"extra_env": extra_env} if extra_env else {}))
-    if check and proc.returncode != 0:
+    return _printed(proc, repo, args) if check else proc.stdout
+
+
+# Returns: What ``proc``, git with ``args`` in ``repo``, printed. Errors: GitError when it failed.
+def _printed(proc, repo: Path, args: Sequence[str]) -> str:
+    if proc.returncode != 0:
         raise GitError(f"git {' '.join(args)} failed in {repo}: {proc.stderr.strip()}")
     return proc.stdout
 
@@ -154,17 +159,10 @@ def _lines_changed(numstat: str) -> int:
 # Removes from the index the files new since base_ref (status A) that is_generated matches,
 # staged by git add -A or committed by the builder. Index only: the files stay on disk, and
 # nothing the base tracks is touched.
-# Inputs: git is the caller's confined git callable.
-# Returns: The paths unstaged; [] when the base is not in this repository.
+# Inputs: git is the caller's confined git callable; listed is what git names as new since then.
+# Returns: The paths unstaged.
 # Errors: GitError through git from the git rm step.
-def _unstage_generated(git, base_ref: str) -> list[str]:
-    try:
-        listed = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A",
-                     base_ref, "--")
-    except GitError:
-        # The base is not in this repository (a builder repointed `.git`):
-        # the excludes on the `add` are what applies.
-        return []
+def _unstage_generated(git, listed: str) -> list[str]:
     new = [p for p in listed.splitlines() if p and is_generated(p)]
     for i in range(0, len(new), 500):
         git("rm", "-q", "-f", "--cached", "--", *(f":(literal){p}" for p in new[i:i + 500]))
@@ -190,8 +188,16 @@ def commit_all(*, worktree: Worktree, message: str, exclude: tuple[str, ...] = (
 
     git("add", "-A", "--", ".", *_ARTIFACT_EXCLUDES,
         *(f":(exclude,literal){p}" for p in exclude))
-    _unstage_generated(git, worktree.base_ref)
-    status = git("diff", "--cached", "--name-only")
+    # (These two share a start, as neither runs a program of the repository's. The add and the commit do, a filter or a
+    # signing program, which could print an answer there in git's place: so each of them has a start of its own.)
+    staged = ("diff", "--cached", "--name-only")
+    new, there = host_git.run_confined_each(
+        worktree.path, (*staged, "--no-renames", "--diff-filter=A", worktree.base_ref, "--"), staged,
+        writable=worktree.writable, extra_env=env)
+    # (The base may not be in this repository, when a builder repointed `.git`: then the excludes on the `add` are what
+    # applies.)
+    changed = new.returncode != 0 or _unstage_generated(git, new.stdout)
+    status = git(*staged) if changed else _printed(there, worktree.path, staged)
     if not status.strip() and exclude:
         # Only set-aside files changed: nothing of the change is left.
         head = git("rev-parse", "HEAD").strip()
@@ -384,14 +390,14 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
         (room / "objects" / "info" / "alternates").write_bytes(
             f"{common / 'objects'}\n".encode())
         # --work-tree: the repository is bare.
-        for args in (("read-tree", tree), ("checkout-index", "--all", "--force")):
-            # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
-            proc = host_git.run_confined(room, f"--attr-source={EMPTY_TREE}", "-c",
-                                         "core.autocrlf=false", "-c", "core.longpaths=true",
-                                         "--work-tree", str(dest.resolve()), *args,
-                                         writable=(room, dest.resolve()), readable=reads)
-            if proc.returncode != 0:
-                raise GitError(f"could not export {sha}: {proc.stderr.strip()[:200]}")
+        # (One start for both: this repository names no program, and no more than how each ended is read.)
+        # (core.longpaths: Git for Windows refuses paths past 260 characters otherwise.)
+        how = (f"--attr-source={EMPTY_TREE}", "-c", "core.autocrlf=false", "-c", "core.longpaths=true",
+               "--work-tree", str(dest.resolve()))
+        done = host_git.run_confined_each(room, (*how, "read-tree", tree), (*how, "checkout-index", "--all", "--force"),
+                                          writable=(room, dest.resolve()), readable=reads, timeout=1200)
+        if any(p.returncode for p in done):
+            raise GitError(f"could not export {sha}: {done[0].stderr.strip()[:200]}")
     finally:
         file_lock.rmtree(room, ignore_errors=True)
     real = dest.resolve()

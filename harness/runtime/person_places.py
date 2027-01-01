@@ -10,7 +10,7 @@
 # other command-line accounts, browsers, password managers, and the histories of shells. Beside the usual place also the one
 # a variable of the person's names. (Haskap's own folders and harness.runtime.sandbox.secret_paths are closed besides.)
 #
-# What a link in one of them leads to elsewhere is closed as well (linked). A program that lies in one (~/.claude/local/claude,
+# What a link in one of them leads to elsewhere is closed as well (scope). A program that lies in one (~/.claude/local/claude,
 # ~/.codex/bin) and is on PATH, or is led to by a link or a "#!" line there, or is the Python of the project's environment,
 # stays readable: its own folder, never the place itself.
 # Not covered: a place this list does not name; a hard link elsewhere to a file in one; a folder that a link in an agent's
@@ -19,13 +19,14 @@
 
 from __future__ import annotations
 
-import fnmatch
 import functools
 import os
-import re
-import stat
-import sys
 from pathlib import Path
+
+from harness.platform import native
+
+# (harness/platform/shared/native/src/runtime/person_places.rs)
+_native = native.part("person_places")
 
 # Command-line accounts, by their place under a home.
 ACCOUNTS = (
@@ -117,15 +118,6 @@ MOVED_IN = {"CARGO_HOME": ("credentials", "credentials.toml"), "DOCKER_CONFIG": 
 XDG = {"XDG_CONFIG_HOME": ".config/", "XDG_DATA_HOME": ".local/share/", "XDG_STATE_HOME": ".local/state/",
        "XDG_CACHE_HOME": ".cache/"}
 
-# What makes a folder one of a program: with one of these in it.
-_INSTALLED = ("pyvenv.cfg", "package.json", "pyproject.toml", "node_modules")
-# What a program in a "bin" needs beside it.
-_BESIDE = ("lib", "lib64", "libexec", "share", "resources", "codex-resources", "codex-path")
-_BINS = ("bin", ".bin", "Scripts")
-# Folders of the system's own programs: nothing there leads into a home.
-_SYSTEM_BINS = ("/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/games")
-
-
 # Returns: The places that are an account's, a browser's or a password manager's alone, by their path under a home. (Those of
 #   agents and editors also hold skills, projects and programs, as folders or as links to them.)
 @functools.cache
@@ -160,153 +152,22 @@ def named() -> tuple[tuple[str, ...], dict[str, str]]:
     return tuple(dict.fromkeys(out)), moved
 
 
-# Returns: The places ``pattern`` names under ``top``: one that is not there too (what is made there later is closed as
-#   well), with "*" those that are there, and the name without it.
-def _under(top: Path, pattern: str) -> list[str]:
-    path = top / pattern
-    if "*" not in path.name:
-        return [str(path)]
-    try:
-        there = [str(path.parent / n) for n in os.listdir(path.parent) if fnmatch.fnmatchcase(n, path.name)]
-    except OSError:
-        there = []
-    plain = path.name.rstrip("*")
-    return there + ([str(path.parent / plain)] if "*" not in plain and plain.strip(".-_") else [])
-
-
-# Returns: ``path`` with a "~" at its start as the home it stands for, as the programs that read such a variable have it.
-def _at_home(path: str, home: str | None) -> str:
-    return (home or os.path.expanduser("~")) + path[1:] if path == "~" or path.startswith("~/") else path
-
-
-# Returns: Whether closing ``path``, which a variable names, would close more than an account's own: the home itself or a
-#   folder above it, a folder at the top of the disk, a device ($HISTFILE may be /dev/null), or a path that is not a full one.
-def _too_wide(path: str, homes: list[str]) -> bool:
-    real = os.path.realpath(path)
-    return (not os.path.isabs(path) or real.startswith("/dev/") or len(Path(real).parts) < 3
-            or any(h == real or h.startswith(real + os.sep) for h in homes))
+# Returns: The same, as the library asks for them.
+@functools.cache
+def _places() -> object:
+    places, moved = named()
+    alone = set(accounts())
+    return _native.Places([(p, p in alone) for p in places], list(XDG.items()), [(v, list(f)) for v, f in MOVED_IN.items()],
+                          list(moved.items()), list(MOVED))
 
 
 # Returns: The places a project's code may not read, whether they are there or not, in the homes of
 #   harness.runtime.sandbox.homes and where the person's variables put them: {place: whether it is one of accounts()}.
+#   (A variable that names the whole home, a device or a folder at the top of the disk closes none of these.)
 def closed(environ=None) -> dict[str, bool]:
     from harness.runtime import sandbox
 
-    env = os.environ if environ is None else environ
-    env = {k: _at_home(v, env.get("HOME")) for k, v in env.items()}
-    homes = [Path(h) for h in sandbox.homes()]
-    if env.get("HOME") and Path(env["HOME"]) not in homes:
-        homes.append(Path(env["HOME"]))
-    real_homes = [os.path.realpath(h) for h in homes]
-    places, moved = named()
-    alone = set(accounts())
-    out: dict[str, bool] = {}
-
-    def add(paths, account: bool) -> None:
-        for p in paths:
-            out[p] = out.get(p, False) or account
-
-    for h in homes:
-        for pattern in places:
-            add(_under(h, pattern), pattern in alone)
-    # (A variable that names the whole home, or more, says nothing of an account.)
-    tops = {name: env[name] for name in (*XDG, *MOVED_IN, *moved) if os.path.isabs(env.get(name) or "")}
-    for name, under in XDG.items():
-        if name in tops:
-            for pattern in places:
-                if pattern.startswith(under):
-                    add(_under(Path(tops[name]), pattern[len(under):]), pattern in alone)
-    for name, files in MOVED_IN.items():
-        if name in tops:
-            add([os.path.join(tops[name], f) for f in files], True)
-    lead = [os.path.join(tops[name], under) if under else tops[name] for name, under in moved.items() if name in tops]
-    add([p for p in lead if not _too_wide(p, real_homes)], False)
-    lead = [_at_home(p, env.get("HOME")) for name in MOVED
-            for p in (env.get(name) or "").split(os.pathsep if name == "KUBECONFIG" else "\0") if p]
-    add([p for p in lead if not _too_wide(p, real_homes)], True)
-    return out
-
-
-# At how many names of a closed place links are looked for, those at its top first and then folder by folder down: an agent's
-# old conversations are thousands of files, and this is done before every start.
-_LINKS_AT_MOST = 600
-# Where a link of a closed place leads to nothing of the person's alone.
-_SYSTEM = ("/usr/", "/bin/", "/sbin/", "/lib", "/etc/", "/opt/", "/nix/", "/snap/", "/dev/", "/proc/", "/sys/")
-# Folders of installed packages: their links lead to a store that a project's own environment shares (uv's --link-mode symlink).
-_PACKAGES = ("site-packages", "node_modules")
-
-
-# Returns: What links in ``closed`` places lead to (a sign-in kept in a folder of dotfiles, a browser's folder on another
-#   disk): closed too, since it can be read where it is. A folder only from an account's place (accounts()): what an agent's
-#   leads to is a skill or a project; and what is linked in it as well.
-# Left out: what is the system's, or in ``project`` (the whole one: closing a file keeps the folders above it from being
-#   listed); texts (*.md), which are an agent's instructions and often a file of another project; what is linked in installed
-#   packages and environments; and programs. In an account's place a file is a program only when it is one of ``started``
-#   (what PATH leads to): a script that sets keys looks like one too.
-def linked(closed: dict[str, bool], project: str, started=frozenset()) -> list[str]:
-    from harness.runtime import sandbox
-
-    homes = [os.path.realpath(h) for h in sandbox.homes()]
-    tops: dict[str, bool] = {}
-    for place, account in closed.items():
-        real = os.path.realpath(place)
-        tops[real] = tops.get(real, False) or account
-    out: list[str] = []
-    for top, account in tops.items():
-        inside, folders, seen = [top + os.sep], [top], 0
-        while folders and seen < _LINKS_AT_MOST:
-            folder = folders.pop(0)
-            try:
-                entries = list(os.scandir(folder))
-            except OSError:
-                continue
-            seen += len(entries)
-            if any(e.name == "pyvenv.cfg" for e in entries):
-                continue
-            for e in entries:
-                if e.name in _PACKAGES:
-                    continue
-                if not e.is_symlink():
-                    if e.is_dir(follow_symlinks=False):
-                        folders.append(e.path)
-                    continue
-                real = os.path.realpath(e.path)
-                if real.startswith((*_SYSTEM, project + os.sep, *inside)) or _shows_home(e.path, real, homes):
-                    continue
-                if os.path.isfile(real):
-                    if not real.endswith(".md") and not (_is_program(real) and (not account or real in started)):
-                        out.append(real)
-                elif account and os.path.isdir(real) and not _too_wide(real, [*homes, project]):
-                    out.append(real)
-                    folders.append(real)
-                    inside.append(real + os.sep)
-    return list(dict.fromkeys(out))
-
-
-# Returns: Whether the link ``path`` shows a place of the home by its own name there, as a program packed as a snap has it
-#   (~/snap/<name>/current/Documents -> ~/Documents): no place of that program's.
-def _shows_home(path: str, real: str, homes: list[str]) -> bool:
-    try:
-        to = os.path.join(os.path.dirname(path), os.readlink(path))
-    except OSError:
-        to = real
-    return any(p.startswith(h + os.sep) and path.endswith(p[len(h):]) for p in (real, os.path.normpath(to)) for h in homes)
-
-
-# Returns: Whether the file ``path`` can be started and is a program by its first bytes (a file of settings may have the
-#   mode of one).
-def _is_program(path: str) -> bool:
-    try:
-        if not os.access(path, os.X_OK):
-            return False
-        with open(path, "rb") as f:
-            return f.read(4).startswith((b"#!", b"\x7fELF"))
-    except OSError:
-        return False
-
-
-# What makes a folder a project's: with one of these in it.
-_PROJECT = (".git", "pyproject.toml", "package.json", "Cargo.toml", "go.mod", "Makefile", "setup.py", "requirements.txt")
+    return _places().closed(os.environ if environ is None else environ, sandbox.homes(), os.path.expanduser("~"))
 
 
 # The folders agents may write in, as this process was told (agents_write), links resolved.
@@ -314,169 +175,20 @@ _WRITTEN: set[str] = set()
 
 
 # Keeps that an agent may write in ``folders`` (a run's working copy, the person's project) and in the project each is in: a
-#   folder of PATH there counts for nothing from now on, whatever the agent takes away of what shows a project (_PROJECT).
-#   Said before an agent works there.
+#   folder of PATH there counts for nothing from now on, whatever the agent takes away of what shows a project (.git, an
+#   environment's pyvenv.cfg). Said before an agent works there.
 def agents_write(*folders: Path | None) -> None:
     from harness.runtime import sandbox
 
-    homes = {os.path.realpath(h) for h in sandbox.homes()}
-    for real in (os.path.realpath(f) for f in folders if f is not None):
-        if real not in _WRITTEN:
-            _WRITTEN.update((real, _project_of(real, homes) or real))
+    _WRITTEN.update(_native.written([f for f in folders if f is not None], sandbox.homes(), _WRITTEN))
 
 
-# Returns: The topmost project ``folder`` is in or is, below every home ("" for none), by ``marks``: agents write in projects
-#   and in their copies, so what a folder of PATH there holds counts for nothing.
-def _project_of(folder: str, homes: set[str], marks: tuple[str, ...] = _PROJECT) -> str:
-    found = ""
-    while len(folder) > 1 and folder not in homes:
-        if "node_modules" in os.path.basename(folder) or any(os.path.lexists(os.path.join(folder, m)) for m in marks):
-            found = folder
-        folder = os.path.dirname(folder)
-    return found
-
-
-# Returns: The folders of ``path`` (a PATH) that count, links resolved, each with what the names in it lead to (_led_to).
-# An agent may write in ``cwd``, in the folders ``work``, in every project and its copies, and in the temporary folders, so a
-#   folder of PATH there counts for nothing: not in Haskap's own folders either, nor in a project or an environment
-#   (pyvenv.cfg), but for one in a closed place, where a tool is a project itself (~/.hermes/hermes-agent): _opens says what
-#   that one opens.
-def _on_path(path: str, cwd: Path, work: tuple[str, ...]) -> list[tuple[str, list[str]]]:
+# Returns: (what is closed to a project's code with the working folder ``cwd``: closed(), and what links in these places lead
+#   to; what of that stays readable: the programs there that the PATH ``path`` leads to, and the Python of the environment in
+#   cwd). The project itself may be such a place (~/.claude as a repository): its own code reads it.
+def scope(cwd: Path, path: str) -> tuple[list[str], list[str]]:
     from harness import paths
     from harness.runtime import confined_driver, sandbox
 
-    here = os.path.realpath(cwd)
-    theirs = [here, _project_of(here, {os.path.realpath(h) for h in sandbox.homes()}) or here, *work, *map(os.path.realpath, (
-        paths.data_dir(), paths.state_dir(), paths.cache_dir(), *confined_driver.temp_places()))]
-    out = []
-    for d in dict.fromkeys(path.split(os.pathsep)):
-        folder = os.path.realpath(d) if os.path.isabs(d) else ""
-        if not folder or folder in _SYSTEM_BINS or any(folder == t or folder.startswith(t + os.sep) for t in theirs):
-            continue
-        try:
-            entries = list(os.scandir(folder))
-        except OSError:
-            entries = []
-        out.append((folder, [real for e in entries for real in _led_to(e)]))
-    return out
-
-
-# What of the closed folders ``hide`` the folders of PATH ``found`` (_on_path) open.
-# Returns: (the folders of PATH that lie in one, the programs led to that count).
-def _opens(hide: set[str], found: list[tuple[str, list[str]]]) -> tuple[list[str], list[str]]:
-    from harness.runtime import sandbox
-
-    homes = {os.path.realpath(h) for h in sandbox.homes()}
-    folders, started = [], []
-    for folder, led in found:
-        inside, project = folder in hide or bool(_place(folder, hide)), _project_of(folder, homes | hide)
-        if not project and os.path.exists(os.path.join(os.path.dirname(folder), "pyvenv.cfg")):
-            project = os.path.dirname(folder)
-        if project and not inside:
-            continue
-        if inside and folder not in hide:
-            folders.append(folder)
-        started += [real for real in led if not project or real.startswith(project + os.sep)]
-    return folders, started
-
-
-# Returns: The one of the closed folders ``hide`` that the resolved path ``real`` lies in ("" for none).
-def _place(real: str, hide: set[str]) -> str:
-    return max((h for h in hide if real.startswith(h + os.sep)), key=len, default="")
-
-
-# Returns: Those of ``closed`` that are folders, links resolved.
-def _folders(closed) -> set[str]:
-    return {r for r in map(os.path.realpath, closed) if os.path.isdir(r)}
-
-
-# Returns: What of ``closed`` places stays readable, so that the programs in them go on working: for each program on
-#   ``path`` (a PATH), what a link or a "#!" line there leads to, and the Python of the environment in ``cwd``. Paths with
-#   their links resolved, none of them a closed place itself. ``work``: the folders an agent may write beside ``cwd``.
-#   ``found``: _on_path of these, where it was read already.
-# A link of the environment in ``cwd`` counts only when it leads to a Python that is installed.
-def programs(closed, path: str, cwd: Path, *, work: tuple[str, ...] = (), found=None) -> list[str]:
-    hide = _folders(closed)
-    if not hide:
-        return []
-    out, started = _opens(hide, _on_path(path, cwd, work) if found is None else found)
-    for real in dict.fromkeys(started):
-        at = _place(real, hide)
-        if at and _is_program(real):
-            out += _folder_of(real, at)
-    for name in (".venv", "venv"):
-        real = os.path.realpath(os.path.join(cwd, name, "bin", "python"))
-        at, top = _place(real, hide), os.path.dirname(os.path.dirname(real))
-        if at and os.path.dirname(real) == os.path.join(top, "bin") and top != at and _is_program(real) \
-                and re.fullmatch(r"python(3(\.\d+)?)?", os.path.basename(real)) \
-                and any(fnmatch.fnmatchcase(n, "python3*") for n in _names(os.path.join(top, "lib"))):
-            out += [p for p in (os.path.join(top, n) for n in ("bin", "lib", "pyvenv.cfg")) if os.path.exists(p)]
-    return [p for p in dict.fromkeys(out) if p not in hide]
-
-
-def _names(folder: str) -> list[str]:
-    try:
-        return os.listdir(folder)
-    except OSError:
-        return []
-
-
-def _runs(entry: os.DirEntry) -> bool:
-    try:
-        return entry.is_file() and bool(entry.stat().st_mode & stat.S_IXUSR)
-    except OSError:
-        return False
-
-
-# Returns: What a name on PATH leads to, links resolved: itself, and the program its "#!" line names (that as it is written
-#   and as it resolves: an environment's python is a link out of it).
-def _led_to(entry: os.DirEntry) -> list[str]:
-    real = os.path.realpath(entry.path) if entry.is_symlink() else entry.path
-    out = [real]
-    if _runs(entry):
-        try:
-            with open(real, "rb") as f:
-                first = f.read(512).split(b"\n", 1)[0]
-        except OSError:
-            return out
-        words = first[2:].split() if first.startswith(b"#!") else []
-        if words and words[0].startswith(b"/") and not words[0].startswith((b"/usr/", b"/bin/")):
-            named = os.fsdecode(words[0])
-            out += [os.path.join(os.path.realpath(os.path.dirname(named)), os.path.basename(named)), os.path.realpath(named)]
-    return out
-
-
-# Returns: What the program ``real`` in the closed place ``at`` needs: the topmost folder on the way to it that is an
-#   installation (_INSTALLED); else its "bin" with what is beside that; else the file alone.
-def _folder_of(real: str, at: str) -> list[str]:
-    parent, way = os.path.dirname(real), []
-    folder = parent
-    while folder != at:
-        way.append(folder)
-        folder = os.path.dirname(folder)
-    for one in reversed(way):
-        if any(os.path.exists(os.path.join(one, mark)) for mark in _INSTALLED):
-            return [one]
-    if way and os.path.basename(parent) in _BINS:
-        above = os.path.dirname(parent)
-        return [parent, *(p for p in (os.path.join(above, n) for n in _BESIDE) if os.path.isdir(p))]
-    return [real]
-
-
-# Returns: (what is closed to a project's code with the working folder ``cwd``, what of that stays readable), for a program
-#   that is started with the PATH ``path``.
-def scope(cwd: Path, path: str) -> tuple[list[str], list[str]]:
-    from harness.runtime import sandbox
-
-    here = os.path.realpath(cwd)
-    # (The project itself may be such a place, ~/.claude as a repository: its own code reads it.)
-    shut = {p: account for p, account in closed().items() if os.path.realpath(p) != here}
-    if sys.platform in ("win32", "darwin"):
-        # (A sandbox there reads only what it is given, and none of these is.)
-        return list(shut), []
-    homes = {os.path.realpath(h) for h in sandbox.homes()}
-    found = _on_path(path, cwd, tuple(_WRITTEN))
-    more = linked(shut, _project_of(here, homes, (".git",)) or _project_of(here, homes) or here,
-                  set(_opens(_folders(shut), found)[1]))
-    every = [*shut, *more]
-    return every, programs(every, path, cwd, found=found)
+    private = [paths.data_dir(), paths.state_dir(), paths.cache_dir(), *confined_driver.temp_places()]
+    return _native.scope(closed(), sandbox.homes(), cwd, path, _WRITTEN, private)

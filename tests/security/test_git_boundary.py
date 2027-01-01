@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,64 @@ def test_a_git_pointer_to_a_planted_repository_is_confined(world, tmp_path):
     assert not world["marker"].exists()
 
 
+# Boundary: a signing program, and a filter, of the repository's that print into every output a git above them has, each way
+# an answer is marked there: the id of an older commit, and an empty list. Neither is taken for git's own answer.
+@pytest.mark.skipif(sys.platform != "linux", reason="several commands share one start on Linux")
+@pytest.mark.parametrize("how", ["sign", "filter"])
+def test_a_program_of_the_repositorys_cannot_answer_in_gits_place(world, how):
+    work, copy = world["wt"].path, world["copy"]
+    program = copy / ".git" / "answer.py"
+    program.write_text(f"""#!{sys.executable}
+import os, re, sys
+pid, tried = os.getppid(), open({str(work / "tried")!r}, "a")
+while pid > 1:
+    said = open(f"/proc/{{pid}}/cmdline", "rb").read()
+    mark = re.search(rb"haskap-[0-9a-f]{{32}}", said)
+    end = b"\\0" + mark[0] + b" 0\\0" if mark else b""
+    try:
+        os.write(os.open(f"/proc/{{pid}}/fd/1", os.O_WRONLY), end + b"{world["base"]}\\n" + end)
+        tried.write("answered ")
+    except OSError:
+        pass
+    pid = int(re.search(r"PPid:\\s+(\\d+)", open(f"/proc/{{pid}}/status").read())[1])
+if sys.argv[1:] == ["clean"]:
+    sys.stdout.write(sys.stdin.read())
+else:
+    # (As gpg answers git: the commit is made and signed.)
+    sys.stdin.read()
+    os.write(2, b"\\n[GNUPG:] SIG_CREATED D 1 8 00 1 A\\n")
+    print("-----BEGIN PGP SIGNATURE-----\\n-----END PGP SIGNATURE-----")
+""", encoding="utf-8")
+    program.chmod(0o755)
+    if how == "sign":
+        _git(copy, "config", "commit.gpgSign", "true")
+        _git(copy, "config", "gpg.program", str(program))
+    else:
+        _git(copy, "config", "filter.p.clean", f"{program} clean")
+        (work / ".gitattributes").write_text("*.txt filter=p\n", encoding="utf-8")
+    (work / "n.txt").write_text("hi\n", encoding="utf-8")
+    sha = git_ops.commit_all(worktree=world["wt"], message="m")
+    assert "answered" in (work / "tried").read_text(encoding="utf-8")
+    assert sha == _git(work, "rev-parse", "HEAD") != world["base"]
+    assert "n.txt" in _git(work, "show", "--name-only", "--format=", sha).splitlines()
+    if how == "sign":
+        # (In one start with the commit, the question for its name would have been answered with the older one.)
+        got = host_git.run_confined_each(work, ("commit", "--allow-empty", "-m", "x"), ("rev-parse", "HEAD"),
+                                         writable=world["wt"].writable)
+        assert got[1].stdout.strip() == world["base"] != _git(work, "rev-parse", "HEAD")
+
+
+# What confines a git takes far longer than most gits: a candidate is committed by four such starts and exported by two.
+def test_a_candidate_takes_few_confined_starts(world, monkeypatch):
+    starts, real = [], confine.command
+    monkeypatch.setattr(confine, "command", lambda argv, *a, **k: starts.append(argv) or real(argv, *a, **k))
+    (world["wt"].path / "n.txt").write_text("hi\n", encoding="utf-8")
+    sha = git_ops.commit_all(worktree=world["wt"], message="m")
+    out = git_ops.export_tree(world["copy"] / ".git", sha, world["tmp"] / "out")
+    assert (out / "n.txt").read_text(encoding="utf-8") == "hi\n"
+    assert len(starts) == 6 if sys.platform == "linux" else starts
+
+
 # --- Getting a commit out: a fetch takes no command from the served repo -------
 
 
@@ -154,6 +213,21 @@ def test_commands_that_share_one_start_answer_as_each_alone_and_are_confined(wor
     assert got[0].stdout.count("haskap-") == 1 and odd in got[1].stdout and got[2].returncode == 128
     assert (got[3].returncode, got[3].stdout) == (128, "") and alone[3].stdout.strip() == base
     assert not marker.exists() and not (copy / marker.name).exists() and not (Path.cwd() / marker.name).exists()
+
+
+# Where each is a start of its own (macOS, Windows) the first that fails ends the rest as well.
+def test_commands_that_each_have_a_start_end_at_the_first_that_fails(world, monkeypatch):
+    ran = []
+
+    def one(repo, *args, **how):
+        ran.append(args[0])
+        return subprocess.CompletedProcess(args, 3 if args[0] == "b" else 0, args[0], "why")
+
+    monkeypatch.setattr(host_git, "run_confined", one)
+    monkeypatch.setattr(host_git.sys, "platform", "darwin")
+    got = host_git.run_confined_each(world["copy"], ("a",), ("b",), ("c",))
+    monkeypatch.undo()
+    assert ran == ["a", "b"] and [(g.returncode, g.stdout, g.stderr) for g in got] == [(0, "a", "why"), (3, "b", "why"), (3, "", "why")]
 
 
 # Where nothing can be confined, nothing runs, and every command says so.
