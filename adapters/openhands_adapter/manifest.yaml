@@ -125,7 +125,7 @@ sandbox:
   # Its browser tool's browser, in a jail of its own behind Haskap's relay.
   needs: [browser]
   # OpenHands' own user folder (~/.openhands upstream, its OH_PERSISTENCE_DIR) for its Tom
-  # agent ("tools: tom"): its user model and the conversations it indexes, kept across runs.
+  # agent ("tools: tom"): its user model and each project's conversations, which it indexes, kept across runs.
   home: true
 compute:
   local: true

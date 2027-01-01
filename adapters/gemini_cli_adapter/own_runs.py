@@ -4,7 +4,7 @@
 #   * the task's "gemini:" lines, its own options (VALUED, ALONE, EITHER; each it is not given says
 #     why: REFUSED), read by adapters/_shared/own_sessions.py;
 #   * its sessions, checkpoints and memory kept between runs in Haskap's home for the entry (KEPT):
-#     one folder for every working copy of a project (own_sessions.project_key), linked where it
+#     one folder for every working copy of a project (own_sessions.Place), linked where it
 #     looks for this run's (its projects.json names it), so `gemini: --resume latest` and
 #     `gemini: --resume <id>` go on with an earlier run's session, which first names this run's
 #     folder as its own (linked); and what it remembers of the person (its user GEMINI.md: MEMORY),
@@ -18,6 +18,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import difflib
+import fnmatch
 import json
 import re
 import sys
@@ -67,6 +70,10 @@ KEPT = ("tmp", "history")
 # the project's notes.
 MEMORY = "memory.md"
 NOTES = "\n<!-- Haskap's notes about this project -->\n"
+# In its user folder: that file as a run was given it.
+GIVEN = "haskap-given.md"
+# In what is kept of a project: the working copies its sessions may name, one a line.
+COPIES = "haskap-copies.txt"
 # A session's id, and its file's name.
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _FILES = ("session-*.jsonl", "session-*.json")
@@ -96,15 +103,15 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept sessions
 
-# Returns: The name of the project in ``workspace`` as Gemini CLI takes one (projectRegistry.ts).
-def name_of(workspace: Path) -> str:
-    return re.sub(r"[^a-z0-9-]", "-", own_sessions.project_key(workspace).lower())
+# Returns: The project's name ``name`` as Gemini CLI takes one (projectRegistry.ts).
+def name_of(name: str) -> str:
+    return re.sub(r"[^a-z0-9-]", "-", name.lower())
 
 
 # Returns: The folder of Haskap's home for the entry that holds ``part`` (one of KEPT) of the
 #   projects.
-def kept(entry_id: str, part: str) -> Path:
-    return own_sessions.kept(entry_id, part, re.compile(r"[a-z0-9-]+"))
+def kept(at: own_sessions.Place, part: str) -> Path:
+    return own_sessions.kept(at.home, part, re.compile(r"[a-z0-9-]+"))
 
 
 # Returns: The session files in ``folder``.
@@ -123,20 +130,25 @@ def _id(file: Path) -> str:
     return m.group(1) if m else ""
 
 
-# Links what is kept of the project in ``workspace`` into ``gemini_dir``, its user folder in this
-#   run's scratch; what it keeps names this run's folder instead of the one it was kept from.
+# Links what is kept of the project into ``gemini_dir``, its user folder in this
+#   run's scratch; what it keeps names this run's folder instead of the ones it was kept from, but not a
+#   session another run is working in.
 # Returns: The kept folders, for the run to write in.
-def linked(entry_id: str, gemini_dir: Path, workspace: Path) -> tuple[Path, ...]:
-    name, new = name_of(workspace), str(Path(workspace).resolve())
-    out = []
+def linked(at: own_sessions.Place, gemini_dir: Path) -> tuple[Path, ...]:
+    name, new = name_of(at.name), str(at.workspace.resolve())
+    out, others = [], own_sessions.others(at)
     for part in KEPT:
-        folder = kept(entry_id, part) / name
-        folder.mkdir(exist_ok=True)
-        old = own_sessions.text(folder, ".project_root").strip() or new
+        folder = own_sessions.project_folder(at, kept(at, part), name_of)
+        old = own_sessions.text(folder, ".project_root").strip()
         own_sessions.put(folder, ".project_root", new)
-        if part == "tmp" and old != new:
-            for file in _sessions(folder):
-                moved(folder, file, old, new)
+        if part == "tmp":
+            were = {p for p in (*own_sessions.text(folder, COPIES).splitlines(), old, *others) if p} - {new}
+            # (One of those may name an earlier copy too: that is kept in mind until no other run goes on.)
+            for file in _sessions(folder) if were else ():
+                rel = file.relative_to(folder).as_posix()
+                if not others or not own_sessions.used(others, _id(file), own_sessions.text(folder, rel), file, _json):
+                    moved(folder, file, were, new)
+            own_sessions.put(folder, COPIES, "\n".join((*(sorted(were) if others else ()), new)) + "\n")
         link = gemini_dir / part / name
         link.parent.mkdir(parents=True, exist_ok=True)
         own_sessions.remove(link)
@@ -147,55 +159,83 @@ def linked(entry_id: str, gemini_dir: Path, workspace: Path) -> tuple[Path, ...]
     return tuple(out)
 
 
-# Names folder ``new`` in session ``file``, kept in ``folder``, wherever it names ``old``.
-def moved(folder: Path, file: Path, old: str, new: str) -> None:
-    rel = file.relative_to(folder).as_posix()
-    text = own_sessions.text(folder, rel)
-    old, new = (json.dumps(p, ensure_ascii=False)[1:-1] for p in (old, new))
-    own_sessions.put(folder, rel, re.sub(re.escape(old) + r"(?![\w.-])", lambda _m: new, text))
+# Returns: Folder ``path`` as its sessions write one.
+def _json(path: str) -> str:
+    return json.dumps(path, ensure_ascii=False)[1:-1]
+
+
+# Names folder ``new`` in session ``file``, kept in ``folder``, wherever it names one of ``olds``.
+def moved(folder: Path, file: Path, olds, new: str) -> None:
+    olds = "|".join(re.escape(_json(p)) for p in sorted(olds, key=len, reverse=True))
+    own_sessions.rewritten(folder, file.relative_to(folder).as_posix(), lambda text: re.sub(
+        rf"(?:{olds})(?![\w.-])", lambda _m: _json(new), text))
 
 
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
 #   id, "" when Gemini CLI chooses it), the options of ``given`` about it taken out. A session of
 #   another project is copied to this one's. After ``linked``.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> tuple[list[str], str]:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str], str]:
     last, named = given.pop("--continue") is not None, given.pop("--resume")
     if given.value("--session-file") is not None:
         return [], ""
     if not last and named is None:
         sid = str(uuid.uuid4())
         return ["--session-id", sid], sid
-    here = kept(entry_id, "tmp") / name_of(workspace)
+    here = kept(at, "tmp") / name_of(at.name)
     if last or (named or "").lower() in ("", "last", "latest"):
-        named = own_sessions.last(entry_id, workspace, ID)
+        named = own_sessions.last(at, ID)
         if not named:
             raise ValueError("there is no earlier session of Gemini CLI to go on with")
     if not ID.fullmatch(named.lower()):
         raise ValueError(f"{named!r} is no session's id (its terminal lists them: /resume)")
     named = named.lower()
-    places = [here, *(p for p in kept(entry_id, "tmp").iterdir() if p != here)]
+    places = [here, *(p for p in kept(at, "tmp").iterdir() if p != here)]
     found = next((f for p in places for f in _sessions(p) if _id(f) == named), None)
     if found is None:
         raise ValueError(f"Gemini CLI has no session {named} in Haskap")
-    theirs = found.parent.parent
+    theirs, new = found.parent.parent, str(at.workspace.resolve())
     if theirs != here:
-        copy = here / "chats" / found.name
         own_sessions.copied(found, theirs, here, f"chats/{found.name}")
-        if owner := own_sessions.text(theirs, ".project_root").strip():
-            moved(here, copy, owner, str(Path(workspace).resolve()))
+    # (Of a run that is going on too: the person named it.)
+    olds = {p for p in (*own_sessions.text(theirs, COPIES).splitlines(),
+                        own_sessions.text(theirs, ".project_root").strip()) if p} - {new}
+    if olds:
+        moved(here, here / "chats" / found.name, olds, new)
     return ["--resume", named], named
 
 
 # Writes its user GEMINI.md in ``gemini_dir``: what it remembers of the person, then ``notes``.
-def remembered(entry_id: str, gemini_dir: Path, notes: str) -> None:
-    from harness.entries import homes
+def remembered(at: own_sessions.Place, gemini_dir: Path, notes: str) -> None:
+    given = own_sessions.text(at.home, MEMORY) + (NOTES + notes if notes else "")
+    own_sessions.put(gemini_dir, GIVEN, given)
+    if given:
+        own_sessions.put(gemini_dir, "GEMINI.md", given)
 
-    known = homes.home(entry_id) / MEMORY
-    text = known.read_text(encoding="utf-8") if known.is_file() and not known.is_symlink() else ""
-    if text or notes:
-        (gemini_dir / "GEMINI.md").write_text(text + (NOTES + notes if notes else ""),
-                                              encoding="utf-8")
+
+# Returns: ``now``, what is remembered of the person, with what a run that was ``given`` its user
+#   GEMINI.md so and ``left`` it so changed of it: the lines it added (after the project's notes too: they
+#   are the file's end) and took away. What another run changed of it meanwhile stays.
+def _merged(given: str, left: str, now: str) -> str:
+    (known, mark, notes), rest = given.partition(NOTES), left
+    if mark and left.endswith(mark + notes):
+        rest, mark, notes = left.removesuffix(mark + notes), "", ""
+    if now == known and not mark:
+        return rest
+    mine, out, after = known.splitlines(), now.splitlines(), rest.splitlines()
+    before = (known + mark + notes).splitlines()
+    for what, i, j, k, m in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
+        # (Of the project's notes it changed or took away nothing is theirs to keep.)
+        if what in ("equal", "delete") or what == "replace" and j > len(mine):
+            continue
+        # After the line it follows, when that is there still; else at the end.
+        near = next((line for line in reversed(before[:i]) if line in out and line), None)
+        at = 0 if i == 0 and mine else len(out) if near is None or i >= len(mine) else out.index(near) + 1
+        out[at:at] = [line for line in after[k:m] if not line or line not in out]
+    for line in mine:
+        if line and line not in after and line in out:
+            out.remove(line)
+    return "\n".join(out) + ("\n" if out else "")
 
 
 # Notes in ``record`` which session a run is, and when it started.
@@ -208,31 +248,34 @@ def started(record: Path, sid: str) -> None:
 #   worktree of the project holds is taken in first (``gemini_dir``: its user folder in this run's
 #   scratch).
 # Returns: The session's id, "" when it left none.
-def ended(entry_id: str, workspace: Path, record: Path, gemini_dir: Path) -> str:
-    from harness.entries import homes
-
+def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
     memory = gemini_dir / "GEMINI.md"
     if memory.is_file() and not memory.is_symlink():
-        text = memory.read_text(encoding="utf-8", errors="replace").partition(NOTES)[0]
-        (homes.home(entry_id) / MEMORY).write_text(text, encoding="utf-8")
+        given, left = own_sessions.text(gemini_dir, GIVEN), own_sessions.text(gemini_dir, "GEMINI.md")
+        if left != given:
+            with own_sessions.alone(at):
+                own_sessions.put(at.home, MEMORY, _merged(given, left, own_sessions.text(at.home, MEMORY)))
     try:
         sid = json.loads(record.read_text(encoding="utf-8")).get("session")
         since = record.stat().st_mtime
     except (OSError, ValueError):
         return ""
-    here = kept(entry_id, "tmp") / name_of(workspace)
+    here = kept(at, "tmp") / name_of(at.name)
     anchored.folder(here, "chats")
-    for folder in (gemini_dir / "tmp").iterdir() if (gemini_dir / "tmp").is_dir() else ():
-        if folder.is_dir() and not folder.is_symlink():
-            for file in _sessions(folder):
-                own_sessions.copied(file, folder, here, f"chats/{file.name}")
+    # (The run could write there: what a link leads to, any folder of it, is none of its sessions.)
+    top, tmp = record.parent, (gemini_dir / "tmp").relative_to(record.parent).as_posix()
+    for name in anchored.names_in(top, tmp):
+        for file in anchored.names_in(top, f"{tmp}/{name}/chats"):
+            if any(fnmatch.fnmatchcase(file, f) for f in _FILES):
+                with contextlib.suppress(anchored.UnsafePath):
+                    anchored.put_file(top, f"{tmp}/{name}/chats/{file}", here, f"chats/{file}")
     files = _sessions(here)
     if not sid:
         found = own_sessions.newest(files)
         sid = _id(found) if found is not None and found.stat().st_mtime >= since else ""
     if not ID.fullmatch(sid) or not any(_id(f) == sid for f in files):
         return ""
-    own_sessions.note_last(entry_id, workspace, sid, ID)
+    own_sessions.note_last(at, sid, ID)
     return sid
 
 

@@ -21,10 +21,9 @@
 #   the run past its request limit in all (LaunchPlan.meter_bound); --max-turns still bounds
 #   its own loop.
 #   On a Claude plan it uses its own sign-in (the folder of the stored sign-in alone, bound in by
-#   the broker: harness.subscription.signin_home; its configuration is its own runs') and
+#   the broker: harness.subscription.signin_home; its configuration is its project's) and
 #   reaches only Anthropic through the run's allow-list gate, as a proxy (HTTPS_PROXY): its TLS
-#   session is its own. On an API key it reaches
-#   Haskap's model proxy with the run's grant token as its key (ANTHROPIC_AUTH_TOKEN, which it
+#   session is its own. On an API key it reaches Haskap's model proxy with the run's grant token as its key (ANTHROPIC_AUTH_TOKEN, which it
 #   reads before an API key). A skill pack's tool route that sets what its own client reads
 #   (ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL) reaches only the commands its shell runs, through
 #   Haskap's shell prefix (CLAUDE_CODE_SHELL_PREFIX: adapters/_shared/injail/tool_shell.py),
@@ -474,7 +473,7 @@ class _Runner:
         if own:
             prefix, editor = own_runs.write_shell(ctx, shared)
             env.update({"CLAUDE_CODE_SHELL_PREFIX": str(prefix), **given.env,
-                        "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.project_key(ctx.workspace)})
+                        "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.place(ctx).name})
             if terminal:
                 # (Its working copy is Haskap's to trust: its own hooks, servers and settings
                 # come through Haskap's checks, so its first question has nothing to ask.)
@@ -506,7 +505,7 @@ class _Runner:
                         "HASKAP_CLIENT_ONLY": ",".join((OWN_KEY, RELAY_KEY, *held))})
         elif plan:
             # (Its stored sign-in stays in a folder of its own, where every program that renews it
-            # holds it. Its configuration is one only its own runs have: Claude Code starts what that names.)
+            # holds it. Its configuration is the run's own: Claude Code starts what that names.)
             signin = Path(cc.signin_dir())
             own_runs.first_start(config, plan=True)
             env.update({"CLAUDE_CONFIG_DIR": str(config), cc.STORED_ENV: str(signin)})
@@ -543,7 +542,7 @@ class _Runner:
         plugins = own_runs.Plugins()
         if own:
             if not ctx.pack:
-                inner += own_runs.resumed(given, config, ctx.workspace, terminal)
+                inner += own_runs.resumed(given, config, own_sessions.place(ctx), terminal)
             elif given.value("--continue") is not None or given.value("--resume") is not None:
                 raise ValueError("a skill pack's run keeps no session, so it goes on with none")
             inner, plugins = _own(ctx, inner, given, env, said)
@@ -598,6 +597,8 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
         own = own_runs.applies(ctx)
+        if own and not ctx.pack:
+            own_runs.ended(ctx, _config(ctx))
         kept = own_runs.session_said(ctx, _config(ctx), str(result.get("session_id") or "")) \
             if own and not ctx.pack else ""
         if own and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
@@ -626,9 +627,7 @@ class _Runner:
 
 # Returns: The configuration folder one of its own runs kept its session in (prepare's).
 def _config(ctx) -> Path:
-    from harness.entries import homes
-
-    return homes.home(ctx.entry.id) / "config"
+    return own_sessions.own_folder(own_sessions.place(ctx)) / "config"
 
 
 # Returns: (its command ``inner`` with what the task's "claude:" lines gave (own_runs.options)

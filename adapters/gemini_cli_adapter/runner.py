@@ -82,7 +82,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters.gemini_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -344,11 +344,12 @@ class _Runner:
         mode = "yolo"
         if mine:
             mode = given.value("--approval-mode") or ("default" if terminal else "yolo")
-            rw = own_runs.linked(ctx.entry.id, gemini_dir, ctx.workspace)
-            options, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+            rw = own_runs.linked(own_sessions.place(ctx), gemini_dir)
+            options, sid = own_runs.resumed(own_sessions.place(ctx), given)
             more, files = own_runs.arguments(given, ctx.workspace)
             options += more
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             more, extensions = self._extensions(ctx, given, sorted(own), gemini_dir)
             names += more
             project_ro = (*project_ro, *files, *extensions)
@@ -372,7 +373,7 @@ class _Runner:
                     link.symlink_to(Path(path))
         notes = ctx.inputs.get("notes")
         if mine:
-            own_runs.remembered(ctx.entry.id, gemini_dir, Path(notes).read_text(encoding="utf-8")
+            own_runs.remembered(own_sessions.place(ctx), gemini_dir, Path(notes).read_text(encoding="utf-8")
                                 if notes is not None else "")
         elif notes is not None:
             (gemini_dir / "GEMINI.md").write_text(Path(notes).read_text(encoding="utf-8"),
@@ -508,10 +509,14 @@ class _Runner:
     def _kept(self, ctx) -> str:
         if not own_runs.applies(ctx):
             return ""
-        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD,
+        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD,
                              ctx.scratch / HOME_DIR / ".gemini")
         return f" Its session is kept: a `gemini: --resume {sid}` line goes on with it." \
             if sid else ""
+
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.

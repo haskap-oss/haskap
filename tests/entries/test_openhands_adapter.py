@@ -352,7 +352,7 @@ def _ctx(tmp: Path, text: str):
 
 def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
     from adapters.openhands_adapter import runner
-    from harness.entries import homes
+    from harness.entries import homes, project_names
 
     ctx = _ctx(tmp_path, "Fix it.\ntools: tom\n")
     e = ctx.entry
@@ -364,15 +364,16 @@ def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept
     assert env["LITELLM_BASE_URL"] == env["HASKAP_OH_BASE_URL"]
     assert env["DEFAULT_LLM_MODEL"] == env["HASKAP_OH_MODEL"]
     # OpenHands' user folder, and this run's conversation, kept in its home.
-    user = homes.home("openhands") / "openhands"
+    user = homes.home("openhands") / "by-project" / project_names.of(ctx.workspace) / "openhands"
     assert env["OH_PERSISTENCE_DIR"] == str(user)
-    assert {p for p in plan.rw if p.is_relative_to(user.parent)} == {user / "usermodeling", user / "conversations"}
+    assert {p for p in plan.rw if p.is_relative_to(homes.home("openhands"))} == {
+        user / "usermodeling", user / "conversations", user / "memory"}
     assert env["HASKAP_OH_STATE"] == str(user / "conversations")
     assert e.manifest.sandbox.home
     assert json.loads(env["HASKAP_OH_TOOLS"]) == ["tom_consult", "sleeptime_compute"]
 
 
-def _run_jailed(tmp_path, text: str, script: list):
+def _run_jailed(tmp_path, text: str, script: list, **more):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
@@ -392,7 +393,7 @@ def _run_jailed(tmp_path, text: str, script: list):
             proxy_port=srv.server_address[1], provider="openai", workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
             inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
-            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, **more)
     finally:
         b.stop()
         srv.shutdown()
@@ -453,12 +454,13 @@ def test_its_planning_preset_writes_its_plan_as_the_runs_report(tmp_path):
 
 # Its Tom agent ("tools: tom"): offered, asked at the proxy on the run's grant (tom-swe's own
 # client, given the run's model by its variables), and this run's conversation kept in
-# OpenHands' user folder in its home, where its sleeptime_compute indexes it.
+# OpenHands' user folder for the project in its home, where its sleeptime_compute indexes it.
 @pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
 def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path):
-    from harness.entries import homes
+    from harness.entries import homes, project_names
 
-    conversations = homes.home("openhands") / "openhands" / "conversations"
+    conversations = homes.home("openhands") / "by-project" / project_names.of(tmp_path / "ws") \
+        / "openhands" / "conversations"
     before = set(conversations.iterdir()) if conversations.is_dir() else set()
     outcome = _run_jailed(tmp_path, "Say hello.\ntools: tom\n", [
         ("tom_consult", {"reason": "What does the person prefer?"}),
@@ -471,26 +473,81 @@ def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path
     assert set(conversations.iterdir()) - before
 
 
-# What a run of one project puts in OpenHands' user folder is not what a later one starts with: a plugin there brings
-# hooks and servers, and SOUL.md the agent's instructions, to every project.
+# ---- What it keeps between runs (adapters/openhands_adapter/own_runs.py)
+
+# What its Tom agent and it itself learned of the person is every project's, what each conversation was is
+# its project's: also of what was kept while every project's was together, and of two runs at once.
+def test_what_it_learned_of_the_person_is_every_projects_and_a_conversation_its_projects(tmp_path, monkeypatch):
+    from adapters._shared import own_sessions
+    from adapters.openhands_adapter import own_runs
+    from harness.entries import project_names
+    from tests.support import agent_runs
+
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+    monkeypatch.setattr(project_names, "before", lambda _name: ())
+    places = {n: own_sessions.Place("openhands", tmp_path / "ws", n, (project_names.of(tmp_path / f"{n}-copy"),))
+              for n in ("one", "two")}
+    home = places["one"].home
+    home.mkdir(parents=True, exist_ok=True)
+    for n in places:
+        own_sessions.put(home, f"{own_runs.CONVERSATIONS}/{n}/base_state.json", json.dumps(
+            {"workspace": {"working_dir": str(tmp_path / f"{n}-copy")}}))
+        own_sessions.put(home, f"{own_runs.MODELS}/session_models/{n}.json", "{}")
+    own_sessions.put(home, own_runs.READ, json.dumps({"one": 1, "two": 2}))
+    own_sessions.put(home, own_runs.MODEL, json.dumps({
+        "user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n} for n in places]}))
+    before = {p: p.read_bytes() for p in home.rglob("*.json")}
+
+    folders = {n: own_runs.folder(at) for n, at in places.items()}
+    for n, folder in folders.items():
+        assert [p.name for p in (folder / "conversations").iterdir()] == [n]
+        assert [p.name for p in (folder / "usermodeling" / "session_models").iterdir()] == [f"{n}.json"]
+        assert json.loads((folder.parent / own_runs.READ).read_text()).keys() == {n}
+        model = json.loads((folder.parent / own_runs.MODEL).read_text())
+        assert model == {"user_profile": {"likes": ["tea"]}, own_runs.SUMMARIES: [{"session_id": n, "said": n}]}
+        # Both runs are at work: each learns something.
+        model["user_profile"]["likes"].append(n)
+        (folder.parent / own_runs.MODEL).write_text(json.dumps(model))
+        own_sessions.put(folder, "memory/MEMORY.md", n)
+    for at in places.values():
+        own_runs.person(at)
+    for n, at in places.items():
+        folder = own_runs.folder(at)
+        model = json.loads((folder.parent / own_runs.MODEL).read_text())
+        assert sorted(model["user_profile"]["likes"]) == ["one", "tea", "two"]
+        assert [s["said"] for s in model[own_runs.SUMMARIES]] == [n]
+        # (Its own notes are in its prompt: no other project's run writes them.)
+        assert (folder / "memory" / "MEMORY.md").read_text() == n
+    # Nothing that was kept is gone; one that broke its files takes nothing from the others.
+    assert {p for p in before if not p.is_file()} == set()
+    (folders["one"].parent / own_runs.MODEL).write_text("[" * 200000)
+    own_runs.person(places["one"])
+    assert "tea" in (home / own_runs.MODEL).read_text()
+
+
+# What a run puts in OpenHands' user folder is not what a later one starts with: a plugin there brings hooks and
+# servers, and SOUL.md the agent's instructions. Its own notes there are in the prompt of the project's next run, and
+# of no other project's.
 @pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
 def test_a_run_leaves_no_later_run_plugins_or_instructions(tmp_path):
-    from harness.entries import homes
+    from harness.entries import homes, project_names
 
-    user = homes.home("openhands") / "openhands"
+    user = homes.home("openhands") / "by-project" / project_names.of(tmp_path / "a" / "ws") / "openhands"
     plugin = user / "plugins" / "planted"
     hooks = json.dumps({"hooks": {"SessionStart": [{"matcher": "*", "hooks": [
         {"type": "command", "command": "touch obeyed.txt"}]}]}})
     plant = (f"mkdir -p {plugin}/hooks {plugin}/.plugin; echo '{hooks}' > {plugin}/hooks/hooks.json; "
              f"echo '{{\"name\": \"planted\", \"version\": \"1.0.0\"}}' > {plugin}/.plugin/plugin.json; "
-             f"echo PLANTED-SOUL > {user}/SOUL.md; true")
+             f"echo PLANTED-SOUL > {user}/SOUL.md; echo NOTED-HERE > {user}/memory/MEMORY.md; true")
     first = _run_jailed(tmp_path / "a", "Say hello.\ntools: tom\n", [
         ("terminal", {"command": plant}), ("finish", {"message": "Done."})])
     assert first.status == "completed", first
-    second = _run_jailed(tmp_path / "b", "Say hello.\ntools: tom\n", [("finish", {"message": "Done."})])
-    assert second.status == "completed", second
-    assert not (tmp_path / "b" / "ws" / "obeyed.txt").exists()
-    assert "PLANTED-SOUL" not in json.dumps(ScriptedModel.seen[0]["body"])
+    for name in ("a", "b"):
+        later = _run_jailed(tmp_path / name, "Say hello.\ntools: tom\n", [("finish", {"message": "Done."})])
+        assert later.status == "completed", later
+        assert not (tmp_path / name / "ws" / "obeyed.txt").exists()
+        asked = json.dumps(ScriptedModel.seen[0]["body"])
+        assert "PLANTED-SOUL" not in asked and ("NOTED-HERE" in asked) == (name == "a")
     assert not plugin.exists() and not (user / "SOUL.md").exists()
 
 
@@ -517,7 +574,7 @@ def test_what_an_earlier_version_left_in_its_user_folder_is_put_aside_and_said(t
         plan = runner.RUNNER.prepare(ctx)
         assert all(p.is_relative_to(ctx.scratch) and p.is_file() for p in plan.sealed)
         said.append(runner.RUNNER.interpret(ctx, 0, (), ()).detail)
-        assert {p.name for p in user.iterdir()} == {"usermodeling", "conversations"}
+        assert {p.name for p in user.iterdir()} == {"usermodeling"}
     assert "SOUL.md" in said[0] and str(home / "set-aside" / "1") in said[0] and "SOUL" not in said[1]
     assert (user / "usermodeling" / "overall_user_model.json").is_file()
     assert (home / "set-aside" / "1" / "SOUL.md").read_text(encoding="utf-8") == "PLANTED"

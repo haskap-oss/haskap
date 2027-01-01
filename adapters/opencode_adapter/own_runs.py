@@ -31,10 +31,11 @@ import json
 import re
 import shlex
 import sys
+import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored
+from harness.runtime import anchored, run_database, run_database_change
 
 TERMINAL, WEB = "terminal", "web"
 # The port its web page listens at in the jail (its own default), and the variable it takes the page's
@@ -140,12 +141,12 @@ def web_script(program: str, log: Path) -> str:
 
 # ---- Its kept home
 
-# Returns: (its XDG data folder, its XDG state folder), kept between runs, only what KEPT names in
-#   each.
-def kept_home(entry_id: str) -> tuple[Path, Path]:
+# Returns: (its XDG data folder, its XDG state folder) of the project, kept between runs, only what KEPT
+#   names in each.
+def kept_home(at: own_sessions.Place) -> tuple[Path, Path]:
     out = []
     for kind, keep in KEPT.items():
-        folder = own_sessions.kept(entry_id, kind, re.compile("opencode"))
+        folder = own_sessions.kept(own_sessions.own(at, _bring), kind, re.compile("opencode"))
         # (Another run may be writing there: in the folder that is open, whatever is put in its place.)
         own_sessions.folder(folder, "opencode")
         own_sessions.only(folder, "opencode", keep)
@@ -153,32 +154,102 @@ def kept_home(entry_id: str) -> tuple[Path, Path]:
     return out[0], out[1]
 
 
-# Returns: Its kept XDG data folder.
-def data(entry_id: str) -> Path:
-    from harness.entries import homes
+# Returns: Its kept XDG data folder of the project.
+def data(at: own_sessions.Place) -> Path:
+    return own_sessions.own(at, _bring) / "data"
 
-    return homes.home(entry_id) / "data"
+
+# In its database, the column of each table that says whose session a row is, and what goes with the
+# sessions taken out: what no session left has (their pictures, instructions, projects).
+_OF = {"session_v2": "id", "event": "aggregate_id", "event_sequence": "aggregate_id", "*": "session_id"}
+_THEN = ("DELETE FROM blob WHERE hash NOT IN (SELECT hash FROM blob_ref)",
+         ("DELETE FROM instruction_blob WHERE NOT EXISTS (SELECT 1 FROM instruction_state WHERE "
+         "instr(initial_values || current_values, instruction_blob.hash))"),
+         *(f"DELETE FROM {t} WHERE {c} NOT IN (SELECT project_id FROM session_v2)" for t, c in (
+             ("permission", "project_id"), ("project_directory", "project_id"),
+             ("worktree", "project_id"), ("project", "id"))))
+# Its folders with a file or folder a tool's result or artifact, named in what the session holds.
+_NAMED = ("tool-output", "shell", "artifact", "artifacts", "storage")
+_HOLDS = {"session_part": "data", "session_message": "data"}
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those that
+# worked in a working copy of it, and its last one.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    last = own_sessions.last(at, _ID)
+    for db in _databases(at.home / "data"):
+        rows = own_sessions.rows(db, "session_v2", "select id, directory from session_v2")
+        _take(at.home, folder, db.name, [str(i) for i, where in rows
+                                         if str(i) == last or own_sessions.worked_in(at, str(where))])
+
+
+# Copies to ``folder`` the sessions ``ids`` (and their sub-agents') of database ``name`` of ``source``, an
+#   earlier home or another project's own, with the files kept of them.
+def _take(source: Path, folder: Path, name: str, ids: list[str]) -> None:
+    held, db = source / "data" / "opencode", folder / "data" / "opencode" / name
+    parents = dict(own_sessions.rows(held / name, "session_v2", "select id, parent_id from session_v2"))
+    for _ in parents:
+        more = [i for i, p in parents.items() if p in ids and i not in ids]
+        if not more:
+            break
+        ids = [*ids, *more]
+    if not ids:
+        return
+    db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    files = [(part, p.name) for part in _NAMED if (held / part).is_dir() for p in (held / part).iterdir()]
+    named = own_sessions.only_of(held / name, db, _OF, ids, _THEN, _HOLDS, sorted({n for _part, n in files}))
+    for (project,) in own_sessions.rows(db, "session_v2", "select distinct project_id from session_v2"):
+        if re.fullmatch(r"[A-Za-z0-9_-]+", str(project)):
+            own_sessions.brought(source, f"data/opencode/snapshot/{project}", folder)
+    for part, file in files:
+        if file in named:
+            own_sessions.brought(source, f"data/opencode/{part}/{file}", folder)
+
+
+# Brings the project session ``sid``, named by its whole id, from where another project has it.
+def _fetch(at: own_sessions.Place, sid: str) -> None:
+    mine = own_sessions.own(at, _bring)
+    for source in own_sessions.elsewhere(at, mine):
+        for db in _databases(source / "data"):
+            if not own_sessions.rows(db, "session_v2", "select 1 from session_v2 where id = ?", (sid,)):
+                continue
+            making = at.home / own_sessions.APART / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
+            making.mkdir(mode=0o700)
+            try:
+                _take(source, making, db.name, [sid])
+                there = mine / "data" / "opencode" / db.name
+                if there.is_file() and not there.is_symlink():
+                    run_database_change.add(making / "data" / "opencode" / db.name, there)
+                    own_sessions.remove(making / "data" / "opencode" / db.name)
+                anchored.put_tree(making / "data" / "opencode", mine, "data/opencode")
+            finally:
+                own_sessions.remove(making)
+            return
 
 
 # Notes session ``sid`` as the last one of the project in ``workspace``.
-def ended(entry_id: str, workspace: Path, sid: str) -> None:
-    own_sessions.note_last(entry_id, workspace, sid, _ID)
+def ended(at: own_sessions.Place, sid: str) -> None:
+    own_sessions.note_last(at, sid, _ID)
 
 
 # Returns: The session the options ``given`` go on with ("" for a new one), taken out of them.
 # Errors: ValueError when there is none, or its sessions cannot be read.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> str:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> str:
     named, last = given.pop("--session"), given.pop("--continue") is not None
     if named and named.lower() != "last":
         if not _ID.fullmatch(named):
             raise ValueError(f"{named!r} is no session's id (\"ses_...\")")
-        if not place_of(data(entry_id), named):
+        if not place_of(data(at), named):
+            _fetch(at, named)
+        if not place_of(data(at), named):
             raise ValueError(f"OpenCode has no session {named} kept")
         return named
     if not last and named is None:
         return ""
-    sid = own_sessions.last(entry_id, workspace, _ID)
-    if not sid or not place_of(data(entry_id), sid):
+    sid = own_sessions.last(at, _ID)
+    if sid and not place_of(data(at), sid):
+        _fetch(at, sid)
+    if not sid or not place_of(data(at), sid):
         raise ValueError("there is no earlier session of OpenCode to go on with")
     return sid
 
@@ -196,14 +267,10 @@ def place_of(data: Path, sid: str) -> str:
 def _row(data: Path, query: str, values: tuple):
     import sqlite3
 
-    from harness.runtime import run_database
-
     unread = ""
-    for name in anchored.names_in(data, "opencode"):
-        if not fnmatch.fnmatchcase(name, "opencode*.db"):
-            continue
+    for db in _databases(data):
         try:
-            found = run_database.rows(data / "opencode" / name, "session_v2", query, values)
+            found = run_database.rows(db, "session_v2", query, values)
         except (FileNotFoundError, sqlite3.OperationalError):
             # (Gone, or of an OpenCode that did not have what is asked for yet.)
             continue
@@ -215,6 +282,12 @@ def _row(data: Path, query: str, values: tuple):
     if unread:
         raise ValueError(f"OpenCode's sessions cannot be read now: {unread}")
     return None
+
+
+# Returns: Where the databases of its data folder ``data`` are.
+def _databases(data: Path) -> list[Path]:
+    return [data / "opencode" / name for name in anchored.names_in(data, "opencode")
+            if fnmatch.fnmatchcase(name, "opencode*.db")]
 
 
 # Returns: The session changed last since ``since`` (a time in seconds) in the database of its data

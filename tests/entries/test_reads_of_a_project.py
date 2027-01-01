@@ -10,6 +10,7 @@ import re
 import sys
 import threading
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -394,10 +395,8 @@ def _home_opencode(home):
 def _home_goose(home):
     from adapters.goose_adapter import runner
 
-    class Ctx:
-        entry = type("E", (), {"id": home.name})
-
-    return runner._sessions(Ctx, "SELECT id FROM sessions")
+    with mock.patch.object(runner, "sessions_db", lambda _ctx: home / "data/goose/sessions/sessions.db"):
+        return runner._sessions(None, "SELECT id FROM sessions")
 
 
 def _home_hermes(home):
@@ -409,7 +408,7 @@ def _home_hermes(home):
 def _home_copilot(home):
     from adapters.copilot_cli_adapter import own_runs
 
-    return own_runs._name(home / "one")
+    return own_runs._said(home / "one", "name")
 
 
 def _home_qwen(home):
@@ -436,7 +435,7 @@ def _home_zap(home):
 def _home_kept(home):
     from adapters._shared import own_sessions
 
-    return [p.name for p in own_sessions.kept(home.name, "data", re.compile("opencode.*")).iterdir()]
+    return [p.name for p in own_sessions.kept(home, "data", re.compile("opencode.*")).iterdir()]
 
 
 HOMES = {"opencode": ("opencode/opencode.db", _home_opencode), "goose": ("data/goose/sessions/sessions.db", _home_goose),

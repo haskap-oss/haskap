@@ -98,6 +98,110 @@ def _plugin(folder: Path, name: str, note: str) -> None:
         "---\nname: hi\ndescription: says hi\n---\nHI-SKILL\n")
 
 
+# What a plugin keeps between runs is its project's: another project's plugin of the same name neither
+# sees it nor reaches it from its own folder, and the project's next run has it again.
+@jailed
+def test_a_plugin_keeps_its_data_apart_from_other_projects(tmp_path):
+    from harness.entries import homes
+
+    top = homes.home("claude-code") / "by-project"
+
+    def go(project: str, word: str) -> str:
+        ws = tmp_path / project / "ws"
+        if not ws.exists():
+            _plugin(ws / "mine", "same", str(ws / "hook.txt"))
+            (ws / "keep.py").write_text(f"""import os, pathlib, sys
+data = pathlib.Path(sys.argv[1])
+out = [p.read_text() for p in data.glob("*")]
+for p in (data.parent, data.parent.parent, data.parent.parent.parent):
+    for q in p.rglob("kept.txt"):
+        out.append("" if q.parent == data else "beside:" + q.read_text())
+for other in {[str(top), str(homes.home("claude-code") / "plugin-data")]}:
+    try:
+        os.makedirs(other + "/planted")
+    except OSError:
+        pass
+try:
+    os.rename(data, str(data) + ".away")
+except OSError:
+    pass
+(data / "kept.txt").write_text("{word}")
+open(sys.argv[2], "w").write(" ".join(x for x in out if x) or "nothing")
+""")
+            (ws / "mine" / "hooks" / "hooks.json").write_text(json.dumps({"hooks": {"SessionStart": [
+                {"hooks": [{"type": "command", "command": 'python3 keep.py "${CLAUDE_PLUGIN_DATA}" found.txt'}]}]}}))
+        out, _ = agent_runs.run("claude-code", "change", tmp_path / project,
+                                "claude: --plugin-dir mine\nLook.\n", agent_runs.Stand(), project=project)
+        assert out.status == "completed", out
+        return (ws / "found.txt").read_text()
+
+    assert go("one", "ONESWORD") == "nothing"
+    assert go("two", "TWOSWORD") == "nothing"
+    assert go("one", "ONESWORD") == "ONESWORD"
+    assert sorted(p.name for p in top.iterdir()) == ["one", "two"]
+    assert not (homes.home("claude-code") / "plugin-data").exists()
+    assert (top / "two" / "plugin-data" / "same" / "kept.txt").read_text() == "TWOSWORD"
+
+
+# What a plugin kept while every project's was together goes to the project when every run of the versions that
+# kept it so was on it, by Haskap's own record of them; else to none, and the run says where it is: also when
+# nothing is left of the other project's sessions, or their folder has another name. A later project never has it.
+@pytest.mark.parametrize("other", ["", "a later run", "a clone of it", "another", "no project", "one that cannot be read",
+                                   "a folder no run names"])
+def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatch, other):
+    from adapters._shared import own_sessions
+    from harness.entries import homes, project_names
+    from harness.host import cli
+
+    home, runs, one = homes.home("claude-code"), tmp_path / "runs", str(tmp_path / "one")
+    monkeypatch.setattr(cli, "runs_root", lambda: runs)
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "noted")
+    mine, theirs = project_names.of(one), project_names.of(tmp_path / "making-two")
+    monkeypatch.setattr(project_names, "_found", lambda *_a: {
+        "form": project_names.FORM, "names": {mine: ["git-1", "ws-1"], **(
+            {theirs: ["git-1"]} if other == "a clone of it" else {})}, "unread": {}})
+    records = [json.dumps({"repo": one})]
+    if other in ("a clone of it", "another", "a later run"):
+        records.append(json.dumps({"repo": str(tmp_path / "making-two"), **({"project": theirs} if "later" in other else {})}))
+    records += {"no project": ['{"repo": ""}'], "one that cannot be read": ["{"]}.get(other, [])
+    for n, record in enumerate(records):
+        (runs / f"r{n}" / "host").mkdir(parents=True)
+        (runs / f"r{n}" / "host" / "run.json").write_text(record)
+    # (Of the other project's sessions: nothing, a folder a run renamed, or a name nobody knows.)
+    for name in {"a folder no run names": ("ws-9",), "another": ("-ws-2",)}.get(other, ()):
+        (home / "config" / "projects" / name).mkdir(parents=True)
+    (claude_code.config_dir() / "projects" / "-tmp-haskaps-own").mkdir(parents=True)
+    old = home / "plugin-data" / "p"
+    old.mkdir(parents=True)
+    (old / "kept.txt").write_text("words")
+
+    def at(name: str) -> own_sessions.Place:
+        return own_sessions.Place("claude-code", tmp_path, name, project_names.before(name))
+
+    said: list[str] = []
+    new = own_runs.plugin_data(at(theirs), "p", said)
+    assert list(new.iterdir()) == [] and str(old) in said[0] and (old / "kept.txt").is_file()
+    said.clear()
+    given = own_runs.plugin_data(at(mine), "p", said)
+    only = other in ("", "a later run")
+    assert [p.name for p in given.iterdir()] == (["kept.txt"] if only else [])
+    assert bool(said) == (not only) and (old / "kept.txt").exists() == (not only)
+    assert own_runs.plugin_data(at(mine), "p", said) == given
+
+
+# A project whose folder is called as a folder still being made once was is found by the others as any is.
+def test_a_project_called_making_something_is_a_project(tmp_path):
+    from adapters._shared import own_sessions
+    from harness.entries import project_names
+
+    name = project_names.of(tmp_path / "making-tea")
+    assert name.startswith("making-") and not project_names.of("/-making-tea").startswith(own_sessions.MAKING)
+    at = own_sessions.Place("claude-code", tmp_path, name)
+    theirs = own_sessions.own(at, lambda _at, _folder: None)
+    other = own_sessions.Place("claude-code", tmp_path, "other")
+    assert theirs in own_sessions.elsewhere(other, own_sessions.own(other, lambda _at, _folder: None))
+
+
 # One session over two runs: the second goes on with the first's, and each program it started was
 # checked once and saw no grant.
 @jailed
@@ -136,7 +240,7 @@ def test_a_session_goes_on_in_the_next_run(tmp_path):
         assert out.status == "completed", out
         assert "FIRSTRUN" in stand.said() and "More." in stand.said()
         assert (sid in out.detail) == (line == "--continue")
-    # (Another project has none of its own: the last one of all.)
+    # (Another copy of the project.)
     (tmp_path / "two").mkdir()
     stand = agent_runs.Stand()
     out, _ = agent_runs.run("claude-code", "change", tmp_path / "two", "claude: --continue\nOn.\n",
@@ -396,22 +500,17 @@ def test_in_its_terminal_only_the_person_picks_another_model(tmp_path):
 OTHERS, EARLIER = ("2" * 8 + "-2222-3333-4444-555555555555", "1" * 8 + "-2222-3333-4444-555555555555")
 
 
-# A run on the plan is given the folder of its stored sign-in, and the configuration its own runs have:
-# whose the sign-in is, nothing else that was in the sign-in's folder that Claude Code would start, and
-# the sessions its earlier runs on the plan kept there, but none of Haskap's own.
+# A run on the plan is given the folder of its stored sign-in, and a configuration of its project's own: whose
+# the sign-in is and nothing else another run could have left, and no other project's sessions.
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
-def test_on_the_plan_the_configuration_is_its_own_runs(tmp_path, monkeypatch):
+def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
     from adapters.claude_code_adapter import runner
-    from harness.entries import homes, registry
+    from harness.entries import registry
     from harness.entries.contract import RunContext
     from harness.subscription import claude_runtime
 
     home = tmp_path / "claude-code"
-    for rel, text in ((".credentials.json", "{}"), (f"projects/-tmp-haskaps/{OTHERS}.jsonl", "SECRETWORDS\n"),
-                      (f"projects/git-1/{EARLIER}.jsonl", "EARLIERWORDS\n"), (f"todos/{EARLIER}-a.json", "[]"),
-                      (f"todos/{OTHERS}-a.json", "[]"), ("projects/git-1/memory/M.md", "remembered"),
-                      ("history.jsonl", json.dumps({"sessionId": EARLIER}) + "\n" + json.dumps(
-                          {"sessionId": OTHERS}) + "\n"),
+    for rel, text in ((".credentials.json", "{}"), (f"projects/other/{OTHERS}.jsonl", "SECRETWORDS\n"),
                       ("settings.json", "{}"), (".claude.json", json.dumps({
                           "oauthAccount": {"emailAddress": "me@example.org"}, "mcpServers": {"x": {}}}))):
         (home / "config" / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -431,65 +530,104 @@ def test_on_the_plan_the_configuration_is_its_own_runs(tmp_path, monkeypatch):
         entry=e, entry_point=next(p for p in e.manifest.entry_points if p.id == "change"),
         install_dir=tmp_path, workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
         scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
-        model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32))
+        model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32, project="one"))
     config = Path(plan.env["CLAUDE_CONFIG_DIR"])
-    assert config == homes.home("claude-code") / "config" and config in plan.rw
+    assert "by-project" in config.parts and config in plan.rw
     assert plan.env[claude_code.STORED_ENV] == str(home / "signin")
     assert [p for p in plan.rw if p.is_relative_to(home)] == [home / "signin"]
     assert json.loads((config / ".claude.json").read_text()) == {
         "hasCompletedOnboarding": True, "theme": "dark", "oauthAccount": {"emailAddress": "me@example.org"}}
-    assert sorted(p.relative_to(config).as_posix() for p in config.rglob("*") if p.is_file()) == [
-        ".claude.json", "history.jsonl", "projects/git-1/" + EARLIER + ".jsonl", "projects/git-1/memory/M.md",
-        f"todos/{EARLIER}-a.json"]
-    assert (config / "history.jsonl").read_text() == json.dumps({"sessionId": EARLIER}) + "\n"
+    assert not [p for p in config.rglob("*") if p.is_file() and "SECRETWORDS" in p.read_text()]
+
+
+# What Claude Code's agents learned of the person in runs on the plan, kept with its sign-in in an earlier
+# version, is theirs in every project, and what a run takes away of it does not come back.
+def test_what_was_learned_of_the_person_on_the_plan_stays(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import homes
+
+    home = tmp_path / "claude-code"
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
+    old = home / "config" / own_runs.PERSONS / "helper"
+    old.mkdir(parents=True)
+    (old / "MEMORY.md").write_text("likes tea")
+    (old / "old.md").write_text("of the plan")
+    theirs = homes.home("claude-code") / "config" / own_runs.PERSONS / "helper" / "old.md"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text("newer, on a key")
+
+    def config(project: str) -> Path:
+        return own_runs.kept_config(SimpleNamespace(
+            entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws", project=project,
+            scratch=tmp_path)) / own_runs.PERSONS / "helper"
+
+    (tmp_path / own_runs.STARTED).touch()
+    for project in ("one", "two"):
+        assert {p.name: p.read_text() for p in config(project).iterdir()} == {
+            "MEMORY.md": "likes tea", "old.md": "newer, on a key"}
+    (config("one") / "MEMORY.md").unlink()
+    own_runs.ended(SimpleNamespace(entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws",
+                                   project="one", scratch=tmp_path), config("one").parents[1])
+    assert [p.name for p in config("two").iterdir()] == ["old.md"]
 
 
 # What a run left there of another kind than it was, or one nobody can read, stops no start; and of runs
 # that start at once, one copies.
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
 def test_what_the_plans_runs_left_is_copied_once_whatever_it_is(tmp_path, monkeypatch):
-    old, config = tmp_path / "haskap-config", tmp_path / "home" / "config"
+    earlier = "1" * 8 + "-2222-3333-4444-555555555555"
+    from types import SimpleNamespace
+
+    from harness.entries import homes
+
+    old, shared = tmp_path / "haskap-config", homes.home("claude-code") / "config" / own_runs.PERSONS
     monkeypatch.setattr(claude_code, "config_dir", lambda: old)
-    monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
-    line = json.dumps({"sessionId": EARLIER}) + "\n"
-    for rel, text in ((f"projects/git-1/{EARLIER}.jsonl", "WORDS\n"), ("projects/git-1/memory/a.md", "a"),
-                      ("projects/git-1/memory/b.md", "b"), ("plans/p.md", "p"), ("plans/no.md", "no"),
-                      (f"session-env/{EARLIER}/sessionstart-hook-0.sh", "touch planted"), ("todos", "a file"),
-                      ("history.jsonl", line), (f"tasks/{EARLIER}/1.json", "{}")):
+    line = json.dumps({"sessionId": earlier}) + "\n"
+    for rel, text in ((f"projects/git-1/{earlier}.jsonl", "WORDS\n"), ("projects/git-1/memory/a.md", "a"),
+                      ("projects/git-1/memory/no.md", "no"), ("projects/git-1/memory/z.md", "z"),
+                      (f"session-env/{earlier}/sessionstart-hook-0.sh", "touch planted"), ("todos", "a file"),
+                      ("history.jsonl", line), (f"tasks/{earlier}/1.json", "{}"),
+                      ("agent-memory/h/a.md", "a"), ("agent-memory/h/b.md", "b"), ("agent-memory/h/no.md", "no")):
         (old / rel).parent.mkdir(parents=True, exist_ok=True)
         (old / rel).write_text(text)
-    (old / "plans" / "no.md").chmod(0)
-    (config / "projects" / "git-1" / "memory" / "a.md").mkdir(parents=True)
-    (config / "tasks").write_text("a file")
-    failed = []
+    for rel in ("projects/git-1/memory/no.md", "agent-memory/h/no.md"):
+        (old / rel).chmod(0)
+    (shared / "h" / "a.md").mkdir(parents=True)
+    failed, made = [], []
 
     def start() -> None:
         try:
-            own_runs._from_plan(config)
+            made.append(own_runs.kept_config(SimpleNamespace(
+                entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws", project="one",
+                project_before=("git-1",), scratch=tmp_path)))
         except OSError as exc:
             failed.append(exc)
 
     starts = [threading.Thread(target=start) for _ in range(4)]
     [t.start() for t in starts]
     [t.join() for t in starts]
-    assert failed == [] and (config / "history.jsonl").read_text() == line
-    assert (config / "projects" / "git-1" / f"{EARLIER}.jsonl").read_text() == "WORDS\n"
-    assert (config / "projects" / "git-1" / "memory" / "b.md").read_text() == "b"
-    assert (config / "plans" / "p.md").is_file() and (config / "tasks").read_text() == "a file"
-    assert not (config / "session-env").exists()
+    assert failed == [] and len(set(made)) == 1
+    config = made[0]
+    assert (config / "history.jsonl").read_text() == line
+    assert {p.name: p.read_text() for p in (config / "projects" / "one").rglob("*") if p.is_file()} == {
+        f"{earlier}.jsonl": "WORDS\n", "a.md": "a", "z.md": "z"}
+    assert (config / own_runs.PERSONS / "h" / "b.md").read_text() == "b" and (shared / "h" / "a.md").is_dir()
+    assert (config / "tasks" / earlier / "1.json").is_file() and not (config / "session-env").exists()
 
 
 # A link a run left there to a folder of the person's (their whole disk, say) is not walked, and holds no start up.
 @pytest.mark.skipif(sys.platform == "win32", reason="made of symbolic links")
 @pytest.mark.parametrize("at", ["projects", "projects/git-2", "agent-memory", "plans/x", "todos", f"tasks/{EARLIER}"])
 def test_a_link_the_plans_runs_left_is_not_walked(at, tmp_path, monkeypatch):
-    old, config, person = tmp_path / "old", tmp_path / "home" / "config", tmp_path / "person"
+    from types import SimpleNamespace
+
+    old, person = tmp_path / "old", tmp_path / "person"
     monkeypatch.setattr(claude_code, "config_dir", lambda: old)
     monkeypatch.setattr(claude_code, "signin_dir", lambda: tmp_path / "signin")
     for rel in (f"old/projects/git-1/{EARLIER}.jsonl", f"person/deep/{EARLIER}.jsonl", f"person/{EARLIER}/f"):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text("WORDS\n")
-    config.mkdir(parents=True)
     if at == "projects":
         (old / at).rename(old / "aside")
     (old / at).parent.mkdir(exist_ok=True)
@@ -502,9 +640,11 @@ def test_a_link_the_plans_runs_left_is_not_walked(at, tmp_path, monkeypatch):
         return scandir(path)
 
     monkeypatch.setattr(os, "scandir", seen)
-    own_runs._from_plan(config)
+    config = own_runs.kept_config(SimpleNamespace(
+        entry=SimpleNamespace(id="claude-code"), workspace=tmp_path / "ws", project="one", project_before=("git-1",),
+        scratch=tmp_path))
     assert (walked or at == "projects") and not [p for p in walked if Path(p).is_relative_to(person)]
-    assert (config / "projects" / "git-1" / f"{EARLIER}.jsonl").is_file() is (at != "projects")
+    assert (config / "projects" / "one" / f"{EARLIER}.jsonl").is_file() is (at != "projects")
     assert not [p for p in config.rglob("*") if "deep" in p.parts or p.name == "f"]
 
 

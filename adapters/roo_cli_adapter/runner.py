@@ -128,7 +128,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, jail_path, model_env
+from adapters._shared import grant_env, jail_path, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import claude_settings, helper_bin
 from adapters.roo_cli_adapter import own_runs
@@ -778,7 +778,7 @@ class _Runner:
                               *((Path(notes),) if notes is not None else ()),
                               *(windows_ro() if windows else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                              *((own_runs.tasks(ctx.entry.id),) if own_run else ())),
+                              *((own_runs.tasks(own_sessions.place(ctx)),) if own_run else ())),
                           hidden=hidden,
                           # Its settings and folders that would add tools or servers, the
                           # project's checked tools and wrapped servers, its checked shell and
@@ -798,9 +798,10 @@ class _Runner:
                   terminal: bool) -> list[str]:
         given, text = own_runs.read(
             Path(task).read_text(encoding="utf-8") if task is not None else "", terminal)
-        session, sid, goes_on = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
-        (home / STORAGE / "tasks").symlink_to(own_runs.tasks(ctx.entry.id))
+        session, sid, goes_on = own_runs.resumed(own_sessions.place(ctx), given)
+        (home / STORAGE / "tasks").symlink_to(own_runs.tasks(own_sessions.place(ctx)))
         (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"id": sid}), encoding="utf-8")
+        own_sessions.going(own_sessions.place(ctx), sid)
         inner = [*program, *options(ctx, shell, given.args()), *session]
         if terminal:
             words = [text.strip()] if text.strip() else []
@@ -828,14 +829,15 @@ class _Runner:
         except (OSError, ValueError):
             return ""
         if ctx.entry_point.id == own_runs.TERMINAL:
-            sid = own_runs.newest_task(ctx.entry.id, record.stat().st_mtime) or sid
+            sid = own_runs.newest_task(own_sessions.place(ctx), record.stat().st_mtime) or sid
         return f" Its session is kept: a `roo: --session-id {sid}` line goes on with it." \
-            if own_runs.ended(ctx.entry.id, ctx.workspace, sid) else ""
+            if own_runs.ended(own_sessions.place(ctx), sid) else ""
 
     # Prepared but never launched, or launched and ended (harness.entries.run): on Windows the
     # empty folders prepare made in the working copy to cover them are taken away again.
     def ended(self, ctx):
         unmade(ctx.scratch / MADE_RECORD, ctx.workspace)
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says it succeeded; failed otherwise, saying what it
     #   reported.

@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -125,40 +126,70 @@ def read(text: str, terminal: bool) -> tuple[own_sessions.Given, str]:
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, ID)
+# Returns: The folder the project's sessions are kept in; with its index of them beside it the only one its
+#   runs are given.
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, ID)
+
+
+# Of its index, the column of each table that says whose session a row is.
+_OF = {"sessions": "id", "*": "session_id"}
+# What it holds beside the sessions, each by what names its project: the skills it proposed, by the folder it
+# worked in, and what it noted of a repository's branch. And its word index has the words of the
+# sessions taken out until it is made anew.
+_THEN = (("DELETE FROM forge_skill_proposals WHERE git_root_path NOT IN "
+          "(SELECT cwd FROM sessions WHERE cwd IS NOT NULL)"),
+         ("DELETE FROM dynamic_context_items WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE "
+          "s.repository = dynamic_context_items.repository AND s.branch = dynamic_context_items.branch)"),
+         "INSERT INTO search_index(search_index) VALUES('optimize')")
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together (those noted as
+# in a working copy of it), with what its index has of them.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    mine = []
+    for note in (at.home / SESSIONS).glob("*/haskap-folder.txt"):
+        if ID.fullmatch(note.parent.name) and own_sessions.worked_in(
+                at, own_sessions.text(note.parent, note.name).strip()):
+            own_sessions.brought(at.home, f"{SESSIONS}/{note.parent.name}", folder)
+            mine.append(note.parent.name)
+    if mine:
+        (folder / INDEX).mkdir(mode=0o700)
+        # (An index it cannot read is made anew by Copilot CLI: the sessions are there without it.)
+        with contextlib.suppress(OSError):
+            own_sessions.only_of(at.home / INDEX / STORE, folder / INDEX / STORE, _OF, mine, _THEN)
 
 
 # Links what is kept into ``home``, its own folder in this run's scratch.
 # Returns: The kept folders, for the run to write in.
-def linked(entry_id: str, home: Path) -> tuple[Path, ...]:
-    state = sessions(entry_id)
-    index = own_sessions.kept(entry_id, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
+def linked(at: own_sessions.Place, home: Path) -> tuple[Path, ...]:
+    state = sessions(at)
+    index = own_sessions.kept(state.parent, INDEX, re.compile(re.escape(STORE) + r"(-wal|-shm)?"))
     for link, target in ((home / SESSIONS, state), (home / STORE, index / STORE)):
         own_sessions.remove(link)
         link.symlink_to(target)
     return state, index
 
 
-# Returns: The name the session in ``folder`` was given ("" for none).
-def _name(folder: Path) -> str:
+# Returns: What the session in ``folder`` says of itself (its "name", as the person gave it, its "cwd"), ""
+#   for nothing.
+def _said(folder: Path, key: str) -> str:
     import yaml
 
     try:
         doc = yaml.safe_load(own_sessions.text(folder.parent, f"{folder.name}/workspace.yaml"))
     except (ValueError, yaml.YAMLError):
         return ""
-    return str((doc if isinstance(doc, dict) else {}).get("name") or "")
+    return str((doc if isinstance(doc, dict) else {}).get(key) or "")
 
 
 # Returns: (its options that go on with an earlier session, or that name a new one; the session's
 #   id, "" when it is chosen in its terminal's list), the options of ``given`` about it taken out.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal: bool
+def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
             ) -> tuple[list[str], str]:
     last, named = given.pop("--continue") is not None, given.pop("--resume")
-    state = sessions(entry_id)
+    state = sessions(at)
     if not last and named is None:
         if given.value("--worktree") is not None:
             # (A session in a worktree names itself: ``ended`` finds it.)
@@ -167,20 +198,25 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
         return [f"--session-id={sid}"], sid
     folders = [p for p in state.iterdir() if p.is_dir() and not p.is_symlink()]
     if named == "" and terminal:
+        # (But those another run is working in.)
+        others = own_sessions.others(at)
         for folder in folders:
-            moved(folder, workspace)
+            if not own_sessions.used(others, folder.name, _folder(folder), folder / "events.jsonl"):
+                moved(folder, at.workspace)
         return ["--resume"], ""
     if last or (named or "").lower() == "last":
-        named = own_sessions.last(entry_id, workspace, ID)
+        named = own_sessions.last(at, ID)
         if not named:
             raise ValueError("there is no earlier session of GitHub Copilot CLI to go on with")
     want = (named or "").lower()
+    if ID.fullmatch(want) and own_sessions.fetched(at, state.parent, f"{SESSIONS}/{want}"):
+        folders = [state / want]
     found = [p for p in folders if p.name == want or len(want) >= 7 and p.name.startswith(want)] \
-        or [p for p in folders if want and _name(p).lower() == want]
+        or [p for p in folders if want and _said(p, "name").lower() == want]
     if len(found) != 1:
         raise ValueError(f"GitHub Copilot CLI has {'no' if not found else 'more than one'} "
                          f"session {named!r} in Haskap")
-    moved(found[0], workspace)
+    moved(found[0], at.workspace)
     return [f"--resume={found[0].name}"], found[0].name
 
 
@@ -188,13 +224,18 @@ def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal:
 # wherever it names the one it was kept from.
 def moved(folder: Path, workspace: Path) -> None:
     new = str(Path(workspace).resolve())
-    old = own_sessions.text(folder, "haskap-folder.txt").strip()
+    old = _folder(folder)
     if old and old != new:
         for name in _NAMING:
-            if text := own_sessions.text(folder, name):
-                own_sessions.put(folder, name, re.sub(re.escape(old) + r"(?![\w.-])",
-                                                      lambda _m: new, text))
+            own_sessions.rewritten(folder, name, lambda text: re.sub(
+                re.escape(old) + r"(?![\w.-])", lambda _m: new, text))
     noted(folder, workspace)
+
+
+# Returns: The folder the session kept in ``folder`` is in: as noted, or as it says itself (its run did
+#   not come to an end).
+def _folder(folder: Path) -> str:
+    return own_sessions.text(folder, "haskap-folder.txt").strip() or _said(folder, "cwd")
 
 
 # Notes in the session kept in ``folder`` which working copy it is in.
@@ -207,26 +248,27 @@ def started(record: Path, sid: str) -> None:
     record.write_text(json.dumps({"session": sid}), encoding="utf-8")
 
 
-# Notes the session a run left as its project's last: the one ``record`` names, else the one
-#   written last since the run started.
+# Notes the session a run left as its project's last: the one ``record`` names, else the one of its
+#   own (it names this run's folder; any other is a run's that is going on) written last since it started.
 # Returns: The session's id, "" when it left none.
-def ended(entry_id: str, workspace: Path, record: Path) -> str:
+def ended(at: own_sessions.Place, record: Path) -> str:
     try:
         sid = str(json.loads(record.read_text(encoding="utf-8")).get("session") or "")
         since = record.stat().st_mtime
     except (OSError, ValueError):
         return ""
-    state, new = sessions(entry_id), {}
+    state, new, here = sessions(at), {}, (str(at.workspace.resolve()),)
     for folder in state.iterdir():
         log = folder / "events.jsonl"
         if not folder.is_symlink() and log.is_file() and not log.is_symlink() \
-                and log.stat().st_mtime >= since:
-            noted(folder, workspace)
+                and log.stat().st_mtime >= since \
+                and (folder.name == sid or own_sessions.names(_said(folder, "cwd"), here)):
+            noted(folder, at.workspace)
             new[folder.name] = log.stat().st_mtime
     if sid not in new:
         sid = max(new, key=new.get) if new else ""
     if sid:
-        own_sessions.note_last(entry_id, workspace, sid, ID)
+        own_sessions.note_last(at, sid, ID)
     return sid
 
 

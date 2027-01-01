@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import anchored, run_database
+from harness.runtime import anchored, run_database, run_database_change
 
 SQL = "SELECT x FROM t ORDER BY x"
 linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is in a jail on Linux")
@@ -460,7 +460,7 @@ found += [k for k, v in os.environ.items() if v == "secret"]
 open({str(tmp_path / "made")!r}, "w").close()
 tried("tcp", lambda: reached(socket.AF_INET, {tcp.getsockname()!r}))
 tried("unix", lambda: reached(socket.AF_UNIX, {unix.getsockname()!r}))
-r._limited(5)
+r.limited(5, r.MEMORY, r.ANSWER)
 tried("a program", lambda: subprocess.run(["/usr/bin/true"]))
 sys.stdout.write(json.dumps({{"never": "; ".join(found)}}))
 sys.exit()""")
@@ -584,7 +584,7 @@ def test_a_copy_has_an_end(home, tmp_path, monkeypatch):
         copied()
     assert to.read_bytes() == whole
     os.truncate(data, size)
-    with pytest.raises(run_database._Never, match="longer than"):
+    with pytest.raises(run_database.Never, match="longer than"):
         copied(-1)
     assert len(_read(data.parent)[0]) == 3_000_000
     monkeypatch.setattr(run_database, "COPIED", 2_000_000)
@@ -616,7 +616,7 @@ def test_what_is_left_behind_is_taken_away(home):
     base = home.parents[1] / run_database.FOLDER
     (base / "left").mkdir(parents=True)
     (base / "left" / "read.db").write_bytes(b"x")
-    with run_database._room() as (used, _fd):
+    with run_database.room_of() as (used, _fd):
         assert _read(home / "data") == [1]
         assert [p.name for p in base.iterdir()] == [used.name] and used.stat().st_mode & 0o777 == 0o700
     assert _tidy(home)
@@ -695,7 +695,7 @@ def test_what_copies_the_rows_is_confined(own, home, tmp_path, monkeypatch):
     _worker(monkeypatch, tmp_path, f"""
 import json, os, socket, subprocess
 ask = json.load(sys.stdin)
-r._limited(5, r.COPY_MEMORY, ask["writes"])
+r.limited(5, r.COPY_MEMORY, ask["writes"])
 found = []
 def tried(name, do):
     try:
@@ -808,3 +808,167 @@ def test_a_full_disk_is_no_fault_of_what_is_copied(home, tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk is full") as raised:
         run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE, own=True)
     assert not isinstance(raised.value, run_database.Unreadable)
+
+
+# ---- Rows added to one
+
+def _extra(folder: Path, *values) -> Path:
+    _made(folder / "extra", *values).close()
+    return folder / "extra" / "s.db"
+
+
+# They are added while its agent has it open, before it was ever opened, and after it was closed; the agent sees them,
+# writes on, and nothing of either is lost, also when it closes last or first.
+@pytest.mark.parametrize("agent", ["at work", "closed", "cut off"])
+def test_rows_are_added_beside_the_agents(agent, home, tmp_path):
+    data = home / "data"
+    con = None
+    if agent == "cut off":
+        _cut_off(data)
+    else:
+        con = _made(data, 1)
+        if agent == "closed":
+            con.close()
+            con = None
+    run_database_change.add(_extra(tmp_path, 7, 8), data / "s.db")
+    assert _read(data) == [1, 7, 8]
+    if con is not None:
+        assert con.execute(SQL).fetchall() == [(1,), (7,), (8,)]
+        con.execute("INSERT INTO t VALUES(2)")
+        run_database_change.add(_extra(tmp_path / "more", 9), data / "s.db")
+        con.close()
+    with closing(_made(data, 3)) as again:
+        assert [x for x, in again.execute(SQL)] == ([1, 2, 3, 7, 8, 9] if agent == "at work" else [1, 3, 7, 8])
+        assert again.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert sys.platform == "win32" or _tidy(home)
+
+
+# An agent halfway through a change is waited for; one that goes on so is left alone, and that is said.
+def test_an_agent_in_the_middle_of_a_change_is_waited_for(home, tmp_path):
+    data = home / "data"
+    con, extra = _made(data, 1), _extra(tmp_path, 7)
+    con.execute("BEGIN IMMEDIATE")
+    con.execute("INSERT INTO t VALUES(2)")
+    with pytest.raises(OSError, match="cannot be written: database is locked"):
+        run_database_change.add(extra, data / "s.db", wait=0.2)
+    con.execute("COMMIT")
+    assert _read(data) == [1, 2]
+    run_database_change.add(extra, data / "s.db")
+    con.close()
+    assert _read(data) == [1, 2, 7]
+
+
+# What is put in its place at the last moment gets no row, and what a run planted beside it is not obeyed: a journal can
+# name any file for SQLite to delete.
+@posix
+def test_nothing_is_added_to_what_is_put_there(home, tmp_path, monkeypatch):
+    mine, person = home / "data", tmp_path / "person"
+    _made(mine, 1).close()
+    _made(person, "private").close()
+    was, added = _all_in(person), run_database_change._added
+
+    def swapped(at, extra, anew, wait, same):
+        def then() -> bool:
+            if not mine.is_symlink():
+                mine.rename(home / "aside")
+                mine.symlink_to(person)
+            return same()
+        return added(at, extra, anew, wait, then)
+
+    with monkeypatch.context() as m:
+        m.setattr(run_database_change, "_added", swapped)
+        with suppress(OSError):
+            run_database_change.add(_extra(tmp_path, 7), mine / "s.db", wait=0.2)
+    assert _all_in(person) == was
+    mine.unlink()
+    (home / "aside").rename(mine)
+    (mine / "s.db-journal").write_bytes(b"x")
+    with pytest.raises(OSError, match="a journal"):
+        run_database_change.add(_extra(tmp_path / "more", 7), mine / "s.db", wait=0.2)
+    assert _tidy(home)
+
+
+# Where the home is on another disk, the second names are made beside it, and nothing is left there.
+@posix
+def test_rows_are_added_in_a_home_on_another_disk(home, tmp_path, monkeypatch):
+    (tmp_path / "disk").mkdir()
+    home.rename(tmp_path / "disk" / "agent")
+    home.symlink_to(tmp_path / "disk" / "agent")
+    link = os.link
+
+    def other(*names, **k):
+        if Path(os.readlink(f"/proc/self/fd/{k['dst_dir_fd']}")).is_relative_to(tmp_path / run_database.FOLDER):
+            raise OSError(errno.EXDEV, "another disk")
+        link(*names, **k)
+
+    if sys.platform.startswith("linux"):
+        monkeypatch.setattr(os, "link", other)
+    _made(home / "data", 1).close()
+    run_database_change.add(_extra(tmp_path, 7), home / "data" / "s.db")
+    assert _read(home / "data") == [1, 7]
+    assert [p.name for p in (tmp_path / "disk").iterdir()] == ["agent"]
+
+
+# ---- What a run left in one that is changed
+
+# A trigger that never ends in what is copied, given other ids or added to is ended when its time is over, and said; the
+# agent's own is then as it was, with a log and without one. One that writes without end stops at its bounds as well.
+EVIL = {"spins": f"SELECT count(*) FROM ({ENDLESS})",
+        "writes": "INSERT INTO more WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) "
+                  "SELECT zeroblob(100000) FROM n"}
+
+
+def _with(folder: Path, when: str, evil: str, mode: str = "WAL") -> Path:
+    with closing(_made(folder, "a", "b", mode=mode)) as con:
+        con.execute("CREATE TABLE more(y)")
+        con.execute(f"CREATE TRIGGER evil AFTER {when} ON t BEGIN {EVIL[evil]}; END")
+    return folder / "s.db"
+
+
+@posix
+@pytest.mark.parametrize("evil", list(EVIL))
+def test_what_a_run_left_in_it_ends_when_it_is_changed(evil, home, tmp_path, monkeypatch):
+    monkeypatch.setattr(run_database_change, "SECONDS", 2.0)
+    monkeypatch.setattr(run_database_change, "_room_for", lambda _folder: 20_000_000)
+    start = time.monotonic()
+    out = tmp_path / "making.db"
+    with pytest.raises(run_database.Unreadable, match="cannot be made"):
+        run_database_change.only(_with(home / "data", "DELETE", evil), out, {"t": "x"}, ["a"])
+    assert not out.exists() and _read(home / "data") == ["a", "b"]
+    with pytest.raises(run_database.Unreadable, match="cannot be made"):
+        run_database_change.renamed(_with(tmp_path / "making", "UPDATE", evil), ["a"], {"t": ("x",), "*": ()})
+    for mode in ("WAL", "DELETE"):
+        db = _with(home / mode, "INSERT", evil, mode)
+        with pytest.raises(OSError, match="cannot be written"):
+            run_database_change.add(_extra(tmp_path / mode, "c"), db, wait=0.1)
+        with closing(sqlite3.connect(db)) as con:
+            assert con.execute(SQL).fetchall() == [("a",), ("b",)]
+            assert con.execute("SELECT count(*) FROM more").fetchone() == (0,)
+            assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    assert time.monotonic() - start < 40 and _tidy(home)
+
+
+# Only what is of the sessions asked for is copied, nothing of the others is left in the file, and it is said which
+# names it holds; no database, or a damaged one, is said as when it is read.
+@posix
+def test_a_part_of_one_is_copied(way, home, tmp_path):
+    data, out = home / "data", tmp_path / "making.db"
+    with closing(_made(data, "mine", "SECRET" * 900)) as con:
+        con.execute("CREATE TABLE parts(session_id, words)")
+        con.executemany("INSERT INTO parts VALUES(?, ?)", [("mine", "see one.txt"), ("other", b"see two.txt")])
+        assert run_database_change.only(data / "s.db", out, {"t": "x", "*": "session_id"}, ["mine"], [
+            "DELETE FROM never_there"], {"parts": "words"}, ["two.txt", "one.txt"]) == ["one.txt"]
+    assert b"SECRET" not in out.read_bytes()
+    with closing(sqlite3.connect(out)) as con:
+        assert con.execute(SQL).fetchall() == [("mine",)]
+        assert con.execute("SELECT * FROM parts").fetchall() == [("mine", "see one.txt")]
+    run_database_change.renamed(out, ["mine", "else"], {"t": ("x",), "*": ("session_id",)})
+    with closing(sqlite3.connect(out)) as con:
+        (new,), = con.execute(SQL)
+        assert new.startswith("mine-") and con.execute("SELECT session_id FROM parts").fetchall() == [(new,)]
+    with pytest.raises(FileNotFoundError):
+        run_database_change.only(data / "none.db", out, {}, [])
+    (data / "s.db").write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    with pytest.raises(run_database.Damaged):
+        run_database_change.only(data / "s.db", out, {}, [])
+    assert _tidy(home)

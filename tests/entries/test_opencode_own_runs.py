@@ -17,6 +17,7 @@ import threading
 
 import pytest
 
+from adapters._shared import own_sessions
 from adapters.opencode_adapter import own_runs
 from harness.entries import install, registry
 from harness.runtime import toolchains
@@ -106,21 +107,22 @@ def test_its_project_and_a_session_that_goes_on(tmp_path):
 
 
 # While a command of a run puts a link to the person's folder in the place of what OpenCode keeps, again and
-# again, another run starts: what Haskap does there reaches nothing of the person's.
+# again, another run of the project starts: what Haskap does there reaches nothing of the person's.
 @jailed
 def test_a_run_that_goes_on_cannot_lead_haskap_to_the_persons_files(tmp_path):
-    theirs, ws = tmp_path / "theirs", tmp_path / "one" / "ws"
+    project, theirs, ws = "one-00000000000000000001", tmp_path / "theirs", tmp_path / "one" / "ws"
     (theirs / "photos").mkdir(parents=True)
     for name in ("letter.txt", "photos/a.png"):
         (theirs / name).write_text("the person's")
-    swapped = own_runs.kept_home("opencode")[0] / "opencode"
+    at = own_sessions.Place("opencode", ws, project)
+    swapped = own_runs.kept_home(at)[0] / "opencode"
     ws.mkdir(parents=True)
     (ws / "swap.py").write_text(SWAP.replace("print(flush=True)", "open('begun', 'w').close()"))
     stand = agent_runs.Stand([("shell", {"command": (
         f"timeout 6 python3 swap.py {swapped} {theirs} {swapped.parent}/aside; true"),
         "description": "d"})], done="Fine.")
     going = threading.Thread(target=agent_runs.run, args=(
-        "opencode", "change", tmp_path / "one", "Go.\n", stand), kwargs=RUN)
+        "opencode", "change", tmp_path / "one", "Go.\n", stand), kwargs={**RUN, "project": project})
     going.start()
     tries, led = 0, 0
     while going.is_alive():
@@ -128,7 +130,7 @@ def test_a_run_that_goes_on_cannot_lead_haskap_to_the_persons_files(tmp_path):
             led += swapped.is_symlink()
             tries += 1
             try:
-                own_runs.kept_home("opencode")
+                own_runs.kept_home(at)
             except OSError:
                 pass
     going.join()

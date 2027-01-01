@@ -95,18 +95,33 @@ def other_models(model: str, given: own_sessions.Given | None) -> dict[str, str]
 
 # ---- Its kept sessions
 
-# Returns: The folder its sessions are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, _FILE)
+# Returns: The folder the project's sessions are kept in, the only one its runs are given.
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, _FILE)
+
+
+# Copies to ``folder`` the project's sessions of when every project's were kept together: those whose
+# first line names a working copy of it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    for file in (at.home / SESSIONS).glob("*.jsonl"):
+        head = own_sessions.first_line(file.parent, file.name)
+        if own_sessions.worked_in(at, str(head.get("cwd") or "")):
+            own_sessions.brought(at.home, f"{SESSIONS}/{file.name}", folder)
 
 
 # Returns: The file of the session ``sid`` names (its id, or how it starts).
 # Errors: ValueError when none, or several, have it.
-def _file_of(entry_id: str, sid: str) -> Path:
+def _file_of(at: own_sessions.Place, sid: str) -> Path:
     if not _ID.fullmatch(sid):
         raise ValueError(f"{sid!r} is no session's id")
-    folder = sessions(entry_id)
+    folder = sessions(at)
     exact = list(folder.glob(f"*_{sid}.jsonl"))
+    if not exact:
+        # (Another project's, named by its whole id: a copy of it.)
+        there = next((p.name for p in (at.home).glob(f"{SESSIONS}/*_{sid}.jsonl")), "") or next(
+            (p.name for p in at.home.glob(f"{own_sessions.APART}/*/{SESSIONS}/*_{sid}.jsonl")), "")
+        if there and own_sessions.fetched(at, folder.parent, f"{SESSIONS}/{there}"):
+            exact = [folder / there]
     found = exact or list(folder.glob(f"*_{sid}*.jsonl"))
     if len(found) != 1:
         raise ValueError(f"pi has {'more than one session' if found else 'no session'} {sid} kept")
@@ -116,19 +131,19 @@ def _file_of(entry_id: str, sid: str) -> Path:
 # Returns: pi's options for the session the options ``given`` go on with ([] for a new one),
 #   those taken out of them.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given) -> list[str]:
+def resumed(at: own_sessions.Place, given: own_sessions.Given) -> list[str]:
     named, fork = given.pop("--session"), given.pop("--fork")
     if given.pop("--continue") is not None or "last" in (named, fork):
-        sid = own_sessions.last(entry_id, workspace, _ID)
+        sid = own_sessions.last(at, _ID)
         if not sid:
             raise ValueError("there is no earlier session of pi to go on with")
         named, fork = (None, sid) if fork else (sid, None)
     if not named and not fork:
         return []
-    file = _file_of(entry_id, named or fork)
+    file = _file_of(at, named or fork)
     if fork:
         return ["--fork", str(file)]
-    moved(file, workspace)
+    moved(file, at.workspace)
     return ["--session", str(file)]
 
 
@@ -147,18 +162,18 @@ def moved(file: Path, workspace: Path) -> None:
 
 # Returns: The id of the session a run left: the one its events ``seen`` name, or for its
 #   terminal (``since``, a time in seconds) the one written last; "" for none.
-def session_of(entry_id: str, seen: list[dict], since: float | None) -> str:
+def session_of(at: own_sessions.Place, seen: list[dict], since: float | None) -> str:
     if since is None:
         return next((str(e.get("id") or "") for e in seen if e.get("type") == "session"), "")
-    file = own_sessions.newest(sessions(entry_id).glob("*.jsonl"))
+    file = own_sessions.newest(sessions(at).glob("*.jsonl"))
     if file is None or file.stat().st_mtime < since:
         return ""
     return file.stem.partition("_")[2]
 
 
 # Notes session ``sid`` as the last one of the project in ``workspace``.
-def ended(entry_id: str, workspace: Path, sid: str) -> bool:
-    own_sessions.note_last(entry_id, workspace, sid, _ID)
+def ended(at: own_sessions.Place, sid: str) -> bool:
+    own_sessions.note_last(at, sid, _ID)
     return bool(_ID.fullmatch(sid or ""))
 
 

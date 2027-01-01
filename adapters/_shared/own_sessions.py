@@ -7,9 +7,9 @@
 #   * the home the agent's sessions are kept in between runs (manifest sandbox.home), with
 #     nothing else in it: what an earlier run left that the agent would read as its settings,
 #     plugins or instructions is taken away first (``kept``);
-#   * the name a project has in that home, the same for every working copy of it
-#     (``project_key``), and the session a "last" means (``newest``; or Haskap's own note of each
-#     project's last one: ``note_last``, ``last``).
+#   * the name a project has in that home, the same for every run on it (``place``), what is kept
+#     under it (``project_folder``), and the session a "last" means (``newest``; or Haskap's own
+#     note of each project's last one: ``note_last``, ``last``).
 #   * the other models an agent is given for its helpers (a fallback, an advisor), each one the
 #     run's own connection serves (``other_models``).
 #   What each agent's options, files and sessions are stays in its adapter.
@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -25,11 +27,11 @@ import re
 import shlex
 import shutil
 import stat
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock, run_database, run_database_change
 
 
 # What a task's "<agent>:" lines give: its options in order ((flag, value), None for one that
@@ -121,26 +123,440 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
 
 
-# Returns: A project's name in an agent's home: its folder's name and, where it is a git
-#   repository, its first commit, so each working copy of it has the same one; else its path.
-#   (Letters, digits, "-" and "_", at most 60.)
-def project_key(workspace: Path) -> str:
-    ws = Path(workspace).resolve()
-    first = ""
-    if (ws / ".git").exists():
-        from harness.runtime import host_git
+# Where a run's agent keeps what is its project's: the project by the name Haskap made of the
+# person's own folder of it (harness.entries.project_names), never one read from the working copy,
+# which a run can write; the names it had in earlier versions; and this run's working copy.
+@dataclass(frozen=True)
+class Place:
 
+    entry: str
+    workspace: Path
+    name: str
+    before: tuple[str, ...] = ()
+
+    # Returns: The home Haskap keeps for the agent.
+    @property
+    def home(self) -> Path:
+        from harness.entries import homes
+
+        return homes.home(self.entry)
+
+
+# Returns: The place of run ``ctx``. One that was told no project keeps its working copy's.
+def place(ctx) -> Place:
+    from harness.entries import project_names
+
+    return Place(ctx.entry.id, Path(ctx.workspace), getattr(ctx, "project", "")
+                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())))
+
+
+# Returns: The folder of ``parent`` (a folder of the home at ``at`` with one folder a project) that is
+#   the project's, made. The first time, what is there under its earlier names is copied to it, the
+#   one written last over the others: those stay as they are (another clone of the project may have
+#   had the same name). A copy that was cut off is begun again. ``named``: how the agent spells a name.
+def project_folder(at: Place, parent: Path, named=str) -> Path:
+    folder = parent / named(at.name)
+    if folder.is_dir() and not folder.is_symlink():
+        return folder
+    # (``parent`` may be in a folder a run writes in, which could put a link in its place at any moment.)
+    top, within = parent.parent, parent.name
+    with _locked(at.home):
+        if not folder.is_dir() or folder.is_symlink():
+            making = f"{within}/{named(MAKING + at.name)}"
+            anchored.remove(top, f"{within}/{folder.name}")
+            anchored.remove(top, making)
+            anchored.folder(top, making)
+            found = [p for p in (parent / named(n) for n in at.before)
+                     if p.is_dir() and not p.is_symlink()]
+            for old in sorted(found, key=_changed):
+                anchored.put_tree(top, top, making, f"{within}/{old.name}")
+            file_lock.replace(top / making, folder)
+    return folder
+
+
+# Where an agent that keeps every project's sessions together (one folder of them, one database) has
+# each project's apart: one folder a project, the only one a run on it is given.
+APART = "by-project"
+# What a folder that is still being made for a project is called before its name: no project's name starts
+# with a dash (harness.entries.project_names.of).
+MAKING = "-making-"
+
+
+# Returns: The folder of the agent's home that holds what is the project's alone, there or not (own).
+def own_folder(at: Place) -> Path:
+    return at.home / APART / at.name
+
+
+# Returns: The folder of the agent's home that holds what is the project's alone (APART), made. The
+#   first time, ``bring`` (this place, the folder being made) copies to it what was kept of the project
+#   while every project's was together in the home, which stays as it is, given to no run. One that was
+#   cut off is begun again.
+def own(at: Place, bring) -> Path:
+    folder = own_folder(at)
+    if folder.is_dir() and not folder.is_symlink():
+        return folder
+    at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with _locked(at.home):
+        if not folder.is_dir() or folder.is_symlink():
+            making = anchored.folder(at.home, APART, mode=0o700) / (MAKING + at.name)
+            for p in (folder, making):
+                remove(p)
+            making.mkdir(mode=0o700)
+            bring(at, making)
+            file_lock.replace(making, folder)
+    return folder
+
+
+# Returns: Whether a session that names ``folder`` as where it worked is the project's: it is a working
+#   copy one of its runs had, or in one.
+def worked_in(at: Place, folder: str) -> bool:
+    from harness.entries import project_names
+
+    if not folder or not Path(folder).is_absolute():
+        return False
+    return any(project_names.of(p) in at.before for p in (Path(folder), *Path(folder).parents))
+
+
+# Copies file or folder ``rel`` of ``source``, one a run could write in, to the same place in ``folder``, or to
+#   ``to`` there; nothing for what is not there, or is a link. What cannot be read, or be put in its place (a
+#   folder where a file belongs), is left out: a run could have left it, and it would fail every start.
+# Errors: OSError when the disk is full or broken.
+def brought(source: Path, rel: str, folder: Path, to: str = "") -> None:
+    from_, to = source / rel, to or rel
+    try:
+        with anchored.parent_of(source, rel) as (d, name):
+            mode = anchored.lstat_at(d, name).st_mode
+    except (FileNotFoundError, anchored.UnsafePath):
+        return
+    if stat.S_ISDIR(mode):
         try:
-            # (A run writes in that repository, and its own configuration can name a program for git to
-            # start: the confined git, which starts none and reaches nothing outside.)
-            got = host_git.run_confined(ws, "-c", "safe.directory=*", "rev-list", "--max-parents=0", "HEAD", timeout=30)
-            first = (got.stdout.split() or [""])[-1] if got.returncode == 0 else ""
-        except (OSError, RuntimeError, subprocess.TimeoutExpired):
-            pass
-    if first:
-        return f"git-{first[:40]}"
-    slug = re.sub(r"[^A-Za-z0-9_]+", "-", ws.name).strip("-")[:30] or "project"
-    return f"{slug}-{hashlib.sha256(str(ws).encode()).hexdigest()[:20]}"
+            anchored.put_tree(source, folder, to, rel)
+        except OSError as exc:
+            _fault_of_ours(exc)
+            for p in sorted(from_.rglob("*")):
+                if not p.is_symlink() and p.is_file():
+                    brought(source, p.relative_to(source).as_posix(), folder,
+                            f"{to}/{p.relative_to(from_).as_posix()}")
+    elif stat.S_ISREG(mode):
+        try:
+            anchored.put_file(source, rel, folder, to)
+        except OSError as exc:
+            _fault_of_ours(exc)
+
+
+# Errors: ``exc`` when it is the disk's, not of what a run left.
+def _fault_of_ours(exc: OSError) -> None:
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO, errno.EROFS):
+        raise exc
+
+
+# Holds the home to itself: what is read and written in it meanwhile, no other run's start or end changes.
+#   (own, project_folder, fetched and note_last do so themselves: none of them in it.)
+@contextlib.contextmanager
+def alone(at: Place):
+    at.home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with _locked(at.home):
+        yield
+
+
+# Holds the lock of the entry's home ``home``, across processes. (No run is given the folder it is in.)
+@contextlib.contextmanager
+def _locked(home: Path):
+    held = anchored.lock_file(home, "projects.lock")
+    try:
+        file_lock.flock(held, file_lock.LOCK_EX)
+        yield
+    finally:
+        os.close(held)
+
+
+# The runs going on now, a file each in this folder of the home: the run's working copy and the session it
+# goes on with, written when it started. The process of Haskap's that the run is of holds it locked, so
+# one that was cut off counts no longer.
+GOING = "going"
+_held: dict[tuple[str, str], IO[str]] = {}
+
+
+# Notes that a run in ``at``'s working copy starts now (what is kept is ready for it), on session ``sid``
+#   (when Haskap knows it), and is going on until ``over``.
+def going(at: Place, sid: str = "") -> None:
+    here = str(at.workspace.resolve())
+    over(at)
+    with alone(at):
+        file = anchored.folder(at.home, GOING, mode=0o700) / hashlib.sha256(os.fsencode(here)).hexdigest()
+        held = open(file, "w", encoding="utf-8", errors="surrogateescape")  # noqa: SIM115 - held until over
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        held.write(json.dumps([here, sid]))
+        held.flush()
+        _held[at.entry, here] = held
+
+
+# Notes that it is over.
+def over(at: Place) -> None:
+    held = _held.pop((at.entry, str(at.workspace.resolve())), None)
+    if held is not None:
+        with alone(at):
+            Path(held.name).unlink(missing_ok=True)
+            held.close()
+
+
+# Returns: The agent's other runs that are going on now, {its working copy: (when it started, in
+#   nanoseconds; the session it goes on with)}.
+def others(at: Place) -> dict[str, tuple[int, str]]:
+    out, here = {}, str(at.workspace.resolve())
+    if not (at.home / GOING).is_dir():
+        return out
+    with alone(at):
+        for file in list((at.home / GOING).iterdir()):
+            with open(file, "r+", encoding="utf-8", errors="surrogateescape") as f:
+                try:
+                    file_lock.flock(f.fileno(), file_lock.LOCK_EX | file_lock.LOCK_NB)
+                    file.unlink()
+                except BlockingIOError:
+                    folder, sid = json.loads(f.read())
+                    out[folder] = os.fstat(f.fileno()).st_mtime_ns, sid
+    out.pop(here, None)
+    return out
+
+
+# Returns: Whether ``words`` name one of ``folders`` (working copies), or something in one.
+def names(words: str, folders) -> bool:
+    return any(re.search(re.escape(f) + r"(?![\w-]|\.\w)", words) for f in folders)
+
+
+# Returns: Whether one of the runs ``going_on`` (others') is working in session ``sid``, so it is that run's
+#   to write in: it goes on with it, or ``words`` of it name that run's working copy (as ``spelled``) and it
+#   wrote in ``file`` of it since it started.
+def used(going_on: dict[str, tuple[int, str]], sid: str, words: str, file: Path, spelled=str) -> bool:
+    try:
+        wrote = file.lstat().st_mtime_ns
+    except OSError:
+        wrote = 0
+    return any(sid == on or wrote > since and names(words, (spelled(folder),))
+               for folder, (since, on) in going_on.items())
+
+
+# ---- What an agent keeps of the person themselves
+
+# It is every project's: a folder of the home that no run is given, and in each project's own folder a
+# copy, which its runs change (``newer`` before one, ``shared_again`` after it). What of the two was the
+# same last is noted beside that copy, where no run can write: so what a run changed or took away is
+# told from what another project's run made meanwhile, and what was taken away from what is new.
+COPIED = "haskap-copied.json"
+
+
+# Returns: {path in ``folder``: digest} of the files in its folder ``rel``, no link followed ("" for one
+#   that cannot be read).
+def _files(folder: Path, rel: str) -> dict[str, str]:
+    out = {}
+    if (folder / rel).is_symlink() or not (folder / rel).is_dir():
+        return out
+    for p in sorted((folder / rel).rglob("*")):
+        at = p.relative_to(folder).as_posix()
+        try:
+            if not p.is_symlink() and p.is_file():
+                out[at] = anchored.digest(folder, at)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            out[at] = ""
+    return out
+
+
+# Yields {path: digest} of what folder ``rel`` of a project's copy ``mine`` had the same as every
+#   project's; what is changed in it is noted. No other run's end or start changes either meanwhile.
+@contextlib.contextmanager
+def _copied(mine: Path, rel: str):
+    own = next(p for p in (mine, *mine.parents) if p.parent.name == APART)
+    with _locked(own.parent.parent):
+        try:
+            noted = json.loads(text(own, COPIED) or "{}")
+        except ValueError:
+            noted = {}
+        key = (mine / rel).relative_to(own).as_posix()
+        was = dict(noted.get(key) or {})
+        yield was
+        if was != noted.get(key):
+            put(own, COPIED, json.dumps({**noted, key: was}, indent=1))
+
+
+# Copies file ``at`` of ``source`` to ``to``, and notes in ``was`` that both have it (``shared``: the one of
+#   the two that no run can write).
+def _copy(source: Path, at: str, to: Path, shared: Path, was: dict[str, str]) -> None:
+    # (Gone meanwhile, or a folder in its way: it stays as it was.)
+    with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+        brought(source, at, to)
+        was[at] = anchored.digest(shared, at)
+
+
+# Returns: Whether file ``at`` of ``one`` was changed after that of ``other``.
+def _later(one: Path, other: Path, at: str) -> bool:
+    try:
+        return (one / at).lstat().st_mtime_ns > (other / at).lstat().st_mtime_ns
+    except FileNotFoundError:
+        return False
+
+
+# Gives folder ``rel`` of ``to``, a project's copy of what is every project's in ``source``, what is new or
+#   changed there, and takes away what is gone there. What a run of the project changed stays, for
+#   ``shared_again``; of a file changed in both, the one changed last.
+def newer(source: Path, to: Path, rel: str) -> None:
+    with _copied(to, rel) as was:
+        mine, shared = _files(to, rel), _files(source, rel)
+        for at in sorted({*was, *shared}):
+            here, there, had = mine.get(at), shared.get(at), was.get(at)
+            if "" in (here, there):
+                continue
+            if there is None:
+                if here is not None and here == had:
+                    anchored.unlink(to, at)
+                if here is None or here == had:
+                    was.pop(at)
+            elif here == there:
+                was[at] = there
+            elif there != had and (here in (None, had) or _later(source, to, at)):
+                _copy(source, at, to, source, was)
+
+
+# Gives folder ``rel`` of ``shared``, what is every project's, what a run changed in its project's copy of it
+#   in ``mine`` (as ``newer`` had it): its new and changed files, and what it took away is taken away there.
+#   What another run changed there meanwhile stays; of a file both changed, the one changed last.
+def shared_again(mine: Path, shared: Path, rel: str) -> None:
+    if (mine / rel).is_symlink():
+        return
+    with _copied(mine, rel) as was:
+        now, theirs = _files(mine, rel), _files(shared, rel)
+        for at in sorted({*was, *now}):
+            here, there, had = now.get(at), theirs.get(at), was.get(at)
+            if "" in (here, there):
+                continue
+            if here is None:
+                if there == had:
+                    anchored.unlink(shared, at)
+                was.pop(at)
+            elif here == there:
+                was[at] = here
+            elif here != had and (there in (None, had) or _later(mine, shared, at)):
+                _copy(mine, at, shared, shared, was)
+
+
+# Returns: The JSON value ``now`` with what was changed in a copy of it made when it was ``was`` and is
+#   ``mine`` now: each key of an object and each item of a list by itself, so that what others added
+#   since stays.
+def merged(was, mine, now):
+    if isinstance(mine, dict) and isinstance(now, dict):
+        was = was if isinstance(was, dict) else {}
+        out = {k: v for k, v in now.items() if k in mine or k not in was}
+        for k, v in mine.items():
+            if k not in now:
+                if k not in was or was[k] != v:
+                    out[k] = v
+            elif k not in was or was[k] != v:
+                out[k] = merged(was.get(k), v, now[k])
+        return out
+    if isinstance(mine, list) and isinstance(now, list):
+        before, here, there = ({json.dumps(x, sort_keys=True) for x in (y if isinstance(y, list) else ())}
+                               for y in (was, mine, now))
+        return [*(x for x in now if (s := json.dumps(x, sort_keys=True)) in here or s not in before),
+                *(x for x in mine if (s := json.dumps(x, sort_keys=True)) not in there and s not in before)]
+    return mine
+
+
+# Adds to ``folder``'s file ``rel`` the lines of ``source``'s (one JSON document a line, one a run could
+#   write in) that ``mine`` (a function of the document) says are the project's.
+def lines_of(source: Path, rel: str, folder: Path, mine) -> None:
+    out = []
+    for line in text(source, rel).splitlines(keepends=True):
+        try:
+            doc = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and mine(doc):
+            out.append(line)
+    if out:
+        put(folder, rel, text(folder, rel) + "".join(out))
+
+
+# Returns: The folders of the home that may hold a session the project's own folder ``mine`` has not: the
+#   home itself, where every project's were together, and the other projects' own.
+def elsewhere(at: Place, mine: Path) -> list[Path]:
+    apart = at.home / APART
+    others = sorted(p for p in apart.iterdir() if p.is_dir() and not p.is_symlink()) \
+        if apart.is_dir() else []
+    return [at.home, *(p for p in others if p != mine and not p.name.startswith(MAKING))]
+
+
+# Brings the project the session ``rel`` (its file or folder in the project's own folder ``mine``) that
+#   the person named by its whole id and that is kept elsewhere, with what else of it is in the files
+#   ``more``: a copy of it, there whole or not at all.
+# Returns: Whether it is there now.
+def fetched(at: Place, mine: Path, rel: str, *more: str) -> bool:
+    if (mine / rel).exists():
+        return True
+    with _locked(at.home):
+        making = at.home / APART / (MAKING + at.name)
+        try:
+            for place in elsewhere(at, mine):
+                remove(making)
+                making.mkdir(mode=0o700)
+                brought(place, rel, making)
+                if (making / rel).exists():
+                    for other in more:
+                        brought(place, other, making)
+                    # (The session itself last: with it, it is all there.)
+                    for part in (*more, rel):
+                        if (making / part).exists():
+                            anchored.move_in(making / part, mine, part)
+                    break
+        finally:
+            remove(making)
+    return (mine / rel).exists()
+
+
+# Copies SQLite database ``source``, one a run could write in, to ``to`` with only what is of the
+#   sessions ``ids``: of each table ``columns`` names, the rows whose column there is one of them ("*": the
+#   column of that name in every other table that has it). ``then``: what else is to be done to the copy
+#   (SQL statements; one about a table it has not is left out). Nothing is copied of a file that is no
+#   sound database.
+# Returns: Those of ``names`` that what is left holds in a column of ``holds`` ({table: its column}).
+# Errors: OSError when it cannot be read or copied.
+def only_of(source: Path, to: Path, columns: dict[str, str], ids, then=(), holds=None, names=()) -> list[str]:
+    import sqlite3
+
+    remove(to)
+    try:
+        return run_database_change.only(source, to, columns, ids, then, holds, names)
+    except (FileNotFoundError, run_database.Damaged):
+        remove(to)
+        return []
+    except (OSError, sqlite3.Error) as exc:
+        remove(to)
+        raise OSError(errno.EIO, getattr(exc, "strerror", None) or f"{source.name} cannot be read: {exc}") from None
+
+
+# Returns: The rows ``query`` gives with ``values`` in SQLite database ``db``, one a run could write in, read
+#   as it is; it reads the table ``of`` and no other. None where there is no sound database, or it does not
+#   have what is asked for.
+# Errors: OSError when it is there and cannot be read now.
+def rows(db: Path, of: str, query: str, values: tuple = ()) -> list[tuple]:
+    import sqlite3
+
+    try:
+        return run_database.rows(db, of, query, values, None)
+    except (FileNotFoundError, run_database.Damaged, sqlite3.Error):
+        return []
+
+
+# Returns: When something in ``folder`` was changed last.
+def _changed(folder: Path) -> float:
+    times = [0.0]
+    for p in folder.rglob("*"):
+        try:
+            if not p.is_symlink() and p.is_file():
+                times.append(p.stat().st_mtime)
+        except OSError:
+            continue
+    return max(times)
 
 
 # Returns: The models ``names`` (each bare or after its provider) as a LaunchPlan's role_models: the
@@ -153,13 +569,10 @@ def other_models(model: str, names) -> dict[str, str]:
     return {n: n for n in bare if n and n != run}
 
 
-# Makes folder ``name`` of entry ``entry_id``'s home (harness.entries.homes) ready for a run: only
-# what ``keep`` (a pattern of whole names) allows stays, and no link or pipe.
+# Makes folder ``name`` of ``home`` (an entry's: harness.entries.homes) ready for a run: only what
+# ``keep`` (a pattern of whole names) allows stays, and no link or pipe.
 # Returns: The folder.
-def kept(entry_id: str, name: str, keep: re.Pattern) -> Path:
-    from harness.entries import homes
-
-    home = homes.home(entry_id)
+def kept(home: Path, name: str, keep: re.Pattern) -> Path:
     only(home, name, keep)
     return home / name
 
@@ -215,10 +628,27 @@ def text(folder: Path, rel: str) -> str:
         return ""
 
 
+# Returns: The JSON document in the first line of such a file ({} for none).
+def first_line(folder: Path, rel: str) -> dict:
+    try:
+        doc = json.loads((anchored.read_bytes(folder, rel, 16 << 20) or b"").partition(b"\n")[0])
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
 # Writes ``text`` as the file ``rel`` of ``folder``, one a run could write in: a link left there
 #   is replaced, never followed.
 def put(folder: Path, rel: str, text: str) -> None:
     anchored.put_bytes(folder, rel, text.encode("utf-8", "surrogateescape"), mode=0o600)
+
+
+# Puts ``change`` of its text in place of the file ``rel`` of ``folder``, one a run could write in and may be
+#   adding to now, of which nothing is lost; a link, or nothing there, is left as it is.
+def rewritten(folder: Path, rel: str, change) -> None:
+    with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
+        anchored.rewrite(folder, rel, lambda had: change(had.decode("utf-8", "surrogateescape")).encode(
+            "utf-8", "surrogateescape"), mode=0o600)
 
 
 # Copies session ``file``, kept in a folder below ``top``, to ``rel`` of ``folder``, no link a run
@@ -244,29 +674,26 @@ def newest(files) -> Path | None:
 LAST = "last-sessions.json"
 
 
-# Returns: Haskap's note ({project key: session id, "": the last of all}) for entry ``entry_id``,
-#   each id one ``shape`` (a pattern of whole ids) allows.
-def _noted(entry_id: str, shape: re.Pattern) -> dict:
-    from harness.entries import homes
-
+# Returns: Haskap's note ({project's name: session id}) in the home at ``at``, each id one ``shape``
+#   (a pattern of whole ids) allows.
+def _noted(at: Place, shape: re.Pattern) -> dict:
     try:
-        got = json.loads((homes.home(entry_id) / LAST).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        got = json.loads(text(at.home, LAST))
+    except ValueError:
         return {}
     return {k: v for k, v in got.items() if isinstance(v, str) and shape.fullmatch(v)} \
         if isinstance(got, dict) else {}
 
 
-# Notes session ``sid`` as the last one of the project in ``workspace``, when it is a session's id.
-def note_last(entry_id: str, workspace: Path, sid: str, shape: re.Pattern) -> None:
-    from harness.entries import homes
-
+# Notes session ``sid`` as the last one of its project, when it is a session's id.
+def note_last(at: Place, sid: str, shape: re.Pattern) -> None:
     if shape.fullmatch(sid or ""):
-        (homes.home(entry_id) / LAST).write_text(json.dumps(
-            {**_noted(entry_id, shape), project_key(workspace): sid, "": sid}), encoding="utf-8")
+        with _locked(at.home):
+            put(at.home, LAST, json.dumps({**_noted(at, shape), at.name: sid}))
 
 
-# Returns: The last session noted of the project in ``workspace``, else the last of all, else "".
-def last(entry_id: str, workspace: Path, shape: re.Pattern) -> str:
-    known = _noted(entry_id, shape)
-    return known.get(project_key(workspace)) or known.get("", "")
+# Returns: The last session noted of the project (under its earlier names while it has none under its
+#   own), else "": never another project's.
+def last(at: Place, shape: re.Pattern) -> str:
+    known = _noted(at, shape)
+    return next((known[n] for n in (at.name, *reversed(at.before)) if n in known), "")

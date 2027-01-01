@@ -407,6 +407,12 @@ list` says that a display needs Xvfb and how to install it. `harness entries ins
 installs what can be installed: the entry's pinned image and the pinned Xvfb. An entry that
 calls no model works on every connection.
 
+What a coding agent keeps between runs is each project's own: a run of Claude Code, Codex, OpenCode,
+Pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI, Roo Code CLI, Aider or goose is given the
+sessions of the project it works on, and can neither read nor change another project's. A project is
+its folder on your computer, so two clones are two projects. To go on with another project's session,
+name it by its whole id: this project gets a copy of it.
+
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
 
@@ -450,7 +456,7 @@ run on every connection, the plans re-hosted:
 * **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
   example runs it. Its main repository is now a desktop app, and its CLI is no longer
   maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
-  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). `delegate`, which upstream keeps only to read old
+  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model; it reads the conversations of the same project, and what it and OpenHands note about you is there in every project). `delegate`, which upstream keeps only to read old
   sessions, is the one tool not offered: its task tool (`subagents: on`) replaced it.
   * **Sub-agents:** `subagents: on` gives it OpenHands' own built-in ones (general-purpose,
     bash-runner, code-explorer, web-researcher) and those of your project (`.openhands/agents`).
@@ -468,15 +474,16 @@ run on every connection, the plans re-hosted:
     --add-dir docs`, `--agent`, `--permission-mode plan`, `--system-prompt`, `--json-schema`,
     `--worktree` and the rest). One that Haskap decides (`--model`), that would turn a check off,
     or that needs your screen or claude.ai account is refused, with the reason.
-  * **Sessions** are kept in the home Haskap keeps for it (on a Claude plan, in its own
-    configuration folder): `claude: --continue` goes on with the project's last one, and `claude:
-    --resume <id>` with the one named; `--fork-session` branches it. The run's result names its id.
-  * **Memory:** it keeps its notes about each project from run to run, as it does by itself; every
-    working copy of a git project shares them.
+  * **Sessions** are kept in the home Haskap keeps for it: `claude: --continue` goes on with the
+    project's last one, and `claude: --resume <id>` with the one named; `--fork-session` branches it.
+    The run's result names its id.
+  * **Memory:** it keeps its notes about each project from run to run, as it does by itself. What its
+    agents keep about you (`memory: user`) is there in every project.
   * **Plugins:** `claude: --plugin-dir <folder>` gives a plugin of your project, and the plugins its
     settings turn on (`enabledPlugins`) come from the marketplaces they name, each pinned the first
     time. Their hooks, tool servers, language servers and watchers start through Haskap's checks; a
-    hooks module, which is code inside Claude Code itself, is not given.
+    hooks module, which is code inside Claude Code itself, is not given. What a plugin keeps between
+    runs (`${CLAUDE_PLUGIN_DATA}`) is each project's own.
   * **Workflow scripts, agents' memory, worktrees and tool servers of their own** work, and so do a
     skill's `!` lines, each checked first. `claude: CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` turns
     its agent teams on.
@@ -669,7 +676,8 @@ run on every connection, the plans re-hosted:
   * **Sessions** are kept in the home Haskap keeps for it: `codex: --resume last` (or a session's
     id or name) goes on with one, `codex: --fork <id>` branches it.
   * **Memories** (off, as in Codex itself): with a `codex: --enable memories` line it is given what
-    it learned before, and at the end of the run it learns from sessions at least some hours old.
+    it learned in this project before, and at the end of the run it learns from sessions at least some
+    hours old.
     That takes model requests of its own.
   * **Pictures:** its own image tool is on when a connection that makes images is; each picture is
     charged and limited as any image a run makes, and is among the run's results.
@@ -739,9 +747,9 @@ run on every connection, the plans re-hosted:
     fit, or with an `effort: swarm` line sets out to. They share one more process in the same
     sandbox, on the run's model and within its limits. Each more of them takes about 1.5 MB: a
     run with twelve waiting on the model took 87 MB in all on Linux (24 December 2026).
-  * **Its sessions and its memory** are kept in the home Haskap keeps for it. A `resume: last`
-    line (or `resume: <session id>`, named at the end of each run) continues one in the new
-    working copy, on the run's model.
+  * **Its sessions and its memory** of a project are kept for that project's runs; what it
+    remembers of you is there in every project. A `resume: last` line (or `resume: <session id>`,
+    named at the end of each run) continues one in the new working copy, on the run's model.
   * An `effort:` line sets how hard it thinks (`low`, `high`...), a `video:` line gives it a clip
     from the working copy or your Library, and an `mcp:` line a remote MCP server of yours. The
     project's own servers (`.jcode/mcp.json`, `.mcp.json`, `.claude/mcp.json`) start through
@@ -844,8 +852,8 @@ run on every connection, the plans re-hosted:
   one instance), each instance in its own container on Haskap's container daemon, every
   command checked before it runs there; its datasets come from the Hugging Face Hub or a
   dataset folder of the working copy, its images from Docker Hub, and its predictions
-  (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept in the
-  entry's home, and its `inspect` entry point opens its inspector, its terminal UI, in a
+  (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept for its
+  project, and its `inspect` entry point opens those in its inspector, its terminal UI, in a
   terminal in your browser (Linux). `config: swebench_modal` runs each instance in your Modal
   account instead. Its `programbench` entry point runs mini-extra's ProgramBench (`programbench:`
   lines: `--slice 0:5`, `--filter`, `-w 2`, `--redo-existing`); its containers ask for 20 CPUs

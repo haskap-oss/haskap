@@ -19,6 +19,11 @@ OF_HOME = """It lists names, and a run that goes on may at that moment put a lin
 name that is not the entry's may come out. What is read, copied, written or deleted by one goes through
 harness/runtime/anchored.py, which reaches every folder in a home from the home itself, no link followed; or the
 folder is one a run is given itself, which it can put nothing in the place of, or one that no run is given."""
+OF_PLAN = """It lists names in the configuration folder of a plan's sign-in, in no home, where Claude Code of an
+earlier Haskap kept every project's sessions; no run of this one is given it. What is copied by one goes through
+harness/runtime/anchored.py from that folder itself, no link followed. (In _from_plan also: its lock file, in a part of
+the home that no jail is given to write, no link followed. own_sessions.brought does so in a home too.)"""
+MADE = "It is in a folder Haskap is making, or keeps, that no jail is given."
 SHARED = "It is the one shared way to read: it asks the open file whether it is a plain one, and in the folder."
 GIT = "Haskap's own git folder, which git reads the names of files by; it has so long, and no longer."
 COPY = "It reads Haskap's own copy, which no run can write."
@@ -130,23 +135,40 @@ KNOWN = {
             _shared/injail/plain_file.py read_bytes
             ''',
         TOP: '''
-            _shared/own_sessions.py _noted
-            aider_adapter/own_runs.py ended
-            aider_adapter/own_runs.py resumed
-            claude_code_adapter/own_runs.py _from_plan
-            gemini_cli_adapter/own_runs.py remembered
             jcode_adapter/selfdev.py chosen 2
             jcode_adapter/selfdev.py use_build
-            mini_swe_agent_adapter/runner.py _Runner._history
-            mini_swe_agent_adapter/runner.py keep_trajectories
+            ''',
+        OF_PLAN: '''
+            _shared/own_sessions.py brought
+            claude_code_adapter/own_runs.py _from_plan 2
+            claude_code_adapter/own_runs.py _in
+            claude_code_adapter/own_runs.py _only
+            claude_code_adapter/own_runs.py _others
+            ''',
+        MADE: '''
+            _shared/own_sessions.py others 2
             ''',
         OF_HOME: '''
-            claude_code_adapter/own_runs.py resumed 3
+            _shared/own_sessions.py _files
+            _shared/own_sessions.py elsewhere
+            claude_code_adapter/own_runs.py plugin_data
+            claude_code_adapter/own_runs.py resumed
             claude_code_adapter/own_runs.py session_said
+            codex_adapter/own_runs.py _bring 3
+            codex_adapter/own_runs.py rollouts
+            copilot_cli_adapter/own_runs.py _bring
+            jcode_adapter/own_runs.py _bring
+            jcode_adapter/own_runs.py settle 2
+            kimi_cli_adapter/own_runs.py _bring
+            mini_swe_agent_adapter/runner.py _bring 2
+            openhands_adapter/own_runs.py _bring
+            opencode_adapter/own_runs.py _take
+            pi_adapter/own_runs.py _bring
+            qwen_code_adapter/own_runs.py _bring 2
+            roo_cli_adapter/own_runs.py _bring
             _shared/project_copy.py copy_plugin
             _shared/project_deps.py _prune
             _shared/skills.py link
-            bambooai_adapter/runner.py app_config
             copilot_cli_adapter/own_runs.py ended
             copilot_cli_adapter/own_runs.py resumed
             gemini_cli_adapter/own_runs.py _sessions
@@ -162,13 +184,12 @@ KNOWN = {
             kimi_cli_adapter/own_runs.py ended
             kimi_cli_adapter/own_runs.py moved
             kimi_cli_adapter/own_runs.py session_of
-            mini_swe_agent_adapter/runner.py _Runner._inspect
             paper_qa_adapter/runner.py zotero_cache
-            pi_adapter/own_runs.py _file_of 2
+            pi_adapter/own_runs.py _file_of 4
             pi_adapter/own_runs.py session_of
             qwen_code_adapter/own_runs.py all_moved
             qwen_code_adapter/own_runs.py ended
-            qwen_code_adapter/own_runs.py resumed 2
+            qwen_code_adapter/own_runs.py resumed
             qwen_code_adapter/person.py given
             roo_cli_adapter/own_runs.py newest_task
             shinka_evolve_adapter/runner.py _Runner.prepare
@@ -238,18 +259,12 @@ def test_every_read_is_a_safe_one_or_known(of):
 FROM_HARNESS = {"jcode_adapter/wakes.py jobs"}
 
 
-# What lists names in the configuration folder that every run on a plan shared, and that no run is given any more, to
-# bring its sessions home once: links that were left there are not walked, and what is copied by a name goes through
-# harness/runtime/anchored.py from that folder itself, no link followed.
-OF_PLAN = {"claude_code_adapter/own_runs.py _bring_from_plan": 3, "claude_code_adapter/own_runs.py _in_plan": 1}
-
-
 # That the reasons are true: what is said to be in an entry's home gets its folder from homes.home(), and from
-# nowhere else that runs share; nothing else goes by a path in a plan's configuration folder.
+# nowhere else that runs share; what is in a plan's configuration folder is said to be, and nothing else goes by a path there.
 def test_a_folder_is_where_the_reason_says():
     homes, plan = _found(Finder("own home")), _found(Finder("plan"))
     assert not {k for k in _listed(KNOWN["home"][OF_HOME]) if k not in homes and k not in FROM_HARNESS}
-    assert {k: len(v) for k, v in plan.items()} == OF_PLAN
+    assert set(_listed(KNOWN["home"][OF_PLAN])) == set(plan)
 
 
 # That it finds one: by the project's own name, through another function, a loop, an attribute and a return.

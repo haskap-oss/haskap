@@ -8,6 +8,9 @@
 #     kept (forget_keys): keys are connected in Haskap. A remote MCP server of its configuration
 #     is reached in those runs once a task of the person's named it on an "mcp:" line (SERVERS:
 #     what the run itself wrote there does not open a way out);
+#   * each project's own data (own): its sessions and its schedules in a folder a run on another
+#     project is not given; its apps and its list of projects, the person's, are every project's
+#     (PERSONS);
 #   * its schedules (its data folder's schedule.json and scheduled_recipes/, whichever run or
 #     command of its made them). goose fires them only while it runs, so Haskap does
 #     (harness.entries.schedules): each job is a run of the ``cron`` entry point of its own, on
@@ -20,11 +23,12 @@ import json
 import re
 import shutil
 import time
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from adapters._shared import own_sessions
-from harness.runtime import anchored, plain_copy
+from harness.runtime import anchored, run_database_change
 
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
@@ -37,6 +41,108 @@ NOTES = "haskap-schedules.json"
 SERVERS = "haskap-servers.json"
 # The line of a scheduled run's task that names its job.
 _LINE = re.compile(r"^\s*job:\s*(.+?)\s*$", re.IGNORECASE)
+
+
+# Of its data, what is the person's in every project; and the ids of the scheduled jobs of when every
+# project's were together that a project's own folder has now (Haskap's own file there).
+PERSONS, TAKEN = ("apps", "projects"), "haskap-jobs-taken.json"
+SESSIONS = "sessions/sessions.db"
+# In its sessions database, the column of each table that says whose session a row is, and the tables
+# whose rows are only counted.
+_OF, _COUNTED = {"sessions": "id", "*": "session_id"}, ("messages", "usage_ledger")
+# (The chats an earlier version of it had sessions in, each with a name: those of the sessions copied.)
+_THEN = ("DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM sessions WHERE thread_id IS NOT NULL)",)
+
+
+# ---- What is each project's
+
+# Returns: The folder of its home that holds the project's own data (in ``root``, the name of the folder
+#   goose is given as its own there, whose folder ``inside`` is its data folder), made; the person's own
+#   part of it as every project has it.
+def own(at: own_sessions.Place, root: str, inside: str) -> Path:
+    rel = f"{root}/{inside}"
+    folder = own_sessions.own(at, lambda at, making: _bring(at, making, rel))
+    for part in PERSONS:
+        own_sessions.newer(_folder(at.home, at.home / rel), _folder(folder, folder / rel), part)
+    return folder
+
+
+# Gives every project what a run changed of the person's part of its data ``rel`` in the project's folder
+#   ``mine``.
+def ended(at: own_sessions.Place, mine: Path, rel: str) -> None:
+    for part in PERSONS if mine.is_dir() else ():
+        own_sessions.shared_again(_folder(mine, mine / rel), _folder(at.home, at.home / rel), part)
+
+
+# Copies to ``folder`` what was the project's of the data ``rel`` when every project's was together: its
+# sessions (those that worked in a working copy of it, and their sub-agents') and scheduled jobs.
+def _bring(at: own_sessions.Place, folder: Path, rel: str) -> None:
+    old = at.home / rel
+    found = own_sessions.rows(old / SESSIONS, "sessions", "SELECT id, working_dir FROM sessions")
+    _sessions(old, folder / rel, [str(i) for i, where in found if own_sessions.worked_in(at, str(where))])
+    notes = _json(at.home / NOTES, dict)
+    _jobs_of(at, folder, rel, [j for j, n in notes.items() if isinstance(n, dict)
+                               and own_sessions.worked_in(at, str(n.get("workspace") or ""))])
+
+
+# Copies the sessions ``ids`` of data folder ``old``, with their sub-agents', to ``new``, which has none.
+def _sessions(old: Path, new: Path, ids: list[str]) -> None:
+    parents = dict(own_sessions.rows(old / SESSIONS, "sessions", "SELECT id, parent_session_id FROM sessions"))
+    for _ in parents:
+        more = [i for i, p in parents.items() if p in ids and i not in ids]
+        if not more:
+            break
+        ids = [*ids, *more]
+    if ids:
+        (new / SESSIONS).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        own_sessions.only_of(old / SESSIONS, new / SESSIONS, _OF, ids, _THEN)
+
+
+# Copies the scheduled jobs ``ids`` of when every project's were together to the project's folder
+#   ``folder``, where they are listed and started from then on.
+def _jobs_of(at: own_sessions.Place, folder: Path, rel: str, ids: list[str]) -> None:
+    old, here = at.home / rel, own_sessions.own_folder(at) / rel
+    new, notes, took = _json(folder / rel / SCHEDULE, list), _json(folder / NOTES, dict), []
+    for j in _jobs(old):
+        jid, source = str(j["id"]), Path(str(j.get("source") or ""))
+        if jid not in ids:
+            continue
+        if source.is_relative_to(old):
+            own_sessions.brought(old, source.relative_to(old).as_posix(), folder / rel)
+            j["source"] = str(here / source.relative_to(old))
+        new.append(j)
+        took.append(jid)
+        notes[jid] = _json(at.home / NOTES, dict).get(jid) or {}
+    if took:
+        _write(_folder(folder, folder / rel) / SCHEDULE, json.dumps(new, indent=2))
+        _write(folder / NOTES, json.dumps(notes, indent=1))
+        _write(folder / TAKEN, json.dumps(sorted({*_json(folder / TAKEN, list), *took})))
+
+
+# Brings the project's folder ``mine`` the session named or with the id ``which`` that is kept elsewhere
+#   (own_sessions.elsewhere; the one changed last), under a new id when another there has its.
+def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
+    found = [(str(when), str(sid), place / rel) for place in own_sessions.elsewhere(at, mine)
+             for sid, when in own_sessions.rows(place / rel / SESSIONS, "sessions", (
+                 "SELECT id, updated_at FROM sessions WHERE id = ? OR name = ? "
+                 "ORDER BY updated_at DESC, id DESC LIMIT 1"), (which, which))]
+    if not found:
+        return
+    _changed, sid, source = max(found)
+    making = anchored.folder(at.home, own_sessions.APART, mode=0o700) / f"{own_sessions.MAKING}{at.name}-{uuid.uuid4().hex}"
+    making.mkdir(mode=0o700)
+    try:
+        _sessions(source, making, [sid])
+        extra, to = making / SESSIONS, _folder(mine, mine / rel / "sessions") / "sessions.db"
+        if not to.is_file():
+            anchored.put_file(making, SESSIONS, mine, to.relative_to(mine).as_posix())
+            return
+        had = {str(i) for (i,) in own_sessions.rows(to, "sessions", "SELECT id FROM sessions")}
+        run_database_change.renamed(extra, had, {"sessions": ("id", "parent_session_id"),
+                                          "*": ("session_id",)})
+        run_database_change.add(extra, to, tuple(_COUNTED))
+    finally:
+        own_sessions.remove(making)
 
 
 # ---- Its configuration and the person's own folder
@@ -66,8 +172,7 @@ def linked(home: Path, scratch: Path, writes: bool
         return config, (), (config, agents)
     copy = Path(scratch) / "config"
     shutil.rmtree(copy, ignore_errors=True)
-    # (Another run of its own may be writing there now.)
-    plain_copy.copy_tree(config, copy)
+    anchored.put_tree(home, scratch, copy.name, CONFIG)
     return copy, (agents,), ()
 
 
@@ -125,7 +230,7 @@ def gateway(config: Path, who: list[str], workspace: Path) -> None:
         at = chats / person
         if not person.isdigit() or at.is_dir() and not at.is_symlink():
             continue
-        with anchored.parent_of(config, at.relative_to(config).as_posix()) as (held, name):
+        with anchored.own_way(config, at.relative_to(config).as_posix()) as (held, name):
             anchored.remove_at(held, name)
             anchored.link_at(held, name, workspace)
     doc = _yaml(path)
@@ -211,6 +316,8 @@ def _jobs(data: Path) -> list[dict]:
 # Returns: The notes.
 def noted(home: Path, data: Path, run: str = "", workspace: str = "") -> dict:
     path = Path(home) / NOTES
+    if not path.exists() and not (Path(data) / SCHEDULE).exists():
+        return {}
     notes, ids = _json(path, dict), {str(j["id"]) for j in _jobs(data)}
     new = {i: notes[i] if isinstance(notes.get(i), dict) else
            {"from": run, "workspace": workspace, "since": time.time()} for i in sorted(ids)}
@@ -270,15 +377,45 @@ def turn(home: Path, data: Path, jid: str, on: bool) -> str:
     return jid
 
 
+# Returns: Its jobs in home ``home``, each project's own and those no project has taken yet (``rel``: its
+#   data folder there), as ``jobs`` gives them; a project's by "<the project's name>:<its id>".
+def all_jobs(home: Path, rel: str) -> list[dict]:
+    out, taken = [], set()
+    for mine in _projects(home):
+        taken |= {str(i) for i in _json(mine / TAKEN, list)}
+        out += [{**j, "id": f"{mine.name}:{j['id']}"} for j in jobs(mine, _folder(mine, mine / rel))]
+    return [*(j for j in jobs(home, _folder(home, Path(home) / rel)) if j["id"] not in taken), *out]
+
+
+# Turns the job ``jid`` of all_jobs off or on.
+# Returns: Its name.  Errors: ValueError for one it does not have.
+def turn_one(home: Path, rel: str, jid: str, on: bool) -> str:
+    project, _, name = jid.partition(":")
+    mine = next((p for p in _projects(home) if name and p.name == project), None)
+    if mine is not None:
+        return turn(mine, _folder(mine, mine / rel), name, on)
+    return turn(home, _folder(home, Path(home) / rel), jid, on)
+
+
+def _projects(home: Path) -> list[Path]:
+    apart = Path(home) / own_sessions.APART
+    return sorted(p for p in apart.iterdir() if p.is_dir() and not p.is_symlink()
+                  and not p.name.startswith(own_sessions.MAKING)) if apart.is_dir() else []
+
+
 # Takes the job a scheduled run's task ``text`` names, in the run's working copy ``workspace``:
 #   its recipe's folder, where it finds the files it names, is given as this copy's; what the run is to
-#   be told is added to ``said``.
+#   be told is added to ``said``. ``home``: the project's folder, its data in ``rel`` of it (own).
 # Returns: The job's id.  Errors: ValueError for none, or one it does not have.
-def take(home: Path, data: Path, text: str, workspace: Path, said: list[str]) -> str:
+def take(at: own_sessions.Place, home: Path, rel: str, text: str, workspace: Path, said: list[str]) -> str:
+    data = Path(home) / rel
     m = next((m for line in text.splitlines() if (m := _LINE.match(line))), None)
     if m is None:
         raise ValueError("a scheduled run of goose names its job")
-    jid, notes = m.group(1), noted(home, data)
+    jid = m.group(1)
+    if jid not in noted(home, data):
+        _jobs_of(at, home, rel, [jid])
+    notes = noted(home, data)
     if jid not in notes:
         raise ValueError(f"goose has no scheduled job {jid!r}: it was removed")
     was, found = str(notes[jid].get("workspace") or ""), _json(Path(data) / SCHEDULE, list)

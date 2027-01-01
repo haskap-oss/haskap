@@ -16,7 +16,7 @@ import tomllib
 
 import pytest
 
-from harness.entries import homes, registry, support
+from harness.entries import homes, project_names, registry, support
 from harness.entries.contract import RunContext
 from tests.entries.test_goose_adapter import OPEN
 from tests.support import grant_probe, jcode_world
@@ -170,8 +170,7 @@ def test_a_kept_session_goes_on_in_the_new_copy(context, tmp_path):
     from adapters.jcode_adapter import runner
 
     ctx = context("resume: last\nGo on.")
-    kept = runner.kept_root(ctx) / "sessions"
-    kept.mkdir(parents=True)
+    kept = runner.sessions(ctx)
     old = {"id": "session_fox_1_a", "parent_id": None, "working_dir": "/gone", "model": "old",
            "provider_key": "haskap", "messages": [{"role": "user"}]}
     (kept / "session_fox_1_a.json").write_text(json.dumps(old), encoding="utf-8")
@@ -300,7 +299,8 @@ def test_the_jail_runs_jcode_and_its_own_agents(tmp_path, monkeypatch):
             *runner.TOOLS_OFF, *runner.ON_GOOGLE}
     # Its session is kept, and named for a later "resume:" line.
     sid = re.search(r'"resume: (session_\S+)"', outcome.detail).group(1)
-    assert (tmp_path / "home" / "jcode" / "jcode" / "sessions" / f"{sid}.json").is_file()
+    assert (tmp_path / "home" / "jcode" / "by-project" / project_names.of(ws) / "jcode" / "sessions"
+            / f"{sid}.json").is_file()
     assert_source(_entry())
 
 

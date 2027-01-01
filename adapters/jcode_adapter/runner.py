@@ -6,7 +6,8 @@
 #   * `jcode run --ndjson <task>`, headless, its events kept in its scratch; an "effort:" line
 #     its --effort, "video:" lines its --video (files of the working copy or the Library);
 #   * a folder of its own for the run (JCODE_HOME, in its scratch: nothing of the person's), with
-#     the sessions and the memory it keeps across runs linked from the home Haskap keeps for it.
+#     its project's sessions and what it remembers, kept across runs in the home Haskap has for it
+#     (own_runs.py), linked there.
 #     A "resume:" line ("last" or a session's id) continues a kept session in this run's working
 #     copy, on this run's model (``resumed``);
 #   * its model at Haskap's proxy through a provider profile of its own ([providers.haskap],
@@ -66,14 +67,15 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters._shared import model_env
+from adapters._shared import model_env, own_sessions
+from adapters.jcode_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
 SHIM = Path(__file__).resolve().parent / "shim"
 # Its events (one JSON object a line), kept in its scratch for ``interpret``.
 EVENTS = "jcode-events.jsonl"
-HOME_DIR = "jcode"
+HOME_DIR = own_runs.HOME_DIR
 # Haskap's programs for the run in its scratch, read-only to it: its shell, its git, the checked
 # server and the copies of the project's MCP files.
 TOOLS_DIR = "jcode-tools"
@@ -94,8 +96,8 @@ QUEUE_KEY = "queue"
 CYCLE = "cycle.json"
 # The version of the person's own build a run uses (selfdev.chosen), in TOOLS_DIR.
 OWN_BUILD = "own-build"
-# Its folders kept across runs, in the home Haskap keeps for it.
-KEPT = ("sessions", "memory")
+# The key of the folder its run is given what it remembers in (own_runs.begin), in TOOLS_DIR.
+MEMORY_KEY = "memory"
 # Its own tools that are off:
 TOOLS_OFF = (
     # Haskap's search and page reading take their place.
@@ -140,11 +142,17 @@ def _bare(ctx) -> str:
     return ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
 
 
-# Returns: The folder of its home its sessions and memory are kept in.
+# Returns: The folder of its home with what it keeps for every project: its wake-ups, the person's own
+#   build of it, and what it remembers of the person.
 def kept_root(ctx) -> Path:
     from harness.entries import homes
 
     return homes.home(ctx.entry.id) / HOME_DIR
+
+
+# Returns: The folder of the sessions of the run's project.
+def sessions(ctx) -> Path:
+    return own_runs.own(own_sessions.place(ctx)) / own_runs.SESSIONS
 
 
 # What keeps it from sending statistics, holding the computer awake or reading another agent's servers.
@@ -374,7 +382,7 @@ def project_servers(workspace: Path, server: Path, risk_socket: str, own
 #   ``more`` of what jcode keeps of a session.
 # Errors: ValueError when it keeps no such session, or cannot be read.
 def resumed(ctx, which: str, more: dict | None = None) -> str:
-    folder = kept_root(ctx) / "sessions"
+    folder = sessions(ctx)
     if which.lower() == "last":
         # (An agent of its swarm has a parent: the last session is one a run started.)
         found = sorted(((p.lstat().st_mtime, p) for p in folder.glob("session_*.json")),
@@ -386,9 +394,9 @@ def resumed(ctx, which: str, more: dict | None = None) -> str:
     else:
         sid = which if _SESSION.match(which) else ""
     path = folder / f"{sid}.json"
-    if not sid or not path.exists():
-        raise ValueError("jcode has no session to resume" + ("" if which.lower() == "last"
-                                                             else f" named {which!r}"))
+    if not sid or not own_runs.fetch(own_sessions.place(ctx), sid):
+        raise ValueError("jcode has no session " + ("of this project to resume" if which.lower() == "last"
+                                                    else f"to resume named {which!r}"))
     doc = _session(path)
     if doc is None:
         raise ValueError(f"jcode's session {sid} cannot be read")
@@ -419,7 +427,7 @@ def new_session(ctx, more: dict) -> str:
     now, itself = datetime.now(UTC).isoformat(), bool(more.get("is_canary"))
     sid = f"session_{'selfdev' if itself else 'haskap'}_{int(time.time() * 1000)}_" \
           f"{secrets.token_hex(8)}"
-    _replace(kept_root(ctx) / "sessions" / f"{sid}.json", json.dumps({
+    _replace(sessions(ctx) / f"{sid}.json", json.dumps({
         "id": sid, "parent_id": None, "title": "Self-development session" if itself else None,
         "created_at": now, "updated_at": now, "messages": [], "working_dir": str(ctx.workspace),
         "model": _bare(ctx), "provider_key": PROFILE, **more}))
@@ -428,8 +436,8 @@ def new_session(ctx, more: dict) -> str:
 
 # Returns: The id of the kept session the person last used in this run's working copy, "" for none.
 def last_here(ctx) -> str:
-    found = sorted(((p.lstat().st_mtime, p) for p in
-                    (kept_root(ctx) / "sessions").glob("session_*.json")), reverse=True)
+    found = sorted(((p.lstat().st_mtime, p) for p in sessions(ctx).glob("session_*.json")),
+                   reverse=True)
     return next((p.stem for _t, p in found if (d := _session(p)) and not d.get("parent_id")
                  and d.get("working_dir") == str(ctx.workspace)), "")
 
@@ -571,16 +579,15 @@ class _Runner:
 
         home = ctx.scratch / HOME_DIR
         home.mkdir(parents=True, exist_ok=True)
-        for d in KEPT:
-            (kept / d).mkdir(parents=True, exist_ok=True)
-            if not (home / d).is_symlink():
-                (home / d).symlink_to(kept / d, target_is_directory=True)
+        talks = sessions(ctx)
         queue = wakes.begin(kept, ctx.scratch, cycle)
         if cycle:
             ambient.begin(kept, ctx.scratch, queue, text, ctx.entry_point.id == ambient.POINT)
-        (home / wakes.FOLDER).unlink(missing_ok=True)
-        (home / wakes.FOLDER).symlink_to(queue, target_is_directory=True)
-        which = wakes.session_of(kept, job) if job is not None \
+        memory = own_runs.begin(own_sessions.place(ctx), ctx.scratch)
+        for name, folder in (("sessions", talks), ("memory", memory), (wakes.FOLDER, queue)):
+            (home / name).unlink(missing_ok=True)
+            (home / name).symlink_to(folder, target_is_directory=True)
+        which = wakes.session_of(talks.parent, job) if job is not None \
             else (found.get("resume") or [""])[-1]
         itself = selfdev.kind_of(ctx)
         if ctx.entry_point.id == "selfdev":
@@ -614,6 +621,7 @@ class _Runner:
         tools = ctx.scratch / TOOLS_DIR
         tools.mkdir(parents=True, exist_ok=True)
         (tools / QUEUE_KEY).write_text(queue.name + "\n", encoding="utf-8")
+        (tools / MEMORY_KEY).write_text(memory.name + "\n", encoding="utf-8")
         if own_build:
             (tools / OWN_BUILD).write_text(own_build["version"] + "\n", encoding="utf-8")
         mine, theirs = own_browser(found.get("browser", []))
@@ -729,7 +737,7 @@ class _Runner:
                           if screen else (),
                           # (Each kept folder by itself: neither can be put in another place.)
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                              *(kept / d for d in KEPT), queue),
+                              talks, memory, queue),
                           sealed=(tools, browser, *covers), swapped=tuple(swapped), hosts=hosts,
                           direct=fenced.KEY in way)
 
@@ -877,8 +885,8 @@ def home_forget(home: Path, item: str) -> None:
     selfdev.forget(Path(home) / HOME_DIR)
 
 
-# Reads back the wake-ups the run set or cancelled, and, for a wake-up's own run, keeps the session
-# ``sid`` it went on in.
+# Reads back what the run remembered and the wake-ups it set or cancelled, and, for a wake-up's own run,
+# keeps the session ``sid`` it went on in.
 # Returns: For a cycle of its ambient mode, how it went and its summary (wakes.end); None for any other
 #   run.
 def settle(ctx, sid: str) -> tuple[str, str] | None:
@@ -887,8 +895,10 @@ def settle(ctx, sid: str) -> tuple[str, str] | None:
     kept = kept_root(ctx)
     try:
         key = (ctx.scratch / TOOLS_DIR / QUEUE_KEY).read_text(encoding="utf-8").strip()
+        memory = (ctx.scratch / TOOLS_DIR / MEMORY_KEY).read_text(encoding="utf-8").strip()
     except OSError:
         return None
+    own_runs.settle(own_sessions.place(ctx), memory)
     jid = wakes.read_task(Path(ctx.inputs["task"]).read_text(encoding="utf-8"))[0] \
         if ctx.entry_point.id == "wake" else ""
     went = ctx.scratch / TOOLS_DIR / CYCLE

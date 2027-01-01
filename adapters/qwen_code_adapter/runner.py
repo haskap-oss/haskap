@@ -76,7 +76,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters.qwen_code_adapter import github, own_runs, person, surfaces
 from harness.entries.contract import LaunchPlan, Outcome
@@ -259,13 +259,14 @@ class _Runner:
         if own:
             roles = own_runs.models(ctx.model, given)
             shell = self._shell(ctx, shared, hook)
-            rw = own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
+            rw = own_runs.linked(own_sessions.place(ctx), qwen_dir)
             if web:
-                own_runs.all_moved(ctx.entry.id, ctx.workspace)
+                own_runs.all_moved(own_sessions.place(ctx))
             options, sid = ([], "") if web else \
-                own_runs.resumed(ctx.entry.id, ctx.workspace, given, terminal)
+                own_runs.resumed(own_sessions.place(ctx), given, terminal)
             options += own_runs.arguments(given, ctx.workspace)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             if trusted:
                 (qwen_dir / "trustedFolders.json").write_text(json.dumps(
                     {str(Path(ctx.workspace).resolve()): "TRUST_FOLDER"}), encoding="utf-8")
@@ -520,9 +521,10 @@ class _Runner:
                                         "first": surfaces.first(text)}), encoding="utf-8")
             argv = ("/usr/bin/python3", "-I", str(surfaces.SCRIPT), str(spec), "--", str(node), str(cli))
         settings_file.write_text(json.dumps(system, indent=2) + "\n", encoding="utf-8")
-        writes += own_runs.linked(ctx.entry.id, qwen_dir, ctx.workspace)
-        own_runs.all_moved(ctx.entry.id, ctx.workspace)
+        writes += own_runs.linked(own_sessions.place(ctx), qwen_dir)
+        own_runs.all_moved(own_sessions.place(ctx))
         own_runs.started(ctx.scratch / own_runs.RECORD, "")
+        own_sessions.going(own_sessions.place(ctx))
         env = {**self._env(ctx, home, shell, node, settings_file), **extra,
                # (Its daemon's key, kept from every command as its grant is.)
                own_runs.KEY_ENV: secrets.token_urlsafe(32)}
@@ -636,10 +638,14 @@ class _Runner:
     def _kept(self, ctx, result: dict) -> str:
         if not own_runs.applies(ctx):
             return ""
-        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD,
+        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD,
                              ctx.scratch / HOME_DIR / ".qwen", str(result.get("session_id") or ""))
         return f" Its session is kept: a `qwen: --resume {sid}` line goes on with it." \
             if sid else ""
+
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
 
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.

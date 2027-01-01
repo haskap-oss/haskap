@@ -555,7 +555,7 @@ class _Runner:
             argv = [*argv[:2], argv[2].replace(' > "$HASKAP_STREAM"', ""), "sh",
                     *terminal_mod.command(ctx, inner, "OpenCode")]
         xdg = ctx.scratch / "xdg"
-        kept = own_runs.kept_home(ctx.entry.id) if own else (xdg / "data", xdg / "state")
+        kept = own_runs.kept_home(own_sessions.place(ctx)) if own else (xdg / "data", xdg / "state")
         held = search_env(ctx)
         env = {
             **QUIET,
@@ -762,7 +762,7 @@ class _Runner:
             except ValueError as exc:
                 sid, kept = "", f" {exc}: `opencode: --continue` goes on with the session before this run's."
             if sid:
-                own_runs.ended(ctx.entry.id, ctx.workspace, sid)
+                own_runs.ended(own_sessions.place(ctx), sid)
                 kept = f" Its session is kept: an `opencode: --session {sid}` line goes on with it."
             if terminal and returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs,
@@ -802,9 +802,9 @@ def _image_model() -> str:
 #   --mini); and what runs before it (own_runs.moved).
 # Errors: ValueError for a file that is not in the working copy, or no such session.
 def _own_argv(ctx, program: str, given, text: str, terminal: bool) -> tuple[list[str], str]:
-    sid = own_runs.resumed(ctx.entry.id, ctx.workspace, given)
+    sid = own_runs.resumed(own_sessions.place(ctx), given)
     session = [f"--session={sid}"] if sid else []
-    moved = own_runs.moved(program, sid, own_runs.place_of(own_runs.data(ctx.entry.id), sid),
+    moved = own_runs.moved(program, sid, own_runs.place_of(own_runs.data(own_sessions.place(ctx)), sid),
                            ctx.workspace) if sid else ""
     root = Path(ctx.workspace).resolve()
     options = []
@@ -842,7 +842,7 @@ def _session(ctx, seen: list[dict], terminal: bool) -> str:
         since = (ctx.scratch / WITHHELD).stat().st_mtime
     except OSError:
         return ""
-    return own_runs.newest_session(own_runs.data(ctx.entry.id), since)
+    return own_runs.newest_session(own_runs.data(own_sessions.place(ctx)), since)
 
 
 # Gives OpenCode the project's plugin ``path`` (a file or a folder) as ``link`` in its

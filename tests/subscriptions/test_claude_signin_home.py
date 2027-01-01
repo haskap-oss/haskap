@@ -635,7 +635,8 @@ print(wrote, "gateway", file=open("wrote.txt", "w"))
     look = "python3 -c 'import json, sys; print(sorted(json.load(open(sys.argv[1]))), file=open(\"kept\", \"w\"))' "
     claude.world.queue({"tool": "Bash", "input": {"command": look + str(home / "signin" / ".credentials.json"),
                                                   "description": "look"}}, {"text": "SECONDANSWER"})
-    out, _ = agent_runs.run("claude-code", "change", tmp_path / "b", "Go.\n", agent_runs.Stand())
+    out, _ = agent_runs.run("claude-code", "change", tmp_path / "b", "Go.\n", agent_runs.Stand(),
+                            project="other")
     assert out.status == "completed", out
     assert "PLANTEDWORDS" not in json.dumps(claude.world.messages[-1])
     # (A sign-in to a tool server made in a run is there in the next.)

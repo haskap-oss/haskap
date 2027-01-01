@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
 TERMINAL = "terminal"
@@ -64,51 +64,72 @@ def taken(options: list[str]) -> tuple[dict[str, str], list[str]]:
     return found, left
 
 
-# Returns: The folder its chats are kept in.
-def sessions(entry_id: str) -> Path:
-    return own_sessions.kept(entry_id, SESSIONS, _FILE)
+# Returns: The folder the project's chats are kept in.
+def sessions(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), SESSIONS, _FILE)
 
 
-# Returns: The file of what the person typed in the terminal for the project in ``workspace``.
-def inputs(entry_id: str, workspace: Path) -> Path:
-    return own_sessions.kept(entry_id, INPUTS, re.compile(r"[A-Za-z0-9_-]+")) \
-        / own_sessions.project_key(workspace)
+# Copies to ``folder`` what was the project's when every project's was kept together: its last chat (a
+# chat says nothing of its project; the others are found by their ids) and what was typed in it.
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    if sid := own_sessions.last(at, ID):
+        own_sessions.brought(at.home, f"{SESSIONS}/{sid}.md", folder)
+    typed = "".join(own_sessions.text(at.home / INPUTS, n) for n in (*at.before, at.name))
+    own_sessions.put(folder, f"{INPUTS}/{at.name}", typed)
+
+
+# Returns: The file of what the person typed in the terminal for the project, alone in its folder.
+def inputs(at: own_sessions.Place) -> Path:
+    return own_sessions.kept(own_sessions.own(at, _bring), INPUTS, re.compile(re.escape(at.name))) \
+        / at.name
 
 
 # Writes the chat a run goes on with (``found``: taken's) in ``history``, its chat history file, and
-#   notes in ``record`` which chat the run is.
+#   notes in ``record`` which chat the run is, and that chat as it was then.
 # Returns: Aider's own options for it.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, found: dict[str, str], history: Path, record: Path
+def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record: Path
             ) -> list[str]:
     sid = found.get(SESSION, "").lower()
     if RESTORE in found or sid == "last":
-        sid = own_sessions.last(entry_id, workspace, ID)
+        sid = own_sessions.last(at, ID)
         if not sid:
             raise ValueError("there is no earlier chat of Aider to go on with")
-    record.write_text(json.dumps({"session": sid or str(uuid.uuid4())}), encoding="utf-8")
     if not sid:
+        record.write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
         return []
-    file = sessions(entry_id) / f"{sid}.md"
-    if not ID.fullmatch(sid) or not file.is_file():
+    file = sessions(at) / f"{sid}.md"
+    if not ID.fullmatch(sid) or not own_sessions.fetched(at, file.parents[1], f"{SESSIONS}/{sid}.md") \
+            or not file.is_file():
         raise ValueError(f"Aider has no chat {sid} in Haskap")
     history.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(file, history)
+    anchored.put_file(file.parent, file.name, history.parent, history.name)
+    was = anchored.digest(history.parent, history.name)
+    record.write_text(json.dumps({"session": sid, "was": was}), encoding="utf-8")
     return [RESTORE]
 
 
-# Keeps the chat a run left in ``history``, noted as its project's last.
-# Returns: Its id, "" when the run said nothing.
-def ended(entry_id: str, workspace: Path, history: Path, record: Path) -> str:
+# Keeps the chat a run left in ``history``, noted as its project's last. When another run went on with the
+#   same chat meanwhile and has kept it, this run's is kept beside it, under an id of its own.
+# Returns: (its id, "" when the run said nothing; whether it is kept beside another's).
+def ended(at: own_sessions.Place, history: Path, record: Path) -> tuple[str, bool]:
     try:
-        sid = json.loads(record.read_text(encoding="utf-8"))["session"]
+        doc = json.loads(record.read_text(encoding="utf-8"))
+        sid, was = doc["session"], doc["was"]
     except (OSError, ValueError, KeyError):
-        return ""
+        return "", False
     if not ID.fullmatch(sid) or not history.is_file() or history.is_symlink():
-        return ""
-    shutil.copyfile(history, sessions(entry_id) / f"{sid}.md")
-    own_sessions.note_last(entry_id, workspace, sid, ID)
-    return sid
+        return "", False
+    folder, beside = sessions(at), False
+    with own_sessions.alone(at):
+        now = anchored.digest(folder, f"{sid}.md") if (folder / f"{sid}.md").is_file() else was
+        # (One that added nothing to it leaves it as the other kept it.)
+        if now == was or anchored.digest(history.parent, history.name) != was:
+            if beside := now != was:
+                sid = str(uuid.uuid4())
+            anchored.put_file(history.parent, history.name, folder, f"{sid}.md")
+    own_sessions.note_last(at, sid, ID)
+    return sid, beside
 
 
 # Returns: (Aider's options naming the helpers' models ``found`` names (taken's); the models for the

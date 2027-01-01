@@ -159,6 +159,9 @@ class Finder:
         if isinstance(e, ast.Attribute):
             if e.attr == "workspace":
                 return self.of == "project"
+            if e.attr == "home" and ast.unparse(e.value) == "at":
+                # (own_sessions.Place's: the home of the entry it is of.)
+                return GIVEN[self.of] == _HOME
             return e.attr in ("parent", "parents", "path") and r(e.value) or (
                 isinstance(e.value, ast.Name) and e.value.id == "self" and f"self.{e.attr}" in known)
         if isinstance(e, ast.BinOp):

@@ -73,7 +73,7 @@ def test_it_begins_with_the_tasks_words_and_lines(context, monkeypatch):  # noqa
     plan = runner.RUNNER.prepare(ctx)
     sid = plan.argv[plan.argv.index("--resume") + 1]
     assert plan.argv[0] == "terminal" and "run" not in plan.argv and "--no-selfdev" in plan.argv
-    doc = json.loads((runner.kept_root(ctx) / "sessions" / f"{sid}.json").read_text())
+    doc = json.loads((runner.sessions(ctx) / f"{sid}.json").read_text())
     assert doc["reasoning_effort"] == "high" and doc["working_dir"] == str(ctx.workspace)
     got = json.loads((ctx.scratch / "jcode" / f"client-input-{sid}").read_text())
     assert got["submit_on_restore"] and got["input"] == "[video 1] Fix it."
@@ -197,5 +197,5 @@ def test_it_learns_from_a_conversation_when_it_is_closed(tmp_path, monkeypatch):
         terminal_session(page, terminal.PORT, 13.0, ((8.0, b"/quit"), (8.5, b"\r")))
         page.run.join(40)
     assert "memory extraction assistant" in json.dumps(ScriptedModel.seen[1]["body"]["messages"])
-    kept = [p.read_text() for p in (tmp_path / "home").rglob("memory/**/*.json")]
+    kept = [p.read_text() for p in (tmp_path / "home").rglob("jcode/memory.json")]
     assert any("The linker makes the build slow" in k for k in kept), kept

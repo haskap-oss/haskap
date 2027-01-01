@@ -4,7 +4,7 @@
 #   * the task's "qwen:" lines, its own options (VALUED, ALONE, EITHER; each it is not given says
 #     why: REFUSED), read by adapters/_shared/own_sessions.py;
 #   * its sessions and its memory kept between runs in Haskap's home for the entry (KEPT): one
-#     folder for every working copy of a project (own_sessions.project_key), linked where it looks
+#     folder for every working copy of a project (own_sessions.project_folder), linked where it looks
 #     for this run's (its ~/.qwen/projects/<the folder's path>), so `qwen: --continue` and
 #     `qwen: --resume <id>` go on with an earlier run's session, which first names this run's
 #     folder as its own (moved);
@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
@@ -92,6 +93,9 @@ OURS = ("--approval-mode", "--extensions", "--json-schema", "--mcp-config", "--t
 # What of its user folder is kept, under the same names: its sessions with each project's memory,
 # its memory of the person, what it changed (for its rewind), its plans.
 KEPT = ("projects", "memories", "file-history", "plans")
+# Of those, the one that is the person's in every project (what it remembers of them).
+PERSONS = "memories"
+_ANY = re.compile(r"[A-Za-z0-9_.-]+")
 # A session's name (its transcript's file).
 ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -172,25 +176,42 @@ def session_script(cli: Path, options: list[str]) -> str:
             f"await import({json.dumps(Path(cli).as_uri())});\n")
 
 
-# Makes every kept session of the project in ``workspace`` this run's working copy's, so its page lists them.
-def all_moved(entry_id: str, workspace: Path) -> None:
-    for file in (project(entry_id, workspace) / "chats").glob("*.jsonl"):
-        if file.is_file() and not file.is_symlink():
-            moved(file, workspace)
+# Makes every kept session of the project in ``workspace`` this run's working copy's, so its page or terminal
+#   lists them; but those another run is working in (Qwen Code may stop writing in one that another
+#   program changed).
+def all_moved(at: own_sessions.Place) -> None:
+    others = own_sessions.others(at)
+    for file in (project(at) / "chats").glob("*.jsonl"):
+        if file.is_file() and not file.is_symlink() \
+                and not (others and own_sessions.used(
+                    others, file.stem, own_sessions.text(file.parent, file.name), file,
+                    lambda p: f'"cwd":"{_json(p)}')):
+            moved(file, at.workspace)
 
 
 # ---- Its kept sessions
 
 # Returns: The folder of Haskap's home for the entry that holds ``name`` (one of KEPT).
-def kept(entry_id: str, name: str) -> Path:
-    return own_sessions.kept(entry_id, name, re.compile(r"[A-Za-z0-9_.-]+"))
+def kept(at: own_sessions.Place, name: str) -> Path:
+    return own_sessions.kept(at.home, name, _ANY)
 
 
-# Returns: The folder the sessions and memory of the project in ``workspace`` are kept in.
-def project(entry_id: str, workspace: Path) -> Path:
-    folder = kept(entry_id, "projects") / own_sessions.project_key(workspace)
+# Returns: The folder the sessions and memory of the project are kept in.
+def project(at: own_sessions.Place) -> Path:
+    folder = own_sessions.project_folder(at, kept(at, "projects"))
     anchored.folder(folder, "chats")
     return folder
+
+
+# Copies to ``folder`` what was kept of the project's sessions when every project's was together: what
+# each changed, its plan (both named by the session's id).
+def _bring(at: own_sessions.Place, folder: Path) -> None:
+    mine = {p.stem for p in (project(at) / "chats").glob("*.jsonl")}
+    for part in KEPT:
+        if part not in ("projects", PERSONS) and (at.home / part).is_dir():
+            for p in list((at.home / part).iterdir()):
+                if any(p.name.startswith(sid) for sid in mine):
+                    own_sessions.brought(at.home, f"{part}/{p.name}", folder)
 
 
 # Returns: The name Qwen Code gives the project in ``workspace`` in its own folder
@@ -199,13 +220,15 @@ def own_name(workspace: Path) -> str:
     return re.sub(r"[^a-zA-Z0-9]", "-", str(Path(workspace).resolve()))
 
 
-# Links what is kept into ``qwen_dir``, its user folder in this run's scratch, for ``workspace``.
+# Links what is kept into ``qwen_dir``, its user folder in this run's scratch, for its working copy.
 # Returns: The kept folders, for the run to write in.
-def linked(entry_id: str, qwen_dir: Path, workspace: Path) -> tuple[Path, ...]:
+def linked(at: own_sessions.Place, qwen_dir: Path) -> tuple[Path, ...]:
     (qwen_dir / "projects").mkdir(parents=True, exist_ok=True)
-    here = project(entry_id, workspace)
-    places = {qwen_dir / "projects" / own_name(workspace): here,
-              **{qwen_dir / n: kept(entry_id, n) for n in KEPT[1:]}}
+    here = project(at)
+    places = {qwen_dir / "projects" / own_name(at.workspace): here,
+              qwen_dir / PERSONS: kept(at, PERSONS),
+              **{qwen_dir / n: own_sessions.kept(own_sessions.own(at, _bring), n, _ANY)
+                 for n in KEPT if n not in ("projects", PERSONS)}}
     for link, target in places.items():
         own_sessions.remove(link)
         link.symlink_to(target)
@@ -216,54 +239,61 @@ def linked(entry_id: str, qwen_dir: Path, workspace: Path) -> tuple[Path, ...]:
 #   id, "" when Qwen Code chooses it: a branch of one, or its terminal's list), the options of
 #   ``given`` about it taken out. A session of another project is copied to this one's.
 # Errors: ValueError when there is none.
-def resumed(entry_id: str, workspace: Path, given: own_sessions.Given, terminal: bool
+def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
             ) -> tuple[list[str], str]:
     fork = given.pop("--fork-session") is not None
     last, named = given.pop("--continue") is not None, given.pop("--resume")
-    here = project(entry_id, workspace) / "chats"
+    here = project(at) / "chats"
     if not last and named is None:
         if fork:
             raise ValueError("a qwen: --fork-session line goes with --continue or --resume")
         sid = str(uuid.uuid4())
         return ["--session-id", sid], sid
     if named == "" and terminal:
-        for file in here.glob("*.jsonl"):
-            moved(file, workspace)
+        all_moved(at)
         return ["--resume"], ""
     if last or (named or "").lower() == "last":
-        named = own_sessions.last(entry_id, workspace, ID)
+        named = own_sessions.last(at, ID)
         if not named:
             raise ValueError("there is no earlier session of Qwen Code to go on with")
     if not ID.fullmatch(named.lower()):
         raise ValueError(f"{named!r} is no session's id (its terminal, with a `qwen: --resume` "
                          "line, lists them)")
     named = named.lower()
-    found = next((p for p in (here / f"{named}.jsonl", *(kept(entry_id, "projects")
+    found = next((p for p in (here / f"{named}.jsonl", *(kept(at, "projects")
                                                         .glob(f"*/chats/{named}.jsonl")))
                   if p.is_file() and not p.is_symlink()), None)
     if found is None:
         raise ValueError(f"Qwen Code has no session {named} in Haskap")
     if found.parent != here:
-        top = kept(entry_id, "projects")
+        top = kept(at, "projects")
         try:
             own_sessions.copied(found, top, here, found.name)
         except OSError:
             raise ValueError(f"Qwen Code has no session {named} in Haskap") from None
-    moved(here / found.name, workspace)
+    moved(here / found.name, at.workspace)
     return ["--resume", named, *(["--fork-session"] if fork else [])], "" if fork else named
 
 
 # Names ``workspace``, this run's working copy, as the folder of the session kept in ``file``,
 # wherever it names the one it was kept from (Qwen Code goes on only with a folder's own).
 def moved(file: Path, workspace: Path) -> None:
-    text = own_sessions.text(file.parent, file.name)
-    new = json.dumps(str(Path(workspace).resolve()), ensure_ascii=False)[1:-1]
-    for old in dict.fromkeys(re.findall(r'"cwd":"((?:[^"\\]|\\.)*)"', text)):
-        # (A session of a git worktree of the project's is in that folder's own.)
-        old = old.partition("/.qwen/worktrees/")[0]
-        if old and old != new:
-            text = re.sub(re.escape(old) + r'(?=["/\\])', lambda _m: new, text)
-    own_sessions.put(file.parent, file.name, text)
+    new = _json(str(Path(workspace).resolve()))
+
+    def change(text: str) -> str:
+        for old in dict.fromkeys(re.findall(r'"cwd":"((?:[^"\\]|\\.)*)"', text)):
+            # (A session of a git worktree of the project's is in that folder's own.)
+            old = old.partition("/.qwen/worktrees/")[0]
+            if old and old != new:
+                text = re.sub(re.escape(old) + r'(?=["/\\])', lambda _m: new, text)
+        return text
+
+    own_sessions.rewritten(file.parent, file.name, change)
+
+
+# Returns: Folder ``path`` as its sessions write one.
+def _json(path: str) -> str:
+    return json.dumps(path, ensure_ascii=False)[1:-1]
 
 
 # Notes in ``record`` which session a run is, and when it started.
@@ -275,23 +305,26 @@ def started(record: Path, sid: str) -> None:
 #   names, else the one written last since the run started; one a git worktree of the project
 #   holds is taken in first (``qwen_dir``: its user folder in this run's scratch).
 # Returns: The session's id, "" when it left none.
-def ended(entry_id: str, workspace: Path, record: Path, qwen_dir: Path, said: str = "") -> str:
+def ended(at: own_sessions.Place, record: Path, qwen_dir: Path, said: str = "") -> str:
     try:
         sid = json.loads(record.read_text(encoding="utf-8")).get("session") or said
         since = record.stat().st_mtime
     except (OSError, ValueError):
         return ""
-    here = project(entry_id, workspace) / "chats"
-    for file in (qwen_dir / "projects").glob("*/chats/*.jsonl"):
-        if file.is_file() and not file.is_symlink() and not file.parent.parent.is_symlink() \
-                and ID.fullmatch(file.stem):
-            own_sessions.copied(file, qwen_dir / "projects", here, file.name)
+    here = project(at) / "chats"
+    # (The run could write there: what a link leads to, any folder of it, is none of its sessions.)
+    top, projects = record.parent, (qwen_dir / "projects").relative_to(record.parent).as_posix()
+    for name in anchored.names_in(top, projects):
+        for file in anchored.names_in(top, f"{projects}/{name}/chats"):
+            if file.endswith(".jsonl") and ID.fullmatch(file.removesuffix(".jsonl")):
+                with contextlib.suppress(anchored.UnsafePath):
+                    anchored.put_file(top, f"{projects}/{name}/chats/{file}", here, file)
     if not sid:
         found = own_sessions.newest(p for p in here.glob("*.jsonl") if ID.fullmatch(p.stem))
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""
     if not ID.fullmatch(sid) or not (here / f"{sid}.jsonl").is_file():
         return ""
-    own_sessions.note_last(entry_id, workspace, sid, ID)
+    own_sessions.note_last(at, sid, ID)
     return sid
 
 

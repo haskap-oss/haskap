@@ -342,7 +342,7 @@ def test_its_machine_launch_holds_the_grant_as_its_oauth_token(tmp_path, monkeyp
         assert prefix.name == "tool_shell.py" or "claude_shell.py" in prefix.read_text("utf-8")
     # No sign-in of this computer's, and no gate: its own configuration folder, which on Linux
     # keeps its sessions and nothing else.
-    assert _own_config(env, tmp_path / "scratch")
+    assert _own_config(env, tmp_path / "scratch", ctx.workspace)
     assert "HTTPS_PROXY" not in env and "ANTHROPIC_AUTH_TOKEN" not in env
     assert str(config) not in json.dumps([[str(x) for x in (*plan.rw, *plan.ro)], env])
     # Its steering notes still reach it as user turns of its own session.
@@ -455,14 +455,16 @@ def test_claude_code_runs_on_a_machine_on_the_claude_plan(anthropic, tmp_path, m
 
 
 # Returns: Whether the run has the configuration folder of a run without the plan's sign-in: its
-#   kept one on Linux (adapters/claude_code_adapter/own_runs.py), elsewhere its scratch's.
-def _own_config(env: dict, scratch: Path) -> bool:
-    from harness.entries import homes
+#   project's kept one on Linux (adapters/claude_code_adapter/own_runs.py), elsewhere its scratch's.
+def _own_config(env: dict, scratch: Path, ws: Path) -> bool:
+    from adapters._shared import own_sessions
+    from harness.entries import homes, project_names
 
     config = Path(env["CLAUDE_CONFIG_DIR"])
     if not sys.platform.startswith("linux"):
         return config == scratch / "config"
-    return config == homes.home("claude-code") / "config"
+    # (By its project's name: other tests' projects are in the home too.)
+    return config == homes.home("claude-code") / own_sessions.APART / project_names.of(ws) / "config"
 
 
 # A stand-in for this Mac's Linux VM session (harness.machines.vm_session.Session): its entry
@@ -527,7 +529,7 @@ def test_in_the_macs_linux_vm_claude_code_is_relayed_as_on_a_machine(tmp_path, m
     assert vm.ctx.compute == "machine"
     env = vm.request["plan"]["env"]
     assert env["CLAUDE_CODE_OAUTH_TOKEN"].startswith("hx-")
-    assert _own_config(env, scratch)
+    assert _own_config(env, scratch, ws)
     # Not through a gate with the sign-in in its jail: relayed by the proxy on the Mac.
     assert not vm.request.get("signin") and relayed
     assert str(config) not in json.dumps(vm.request)

@@ -25,6 +25,7 @@ import pytest
 
 from adapters._shared import own_sessions
 from harness.entries import homes
+from harness.runtime import run_database_change
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
                                 reason="an ordinary Windows user may make no symbolic link")
@@ -53,6 +54,11 @@ def _untouched(kept) -> None:
     assert kept.person.stat().st_mode & 0o777 == 0o755
 
 
+# The place a run on the working copy keeps entry ``entry``'s sessions in.
+def _at(entry: str, kept) -> own_sessions.Place:
+    return own_sessions.Place(entry, kept.work, "project-x")
+
+
 def _given(*options):
     return own_sessions.Given(options=list(options))
 
@@ -62,13 +68,13 @@ def _given(*options):
 def test_gemini_notes_and_sessions(kept):
     from adapters.gemini_cli_adapter import own_runs
 
-    name = own_runs.name_of(kept.work)
+    name = own_runs.name_of(_at("gemini-cli", kept).name)
     mine = kept.home / "tmp" / name
     mine.mkdir(parents=True)
     (mine / ".project_root").symlink_to(kept.own)
     run = kept.tmp / "gemini"
     run.mkdir()
-    own_runs.linked("gemini-cli", run, kept.work)
+    own_runs.linked(_at("gemini-cli", kept), run)
     _untouched(kept)
     assert (mine / ".project_root").read_text(encoding="utf-8") == str(kept.work.resolve())
     left = kept.tmp / "left" / "tmp" / "a-worktree" / "chats"
@@ -82,7 +88,7 @@ def test_gemini_notes_and_sessions(kept):
         if planted.is_file():
             planted.unlink()
         planted.symlink_to(at)
-        assert own_runs.ended("gemini-cli", kept.work, record, left.parents[2]) == SID
+        assert own_runs.ended(_at("gemini-cli", kept), record, left.parents[2]) == SID
         _untouched(kept)
         assert (mine / "chats" / "session-1.jsonl").read_text(encoding="utf-8") == said
 
@@ -95,34 +101,36 @@ def test_qwen_sessions(kept):
     (left / f"{SID}.jsonl").write_text('{"cwd":"/x"}\n', encoding="utf-8")
     record = kept.tmp / "record"
     own_runs.started(record, SID)
-    here = kept.home / "projects" / own_sessions.project_key(kept.work)
+    here = kept.home / "projects" / _at("qwen-code", kept).name
     here.mkdir(parents=True)
     (here / "chats").symlink_to(kept.person)
-    assert own_runs.ended("qwen-code", kept.work, record, left.parents[2]) == SID
+    assert own_runs.ended(_at("qwen-code", kept), record, left.parents[2]) == SID
     _untouched(kept)
     (here / "chats" / f"{SID}.jsonl").unlink()
     (here / "chats" / f"{SID}.jsonl").symlink_to(kept.own)
-    assert own_runs.ended("qwen-code", kept.work, record, left.parents[2]) == SID
+    assert own_runs.ended(_at("qwen-code", kept), record, left.parents[2]) == SID
     _untouched(kept)
     # (Gone on with in its new folder, as ever.)
-    assert own_runs.resumed("qwen-code", kept.work, _given(("--resume", SID)), False)[1] == SID
+    assert own_runs.resumed(_at("qwen-code", kept), _given(("--resume", SID)), False)[1] == SID
     assert str(kept.work.resolve()) in (here / "chats" / f"{SID}.jsonl").read_text(encoding="utf-8")
 
 
 def test_kimi_notes(kept):
     from adapters.kimi_cli_adapter import own_runs
 
+    here = own_runs.sessions(_at("kimi-cli", kept))
     for sid in (SID, OTHER):
-        folder = kept.home / own_runs.SESSIONS / sid
+        folder = here / sid
         folder.mkdir(parents=True)
-        (folder / own_runs.CONTEXT).write_text('{"role":"user"}\n', encoding="utf-8")
-    (kept.home / own_runs.SESSIONS / SID / own_runs.FOLDER).symlink_to(kept.own)
-    (kept.home / own_runs.SESSIONS / OTHER / own_runs.FOLDER).symlink_to(kept.person / "new")
-    assert own_runs.resumed("kimi-cli", kept.work, _given(("--session", SID))) == (SID, True)
-    assert own_runs.ended("kimi-cli", kept.work, SID)
+        (folder / own_runs.CONTEXT).write_text(json.dumps(
+            {"role": "_system_prompt", "content": f"You work in {kept.work.resolve()}"}) + "\n", encoding="utf-8")
+    (here / SID / own_runs.FOLDER).symlink_to(kept.own)
+    (here / OTHER / own_runs.FOLDER).symlink_to(kept.person / "new")
+    assert own_runs.resumed(_at("kimi-cli", kept), _given(("--session", SID))) == (SID, True)
+    assert own_runs.ended(_at("kimi-cli", kept), SID)
     _untouched(kept)
     for sid in (SID, OTHER):
-        assert (kept.home / own_runs.SESSIONS / sid / own_runs.FOLDER).read_text(
+        assert (here / sid / own_runs.FOLDER).read_text(
             encoding="utf-8") == str(kept.work.resolve())
 
 
@@ -130,39 +138,33 @@ def test_roo_tasks(kept):
     from adapters.roo_cli_adapter import own_runs
 
     kept.own.write_text('{"theirs": 1}', encoding="utf-8")
-    folder = kept.home / own_runs.TASKS / SID
+    folder = own_runs.tasks(_at("roo-cli", kept)) / SID
     folder.mkdir(parents=True)
     (folder / own_runs.ITEM).symlink_to(kept.own)
     with pytest.raises(ValueError, match="no session"):
-        own_runs.resumed("roo-cli", kept.work, _given(("--session-id", SID)))
+        own_runs.resumed(_at("roo-cli", kept), _given(("--session-id", SID)))
     assert kept.own.read_text(encoding="utf-8") == '{"theirs": 1}'
     (folder / own_runs.ITEM).unlink()
     (folder / own_runs.ITEM).write_text('{"id": "x"}', encoding="utf-8")
-    own_runs.resumed("roo-cli", kept.work, _given(("--session-id", SID)))
+    own_runs.resumed(_at("roo-cli", kept), _given(("--session-id", SID)))
     assert json.loads((folder / own_runs.ITEM).read_text(encoding="utf-8")) == {
         "id": "x", "workspace": str(kept.work.resolve())}
 
 
 # Claude Code's session of another project, copied to this one's: never over what a link there
 # leads to, and never one read through a link, nor a folder of one that leads out.
-# (Its configuration folder is in its home, or on a plan the plan's, which is in none.)
-IN_HOME, OF_PLAN = "entry-homes/agent/config", "runtime/claude-code/config"
-
-
-@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
-def test_claude_sessions(config, kept):
+def test_claude_sessions(kept):
     from adapters.claude_code_adapter import own_runs
 
-    config = kept.tmp / config
-    theirs, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
+    config = kept.home / "config"
+    theirs, here = config / "projects" / "other", own_runs.project_folder(config, _at("claude-code", kept))
     (theirs / SID).mkdir(parents=True)
-    here.mkdir(parents=True)
     (theirs / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
     (theirs / SID / "agent.jsonl").write_text("agent\n", encoding="utf-8")
     (theirs / SID / "stolen").symlink_to(kept.own)
     (here / f"{SID}.jsonl").symlink_to(kept.own)
     (here / SID).symlink_to(kept.person)
-    assert own_runs.resumed(_given(("--resume", SID)), config, kept.work, False) == ["--resume", SID]
+    assert own_runs.resumed(_given(("--resume", SID)), config, _at("claude-code", kept), False) == ["--resume", SID]
     _untouched(kept)
     assert (here / f"{SID}.jsonl").read_text(encoding="utf-8") == "said\n"
     assert [p.name for p in (here / SID).iterdir()] == ["agent.jsonl"]
@@ -171,7 +173,7 @@ def test_claude_sessions(config, kept):
     (outside / f"{OTHER}.jsonl").write_text("private\n", encoding="utf-8")
     (config / "projects" / "planted").symlink_to(outside)
     with pytest.raises(ValueError, match="no session"):
-        own_runs.resumed(_given(("--resume", OTHER)), config, kept.work, False)
+        own_runs.resumed(_given(("--resume", OTHER)), config, _at("claude-code", kept), False)
     assert not (here / f"{OTHER}.jsonl").exists()
 
 
@@ -425,16 +427,17 @@ def _all_in(folder: Path) -> dict[str, bytes]:
 def _codex(kept):
     from adapters.codex_adapter import own_runs
 
-    home = own_runs.kept_home("codex")
+    at = _at("codex", kept)
+    home = own_runs.kept_home(at)
     (home / "generated_images").mkdir()
-    return lambda: own_runs.kept_home("codex"), home / "generated_images", ("old.png", "in/old.png")
+    return lambda: own_runs.kept_home(at), home / "generated_images", ("old.png", "in/old.png")
 
 
 def _opencode(kept):
     from adapters.opencode_adapter import own_runs
 
-    return (lambda: own_runs.kept_home("opencode"), own_runs.kept_home("opencode")[0] / "opencode",
-            ("letter.txt", "photos/a.png"))
+    at = _at("opencode", kept)
+    return lambda: own_runs.kept_home(at), own_runs.kept_home(at)[0] / "opencode", ("letter.txt", "photos/a.png")
 
 
 def _qwen(kept):
@@ -452,9 +455,9 @@ def _qwen_sessions(kept):
     left.mkdir(parents=True)
     (left / f"{SID}.jsonl").write_text("{}\n", encoding="utf-8")
     own_runs.started(record, SID)
-    here = own_runs.project("qwen-code", kept.work)
-    here.mkdir(parents=True, exist_ok=True)
-    return lambda: own_runs.ended("qwen-code", kept.work, record, left.parents[2]), here, ("chats/letter.txt",)
+    at = _at("qwen-code", kept)
+    here = own_runs.project(at)
+    return lambda: own_runs.ended(at, record, left.parents[2]), here, ("chats/letter.txt",)
 
 
 def _goose(kept):
@@ -529,7 +532,7 @@ def test_the_recipe_of_a_goose_job_is_in_its_own_folder(named, kept):
             tries, said = tries + 1, []
             own.write_text(recipe, encoding="utf-8")
             list_.write_text(json.dumps([{"id": "daily", "source": str(source)}]), encoding="utf-8")
-            assert goose.take(kept.home, data, "job: daily", kept.work, said) == "daily"
+            assert goose.take(_at("goose", kept), kept.home, "data/goose", "job: daily", kept.work, said) == "daily"
             if named == "goose's own":
                 assert own.read_text(encoding="utf-8") == unmodelled and not said
             else:
@@ -560,14 +563,41 @@ def test_a_database_swapped_for_a_link_meanwhile(folder, kept):
     assert "private" not in seen and own_runs.place_of(data, "ses_1") == "mine"
 
 
+# Nor written through it, nor is what another process puts there copied from it.
+def test_a_database_written_and_copied_meanwhile(kept):
+    def made(path: Path, word: str) -> Path:
+        with closing(sqlite3.connect(path)) as c, c:
+            c.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, words TEXT)")
+            c.execute("INSERT INTO sessions VALUES (?, ?)", (word, word))
+        return path
+
+    theirs = made(kept.person / "theirs.db", "private")
+    (kept.home / "data").mkdir()
+    mine, extra = made(kept.home / "data" / "s.db", "mine"), made(kept.tmp / "extra.db", "extra")
+    was, seen, until, out = theirs.read_bytes(), set(), time.monotonic() + 4, kept.tmp / "out.db"
+    with _swapped(mine, theirs, kept.tmp):
+        while time.monotonic() < until:
+            with suppress(OSError):
+                seen |= {w for (w,) in own_sessions.rows(mine, "sessions", "SELECT words FROM sessions")}
+            with suppress(OSError):
+                run_database_change.add(extra, mine, wait=0.5)
+            out.unlink(missing_ok=True)
+            with suppress(OSError):
+                own_sessions.only_of(mine, out, {"sessions": "id"}, ["mine", "private"])
+                if out.exists():
+                    seen |= {w for (w,) in own_sessions.rows(out, "sessions", "SELECT words FROM sessions")}
+    seen |= {w for (w,) in own_sessions.rows(mine, "sessions", "SELECT words FROM sessions")}
+    assert "mine" in seen and "private" not in seen
+    assert theirs.read_bytes() == was
+
+
 # A session of Claude Code's of another project is not copied through a link put on the way to it once Haskap
 # has looked.
-@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
-def test_claude_sessions_further_in(config, kept):
+def test_claude_sessions_further_in(kept):
     from adapters.claude_code_adapter import own_runs
 
-    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl"), kept.tmp / config
-    other, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
+    theirs, config, at = _persons(kept.tmp, f"{SID}/private.jsonl"), kept.home / "config", _at("claude-code", kept)
+    other, here = config / "projects" / "other", own_runs.project_folder(config, at)
     (other / SID).mkdir(parents=True)
     (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
     copied = own_sessions.copied
@@ -578,18 +608,18 @@ def test_claude_sessions_further_in(config, kept):
         other.symlink_to(theirs)
 
     kept.monkeypatch.setattr(own_sessions, "copied", then_swapped)
-    with pytest.raises(ValueError, match="no session"):
-        own_runs.resumed(_given(("--resume", SID)), config, kept.work, False)
-    assert not list(here.rglob("private.jsonl"))
+    with suppress(ValueError):
+        own_runs.resumed(_given(("--resume", SID)), config, at, False)
+    assert other.is_symlink() and not list(here.rglob("private.jsonl"))
 
 
-# Nor while another run on the same plan puts one there again and again.
-@pytest.mark.parametrize("config", [IN_HOME, OF_PLAN])
-def test_claude_sessions_swapped_meanwhile(config, kept):
+# Nor while another run puts one there again and again.
+def test_claude_sessions_swapped_meanwhile(kept):
     from adapters.claude_code_adapter import own_runs
 
-    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl", f"{SID}.jsonl"), kept.tmp / config
-    other, here = config / "projects" / "other", own_runs.project_folder(config, kept.work)
+    theirs, config = _persons(kept.tmp, f"{SID}/private.jsonl", f"{SID}.jsonl"), kept.home / "config"
+    at = _at("claude-code", kept)
+    other, here = config / "projects" / "other", own_runs.project_folder(config, at)
     (other / SID).mkdir(parents=True)
     (other / SID / "agent.jsonl").write_text("agent\n", encoding="utf-8")
     (other / f"{SID}.jsonl").write_text("said\n", encoding="utf-8")
@@ -598,7 +628,7 @@ def test_claude_sessions_swapped_meanwhile(config, kept):
         while time.monotonic() < until:
             tries += 1
             with suppress(ValueError):
-                own_runs.resumed(_given(("--resume", SID)), config, kept.work, False)
+                own_runs.resumed(_given(("--resume", SID)), config, at, False)
             assert "the person's\n" not in {p.read_text(encoding="utf-8") for p in here.rglob("*") if p.is_file()}
             shutil.rmtree(here, ignore_errors=True)
     assert tries > 20

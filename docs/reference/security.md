@@ -532,6 +532,37 @@ process tree and runs a supervisor outside it:
 * Looking up an interface by name (`if_nametoindex`, a scoped IPv6 literal)
   needs a datagram socket and fails in registry-only and no-network processes.
 
+**What coding agents keep between runs.** A coding agent's sessions and what it
+remembers of a project are kept in a folder of that project, named after where
+your project folder is. A run is given the folder of its own project alone: it
+can neither read nor change another project's, nor what Haskap notes beside
+them.
+
+What an agent keeps about you is for all your projects, because that is what it
+is for. Text can pass from one project to another there: a run on a project you
+do not trust could write in it, and an agent would read it in your next project.
+These keep such notes:
+
+* **Hermes Agent:** all it learns and its past sessions.
+* **Claude Code:** what its agents with `memory: user` note.
+* **Qwen Code:** its memories about you.
+* **Gemini CLI:** what it remembers of you (its own GEMINI.md).
+* **goose:** the apps it made.
+* **jcode:** what it remembers with the scope "global".
+* **OpenHands**, with `tools: tom`: its Tom agent's profile of you.
+
+What was kept while all projects' was in one place is copied to the project it
+names, and stays there too. What names none is given to no run by itself and
+stays on your disk: an older chat of Aider's than a project's last one (its id
+brings it back), benchmark runs of mini-swe-agent and the lines typed in its
+terminal until then, Codex's memories of all projects together (it makes them
+again from the project's own sessions), and what a Claude Code plugin kept when
+more than one project may have used it (the run says where that is).
+
+Haskap reads and splits the databases these agents wrote in a process of its
+own, on Linux in a sandbox with no network that sees only a copy or a second
+name of that database, and its time and memory end.
+
 ### Crews
 
 Crews ([crews.md](../guides/crews.md), `harness/crews/`) is off unless the owner turns it on, which

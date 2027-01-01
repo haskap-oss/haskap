@@ -14,13 +14,14 @@
 #   seen as itself, a new file only where nothing is, a folder removed whole with the links
 #   planted in it (a junction, a symbolic link where one may be made) removed themselves and
 #   their targets untouched, and a link to Haskap's own folder or file (a junction and a copy on
-#   Windows). A folder swept and a lock file opened follow no link, and an anchor in a home kept for
-#   an entry is reached through none.
+#   Windows). A folder swept, a lock file opened and a folder further in copied follow no link, and an
+#   anchor in a home kept for an entry is reached through none.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import errno
+import hashlib
 import os
 import sys
 
@@ -70,6 +71,9 @@ def test_files_are_written_read_and_removed_inside_the_tree(tree):
     assert anchored.read_bytes(root, "a/b/c.txt") == b"one\r\ntwo\n\x1a three\n"
     anchored.write_bytes(root, "a/b/c.txt", b"x")
     assert anchored.read_bytes(root, "a/b/c.txt") == b"x"
+    assert anchored.digest(root, "a/b/c.txt") == hashlib.sha256(b"x").hexdigest()
+    with pytest.raises(FileNotFoundError):
+        anchored.digest(root, "a/missing.txt")
     assert anchored.read_bytes(root, "a/missing.txt") is None
     assert anchored.read_bytes(root, "nowhere/missing.txt") is None
     assert anchored.read_bytes(root.parent / "no-root", "a.txt") is None
@@ -96,6 +100,7 @@ def test_a_linked_folder_on_the_way_is_never_followed(tree):
     refused = (errno.ELOOP, errno.ENOTDIR)
     _link_folder(outside, root / "link")
     for act in (lambda: anchored.read_bytes(root, "link/victim.txt"),
+                lambda: anchored.digest(root, "link/victim.txt"),
                 lambda: anchored.write_bytes(root, "link/victim.txt", b"overwritten"),
                 lambda: anchored.write_bytes(root, "link/new/file.txt", b"planted"),
                 lambda: anchored.unlink(root, "link/victim.txt"),
@@ -129,6 +134,7 @@ def test_a_linked_file_is_refused_and_removed_itself(tree):
     root, outside = tree
     _link_file(outside / "victim.txt", root / "link.txt")
     for act in (lambda: anchored.read_bytes(root, "link.txt"),
+                lambda: anchored.digest(root, "link.txt"),
                 lambda: anchored.write_bytes(root, "link.txt", b"overwritten")):
         with pytest.raises(anchored.UnsafePath) as caught:
             act()
@@ -488,6 +494,22 @@ def test_a_lock_file_is_never_opened_through_a_link(tree):
             os.close(one)
             os.close(two)
     assert victim.read_bytes() == was
+
+
+# Of a folder further in than its anchor, no link on the way to it is followed.
+def test_a_tree_further_in_is_copied_from_where_it_is(tree):
+    root, outside = tree
+    (outside / "in").mkdir()
+    (outside / "in" / "f").write_bytes(b"theirs")
+    (root / "from" / "in").mkdir(parents=True)
+    (root / "from" / "in" / "f").write_bytes(b"ours")
+    _link_folder(outside / "in", root / "from" / "in" / "out")
+    assert anchored.put_tree(root, root, "to", "from/in") == ["out"]
+    assert [p.name for p in (root / "to").iterdir()] == ["f"]
+    _link_folder(outside, root / "way")
+    with pytest.raises(anchored.UnsafePath):
+        anchored.put_tree(root, root, "stolen", "way/in")
+    assert not (root / "stolen" / "f").exists()
 
 
 # An anchor inside a home Haskap keeps for an entry is reached from the home: a link on the way to it is

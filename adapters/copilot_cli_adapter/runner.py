@@ -136,7 +136,7 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, own_sessions
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import plain_file
 from adapters.copilot_cli_adapter import own_runs
@@ -687,9 +687,10 @@ class _Runner:
                                              (checked, prompt_mode or terminal))
         kept, session, hidden = (), [], ()
         if own:
-            kept = own_runs.linked(ctx.entry.id, home)
-            session, sid = own_runs.resumed(ctx.entry.id, ctx.workspace, lines, terminal)
+            kept = own_runs.linked(own_sessions.place(ctx), home)
+            session, sid = own_runs.resumed(own_sessions.place(ctx), lines, terminal)
             own_runs.started(ctx.scratch / own_runs.RECORD, sid)
+            own_sessions.going(own_sessions.place(ctx), sid)
             more = (*more, *session, *own_runs.arguments(lines, ctx.workspace, ctx.outputs_dir))
         ext_env: dict[str, str] = {}
         # (On Windows its package, run on Haskap's pinned Node: program_line.)
@@ -924,6 +925,10 @@ class _Runner:
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return out, more, swapped
 
+    # Prepared but never launched, or launched and ended (harness.entries.run).
+    def ended(self, ctx):
+        own_sessions.over(own_sessions.place(ctx))
+
     # Returns: completed when its result says it ended with status 0; failed otherwise, saying
     #   what it reported.
     #   Each says what of the project's own configuration was not given, and what of its
@@ -937,7 +942,7 @@ class _Runner:
         turns = sum(1 for e in seen if e.get("type") == "assistant.turn_start")
         detail = f" ({turns} turns)" if turns else ""
         more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen)
-        sid = own_runs.ended(ctx.entry.id, ctx.workspace, ctx.scratch / own_runs.RECORD) \
+        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD) \
             if own_runs.applies(ctx) else ""
         if sid:
             more += f" Its session is kept: a `copilot: --resume {sid}` line goes on with it."

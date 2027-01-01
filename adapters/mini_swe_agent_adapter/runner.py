@@ -40,9 +40,10 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import model_env, terminal, ttyd
+from adapters._shared import model_env, own_sessions, terminal, ttyd
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 # The variables LiteLLM reads the run's grant token from: never a command's.
@@ -77,7 +78,7 @@ PULL_S, MODAL_START_S = 1800, 600
 MODAL_FOLDER = "/workspace"
 # The hosts a Modal sandbox is reached at once it runs (harness.entries.way_out ACCOUNT_PATTERNS).
 MODAL_HOSTS = ("*.modal.host", "*.w.modal.host", "*.*.w.modal.host")
-# Its prompts' history (minisweagent.agents.utils.prompt_user), kept in its home between runs.
+# Its prompts' history (minisweagent.agents.utils.prompt_user), kept in its home between a project's runs.
 HISTORY = "interactive_history.txt"
 
 
@@ -92,7 +93,7 @@ BENCH_REFUSED = ("-m", "--model", "--model-class", "-o", "--output", "--environm
 INSPECTOR = "minisweagent.run.utilities.mini_extra"
 # Its inspector's port on Windows (ttyd's own default), on the jail's loopback.
 INSPECT_PORT = 7681
-# Its trajectories kept across runs, in its home, for its inspector.
+# A project's trajectories kept across runs, in its home, for its inspector.
 TRAJECTORIES = "trajectories"
 
 
@@ -273,26 +274,42 @@ def _inspector(ctx, python: Path, where: Path) -> tuple[str, ...]:
                                      ("inspector", str(where)), called="mini-extra")))
 
 
-# Effect: The trajectories of a finished run (its outputs' *.traj.json) kept in its home, a
-#   folder per run, for its inspector.
+# Returns: The folder of its home with what is the project's of run ``ctx`` (adapters/_shared/own_sessions.py):
+#   its runs' trajectories, for its inspector, and what the person typed in its terminal.
+def own(ctx) -> Path:
+    return own_sessions.own(own_sessions.place(ctx), _bring)
+
+
+# Copies to ``making`` the runs of those kept together whose trajectories say they worked for the project.
+#   (What was typed names no project: it stays where it is.)
+def _bring(at: own_sessions.Place, making: Path) -> None:
+    for run in sorted(p for p in (at.home / TRAJECTORIES).glob("*") if p.is_dir() and not p.is_symlink()):
+        for file in sorted(run.rglob("*.traj.json")):
+            try:
+                config = json.loads(own_sessions.text(run, file.relative_to(run).as_posix()))["info"]["config"]
+                places = [config["agent"].get("output_path"), config["environment"].get("cwd")]
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                continue
+            if any(isinstance(p, str) and own_sessions.worked_in(at, p) for p in places):
+                own_sessions.brought(at.home, f"{TRAJECTORIES}/{run.name}", making)
+                break
+
+
+# Effect: The trajectories of a finished run (its outputs' *.traj.json) kept for its inspector, a folder
+#   per run.
 def keep_trajectories(ctx) -> None:
-    import shutil
     import time
 
-    entry = getattr(ctx, "entry", None)
     out = Path(ctx.outputs_dir)
     files = sorted(p for p in out.rglob("*.traj.json") if p.is_file() and not p.is_symlink())
-    if entry is None or not files:
+    if getattr(ctx, "entry", None) is None or not files:
         return
-    from harness.entries import homes
-
-    dest = homes.home(entry.id) / TRAJECTORIES / (
-        time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-"
-        + getattr(getattr(ctx, "entry_point", None), "id", "solve"))
+    dest = f"{TRAJECTORIES}/" + time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" \
+        + getattr(getattr(ctx, "entry_point", None), "id", "solve")
+    mine = own(ctx)
     for f in files:
-        to = dest / f.relative_to(out)
-        to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(f, to)
+        rel = f.relative_to(out).as_posix()
+        own_sessions.copied(f, out, mine, f"{dest}/{rel}")
 
 
 # mini-swe-agent's own names for how it ended, in words (its exceptions: minisweagent.exceptions).
@@ -366,18 +383,14 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           host_patterns=patterns, container_daemon=where[0] == DOCKER)
 
-    # Copies its prompts' history between its home and the run's own folder of its settings:
-    # ``back`` after the run. (Only that file: a run never writes into its home itself.)
+    # Copies its prompts' history between the project's folder of its home and the run's own folder of its
+    # settings: ``back`` after the run. (Only that file: a run never writes into its home itself.)
     def _history(self, ctx, back: bool) -> None:
-        import shutil
-
-        from harness.entries import homes
-
-        kept, here = homes.home(ctx.entry.id) / HISTORY, ctx.scratch / "mini-swe-agent" / HISTORY
-        src, to = (here, kept) if back else (kept, here)
-        if src.is_file() and not src.is_symlink() and not src.parent.is_symlink():
-            to.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, to)
+        kept, here = (own(ctx), HISTORY), (ctx.scratch, f"mini-swe-agent/{HISTORY}")
+        source, to = (here, kept) if back else (kept, here)
+        typed = own_sessions.text(*source)
+        if typed:
+            own_sessions.put(*to, typed)
 
     # Returns: Its environment: its folders in the run's scratch, its first-run setup, cost
     #   lookups and LiteLLM's model map update off; with ``model``, the run's grant token for
@@ -453,18 +466,16 @@ class _Runner:
                           container_daemon=not modal)
 
     # Returns: The launch of its inspector (mini-extra inspector) in a terminal, over the
-    #   trajectories given or kept.
+    #   trajectories given, or those kept of the project's runs.
     # Errors: ValueError where no terminal opens, or there is no trajectory yet.
     def _inspect(self, ctx):
-        from harness.entries import homes, install
+        from harness.entries import install
 
         given = ctx.inputs.get("trajectories")
-        where = Path(given) if given is not None else homes.home(ctx.entry.id) / TRAJECTORIES
-        if given is None:
-            where.mkdir(parents=True, exist_ok=True)
+        where = Path(given) if given is not None else anchored.folder(own(ctx), TRAJECTORIES)
         if not any(where.rglob("*.traj.json")):
-            raise ValueError("there is no trajectory to inspect yet: run mini-swe-agent first, "
-                             "or give it .traj.json files from your Library")
+            raise ValueError("there is no trajectory of this project to inspect yet: run mini-swe-agent "
+                             "on it first, or give it .traj.json files from your Library")
         python = _python(ctx)
         env = {**self._env(ctx, model=False),
                # A real terminal.

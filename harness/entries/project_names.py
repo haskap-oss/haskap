@@ -28,9 +28,9 @@ NONE = "no-project"
 # Haskap's note of the names projects had before ({"names": {name: [earlier names]}, "unread": {name:
 #   the folder whose repository could not be read then}, "form": FORM}), and the lock it is made under.
 NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
-# The names of a project's runs' working copies are noted since form 2, for every run there was then: a
-# session kept with every project's together is the project's by the working copy it names.
-FORM = 2
+# The names of a project's runs and of their working copies are noted since form 3, for every run there was
+# then: a session kept with every project's together is the project's by the folder it names.
+FORM = 3
 # How long git may take to say a repository's first commit.
 SECONDS = 30
 
@@ -75,6 +75,19 @@ def before(name: str) -> tuple[str, ...]:
                         doc["names"].setdefault(name, []).append(f"git-{first}")
                     _write(note, doc)
     return tuple(doc["names"].get(name, ()))
+
+
+# Returns: Whether what earlier versions kept of every project together can only be project ``name``'s: by
+#   Haskap's own record every run they had was on it (one that cannot be read says no), and ``kept``, the
+#   names of projects found there, are its own and no other's. False when they had no run, or that cannot
+#   be told.
+def alone(name: str, kept: set[str]) -> bool:
+    before(name)
+    doc = _read(_homes() / NOTE)
+    if doc is None or set(doc["unread"]) - {name} or _worked_on() != {name}:
+        return False
+    had = {k: {k, *v} for k, v in doc["names"].items()}
+    return kept <= had.pop(name, {name}) and not any(kept & v for v in had.values())
 
 
 def _write(note: Path, doc: dict) -> None:
@@ -140,11 +153,27 @@ def _found(where: Path, known: dict | None = None) -> dict:
             "unread": unread}
 
 
-# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), the
-#   working copies of its steps, by Haskap's own record of it, and whether an earlier version started it
-#   (its record names no "project").
-def _runs() -> list[tuple[str, str, list[str], bool]]:
+# Returns: The names of the projects earlier versions had a run on; with None in it when a run's record cannot
+#   be read. (Deleting a conversation keeps its runs' folders and records.)
+def _worked_on() -> set[str | None]:
     from harness.host import cli, run_files
+
+    out: set[str | None] = set()
+    root = cli.runs_root()
+    for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
+        doc = run_files.read_json(record)
+        if not isinstance(doc, dict):
+            out.add(None)
+        elif "project" not in doc:
+            out.add(of(str(doc.get("repo") or "")))
+    return out
+
+
+# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), its
+#   folder and the working copies of its steps and members in it, by Haskap's own record of it, and whether
+#   an earlier version started it (its record names no "project").
+def _runs() -> list[tuple[str, str, list[str], bool]]:
+    from harness.host import cli, go_back, run_files
 
     out = []
     root = cli.runs_root()
@@ -153,8 +182,9 @@ def _runs() -> list[tuple[str, str, list[str], bool]]:
         if isinstance(doc, dict):
             nodes = record.parent / "nodes"
             out.append((str(doc.get("started") or ""), str(doc.get("repo") or ""),
-                        [str(record.parent / "workspace"),
-                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ()))],
+                        [str(record.parent), str(record.parent / "workspace"),
+                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ())),
+                         *map(str, go_back.beside(record.parent, "workspace"))],
                         "project" not in doc))
     return out
 
