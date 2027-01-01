@@ -22,10 +22,12 @@ import dataclasses
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -35,10 +37,19 @@ import pytest
 from adapters._shared.injail import unix_client
 from adapters.promptfoo_adapter import kept_by_project as kept
 from harness.checks import findings
-from harness.entries import broker, homes, install, pack_kept, registry, support
+from harness.entries import (
+    broker,
+    brought_home,
+    homes,
+    install,
+    pack_kept,
+    registry,
+    support,
+)
 from harness.entries import run as entry_run
-from harness.entries.contract import RunContext
-from harness.runtime import risk_checker
+from harness.entries.contract import KeptDatabase, RunContext
+from harness.runtime import anchored, risk_checker
+from tests.entries.test_brought_home import Trip
 from tests.support.sources import assert_source
 
 ENTRY = "promptfoo"
@@ -127,6 +138,163 @@ def test_what_of_its_home_goes_to_another_machine(tmp_path, monkeypatch):
     (mine / kept.MODELS / "m").write_text("x")
     cloud, models = pack_kept.left_here(entry, "p")
     assert "promptfoo Cloud." in cloud and "SECRET" not in cloud and "downloads those it uses again" in models
+
+
+# promptfoo's tables, with the columns its rows are told apart by.
+TABLES = """
+CREATE TABLE evals (id TEXT PRIMARY KEY NOT NULL, config TEXT NOT NULL);
+CREATE TABLE eval_results (id TEXT, eval_id TEXT, response TEXT);
+CREATE TABLE prompts (id TEXT PRIMARY KEY NOT NULL, prompt TEXT NOT NULL);
+CREATE TABLE datasets (id TEXT PRIMARY KEY NOT NULL, tests TEXT);
+CREATE TABLE tags (id TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+CREATE TABLE evals_to_prompts (eval_id TEXT NOT NULL, prompt_id TEXT NOT NULL, PRIMARY KEY (eval_id, prompt_id));
+CREATE TABLE evals_to_datasets (eval_id TEXT NOT NULL, dataset_id TEXT NOT NULL, PRIMARY KEY (dataset_id, eval_id));
+CREATE TABLE evals_to_tags (eval_id TEXT NOT NULL, tag_id TEXT NOT NULL, PRIMARY KEY (eval_id, tag_id));
+CREATE TABLE configs (id TEXT PRIMARY KEY NOT NULL, config TEXT NOT NULL);
+CREATE TABLE model_audits (id TEXT PRIMARY KEY NOT NULL, results TEXT NOT NULL);
+CREATE TABLE traces (id TEXT PRIMARY KEY NOT NULL, trace_id TEXT NOT NULL, evaluation_id TEXT NOT NULL);
+CREATE TABLE spans (id TEXT PRIMARY KEY NOT NULL, trace_id TEXT NOT NULL, attributes TEXT);
+CREATE TABLE blob_assets (hash TEXT PRIMARY KEY NOT NULL, mime_type TEXT NOT NULL);
+CREATE TABLE blob_references (id TEXT PRIMARY KEY NOT NULL, blob_hash TEXT NOT NULL, eval_id TEXT NOT NULL);
+"""
+
+
+# Puts in ``con`` eval ``name``, with a row of each table that says ``word``; the prompt is that of every eval with that word.
+def _an_eval(con: sqlite3.Connection, name: str, word: str) -> None:
+    for table, row in {
+            "evals": (name, word), "eval_results": (f"r-{name}", name, word), "prompts": (f"p-{word}", word),
+            "datasets": (f"d-{name}", word), "tags": (f"t-{name}", word), "evals_to_prompts": (name, f"p-{word}"),
+            "evals_to_datasets": (name, f"d-{name}"), "evals_to_tags": (name, f"t-{name}"), "configs": (f"c-{name}", word),
+            "model_audits": (f"a-{name}", word), "traces": (f"x-{name}", f"trace-{name}", name),
+            "spans": (f"s-{name}", f"trace-{name}", word), "blob_assets": (f"b-{name}", word),
+            "blob_references": (f"n-{name}", f"b-{name}", name)}.items():
+        con.execute(f"INSERT OR IGNORE INTO {table} VALUES ({', '.join('?' * len(row))})", row)
+    con.commit()
+
+
+def _evals(db: Path) -> set[str]:
+    with closing(sqlite3.connect(db)) as con:
+        return {i for (i,) in con.execute("SELECT id FROM evals")}
+
+
+# Project "p" with an eval of its own, still in the log of its database, and one of before, which the person gave it
+# (``had``: the projects Haskap's records named then); both with a picture.
+# Returns: (promptfoo's home, the project's folder, its database, open).
+@pytest.fixture
+def given(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda i: tmp_path / "homes" / i)
+    open_ones = []
+
+    def made(had=("p", "other")):
+        entry, home = registry.get(ENTRY), tmp_path / "homes" / ENTRY
+        mine = pack_kept.folder(entry, "p")
+        for top, word in ((home, "S3CRET"), (mine, "S3CRET"), (mine, "own")):
+            at = top / kept.EVALS / "blobs/ab" / word
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_text(f"picture {word}")
+        for top in (home, mine):
+            con = sqlite3.connect(top / kept.DATABASE)
+            open_ones.append(con)
+            con.executescript(TABLES)
+            _an_eval(con, "old", "S3CRET")
+        con.execute("PRAGMA journal_mode = wal")
+        con.execute("PRAGMA wal_autocheckpoint = 0")
+        _an_eval(con, "own", "own")
+        pack_kept.noted(mine, [], 1)
+        anchored.put_bytes(homes.closed(home), pack_kept.BY, json.dumps({"had": had, "began": True}).encode(), mode=0o600)
+        return home, mine, con
+    yield made
+    for con in open_ones:
+        con.close()
+
+
+def _trip(home: Path, mine: Path, at: Path, known: bool = False) -> Trip:
+    at.mkdir()
+    return Trip(home, at, [KeptDatabase(mine / kept.DATABASE, {"evals": "id", "*": "eval_id"})] if known else (),
+                place=mine / kept.EVALS, stays=pack_kept.staying(registry.get(ENTRY)))
+
+
+# Evals of before, which the person gave to the project in Setup, may be another project's, with a key typed into their
+# configs: another machine is sent the project's own alone, and nothing of those, also not in what other tables have of them. What
+# the run there did is in the project's database afterwards, where all is that was there; also for an agent that has promptfoo
+# as a pack (which does not know its database).
+@pytest.mark.parametrize("known", [True, False])
+def test_evals_of_other_projects_are_not_sent_to_a_machine(tmp_path, given, monkeypatch, known):
+    home, mine, con = given()
+    # (Looking at it changes nothing that says it is being written: it is sent at once.)
+    monkeypatch.setattr(brought_home, "_copied", lambda *_: pytest.fail("it never rested"))
+    (said,) = pack_kept.left_here(registry.get(ENTRY), "p")
+    assert "3 evals, scans and saved configs from before" in said
+    t = _trip(home, mine, tmp_path / "trip", known)
+    there = t.there / "promptfoo.db"
+    assert _evals(there) == {"own"}
+    assert not [p for p in t.there.rglob("*") if p.is_file() and (b"S3CRET" in p.read_bytes() or "S3CRET" in p.name)]
+    assert (t.there / "blobs/ab/own").read_text() == "picture own"
+    with closing(sqlite3.connect(there)) as c:
+        assert {c.execute(f"SELECT count(*) FROM {n}").fetchone()[0] for (n,) in c.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()} == {1}
+        # (One with the prompt of an eval it was not sent.)
+        _an_eval(c, "there", "S3CRET")
+    (t.there / "blobs/ab/there").write_text("picture there")
+    _an_eval(con, "here", "here")
+    assert t.back() == ""
+    assert _evals(mine / kept.DATABASE) == {"old", "own", "there", "here"}
+    for table, many in {"prompts": 3, "eval_results": 4, "configs": 4, "model_audits": 4, "spans": 4, "blob_references": 4}.items():
+        assert con.execute(f"SELECT count(*) FROM {table}").fetchone() == (many,), table
+    assert {p.name for p in (mine / kept.EVALS / "blobs/ab").iterdir()} == {"S3CRET", "own", "there"}
+    assert _evals(home / kept.DATABASE) == {"old"}
+
+
+# A run there that deletes all it sees takes none of those away, here or for the next run.
+def test_what_was_not_sent_is_not_deleted_from_a_machine(tmp_path, given):
+    home, mine, con = given()
+    t = _trip(home, mine, tmp_path / "trip")
+    shutil.rmtree(t.there)
+    t.there.mkdir()
+    assert t.back() == "" and _evals(mine / kept.DATABASE) == {"old", "own"}
+    t = _trip(home, mine, tmp_path / "again")
+    with closing(sqlite3.connect(t.there / "promptfoo.db")) as c:
+        c.execute("DELETE FROM evals")
+        c.commit()
+    assert t.back() == "" and _evals(mine / kept.DATABASE) == {"old"}
+    assert (mine / kept.EVALS / "blobs/ab/S3CRET").is_file() and con.execute("SELECT count(*) FROM configs").fetchone() == (2,)
+
+
+# Evals of before that are known to be this project's alone go along with the rest.
+def test_a_projects_own_earlier_evals_are_sent(tmp_path, given):
+    home, mine, _con = given(had=("p",))
+    assert pack_kept.left_here(registry.get(ENTRY), "p") == []
+    t = _trip(home, mine, tmp_path / "trip")
+    assert _evals(t.there / "promptfoo.db") == {"old", "own"}
+    assert (t.there / "blobs/ab/S3CRET").is_file() and not t.sent.parts
+
+
+# Where the database of before is gone, nobody can tell which are whose: none is sent, the person is told, and what the run
+# there makes comes here. So with a database that cannot be read.
+@pytest.mark.parametrize("what", ["gone", "damaged", "its own"])
+def test_evals_that_cannot_be_told_apart_are_not_sent(tmp_path, given, what):
+    home, mine, con = given()
+    if what == "its own":
+        con.close()
+        (mine / kept.DATABASE).write_bytes(b"SQLite format 3\0 S3CRET" * 500)
+    else:
+        (home / kept.DATABASE).unlink()
+        if what == "damaged":
+            (home / kept.DATABASE).write_bytes(b"none")
+    (said,) = pack_kept.left_here(registry.get(ENTRY), "p")
+    assert "can no longer be told from the others" in said
+    t = _trip(home, mine, tmp_path / "trip")
+    assert not [p for p in t.there.rglob("*") if p.is_file() and b"S3CRET" in p.read_bytes()]
+    with closing(sqlite3.connect(t.there / "promptfoo.db")) as c:
+        assert not c.execute("SELECT name FROM sqlite_master").fetchall() if what == "its own" else not _evals(t.there / "promptfoo.db")
+        if what != "its own":
+            _an_eval(c, "there", "there")
+    was = (mine / kept.DATABASE).read_bytes()
+    assert t.back() == ""
+    if what == "its own":
+        assert (mine / kept.DATABASE).read_bytes() == was
+    else:
+        assert _evals(mine / kept.DATABASE) == {"old", "own", "there"}
 
 
 @pytest.mark.skipif(not _ready(), reason="promptfoo is not installed, or no sandbox")

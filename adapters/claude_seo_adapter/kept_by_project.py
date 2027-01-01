@@ -123,19 +123,19 @@ _WHEN = re.compile(r"\d{4}-\d\d-\d\d(?:[T ][\d:.]{0,15}(?:Z|[+-]\d\d:?\d\d)?)?")
 
 # Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
 #   one; or the part of it that is sent.
-def stays(rel: str, at: Path) -> bool | pack_kept.Part:
+def stays(rel: str, at: Path, _mine: Path | None = None) -> bool | pack_kept.Part:
     if not rel.startswith(f"{CONFIG}/"):
         # (Its scripts give no file another name; one that has may be a sign-in's.)
         return rel.startswith(f"{CACHE}/") and at.is_file() and at.lstat().st_nlink > 1
     if rel == LEDGER_LOCK:
-        return pack_kept.Part(lambda to: to.write_bytes(b""), lambda *_: True)
+        return pack_kept.Part(lambda _at, to: to.write_bytes(b""), lambda *_: True)
     if rel != LEDGER:
         return not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
     doc = _ledger(at.parent, at.name)
     if not doc:
         return True
     there = {"entries": [_entry_there(e) for e in doc["entries"] if _cost(e) is not None]}
-    return pack_kept.Part(lambda to: to.write_bytes(_text(there)), _joined)
+    return pack_kept.Part(lambda _at, to: to.write_bytes(_text(there)), _joined)
 
 
 # Returns: What another machine is told of line ``entry`` of the ledger: its note is an agent's words.

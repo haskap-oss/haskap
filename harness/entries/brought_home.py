@@ -163,12 +163,12 @@ def _with(it: Path, instead: dict[str, Part], spool: str | None) -> Iterator[Pat
         yield it
         return
     with file_lock.temporary_folder(prefix="hx-some-", dir=spool) as room:
-        copy, new = Path(room) / "t", Path(room) / "part"
+        copy, made = Path(room) / "t", [(rel, part, Path(room) / f"part{n}") for n, (rel, part) in enumerate(instead.items())]
         plain_copy.copy_tree(it, copy, leave_out=[os.fsdecode(n) for n in SKIP])
-        for rel, part in instead.items():
-            new.unlink(missing_ok=True)
-            part.write(new)
+        for rel, part, new in made:
+            part.write(copy / rel, new)
             new.chmod(0o600)
+        for rel, _part, new in made:
             anchored.put_file(room, new.name, copy, rel)
         yield copy
 
@@ -202,7 +202,7 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
                         own.pop(one, None)
                         if one in here:
                             own[one] = here[one]
-                left, instead = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
+                left, instead = _left(real, [r for r in own if r != "." and os.path.lexists(real / r)], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
                 # (The keys are taken out of the parts too.)
                 with _with(real, instead, spool) as some, without_keys(some) as it:
                     digest, was = _PLACES.seen(it, list(left))
@@ -997,9 +997,12 @@ class _Back:
         new = [_thing(root, at + end) for end in ("", *LOGS)]
         here = [_thing(self.home, db + end) for end in ("", *LOGS)]
         free = here == [self.sent.own.get(db + end) for end in ("", *LOGS)]
-        how = self.sent.databases.get(db)
+        how, part = self.sent.databases.get(db), self.sent.parts.get(db)
+        if how is None and part is not None and part.columns is not None:
+            # (An agent's pack keeps it: the agent says nothing of it.)
+            how = KeptDatabase(self.home / db, part.columns)
         if new[0] is None:
-            if db in self.sent.parts:
+            if part is not None:
                 return True
             # (One that somebody has open here stays: what they write then would be in a file without a name.)
             if free and here[0] is not None:
@@ -1019,7 +1022,7 @@ class _Back:
             self.twin(db)
             return True
         # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
-        if db not in self.sent.parts and (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
+        if part is None and (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
             return True
         if how is None:
             self._apart(db)

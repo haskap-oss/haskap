@@ -65,15 +65,17 @@ NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
 
 
-# What another machine is sent of a file that is never sent whole, as an adapter's ``stays`` says it: ``write`` writes it to
-#   the path it is given, a new file of Haskap's own. ``joined`` puts what a run there did of it in the one here: given where
+# What another machine is sent of a file that is never sent whole, as an adapter's ``stays`` says it: ``write`` is given
+#   a copy of that file, beside copies of its neighbours, and writes the part to the path it is given, a new file of Haskap's own. ``joined`` puts what a run there did of it in the one here: given where
 #   that is, in a folder where runs write (only to be read and written with harness.runtime.anchored), what was sent and what
-#   came back, it returns whether that could be done (None: it is a database, whose rows are joined). The one here is never
-#   replaced by what came back, nor taken away. Anything but a plain file of that name stays here whole.
+#   came back, it returns whether that could be done (None: it is a database, whose rows are joined by ``columns``, as
+#   harness.entries.contract.KeptDatabase has them). The one here is never replaced by what came back, nor taken away.
+#   Anything but a plain file of that name stays here whole.
 @dataclass(frozen=True)
 class Part:
-    write: Callable[[Path], object]
+    write: Callable[[Path, Path], object]
     joined: Callable[[Path, bytes, bytes], bool] | None = None
+    columns: dict[str, str] | None = None
 
 
 # Returns: The rules of the adapters under ``root`` that keep a folder by project.
@@ -255,6 +257,18 @@ def given(mine: Path) -> bool:
     return bool(_noted(mine).get("given"))
 
 
+# Returns: Whether runs on another project may have made what the project with folder ``mine`` was given of that: the person
+#   said it may be used there, where it was not known to be this project's alone.
+def of_others(mine: Path) -> bool:
+    if not given(mine):
+        return False
+    try:
+        note = json.loads(anchored.read_bytes(homes.closed(mine.parents[1]), BY) or b"{}")
+        return not note["began"] or not set(note["had"]) <= {mine.name, project_names.NONE}
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 # Notes of folder ``mine`` that it ``waits``, or no longer does.
 def waiting(mine: Path, waits: bool) -> None:
     anchored.put_bytes(mine, NOTE, json.dumps({"waits": waits}).encode(), mode=0o600)
@@ -269,15 +283,18 @@ def _noted(mine: Path) -> dict:
 
 
 # Returns: What tells whether a file of the home of ``entry`` (its name there, where it is) stays on this computer when a run
-#   on another machine is sent the rest, or what is sent of it: an adapter's ``stays`` says so of the folders it names.
+#   on another machine is sent the rest, or what is sent of it: an adapter's ``stays`` says so of the folders it names (given
+#   the file's name there, where it is, and the folder of the project it is of, None for no project's).
 def staying(entry):
+    home = homes.home(entry.id)
     rules = [(f"/{k}/", r.stays) for r in _of(entry)[0] if hasattr(r, "stays") for k in r.BY_PROJECT]
 
     def stays(rel: str, at: Path) -> bool | Part:
         # (It may be in a project's folder, which may have any name, and in a home of one's own there.)
         parts = rel.split("/")
+        mine = home / FOLDER / parts[1] if parts[0] == FOLDER and len(parts) > 1 else None
         whole = f"/{'/'.join(parts[2:] if parts[0] == FOLDER else parts)}/"
-        said = [says(whole[i + 1:-1], at) for top, says in rules if (i := whole.find(top)) >= 0]
+        said = [says(whole[i + 1:-1], at, mine) for top, says in rules if (i := whole.find(top)) >= 0]
         return True in said or next((s for s in said if isinstance(s, Part)), False)
 
     return stays

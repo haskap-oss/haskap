@@ -12,7 +12,9 @@
 #   not what the eval had, stay behind, and the person is told how many.
 #   The downloaded models stay where they are: promptfoo downloads a model again when a project needs it.
 #   A run on another machine is sent its evals alone (SENT): its other files hold its sign-in to promptfoo Cloud, the keys
-#   of a device it was paired with, or its logs; the models are downloaded there again.
+#   of a device it was paired with, or its logs; the models are downloaded there again. Evals of before that the person gave
+#   to the project, of which other projects may have made some, stay here too: a config may have a key typed in it. They are
+#   told from the project's own by their ids, which the database of before still has (_own).
 # Used by: harness.entries.pack_kept, tests/entries/test_promptfoo_by_project.py.
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, suppress
 from pathlib import Path
 
 from harness.entries import homes, pack_kept
@@ -46,9 +48,61 @@ _HASH = re.compile(r"[0-9a-f]{64}")
 _SHOWN = re.compile(r"(?:image/(?:png|jpe?g|gif|webp|bmp|avif|tiff)|(?:audio|video)/[\w.+-]+)")
 
 
-# Returns: Whether ``rel`` of a project's folder stays on this computer when a run is on another machine.
-def stays(rel: str, _at: Path) -> bool:
-    return not SENT.fullmatch(rel)
+# {table: the column that names what one of its rows is of}: an eval, or itself. (As runner.py's for the evals.)
+OF = {"evals": "id", "traces": "evaluation_id", "configs": "id", "model_audits": "id", "*": "eval_id"}
+# Once those of others are gone: what nothing that is left refers to.
+LEFT = tuple(f"DELETE FROM {table} WHERE {key} NOT IN (SELECT {column} FROM {by} WHERE {column} IS NOT NULL)" for table, key, by, column in (
+    ("prompts", "id", "evals_to_prompts", "prompt_id"), ("datasets", "id", "evals_to_datasets", "dataset_id"),
+    ("tags", "id", "evals_to_tags", "tag_id"), ("spans", "trace_id", "traces", "trace_id"),
+    ("blob_assets", "hash", "blob_references", "blob_hash")))
+
+
+# Returns: Whether ``rel`` of a project's folder ``mine``, which is at ``at``, stays on this computer when a run is on another
+#   machine; or the part of it that is sent.
+def stays(rel: str, at: Path, mine: Path | None = None) -> bool | pack_kept.Part:
+    if not SENT.fullmatch(rel):
+        return True
+    if mine is None:
+        return False
+    home = mine.parents[1]
+    if rel.startswith((f"{BLOBS}/", f"{MEDIA}/")):
+        # (One of before; with none of them to look at, any may be.)
+        return not at.is_dir() and (os.path.lexists(home / rel) or not (home / DATABASE).is_file()) and pack_kept.of_others(mine)
+    if not rel.startswith(DATABASE) or not pack_kept.of_others(mine):
+        return False
+    if rel == DATABASE:
+        return pack_kept.Part(lambda whole, to: _own(whole, home, to), columns={"evals": "id", "*": "eval_id"})
+    # (What is in its log is in that part.)
+    return rel.endswith(("-wal", "-journal")) and pack_kept.Part(lambda _at, to: to.write_bytes(b""))
+
+
+# Writes to ``to`` the project's database ``at`` without what is in the one of before, in ``home``; when that cannot be read,
+#   without all evals. Errors: OSError.
+def _own(at: Path, home: Path, to: Path) -> None:
+    before = _before(home)
+    try:
+        run_database_change.only(at, to, OF, () if before is None else _ids(at) - before, then=LEFT)
+    except run_database.Damaged:
+        # (Nobody can tell what is in it. The run there begins with none.)
+        to.write_bytes(b"")
+
+
+# Returns: The ids of what was kept in ``home`` before each project had its own; None when that cannot be read, or is gone.
+def _before(home: Path) -> set[str] | None:
+    try:
+        return _ids(home / DATABASE)
+    except OSError:
+        return None
+
+
+# Returns: The ids of the evals, scans and configs in database ``db``. Errors: OSError, for none too.
+def _ids(db: Path) -> set[str]:
+    out = set()
+    for table in ("evals", "configs", "model_audits"):
+        # (One that an older promptfoo made has no such table.)
+        with suppress(sqlite3.OperationalError):
+            out.update(str(i) for (i,) in run_database.rows(db, table, f"SELECT id FROM {table}", most=None))
+    return out
 
 
 # Returns: What the person is told of such a run on the project with folder ``mine``.
@@ -60,10 +114,33 @@ def left_here(mine: Path, name: str) -> list[str]:
         settings = b""
     if re.search(rb"(?mi)^[ \t\"']*apiKey[\"']?[ \t]*:[ \t]*[^ \t\r\n]", settings):
         said.append(pack_kept.keys_stay(name, ["promptfoo Cloud"]))
+    if pack_kept.of_others(mine) and (said_of := _before_stays(mine, name)):
+        said.append(said_of)
     if pack_kept.names(mine, MODELS):
         said.append(f"The models {name} downloaded for its transformers: providers stay on this computer: the run on the "
                     "other machine downloads those it uses again, and they are not kept there.")
     return said
+
+
+# Returns: What the person is told of the evals of before in project folder ``mine``, which stay here; "" for none.
+def _before_stays(mine: Path, name: str) -> str:
+    before = _before(mine.parents[1])
+    try:
+        here = _ids(mine / DATABASE)
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        here, before = {""}, None
+    many = len(here if before is None else here & before)
+    if not many:
+        return ""
+    if before is None:
+        return (f"The evals {name} keeps for this project stay on this computer: some are from before each project had its own, and "
+                "can no longer be told from the others. Other projects may have made them, with keys typed into their configs. "
+                "The run on the other machine begins without them, and the evals it makes come back here.")
+    return (f"Of what {name} keeps for this project, {many} evals, scans and saved configs from before each project had its own "
+            "stay on this computer: other projects may have made them, with keys typed into their configs. The run on the other "
+            "machine has only the project's own.")
 
 
 # Copies to ``to``, a project's folder, the evals in home ``home``, beside those it has by now.

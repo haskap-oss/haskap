@@ -206,10 +206,10 @@ def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     keep = (".cache/kp", "models")
 
-    def stays(rel: str, at: Path) -> bool | pack_kept.Part:
+    def stays(rel: str, at: Path, _mine: Path) -> bool | pack_kept.Part:
         assert os.path.lexists(at), at
         if rel == ".cache/kp/part":
-            return pack_kept.Part(lambda to: to.write_text("7"), lambda *_: False)
+            return pack_kept.Part(lambda _at, to: to.write_text("7"), lambda *_: False)
         return rel in ("models", ".cache/kp/token.json", ".cache/kp/more") or rel.startswith((".cache/kp/more/", "models/"))
 
     monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
@@ -285,7 +285,7 @@ def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monk
 def test_the_whole_file_here_outlives_its_part(home, trip, name):
     def sent(joined):
         (home / name).write_text("[1, 2]")
-        return trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda to: to.write_text("[1]"), joined))
+        return trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda _at, to: to.write_text("[1]"), joined))
 
     t = sent(lambda *_: False)
     assert (t.there / name).read_text() == "[1]" and t.back() == ""
@@ -302,7 +302,7 @@ def test_the_whole_file_here_outlives_its_part(home, trip, name):
     # An account key is taken out of a part as of any file.
     asked = []
     without = contextmanager(lambda at: (asked.append((at / name).read_text()), (yield at)))
-    trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda to: to.write_text("[1]")), without_keys=without)
+    trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda _at, to: to.write_text("[1]")), without_keys=without)
     assert asked == ["[1]"]
 
 
@@ -332,7 +332,7 @@ def test_a_part_is_never_written_through_what_a_run_left_there(home, trip, tmp_p
     far.write_text("the person's")
     wrote = []
     stays = lambda rel, _at: rel == "d/a" and pack_kept.Part(
-        lambda to: to.write_text("[1]"), lambda at, _was, there: wrote.append(at) or not anchored.put_bytes(home, "d/a", there))
+        lambda _at, to: to.write_text("[1]"), lambda at, _was, there: wrote.append(at) or not anchored.put_bytes(home, "d/a", there))
     planted(home / "d/a", what, far)
     t = trip(stays=stays)
     # (A pipe is no thing that is sent.)
