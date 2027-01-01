@@ -16,7 +16,8 @@
 #     on a Linux PC), from the run's context read on standard input; answers its LaunchPlan. Where the
 #     entry keeps anything here for its next run, it then waits for a second line, which says how the run
 #     ended (or for the end of standard input), and does what Haskap does on a Linux PC once a run is over:
-#     what the run kept is put in the entry's home here, and no other run is given it before that;
+#     what the run kept is put in the entry's home here, and no other run is given it before that. It is done when
+#     nothing of the run is at work here any more, whatever ended it (still_running.py);
 #   * ``broker``: Haskap's own entry broker (harness.entries.broker, unchanged) for one run,
 #     listening on the socket named on standard input until standard input closes: it checks
 #     every launch and builds its bubblewrap jail exactly as on a Linux PC.
@@ -37,6 +38,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -280,45 +282,71 @@ def _ready(ctx) -> list[str]:
     return project_homes.before(ctx.entry, ctx.project) if ctx.entry.custom else pack_kept.before(ctx.entry, ctx.project, None)
 
 
+# Gives what answers are written to. What an adapter prints meanwhile, or a program it starts, is none: it goes where errors go.
+@contextlib.contextmanager
+def _answers():
+    sys.stdout.flush()
+    with os.fdopen(os.dup(1), "w", encoding="utf-8") as own:
+        os.dup2(2, 1)
+        try:
+            yield own
+        finally:
+            sys.stdout.flush()
+            own.flush()
+            os.dup2(own.fileno(), 1)
+
+
 def _prepare() -> int:
     from harness.entries import install
     from harness.entries.run import _runner_ended
+    from harness.machines import still_running
 
     # (An orchestrator's agent it starts is installed here when its adapter first asks for it.)
     install.install_at_need()
     data = json.loads(sys.stdin.readline())
     _use_accounts(data.pop("accounts_store", ""))
+    lock = data.pop("lock", "")
     ctx = context_from(data)
     with contextlib.ExitStack() as held:
+        answers = held.enter_context(_answers())
         runner = _runner(ctx, held)
         try:
             kept = _ready(ctx)
             plan = runner.prepare(ctx)
         except (ValueError, OSError, install.InstallError) as exc:
             _runner_ended(runner, ctx)
-            print(json.dumps({"refused": str(exc)}), flush=True)
+            print(json.dumps({"refused": str(exc)}), file=answers, flush=True)
             return 0
         # (It is what the run is once it is over that is kept: a run that never started ends here as well.)
         stays = bool(ctx.entry.manifest.sandbox.home) or getattr(runner, "ends", callable(getattr(runner, "ended", None))) \
             or bool(ctx.pack and _keeps(ctx.pack))
         try:
             print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir), "kept": kept, "stays": stays}),
-                  flush=True)
+                  file=answers, flush=True)
             if not stays:
                 return 0
-            over = json.loads(sys.stdin.readline() or "{}")
+            over = json.loads(sys.stdin.readline() or "null")
         except BaseException:
             _runner_ended(runner, ctx)
             raise
-        print(json.dumps(_over(runner, ctx, over.get("returncode"))), flush=True)
+        try:
+            if over is None and lock:
+                # (Nobody says how it ended: its broker may be ending it only now, or not have started it yet.)
+                still_running.over(Path(lock))
+            still_running.none_in([ctx.scratch, ctx.outputs_dir])
+        except OSError as exc:
+            said = {"problem": f"what this run left for the next one may not be kept: {exc}"}
+        else:
+            said = _over(runner, ctx, (over or {}).get("returncode"))
+        print(json.dumps(said), file=answers, flush=True)
     return 0
 
 
 # Has ``runner`` keep what ``ctx``'s run left here, as harness.entries.run does on a Linux PC; ``returncode``: how its
 #   program ended, None when it was stopped or never started.
-# Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "passed_on": what it left for the
-#   person's other projects; "kept" and "here": of what its skill pack keeps, what the person is told and what goes back
-#   to their computer (pack_kept.after, back_there).
+# Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "problem": why what it
+#   left may not be kept; "passed_on": what it left for the person's other projects; "kept" and "here": of what
+#   its skill pack keeps, what the person is told and what goes back to their computer (pack_kept.after, back_there).
 def _over(runner, ctx, returncode: int | None) -> dict:
     from adapters._shared import outputs
     from harness.entries import run_links
@@ -333,8 +361,9 @@ def _over(runner, ctx, returncode: int | None) -> dict:
             got = _interpreted(runner, ctx, returncode, *outputs.collect(ctx))
             said = {"status": got.status, "detail": got.detail}
     finally:
-        _runner_ended(runner, ctx)
-    return {**said, "passed_on": _passed_on(runner, ctx), **(_pack_over(ctx.pack, ctx.project) if ctx.pack else {})}
+        lost = _runner_ended(runner, ctx)
+    return {**said, **({"problem": lost} if lost else {}), "passed_on": _passed_on(runner, ctx),
+            **(_pack_over(ctx.pack, ctx.project) if ctx.pack else {})}
 
 
 def _keeps(pack_id: str) -> bool:
@@ -355,22 +384,24 @@ def _pack_over(pack_id: str, project: str) -> dict:
 
 def _broker() -> int:
     from harness.entries import broker
+    from harness.machines import still_running
 
     conf = json.loads(sys.stdin.readline())
     _use_accounts(conf.get("accounts_store") or "")
     sock = Path(conf["socket"])
     sock.parent.mkdir(parents=True, exist_ok=True)
-    b = broker.Broker(sock, private_tmp=Path(conf["private_tmp"]),
-                      writable=[Path(w) for w in conf["writable"]], dials_home=True,
-                      keys_ca=str(conf.get("keys_ca") or ""),
-                      own_docker=bool(conf.get("own_docker"))).start()
-    try:
+    with contextlib.ExitStack() as held:
+        if conf.get("lock"):
+            held.enter_context(still_running.held(Path(conf["lock"])))
+        b = broker.Broker(sock, private_tmp=Path(conf["private_tmp"]),
+                          writable=[Path(w) for w in conf["writable"]], dials_home=True,
+                          keys_ca=str(conf.get("keys_ca") or ""),
+                          own_docker=bool(conf.get("own_docker"))).start()
+        held.callback(b.stop)
         print("ready", flush=True)
         # Until the Mac's side closes the session.
         for _line in sys.stdin:
             pass
-    finally:
-        b.stop()
     return 0
 
 

@@ -723,7 +723,7 @@ def test_jobs_of_before_and_a_held_one_wait_together(jail, monkeypatch, tmp_path
 # home that is its project's there, and what the person is to know of that home is said.
 @world.needs_sandbox
 @pytest.mark.parametrize("over", [0, None])
-def test_its_adapters_last_step_is_done_in_the_guest_too(jail, monkeypatch, capsys, over):
+def test_its_adapters_last_step_is_done_in_the_guest_too(jail, monkeypatch, capfd, over):
     where = world.write("crm", {"accounts": [OWN], "sandbox": {"home": True}}, ARGV, {"tool/go.sh": GO})
     world.change(where, "adapter/runner.py", "    def interpret(", f"""    def ended(self, ctx):
         ({KEPT} / "settings").write_text((ctx.scratch / "left").read_text())
@@ -744,7 +744,7 @@ def test_its_adapters_last_step_is_done_in_the_guest_too(jail, monkeypatch, caps
              "model": "m", "proxy_port": 1, "project": A}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asked) + "\n" + json.dumps({"returncode": over}) + "\n"))
     assert vm_guest.main(["prepare"]) == 0
-    made, *rest = map(json.loads, capsys.readouterr().out.splitlines())
+    made, *rest = map(json.loads, capfd.readouterr().out.splitlines())
     assert rest, made
     [said] = rest
     assert made["stays"] and ["Use it here" in x for x in made["kept"]] == [True]

@@ -511,6 +511,9 @@ class Session:
         data = self._scrubbed(guest_data(vm_guest.context_data(ctx), self.backend))
         if self._keys_dir is not None:
             data["accounts_store"] = self.there(self._keys_dir / "entry-accounts.json")
+        # (Its broker there holds this while it is there: still_running.py.)
+        data["lock"] = f"{self._own()}/lock"
+        self._made = [self._own()]
         self._keeps = self.popen(self.b.ssh_argv(
             f"{self.guest} -m harness.machines.vm_guest {shlex.join(['prepare', *self._custom])}"))
         # (What it says meanwhile is read as it comes, so that it never waits for that.)
@@ -533,6 +536,11 @@ class Session:
         self.pull(self.places)
         return plan
 
+    # Returns: This run's own folder there: in /tmp in a VM; on a machine in Haskap's folder of the machine's user
+    #   (backend.runs_dir), with the run's private tmp in it, short: "t".
+    def _own(self) -> str:
+        return f"{getattr(self.b, 'runs_dir', '/tmp')}/hx-vm-{self.id}"
+
     # Starts Haskap's broker in the guest for launch ``request`` (as harness.entries.run built
     # it), with every service socket it names forwarded home, and the run's places shipped
     # again (what the Mac's side wrote since the adapter prepared).
@@ -546,9 +554,7 @@ class Session:
         if request.get("agents_socket"):
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
                             f"give in {name(self.backend)} yet")
-        # (Its own folder there: in /tmp in a VM; on a machine in Haskap's folder of the
-        # machine's user, backend.runs_dir, with the run's private tmp in it, short: "t".)
-        own = f"{getattr(self.b, 'runs_dir', '/tmp')}/hx-vm-{self.id}"
+        own = self._own()
         if hasattr(self.b, "runs_dir"):
             self._tmp = (Path(tmp), f"{own}/t")
         if self.keys is not None:
@@ -580,7 +586,7 @@ class Session:
         os.close(fd)
         os.unlink(sock_name)
         self._local_sock = Path(sock_name)
-        conf = {"socket": f"{own}/broker.sock", "private_tmp": self.there(tmp),
+        conf = {"socket": f"{own}/broker.sock", "lock": f"{own}/lock", "private_tmp": self.there(tmp),
                 "writable": [self.there(p) for p in self.places]}
         if hasattr(self.b, "runs_dir"):
             # On a saved machine (never in a VM, which has no Docker of its own for one), an
@@ -697,8 +703,6 @@ class Session:
     # Ends the session: the broker there stops (its input closes), and the run's places and
     # folders there are removed.
     def close(self) -> None:
-        # (While its places are still there.)
-        self._let_go()
         if self._ssh is not None:
             with contextlib.suppress(OSError, ValueError):
                 self._ssh.stdin.close()
@@ -707,6 +711,8 @@ class Session:
             except subprocess.TimeoutExpired:
                 self._ssh.kill()
             self._ssh = None
+        # (Once its broker there has ended the run, and while its places are still there.)
+        self._let_go()
         if self._local_sock is not None:
             with contextlib.suppress(OSError):
                 self._local_sock.unlink()

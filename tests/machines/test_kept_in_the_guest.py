@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,7 +22,8 @@ import yaml
 
 from harness.entries import broker, homes, pack_kept, run
 from harness.entries.contract import Outcome
-from harness.machines import vm_session
+from harness.machines import still_running, vm_session
+from harness.runtime import sandbox
 from tests.entries import test_remote_entry as remote_world
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the guest is Linux")
@@ -27,16 +31,20 @@ pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="th
 # vm_guest with an entry of this test's in the place of a catalog one: each run works in a turn of its project's, and has
 # a copy of the notes kept beside them, put back as it ends.
 GUEST = r'''
-import json, sys
+import json, os, subprocess, sys, time
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, %(root)r)
 from harness import paths
 paths.data_dir = lambda: Path(%(home)r)
 from adapters._shared import outputs, project_home
-from harness.entries import install, run
+from harness.entries import broker, install, run
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.machines import vm_guest
+try:
+    from harness.machines import still_running
+except ImportError:
+    still_running = None
 install.install_at_need = lambda: None
 outputs.collect = lambda ctx: ((), ())
 KIND = project_home.Kind("state", lambda at: None, lambda at: project_home.Work(
@@ -49,13 +57,17 @@ class Runner:
         if ctx.model == "refused":
             raise ValueError("it cannot run this")
         print("what an adapter prints", flush=True)
+        print('{"its": "own", "refused": "x"}', flush=True)
         print("x" * 200000, file=sys.stderr)
         place = project_home.folder(ctx, "turns")
         at, again = project_home.turn(ctx, place, KIND, resume=True, must=False)
         (at / "state").mkdir(exist_ok=True)
         notes = place.parent / "notes"
         HAD[1] = notes
-        (ctx.scratch / "notes").write_text(notes.read_text() if notes.exists() else "")
+        if ctx.model == "cannot end":
+            (notes / "a folder").mkdir(parents=True)
+            notes.chmod(0)
+        (ctx.scratch / "notes").write_text(notes.read_text() if notes.is_file() else "")
         return LaunchPlan(argv=("x",), env={"TURN": str(at), "AGAIN": str(again)}, chdir=ctx.scratch, rw=(at,))
 
     def interpret(self, ctx, returncode, found, problems):
@@ -65,7 +77,11 @@ class Runner:
         return Outcome(status="completed", detail="It is done. Its notes are kept.")
 
     def ended(self, ctx):
-        notes = ctx.scratch / "notes"
+        notes, beat = ctx.scratch / "notes", ctx.scratch / "beat"
+        if beat.exists():
+            before = beat.stat().st_size
+            time.sleep(0.3)
+            Path(%(home)r, "at work").write_text(str(beat.stat().st_size != before))
         HAD.pop(1).write_text("" if notes.is_symlink() or not notes.exists() else notes.read_text())
         project_home.ended(ctx)
 
@@ -78,6 +94,27 @@ class Plain:
         return LaunchPlan(argv=("x",), env={}, chdir=ctx.scratch)
 
 
+# A broker whose run has one program in a sandbox, which goes on a while once it is asked to end.
+class Broker:
+    def __init__(self, path, *, private_tmp, writable, **_more):
+        self.at = str(writable[2])
+
+    def start(self):
+        self.p = subprocess.Popen([*%(bwrap)r, "--unshare-pid", "--die-with-parent", "--ro-bind", "/", "/", "--proc", "/proc",
+                                   "--bind", self.at, self.at, "--chdir", self.at, "/bin/sh", "-c",
+                                   "while :; do echo x >>beat; sleep 0.01; [ -e stop ] && sleep 0.5 && "
+                                   "echo last words >notes && exit; done"])
+        return self
+
+    def stop(self):
+        time.sleep(0.5)
+        Path(self.at, "stop").touch()
+        self.p.wait()
+
+
+broker.Broker = Broker
+
+
 def context(data):
     keeps = data["entry"] != "plain"
     entry = SimpleNamespace(id=data["entry"], custom=False, manifest=SimpleNamespace(
@@ -87,6 +124,8 @@ def context(data):
 
 
 vm_guest.context_from = context
+if still_running:
+    still_running.WAIT = float(os.environ.get("TEST_WAIT") or still_running.WAIT)
 run.load_runner = lambda entry: Plain() if entry.id == "plain" else Runner()
 sys.exit(vm_guest.main(sys.argv[3:]))
 '''
@@ -96,7 +135,8 @@ sys.exit(vm_guest.main(sys.argv[3:]))
 def made(tmp_path):
     (tmp_path / "home").mkdir()
     guest = tmp_path / "guest.py"
-    guest.write_text(GUEST % {"root": str(Path(run.__file__).parents[2]), "home": str(tmp_path / "home")}, encoding="utf-8")
+    guest.write_text(GUEST % {
+        "root": str(Path(run.__file__).parents[2]), "home": str(tmp_path / "home"), "bwrap": [shutil.which("bwrap") or "bwrap"]}, encoding="utf-8")
     sessions, started = [], []
 
     def command(cmd: str) -> list[str]:
@@ -165,6 +205,62 @@ def test_what_a_run_did_is_there_for_the_next(made, how):
     assert (other.scratch / "notes").read_text() == "what it did"
 
 
+# However Haskap goes away in the middle of a run, nothing of what the run left is looked at while its program is at work.
+@pytest.mark.skipif(not sandbox.available()[0], reason="no sandbox can start here")
+@pytest.mark.parametrize("how", ["an error here", "the connection breaks", "its broker is killed", "its broker hangs"])
+def test_what_a_run_left_is_kept_once_its_program_has_ended(made, how, monkeypatch):
+    monkeypatch.setenv("TEST_WAIT", "1" if how == "its broker hangs" else "60")
+    one, ctx = made.session("one")
+    one.prepare(ctx)
+    tmp = made.tmp / "t"
+    tmp.mkdir()
+    one.broker({}, tmp)
+    keeps, ssh = made.started
+    until = time.monotonic() + 20
+    while not (ctx.scratch / "beat").exists():
+        assert time.monotonic() < until and ssh.poll() is None
+        time.sleep(0.05)
+    if how == "an error here":
+        one._made, one.places = [], []
+        one.close()
+    else:
+        if how == "its broker is killed":
+            ssh.kill()
+        elif how == "its broker hangs":
+            ssh.send_signal(signal.SIGSTOP)
+        keeps.stdin.close()
+        ssh.stdin.close()
+        assert keeps.wait(60) == 0
+        ssh.send_signal(signal.SIGCONT)
+        ssh.wait(60)
+    assert (made.tmp / "home" / "at work").read_text() == "False"
+    kept = next((made.tmp / "home").rglob("notes")).read_text()
+    assert kept == ("last words\n" if how in ("an error here", "the connection breaks") else "")
+
+
+# No broker of a run that is over starts any more.
+def test_a_broker_that_comes_too_late_does_not_start(made):
+    one, ctx = made.session("one")
+    one.prepare(ctx)
+    tmp = made.tmp / "t"
+    tmp.mkdir()
+    lock = made.tmp / "lock"
+    with still_running.held(lock):
+        one._own = lambda: str(made.tmp)
+        with pytest.raises(vm_session.VmRefused, match="did not start"):
+            one.broker({}, tmp)
+    assert not (ctx.scratch / "beat").exists()
+
+
+# What an adapter could not keep is said.
+def test_what_could_not_be_kept_is_said(made):
+    one, ctx = made.session("one", model="cannot end")
+    one.prepare(ctx)
+    got = one.over(0)
+    assert got["status"] == "completed" and got["problem"].startswith("what this run left for the next one may not be kept: ")
+    next((made.tmp / "home").rglob("notes")).chmod(0o700)
+
+
 # A link its program left there leads its adapter nowhere.
 def test_no_link_of_the_runs_is_followed_there(made):
     (made.tmp / "private").write_text("another project's")
@@ -224,6 +320,7 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
     m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
     at.write_text(yaml.safe_dump(m))
     table = homes.home("key-pack") / "by-project/app-1/.cache/kp/table.json"
+    shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
     table.parent.mkdir(parents=True)
     table.write_text('{"old": 1, "gone": 1}')
     given = []

@@ -1556,7 +1556,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
         raise
     account_slots.release(places)
-    _runner_ended(runner, ctx)
+    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx)})
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
     outcome = _also_said(outcome, *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
@@ -1992,13 +1992,16 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 #   ``why`` ("finished", "stopped" or "failed"), or "expired" for a grant whose keep-alive had
 #   lapsed before it was revoked.
 # Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
-#   the run is over however it ended. A clean-up that fails is ignored: it never changes how the
-#   run is recorded.
-def _runner_ended(runner, ctx) -> None:
+#   the run is over however it ended. A clean-up that fails never changes how the run ended.
+# Returns: What is said of one that failed, as what the run left may then not be kept; "" otherwise.
+def _runner_ended(runner, ctx) -> str:
     ended = getattr(runner, "ended", None)
     if callable(ended):
-        with contextlib.suppress(Exception):
+        try:
             ended(ctx)
+        except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+            return f"what this run left for the next one may not be kept: {exc}"
+    return ""
 
 
 # Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
