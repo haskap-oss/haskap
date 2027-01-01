@@ -89,10 +89,12 @@ def test_a_run_has_the_sign_in_and_the_programs_it_updated(steam):
                '"$HOME/Steam/steamcmd.sh" x; echo three > "$HOME/Steam/linux32/updated"; '
                'echo renewed > "$HOME/Steam/config/config.vdf"')
     assert got.stdout.splitlines() == ["invented_name", "two", "Valve's own, x"], got
-    # What a run updated stays for the next, also after another sign-in, which has the renewed token.
-    assert _sign_in(steam)["signed_in"]
+    # What a run updated stays for the next; another sign-in, which has the renewed token, gives the programs it has.
     got = _run("steamcmd", account, 'cat "$HOME/Steam/linux32/updated"')
     assert got.stdout == "three\n", got
+    assert _sign_in(steam)["signed_in"]
+    got = _run("steamcmd", account, 'cat "$HOME/Steam/linux32/updated"')
+    assert got.stdout == "two\n", got
     assert (accounts.folder("steamcmd") / "home/Steam/config/config.vdf").read_text() == "renewed\n"
 
 
