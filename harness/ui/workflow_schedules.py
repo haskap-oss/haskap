@@ -182,6 +182,7 @@ def _words(asks: list[dict]) -> dict[str, str]:
 #   "confirm"}.
 def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
     from harness.haskap_agents import planner, spread
+    from harness.host import asked
     from harness.record import saved_workflows
     from harness.runtime import greenfield
     from harness.ui import before_merge, host_runs
@@ -260,7 +261,7 @@ def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
     code, out = host_runs.launch(
         state, new, record, model=model or host_runs.NO_MODEL, usd=usd, goal=rec["name"][:200],
         repo=repo, machine="" if can["compute"] in ("local", "this_pc") else can["compute"],
-        modifiers=modifiers, test_command=tests,
+        modifiers=modifiers, test_command=tests, asked=asked.of(wf),
         extra=("--may-change-nothing", *((f"--run-keys={','.join(keys)}",) if keys else ())))
     if code != 202:
         return blocked(str(out.get("error") or tr("It did not start.")))

@@ -3701,5 +3701,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} отвечает без того, что хранилось до сих пор: это мог записать запуск на любом из ваших проектов. Чтобы разрешить это использовать, выберите «Использовать здесь» в списке хранимого в настройке.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Когда создавалась эта задача, шли запуски в нескольких проектах, поэтому она начнётся, только когда вы её включите.",
  "Changed {when}. Before: {before}. Now: {now}.": "Изменено: {when}. Было: {before}. Стало: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "Задание «{job}» убрано: {when}. Было: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "Задание «{job}» убрано: {when}. Было: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Модель, к которой обращается эта проверка ({what}), могла быть загружена предыдущим запуском этого проекта. Код такого запуска мог изменить модель, а с ней и этот результат."
 }

@@ -3377,5 +3377,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} עונה בלי מה שנשמר עד עכשיו: ייתכן שהרצה על כל אחד מהפרויקטים שלך כתבה את זה. כדי לאפשר לו להשתמש בזה, יש לבחור „להשתמש בזה כאן” תחת מה שהוא שומר, בהגדרות שלו.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "כשהמשימה הזו נקבעה פעלו הרצות בכמה פרויקטים, ולכן היא מתחילה רק אחרי שמפעילים אותה.",
  "Changed {when}. Before: {before}. Now: {now}.": "השתנתה {when}. לפני: {before}. עכשיו: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "המשימה ”{job}“ הוסרה {when}. היא הייתה: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "המשימה ”{job}“ הוסרה {when}. היא הייתה: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו."
 }

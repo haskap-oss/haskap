@@ -5,11 +5,17 @@
 #   project's name>), and only it is given to the project's runs. The first time, the adapter copies to it what was
 #   kept while every project's was together (``first``), which stays where it is, given to no run any more. Before each
 #   run the adapter looks at it (``before``), with nothing of the run started yet, and once it ended (``after``).
+#   Of some of those folders a run may have one that every project's runs have, when its task's line asks for it (the
+#   adapter's TOGETHER: those folders; LINE: the line; MEANS: what the person is told of it). It is a folder of its own
+#   (COMMON), where only such runs write.
 #   A custom entry goes by the same rules for the same folders, as it may be made of that pack's scripts; with an
 #   account of the person's among its own, every other folder it keeps is apart for each project too, but for those its
 #   manifest says are every project's (sandbox.shared_home). What such an entry had kept for every project is copied to
 #   a project only when Haskap's records name its runs, and none on another project (only_on): else the project begins
 #   with nothing, and the person says in the entry's Setup whether it may be used there (harness.entries.project_homes).
+#   An entry that is no pack, whose own program keeps something there, has the same of its adapter, which names it
+#   (ENTRY): those folders are its alone. Where an adapter names its folders and no ``first``, what was kept in them for
+#   every project goes by that same rule; it may say how it is copied (``take``: promptfoo's database, row by row).
 # Used by: harness.entries.run (before, after), harness.machines.vm_guest (before), harness.entries.broker (folder,
 #   apart), harness.entries.project_homes (the rest of a custom entry's home),
 #   adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
@@ -34,6 +40,8 @@ from harness.runtime import anchored, file_lock
 # The folder of the home with one folder a project; the start of the name of one still being made (no project's name
 # starts with a dash); and the lock they are made and looked at under. (As adapters/_shared/own_sessions.py has them.)
 FOLDER, MAKING, LOCK = "by-project", "-making-", "projects.lock"
+# The folder beside the projects' that the runs whose task asks for it have in common.
+COMMON = f"{FOLDER}/-all-projects"
 # Haskap's own note in a project's folder, beside what its runs are given: what was copied to it of the folders no
 # adapter has rules for, or that it waits for the person's yes ("waits").
 NOTE = "haskap-kept.json"
@@ -51,15 +59,21 @@ def _all_rules(root: Path) -> tuple:
                  for p in sorted((root / "adapters").glob("*/kept_by_project.py")))
 
 
-# Returns: (the rules that hold for what pack ``entry`` keeps, those of its folders each project has its own of).
+# Returns: (what the adapters say of what ``entry`` keeps, those of its folders each project has its own of). One that is no
+#   pack keeps what its own adapter names.
 def _of(entry) -> tuple[list, tuple[str, ...]]:
     def parts(rel: str) -> tuple[str, ...]:
         return tuple(x.casefold() for x in PurePosixPath(rel).parts)
 
     m = entry.manifest
-    keeps = tuple(getattr(m.pack, "keeps", ()) or ()) if m.pack is not None else ()
+    if m.pack is None:
+        own = [r for r in _all_rules(registry.root()) if getattr(r, "ENTRY", "") == entry.id]
+        return own, tuple(k for r in own for k in r.BY_PROJECT)
+    keeps = tuple(getattr(m.pack, "keeps", ()) or ())
     rules, places = [], []
     for one in _all_rules(registry.root()) if keeps else ():
+        if getattr(one, "ENTRY", ""):
+            continue
         tops = [parts(x) for x in one.BY_PROJECT]
         if mine := [k for k in keeps if any(parts(k)[:len(t)] == t for t in tops)]:
             rules.append(one)
@@ -70,9 +84,51 @@ def _of(entry) -> tuple[list, tuple[str, ...]]:
                         or every and not any(parts(k)[:len(t)] == t for t in shared))
 
 
+# Returns: Those of them with rules of their own for what was kept before. What an adapter that only names its folders keeps
+#   goes by what holds for an entry of the person's own.
+def _rules(entry) -> list:
+    return [r for r in _of(entry)[0] if hasattr(r, "first")]
+
+
 # Returns: The folders pack ``entry`` keeps (manifest pack.keeps) that each project has its own of.
 def apart(entry) -> tuple[str, ...]:
     return _of(entry)[1]
+
+
+# Returns: The folders pack ``entry`` keeps of which ``text`` asks for the one that every project's runs have; () for none.
+#   Only the person's own words give them to a run (harness.host.asked).
+def in_common(entry, text: str) -> tuple[str, ...]:
+    if getattr(entry, "custom", False):
+        return ()
+    one = _common(entry)
+    return one.TOGETHER if one is not None and re.search(one.LINE, text, re.MULTILINE | re.IGNORECASE) else ()
+
+
+# Returns: What the person is told of a run that had those; of one that asked for them on another machine.
+def means(entry) -> str:
+    return _common(entry).MEANS
+
+
+def not_in_common(entry) -> str:
+    return (f"This run was on another machine, which is not given what {entry.manifest.name} keeps on this computer: it did "
+            "not have what it keeps for all projects, as its task asks.")
+
+
+# Returns: What the person is told of one whose task has the line in words that are not known to be theirs.
+def not_asked(entry) -> str:
+    return (f"This run had only what {entry.manifest.name} keeps for its own project: its task asks for what is kept for all "
+            "projects, but not in words you wrote or started.")
+
+
+def _common(entry):
+    keeps = entry.manifest.pack.keeps if entry.manifest.pack is not None else ()
+    return next((r for r in _all_rules(registry.root()) if hasattr(r, "TOGETHER") and set(r.BY_PROJECT) & set(keeps)), None)
+
+
+# Returns: [(each of those folders, where it is in the home Haskap holds for the pack, made)], for a run that has them.
+def common_folders(entry) -> list[tuple[str, Path]]:
+    one, home = _common(entry), homes.home(entry.id)
+    return [(k, anchored.folder(home, f"{COMMON}/{k}", mode=0o700)) for k in one.TOGETHER] if one is not None else []
 
 
 # Returns: The folder of the pack's home that holds what is project ``project``'s alone ("" for the runs on no
@@ -92,23 +148,35 @@ def folder(entry, project: str) -> Path:
             for old in (f"{FOLDER}/{name}", f"{FOLDER}/{MAKING}{name}"):
                 anchored.remove(home, old)
             making = anchored.folder(home, f"{FOLDER}/{MAKING}{name}", mode=0o700)
-            for one in _of(entry)[0]:
+            for one in _rules(entry):
                 one.first(home, making)
             ours = _no_rules_for(entry)
             if any(_holds(home, k) for k in ours) and not only_on(entry, name):
                 waiting(making, True)
             else:
-                got = [copied(home, k, making, k) for k in ours]
-                noted(making, [x for left, _n in got for x in left], sum(n for _x, n in got))
+                noted(making, *_brought(entry, home, making))
             file_lock.replace(making, mine)
     return mine
 
 
 # Returns: The folders entry ``entry`` keeps apart that no adapter has rules for.
 def _no_rules_for(entry) -> list[str]:
-    rules, places = _of(entry)
-    theirs = {p for one in rules for p in one.BY_PROJECT}
+    return _but(_of(entry)[1], _rules(entry))
+
+
+# Returns: Those of the folders ``places`` that none of ``adapters`` names.
+def _but(places, adapters) -> list[str]:
+    theirs = {p for one in adapters for p in one.BY_PROJECT}
     return [k for k in places if not any(PurePosixPath(k).is_relative_to(t) for t in theirs)]
+
+
+# Copies to ``to``, a project's folder, what ``entry`` kept in those folders of ``home`` for every project. ``over``: as
+#   copied's. Returns: as copied.
+def _brought(entry, home: Path, to: Path, over: bool = True) -> tuple[list[str], int]:
+    takes = [r for r in _of(entry)[0] if hasattr(r, "take")]
+    got = [r.take(home, to) for r in takes]
+    got += [copied(home, k, to, k, over=over) for k in _but(_no_rules_for(entry), takes)]
+    return [x for left, _n in got for x in left], sum(n for _left, n in got)
 
 
 # Returns: Whether folder ``rel`` of ``home`` holds anything.
@@ -140,14 +208,26 @@ def use(entry, name: str) -> None:
     if not waits(mine):
         return
     with alone(home):
-        left = [x for k in _no_rules_for(entry) for x in copied(home, k, mine, k, over=False)[0]]
-        noted(mine, left, 0)
+        noted(mine, _brought(entry, home, mine, over=False)[0], 0, given=True)
 
 
 # Returns: Whether the project with folder ``mine`` began with nothing of what was kept before, and the person has not said
 #   yet whether it may be used there.
 def waits(mine: Path) -> bool:
     return bool(_noted(mine).get("waits"))
+
+
+# Returns: The names of the projects of ``entry`` that wait so for what it keeps.
+def waiting_ones(entry) -> list[str]:
+    top = homes.home(entry.id) / FOLDER
+    if not _no_rules_for(entry) or not top.is_dir():
+        return []
+    return sorted(p.name for p in top.iterdir() if NAME.fullmatch(p.name) and waits(p))
+
+
+# Returns: Whether the project with folder ``mine`` was given what was kept before.
+def given(mine: Path) -> bool:
+    return bool(_noted(mine).get("given"))
 
 
 # Notes of folder ``mine`` that it ``waits``, or no longer does.
@@ -172,7 +252,7 @@ def before(entry, project: str, run_dir: Path | None) -> list[str]:
         return []
     mine, given, said = folder(entry, project), _given(entry), []
     with alone(homes.home(entry.id)):
-        for one in _of(entry)[0]:
+        for one in _rules(entry):
             said += one.before(mine, run_dir, entry, given)
         said += told(entry, mine)
     return said
@@ -180,7 +260,7 @@ def before(entry, project: str, run_dir: Path | None) -> list[str]:
 
 # Looks at what ``project`` keeps once a run on it, the one in ``run_dir``, ended. Returns: as before.
 def after(entry, project: str, run_dir: Path | None) -> list[str]:
-    rules, _places = _of(entry)
+    rules = _rules(entry)
     if not rules:
         return []
     mine = folder(entry, project)
@@ -188,9 +268,10 @@ def after(entry, project: str, run_dir: Path | None) -> list[str]:
         return [x for one in rules for x in one.after(mine, run_dir, entry)]
 
 
-# Notes in folder ``mine`` what its first copy left out (``left``) and how much it copied.
-def noted(mine: Path, left: list[str], copied: int) -> None:
-    anchored.put_bytes(mine, NOTE, json.dumps({"left": len(left), "copied": copied}).encode(), mode=0o600)
+# Notes in folder ``mine`` what its first copy left out (``left``) and how much it copied; ``given``: also when it is none.
+def noted(mine: Path, left: list[str], copied: int, given: bool = False) -> None:
+    anchored.put_bytes(mine, NOTE, json.dumps({
+        "left": len(left), "copied": copied, "given": given or copied > 0}).encode(), mode=0o600)
 
 
 # Returns: What the person is told, once, of the first copy to project folder ``mine`` of pack or entry ``entry``: that
@@ -203,7 +284,8 @@ def told(entry, mine: Path) -> list[str]:
         return []
     new = bool(note.get("waits") and not note.get("said"))
     if had or left or new:
-        anchored.put_bytes(mine, NOTE, b'{"waits": true, "said": true}' if new else b"{}", mode=0o600)
+        anchored.put_bytes(mine, NOTE, json.dumps(
+            {"waits": True, "said": True} if new else {"given": given(mine)}).encode(), mode=0o600)
     name, where = entry.manifest.name, homes.home(entry.id)
     out = []
     if new:
@@ -219,7 +301,7 @@ def told(entry, mine: Path) -> list[str]:
                    f"{where} before you go on.")
     if left:
         out.append(f"Of what {name} had kept for every project, {left} files or folders were not copied to this project "
-                   f"(a link, too large, or there already). They are still in {where}.")
+                   f"(a link, too large, there already, or a database's part that is not as {name} writes it). They are still in {where}.")
     return out
 
 

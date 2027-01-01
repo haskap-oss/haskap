@@ -132,6 +132,9 @@ def add_parser(sub) -> None:
     r.add_argument("--kept-for", default="", metavar="NAME",
                    help="the project whose kept things its entries are given, for a run with no "
                         "--repo (a scheduled job: harness.entries.project_names)")
+    r.add_argument("--asked", default=None, metavar="FILE",
+                   help="a JSON file {step: its task} of the tasks that are the person's own words "
+                        "(harness.host.asked; default: every step's, as the workflow given here is yours)")
     r.add_argument("--start-ref", default="", metavar="SHA",
                    help="the commit of --repo the working copy starts from (default its "
                         "checked-out commit): a follow-up round starts from the change it fixes")
@@ -537,6 +540,7 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         workspace=Path(ws) if ws else None, goal=settings.get("goal", ""),
                         repo=Path(repo) if repo else None,
                         project=str(settings.get("project") or project_names.of(repo)), base=str(settings.get("base") or ""),
+                        asked=settings.get("asked") or {},
                         tests=str(settings.get("test_command") or ""),
                         fail_to_pass=tuple(settings.get("fail_to_pass") or ()),
                         protected=tuple(settings.get("protected") or ()),
@@ -593,7 +597,7 @@ def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
 def _run(args) -> int:
     from harness.entries import project_names
-    from harness.host import run_files
+    from harness.host import asked, run_files
     from harness.record import events
     from harness.record.audit import AuditLog
 
@@ -734,6 +738,7 @@ def _run(args) -> int:
                 "project": (str(getattr(args, "kept_for", "") or "") if not args.repo else "")
                 or project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
                 "workspace": str(workspace) if workspace else "", "base": base,
+                "asked": asked.of(wf.dump()) if getattr(args, "asked", None) is None else asked.read(args.asked),
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),
                 # What the protected ones among the project's links lead to, which is protected with them.

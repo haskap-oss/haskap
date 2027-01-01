@@ -119,8 +119,8 @@ account_use:
   sweatstack: {why: "Load your training data from SweatStack in BambooAI's web app, signed in with your own SweatStack OAuth application."}
 sandbox:
   workspace: ro
-  # Its web app (the app entry point): its working folder kept across runs
-  # (harness.entries.homes), opened by the person from the run's page (Haskap's preview).
+  # Its web app (the app entry point): its working folder kept across runs, each project's own
+  # (kept_by_project.py), opened by the person from the run's page (Haskap's preview).
   home: true
   preview: true
 compute:

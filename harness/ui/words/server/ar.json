@@ -3383,5 +3383,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "يجيب {name} دون ما كان محفوظًا حتى الآن: قد يكون تشغيل على أي من مشاريعك كتب ذلك. للسماح باستخدامه، اختر “استخدامه هنا” ضمن ما يحتفظ به في الإعداد.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "كانت هناك تشغيلات جارية على عدة مشاريع عند ضبط هذه المهمة، لذا لا تبدأ إلا بعد أن تشغّلها.",
  "Changed {when}. Before: {before}. Now: {now}.": "تغيّرت {when}. قبل: {before}. الآن: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "أُزيلت المهمة «{job}» {when}. كانت: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "أُزيلت المهمة «{job}» {when}. كانت: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "قد يكون النموذج الذي يستخدمه هذا التقييم ({what}) نموذجًا نزّله تشغيل سابق لهذا المشروع. كان بإمكان كود ذلك التشغيل تغيير النموذج، ومعه هذه النتيجة."
 }

@@ -3377,5 +3377,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} antwortet ohne das, was es bisher behalten hatte: Das kann ein Lauf an jedem deiner Projekte geschrieben haben. Damit es das verwenden darf, wähle „Hier verwenden“ bei dem, was es behält, in seiner Einrichtung.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Als dieser Job angelegt wurde, liefen Läufe in mehreren Projekten, daher startet er erst, wenn du ihn einschaltest.",
  "Changed {when}. Before: {before}. Now: {now}.": "Geändert: {when}. Vorher: {before}. Jetzt: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "Der Job „{job}“ wurde entfernt: {when}. Er war: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "Der Job „{job}“ wurde entfernt: {when}. Er war: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Das Modell, das diese Auswertung fragt ({what}), hat vielleicht ein früherer Lauf dieses Projekts heruntergeladen. Code eines solchen Laufs könnte das Modell geändert haben und damit auch dieses Ergebnis."
 }

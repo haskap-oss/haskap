@@ -36,6 +36,7 @@ import re
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env, search_env
+from adapters.bambooai_adapter.kept_by_project import KEPT
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored
 
@@ -219,6 +220,18 @@ APP_PORT = 8080
 EXECUTOR_PORT = 5000
 
 
+# Returns: Its working folder (its web app's BAMBOO_HOME), the project's own, in the home Haskap keeps for it across
+#   runs (kept_by_project.py).
+# Errors: ValueError when it cannot be made.
+def kept_home(ctx) -> Path:
+    from harness.entries import pack_kept
+
+    try:
+        return anchored.folder(pack_kept.folder(ctx.entry, ctx.project), KEPT, mode=0o700)
+    except OSError as exc:
+        raise ValueError(f"what it keeps for this project cannot be read: {exc}") from exc
+
+
 class _Runner:
 
     # Returns: The launch of the shim over the task's question and the data.
@@ -242,11 +255,9 @@ class _Runner:
             prompts = (ctx.workspace / got["prompts"]).resolve()
             if not prompts.is_relative_to(ctx.workspace.resolve()) or not prompts.is_file():
                 raise ValueError(f"prompts: {got['prompts']} is not a file of the working copy")
-        from harness.entries import homes
-
-        # Its memory, kept across runs in the home Haskap keeps for it: the one its web app
+        # Its memory, kept across runs in the project's working folder: the one its web app
         # (the app entry point) builds, which its analyst recalls here as there.
-        memory = anchored.folder(homes.home(ctx.entry.id), "bambooai") / MEMORY
+        memory = anchored.folder(kept_home(ctx), str(MEMORY.parent)) / MEMORY.name
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / "LLM_CONFIG.json").write_text(
@@ -305,12 +316,12 @@ class _Runner:
     #   (no Docker): a grant-free child confined by Haskap's grant guard, where the Python its
     #   model writes runs and its integrations (SweatStack, Intervals.icu) fetch their data.
     def _app(self, ctx):
-        from harness.entries import accounts, homes
+        from harness.entries import accounts
 
         provider = provider_of(ctx)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         # (Its app could write there: a link it left in its place is replaced, never followed.)
-        home = anchored.folder(homes.home(ctx.entry.id), "bambooai")
+        home = kept_home(ctx)
         app_config(ctx.entry.source_dir, home, bare, provider)
         from harness.entries import install
 
@@ -352,7 +363,7 @@ class _Runner:
         # person opens, so it is kept out of the preview (only the web app's port is previewed).
         return grant_env.guard_python(LaunchPlan(
             argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
-            rw=(ctx.outputs_dir, ctx.scratch, home.parent), preview_exclude=(EXECUTOR_PORT,),
+            rw=(ctx.outputs_dir, ctx.scratch, home), preview_exclude=(EXECUTOR_PORT,),
             hosts=DATA_HOSTS,
             host_patterns=SWEATSTACK_HOSTS if sweat.get("SWEATSTACK_CLIENT_ID") else ()))
 

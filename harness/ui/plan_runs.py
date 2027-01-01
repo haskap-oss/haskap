@@ -1317,6 +1317,7 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     if not chosen["current"]:
         return 409, {"error": chosen["text"], "kind": "stale"}
     from harness.haskap_agents import catalog_view
+    from harness.host import asked
     from harness.host import workflow as hw
 
     v = planner.get(cid)
@@ -1402,7 +1403,7 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     code, out = host_runs.launch(state, run_id, record, model=model, usd=usd, goal=goal,
                                  repo=repo, second=second, modifiers=record["modifiers"],
                                  machine=compute if where["kind"] == "machine" else "",
-                                 test_command=tests,
+                                 test_command=tests, asked=asked.of(wf),
                                  extra=(*((f"--run-keys={','.join(keys)}",) if keys else ()),
                                         # Haskap looks at what came of each step
                                         # (harness.haskap_agents.driving).

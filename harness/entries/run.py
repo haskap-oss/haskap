@@ -373,7 +373,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
               key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
-              approval: str = "", _vm=None) -> Outcome:
+              approval: str = "", person_asked: str = "", _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -427,6 +427,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
     kept_said: list[str] = []
+    kept_common = False
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -473,6 +474,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             briefed = scratch / "pack-task.md"
             # (A task that starts one of its slash commands is what that command says.)
             asked = Path(inputs["task"]).read_text(encoding="utf-8")
+            if pack_kept.in_common(pack, asked) and not pack_kept.in_common(pack, person_asked):
+                # (Words of another step's, or of an agent's that leads this one, give it no more than its project's own.)
+                kept_said.append(pack_kept.not_asked(pack))
+            elif pack_kept.in_common(pack, asked):
+                kept_common = not machine and _vm is None
+                # (The other machine has the project's own alone.)
+                kept_said.append(pack_kept.means(pack) if kept_common else pack_kept.not_in_common(pack))
             briefed.write_text(brief + "\n" + packs.command_task(
                 pack, asked, "" if _vm is None else "the pack's source"), encoding="utf-8")
             inputs = {**inputs, "task": briefed}
@@ -492,7 +500,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 raise refused_as(exc) from exc
             # What its scripts keep, apart for each project, as this run is given it.
             try:
-                kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -558,7 +566,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # What it sees as the home it keeps, made for this project.
         if _vm is None:
             try:
-                kept_said = project_homes.before(entry, project)
+                kept_said += project_homes.before(entry, project)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
@@ -1252,6 +1260,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 "pack": pack.id if pack else "",
                 # The project it works on, whose own part of what the pack keeps it is given.
                 "project": project,
+                # Whether it has, of some of that, the one that every project's runs have (pack_kept.in_common).
+                **({"kept_common": True} if kept_common else {}),
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),

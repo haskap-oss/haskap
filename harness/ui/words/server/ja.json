@@ -3371,5 +3371,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} は、これまで保存していたものなしで応答しています。あなたのどのプロジェクトでの実行が書いたものか分からないためです。使わせるには、セットアップの保存しているものの欄で「ここで使う」を選んでください。",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "このジョブが設定されたとき、複数のプロジェクトで実行が進行中だったため、オンにするまで開始されません。",
  "Changed {when}. Before: {before}. Now: {now}.": "{when} に変更されました。変更前: {before}。現在: {now}。",
- "The job “{job}” was taken away {when}. It was: {before}.": "ジョブ「{job}」は {when} に取り除かれました。内容: {before}。"
+ "The job “{job}” was taken away {when}. It was: {before}.": "ジョブ「{job}」は {when} に取り除かれました。内容: {before}。",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "この評価が使うモデル（{what}）は、このプロジェクトの以前の実行がダウンロードしたものかもしれません。その実行のコードがモデルを変え、この結果も変えた可能性があります。"
 }

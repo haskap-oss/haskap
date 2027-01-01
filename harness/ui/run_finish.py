@@ -1159,7 +1159,7 @@ def _on_model(wf: dict, modifiers: list, route: str, model: str) -> tuple[dict, 
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
              follow: dict | None = None, start_ref: str = "", goal: str = "",
              fixes: dict | None = None, instead: str = "") -> tuple[int, dict]:
-    from harness.host import run_files
+    from harness.host import asked, run_files
     from harness.ui import host_runs
 
     folder = _folder(state, rid)
@@ -1217,7 +1217,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         second=str(record.get("second_model") or ""),
         machine="" if compute in ("", "local", "this_pc") else compute,
         search=record.get("search") is not False, modifiers=record.get("modifiers") or None,
-        test_command=str(record.get("test_command") or ""), extra=extra)
+        test_command=str(record.get("test_command") or ""),
+        asked=asked.still(settings_.get("asked"), wf), extra=extra)
     if code != 202:
         _failed_start(ui)    # so the next press starts a round, not "already being tried"
     elif record.get("before"):

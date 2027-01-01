@@ -3371,5 +3371,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} trả lời mà không có những gì đã giữ đến nay: một lần chạy trên bất kỳ dự án nào của bạn có thể đã ghi những thứ đó. Để cho phép dùng, hãy chọn “Dùng ở đây” dưới những gì nó giữ trong phần Thiết lập.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Khi tác vụ này được đặt, có lượt chạy đang diễn ra trên nhiều dự án, nên nó chỉ bắt đầu khi bạn bật nó lên.",
  "Changed {when}. Before: {before}. Now: {now}.": "Đã thay đổi {when}. Trước: {before}. Bây giờ: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "Công việc “{job}” đã bị gỡ {when}. Trước đó là: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "Công việc “{job}” đã bị gỡ {when}. Trước đó là: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Mô hình mà lượt đánh giá này dùng ({what}) có thể do một lần chạy trước của dự án này tải về. Mã của lần chạy đó có thể đã thay đổi mô hình, và cùng với nó là kết quả này."
 }

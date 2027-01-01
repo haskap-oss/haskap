@@ -3377,5 +3377,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} répond sans ce qu’il avait gardé jusqu’ici : une exécution sur n’importe lequel de vos projets a pu l’écrire. Pour lui permettre de l’utiliser, choisissez « L’utiliser ici » dans ce qu’il garde, dans sa configuration.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Des exécutions étaient en cours sur plusieurs projets quand cette tâche a été créée, elle ne démarre donc qu’une fois que vous l’activez.",
  "Changed {when}. Before: {before}. Now: {now}.": "Modifiée : {when}. Avant : {before}. Maintenant : {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "La tâche « {job} » a été retirée : {when}. C’était : {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "La tâche « {job} » a été retirée : {when}. C’était : {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Le modèle qu’interroge cette évaluation ({what}) a peut-être été téléchargé par une exécution précédente de ce projet. Le code de cette exécution a pu modifier le modèle, et donc ce résultat."
 }

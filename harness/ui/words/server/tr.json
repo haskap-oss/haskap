@@ -3371,5 +3371,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} şimdiye kadar saklananlar olmadan yanıt veriyor: bunları projelerinizden herhangi birindeki bir çalıştırma yazmış olabilir. Kullanmasına izin vermek için kurulumunda, saklananların altında “Burada kullan” seçeneğini seçin.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Bu iş ayarlanırken birden çok projede çalıştırmalar sürüyordu, bu yüzden ancak siz açtığınızda başlar.",
  "Changed {when}. Before: {before}. Now: {now}.": "Değiştirildi: {when}. Önce: {before}. Şimdi: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "“{job}” işi kaldırıldı: {when}. Şuydu: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "“{job}” işi kaldırıldı: {when}. Şuydu: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Bu değerlendirmenin kullandığı model ({what}), bu projenin önceki bir çalıştırmasında indirilmiş olabilir. O çalıştırmanın kodu modeli ve onunla birlikte bu sonucu değiştirmiş olabilir."
 }

@@ -3371,5 +3371,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} menjawab tanpa yang disimpannya sampai sekarang: proses pada proyek Anda yang mana pun bisa saja menulisnya. Agar ia boleh memakainya, pilih “Gunakan di sini” di bawah yang disimpannya, di Penyiapannya.",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Ada proses yang berjalan di beberapa proyek saat tugas ini dibuat, jadi tugas ini baru dimulai setelah Anda mengaktifkannya.",
  "Changed {when}. Before: {before}. Now: {now}.": "Diubah {when}. Sebelumnya: {before}. Sekarang: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "Tugas “{job}” dihapus {when}. Sebelumnya: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "Tugas “{job}” dihapus {when}. Sebelumnya: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model yang dipakai evaluasi ini ({what}) mungkin diunduh oleh proses sebelumnya dari proyek ini. Kode dari proses itu bisa saja mengubah modelnya, dan dengan begitu hasil ini."
 }

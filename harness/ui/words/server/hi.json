@@ -3374,5 +3374,6 @@
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} अब तक रखी गई चीज़ों के बिना जवाब दे रहा है: आपके किसी भी प्रोजेक्ट पर हुए रन ने उन्हें लिखा हो सकता है। इसे उनका इस्तेमाल करने देने के लिए, इसके सेटअप में यह जो रखता है उसके नीचे “इसे यहाँ इस्तेमाल करें” चुनें।",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "जब यह जॉब सेट किया गया, तब कई प्रोजेक्ट पर रन चल रहे थे, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे।",
  "Changed {when}. Before: {before}. Now: {now}.": "{when} बदला गया। पहले: {before}. अब: {now}.",
- "The job “{job}” was taken away {when}. It was: {before}.": "काम “{job}” {when} हटाया गया। वह था: {before}."
+ "The job “{job}” was taken away {when}. It was: {before}.": "काम “{job}” {when} हटाया गया। वह था: {before}.",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "यह मूल्यांकन जिस मॉडल ({what}) से पूछता है, हो सकता है उसे इस प्रोजेक्ट के किसी पिछले रन ने डाउनलोड किया हो। ऐसे रन का कोड मॉडल को, और उसके साथ इस परिणाम को बदल सकता था।"
 }

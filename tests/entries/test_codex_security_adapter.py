@@ -24,6 +24,9 @@ from harness.entries.manifest import CONNECTIONS
 from harness.runtime import winsock_unix
 from tests.support.sources import assert_source
 
+# Where the runs here, which are on no project, have what it keeps, in its home.
+OWN = "by-project/no-project/state"
+
 # The start of a command whose keys a shell reads from the run's sealed file, after the shell
 # (Windows has no exec: the shell there waits for the command and ends with its status).
 READS_KEYS = ("-c", '. "$0" && rm -f "$0" && ' + (
@@ -490,7 +493,7 @@ def test_its_scan_runs_jailed_on_windows(tmp_path, entry_home):
     kept = json.loads((tmp_path / "out" / "scan" / "scan-manifest.json").read_text("utf-8"))
     assert kept["scan"]["status"] == "completed" and kept["scan"]["sealedAt"]
     assert "SQL injection in search" in (tmp_path / "out" / "scan" / "report.md").read_text("utf-8")
-    assert (entry_home / "state" / "workbench.sqlite3").is_file()
+    assert (entry_home / OWN / "workbench.sqlite3").is_file()
 
 
 # ------------------------------------------------------------------ its Codex (shim/codex)
@@ -593,7 +596,7 @@ def test_its_scan_options_and_other_commands_come_from_the_task(tmp_path, monkey
     assert argv[argv.index("--path") + 1] == "src" and "--validate" in argv
     assert argv[argv.index("--mode") + 1] == "deep"
     # Its scan history in its home, kept across runs.
-    assert plan.env["CODEX_SECURITY_STATE_DIR"] == str(tmp_path / "home" / "state")
+    assert plan.env["CODEX_SECURITY_STATE_DIR"] == str(tmp_path / "home" / OWN)
     task.write_text("Scan it.\ncodex-security: --output-dir /elsewhere\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Haskap sets"):
         runner.RUNNER.prepare(ctx)
@@ -1131,10 +1134,10 @@ def test_its_sonar_import_runs_jailed_and_reaches_only_its_regions_hosts(
     assert set(g.reached()) <= {f"{h}:443" for h in hosts} and g.reached()
     assert not g.refused(), g.refused()
     # Its preview names the capture it saved in its home, with the issue in it.
-    captures = sorted((entry_home / "state" / "imports" / "sonar").glob("*.json"))
+    captures = sorted((entry_home / OWN / "imports" / "sonar").glob("*.json"))
     assert len(captures) == 1, captures
     assert "AX-1" in captures[0].read_text(encoding="utf-8")
-    db = entry_home / "state" / "workbench.sqlite3"
+    db = entry_home / OWN / "workbench.sqlite3"
     assert not db.exists() or b"AX-1" not in db.read_bytes()
     # Its run's copy of the CLI and the token's file are gone.
     assert not (tmp_path / "scratch" / runner.SONAR_COPY).exists()
@@ -1295,7 +1298,7 @@ def test_its_cloud_publication_is_signed_in_by_the_runs_grant_alone(tmp_path, mo
                      scratch=tmp_path / "s", inputs={"task": task}, connection="api_key",
                      model="openai/gpt-5.5", proxy_port=broker.PROXY_PORT,
                      proxy_token="hx-grant")
-    auth = tmp_path / "home" / "state" / runner.CRED_HOME / "auth.json"
+    auth = tmp_path / "home" / OWN / runner.CRED_HOME / "auth.json"
 
     def plan(line):
         task.write_text(line + "\n", encoding="utf-8")
@@ -1522,7 +1525,7 @@ def test_its_cloud_upload_runs_jailed_on_the_persons_chatgpt_signin(
     seen = json.dumps(jailed["plan"], default=str) + jailed["auth"]
     assert person not in seen and "acct-person-3" not in seen
     assert json.loads(jailed["auth"])["tokens"]["access_token"].startswith("hx-")
-    assert not (entry_home / "state" / runner.CRED_HOME / "auth.json").exists()
+    assert not (entry_home / OWN / runner.CRED_HOME / "auth.json").exists()
     # It asked once, showing the finding it would upload and where.
     assert len(asked) == 1, asked
     assert "Unsafe archive extraction" in asked[0] and "src/extract.py:41" in asked[0]
@@ -2037,10 +2040,10 @@ def test_two_runs_reaching_its_cloud_sign_it_in_one_at_a_time(tmp_path, monkeypa
     from adapters.codex_security_adapter import runner
 
     _chatgpt_signin(monkeypatch, tmp_path / "subs", "acct-person-9")
-    entry = SimpleNamespace(id="codex-security")
+    entry = registry.entries()["codex-security"]
 
     def ctx(token):
-        return SimpleNamespace(entry=entry, proxy_token=token, proxy_port=1,
+        return SimpleNamespace(entry=entry, proxy_token=token, proxy_port=1, project="one-1",
                                outputs_dir=tmp_path / token)
 
     first, second = ctx("hx-first"), ctx("hx-second")
