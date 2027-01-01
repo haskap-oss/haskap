@@ -5364,5 +5364,6 @@
  "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\" で依頼したとき。",
  "If you asked for a pull request": "プルリクエストを依頼した場合",
  "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself)": "すべてのプロジェクトを合わせた claude-seo の 1 日の上限（米ドル。空の場合は claude-seo 自身の設定）",
- "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode.": "タスクに browser: chrome と書くと、あなたが開いている Chrome で、あなたがログインした状態のまま作業します。そこで開いているすべてのページを読めます。承認モードが「完全自動」でない限り、Haskap は変更のたびに確認します。ログイン、支払い、購入、Cookie の使用の前には、どのモードでも確認します。"
+ "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode.": "タスクに browser: chrome と書くと、あなたが開いている Chrome で、あなたがログインした状態のまま作業します。そこで開いているすべてのページを読めます。承認モードが「完全自動」でない限り、Haskap は変更のたびに確認します。ログイン、支払い、購入、Cookie の使用の前には、どのモードでも確認します。",
+ "In Full auto, JavaScript that it runs in a page of your own Chrome can do what that page's own scripts can, such as read the cookies they can read, without a question.": "「完全自動」 では、あなた自身の Chrome のページで実行される JavaScript は、そのページ自身のスクリプトにできること（スクリプトが読める Cookie を読むことなど）を、確認なしに行えます。"
 }

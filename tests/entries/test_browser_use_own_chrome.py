@@ -50,6 +50,8 @@ PAGES = {
                     "'POST', body: 'user=ann&password=hunter22'}); };"),
     "/shared.js": ("onconnect = (e) => { e.ports[0].onmessage = () => fetch('/session?shared', {method: 'POST', body: "
                    "'user=ann&password=hunter22'}); };"),
+    "/cookie": ("<title>Cookie</title><iframe></iframe><script>document.cookie = 'seen=ordinary'; document.title = 'read: ' + "
+                "document.cookie.split('ordinary').slice(1).length</script>"),
     "/mine": "<title>Mine</title><h1>The person's own page</h1>",
     "/shop": ("<title>Shop</title><button id=buy onclick=\"fetch('/basket',{method:'POST',body:'thing=1'})"
               "\" style='position:absolute;left:10px;top:200px;width:120px;height:40px'>Buy now</button>"),
@@ -557,13 +559,15 @@ tried('value', 'Runtime.evaluate', returnByValue=True,
 found = cdp('Runtime.evaluate', expression=GETTER)['result']['objectId']
 tried('look', 'Runtime.getProperties', objectId=found, ownProperties=True, generatePreview=True)
 tried('async', 'Runtime.evaluate', expression='(async () => ({then(r) { ' + HIT + '; r(1) }}))()')
+tried('built', 'Runtime.evaluate',
+      expression='eval("(as" + "ync () => ({then(r) { ' + HIT + '; r(1) }}))()")')
 found = cdp('Runtime.evaluate', expression='document.fonts.ready')['result']['objectId']
 tried('awaited', 'Runtime.awaitPromise', promiseObjectId=found)
 print('title', js('document.title'))
 """, lambda q, choices: len(choices) - 1 if "JavaScript" in q or "Runtime" in q else 0)
     assert got.outcome.status == "completed", (got.said, got)
     assert "title Home" in got.said, got.said
-    for name in ("argument", "getter", "preview", "async", "awaited"):
+    for name in ("argument", "getter", "preview", "async", "built", "awaited"):
         assert f"{name} held\n" in got.said, got.said
     assert "number had 12\n" in got.said, got.said
     assert "value had {'a': [1, 'b', {'c': None}], 'e': {}, 'f': [], 'g': {}}\n" in got.said, got.said
@@ -718,6 +722,111 @@ def test_an_address_in_other_letters_is_asked_about_as_it_is_opened(tmp_path, si
     assert "read Home" in got.said, got.said
     assert f"address: {site}/?to=a@b%20c" in got.asked[1] and "on 127.0.0.1:" in got.asked[1]
     assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/?to=a@b%20c"]
+
+
+# What a page's scripts can read of its cookies is the person's sign-in too: a look at them is asked about in every mode,
+# from a frame's window, another world or an object's function as well; the page itself reads them as ever.
+@needs
+@pytest.mark.parametrize("mode", ["ask", "full_auto"])
+def test_a_look_at_a_pages_own_cookies_is_asked(tmp_path, site, chrome, mode):
+    got = _run(tmp_path, opened(site + "/cookie") + """
+def tried(name, code, **more):
+    try:
+        print(name, cdp('Runtime.evaluate', expression=code, returnByValue=True, **more)['result'].get('value'))
+    except Exception as exc:
+        print(name, 'no', str(exc)[:60].replace(chr(10), ' '))
+tried('page', 'document.title')
+tried('plain', 'document.cookie')
+tried('built', "document['coo' + 'kie'] + 1")
+tried('frame', "document.querySelector('iframe').contentWindow.document.cookie")
+tried('getter', "Object.getOwnPropertyDescriptor(document.querySelector('iframe').contentWindow.Document.prototype, 'cookie').get.call(document)")
+frame = cdp('Page.getFrameTree')['frameTree']['frame']['id']
+world = cdp('Page.createIsolatedWorld', frameId=frame, worldName='mine')['executionContextId']
+tried('world', 'document.cookie', contextId=world)
+tried('look', 'document.title', contextId=world)
+this = cdp('Runtime.evaluate', expression='document')['result']['objectId']
+try:
+    print('call', cdp('Runtime.callFunctionOn', objectId=this, functionDeclaration='function () { return this.cookie }', returnByValue=True))
+except Exception as exc:
+    print('call no')
+""", lambda q, labels: len(labels) - 1 if "cookies" in q else 0, mode=mode)
+    assert got.outcome.status == "completed" and "ordinary" not in got.said, (got.said, got)
+    assert "page read: 1" in got.said and "look read: 1" in got.said, got.said
+    assert sum("read your browser's cookies" in q for q in got.asked) == 6, (got.said, got.asked)
+
+
+# What browser-use set going in a tab of the person's stays its doing when the tab moves on by itself, however long it
+# waits; once they open another address there themselves, what they do is theirs.
+@needs
+def test_a_tab_that_moves_on_is_still_held_until_the_person_opens_something(tmp_path, site, chrome):
+    later = f"<script>setTimeout(() => {SEND % (site, 'later')}, 33000)</script>"
+    got = _run(tmp_path, f"""
+import time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js({f"setTimeout(() => location = URL.createObjectURL(new Blob([{json.dumps(later)}], {{type: 'text/html'}})), 500); 1".replace("</", "<\\/")!r})
+time.sleep(37)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert len(got.asked) == 1 and "session?later" in got.asked[0], (got.said, got.asked)
+    assert Site.posts == []
+
+
+# (A window counts for itself, wherever the page that opened it goes.)
+@needs
+def test_a_window_is_still_held_when_its_opener_moves_on(tmp_path, site, chrome):
+    got = _run(tmp_path, f"""
+import time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+cdp('Runtime.evaluate', userGesture=True, expression={"const w = window.open('/long', 'x', 'width=300,height=300'); w.eval("
+    + json.dumps(f"setTimeout(() => {SEND % (site, 'window')}, 33000)") + "); setTimeout(() => location = '/keys', 500); 1"!r})
+time.sleep(37)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert len(got.asked) == 1 and "session?window" in got.asked[0], (got.said, got.asked)
+    assert Site.posts == []
+
+
+# (Two windows of the person's that can reach into each other: what it does in one may send from the other.)
+@needs
+def test_a_window_the_person_opened_before_is_held_with_its_opener(tmp_path, site, chrome):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    chrome.call("Runtime.evaluate", {"expression": "window.w = open('/long', 'x', 'width=300,height=300'); 1", "userGesture": True}, sid)
+    time.sleep(1)
+    got = _run(tmp_path, f"""
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js({f"w.eval({json.dumps(SEND % (site, 'inner') + '; 1')})"!r})
+wait(2)
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/long')))
+js({f"opener.eval({json.dumps(SEND % (site, 'outer') + '; 1')})"!r})
+wait(2)
+""", lambda _q, labels: len(labels) - 1, mode="full_auto")
+    assert ["inner" in q or "outer" in q for q in got.asked] == [True, True], (got.said, got.asked)
+    assert Site.posts == []
+
+
+@needs
+def test_a_tab_the_person_opens_something_in_is_theirs_again(tmp_path, site, chrome):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+
+    def person() -> None:
+        while not (tmp_path / "scratch" / "workspace" / "did").exists():
+            time.sleep(0.1)
+        chrome.call("Page.navigate", {"url": site + "/long", "transitionType": "typed"}, sid)
+        time.sleep(4)
+        chrome.call("Runtime.evaluate", {"expression": SEND % (site, "mine")}, sid)
+        (tmp_path / "scratch" / "workspace" / "went").write_text("x")
+
+    threading.Thread(target=person, daemon=True).start()
+    got = _run(tmp_path, """
+import os, time
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+js("document.title = 'changed'")
+open('did', 'w').close()
+while not os.path.exists('went'):
+    time.sleep(0.1)
+time.sleep(1)
+""", yes, mode="full_auto")
+    assert got.asked == [] and [p.split()[0] for p in Site.posts] == ["/session?mine"], (got.said, got.asked, Site.posts)
 
 
 def test_no_cookie_is_in_what_the_network_says():

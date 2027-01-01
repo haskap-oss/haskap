@@ -299,6 +299,7 @@ risk:
     - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
     - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode, in Haskap's browser."
     - "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode."
+    - "In Full auto, JavaScript that it runs in a page of your own Chrome can do what that page's own scripts can, such as read the cookies they can read, without a question."
     - "With browser: cloud (or start_remote_daemon() in its CLI) it runs a Browser Use Cloud browser on your account, billed to it: its pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
     - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
     - "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line."
