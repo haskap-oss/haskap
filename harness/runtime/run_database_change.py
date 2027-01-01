@@ -210,7 +210,11 @@ def _told_beside(d: int, name: str, what: dict, wait: float, base: Path) -> str:
                 # (An agent gave it a log since: what stands beside it here is none of the agent's.)
                 return False
             for more in parts:
-                here, held = anchored.lstat_at(d, name + more), anchored.lstat_at(r, _TO + more)
+                try:
+                    here, held = anchored.lstat_at(d, name + more), anchored.lstat_at(r, _TO + more)
+                except FileNotFoundError:
+                    # (The last that had it open took its log away.)
+                    return False
                 if (here.st_dev, here.st_ino) != (held.st_dev, held.st_ino):
                     return False
             return True

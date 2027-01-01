@@ -48,7 +48,7 @@
 #
 # Protocol: one JSON object per line over a Unix socket, one connection per launch. The run
 # sends {"op": "launch", ...}; the broker answers {"event": "started"} or {"event":
-# "refused", "reason"}; then the run may send {"op": "pause" | "resume" | "stop"}; the
+# "refused", "reason"}, before that {"event": "waits", "cache"} when its model cache takes a while; then the run may send {"op": "pause" | "resume" | "stop"}; the
 # broker ends with {"event": "exited", "returncode", "stopped"}. A launch may ask for
 # less than its manifest gives, never more: "no_way_out" starts it with no network at all
 # (an orchestrator whose agents each have a jail and a way out of their own), "sender"
@@ -657,6 +657,8 @@ class _Launch:
     # own and its companions'): each folder as the person saved it, found and checked there by
     # the machine's agent and bound read-only in its jail (remote.Launch.own_programs).
     machine_own: tuple = ()
+    # The home of its skill pack, when its scripts keep anything there (pack.keeps).
+    pack_homes: tuple[Path, ...] = ()
     closers: tuple = ()
     # Its skill pack's service stack (sandbox.stack, harness.runtime.service_stack; started
     # by _serve before the host, torn down when it ends) and the gate to the stack's MCP
@@ -1123,7 +1125,7 @@ class Broker:
     #   machine, whose jail reaches it through the tunnel home.
     # Errors: Refused, as command.
     def _launch(self, req: dict, *, display=None, remote: bool = False,
-                browser=None) -> _Launch:
+                browser=None, waits=lambda _report: None) -> _Launch:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
@@ -1156,6 +1158,7 @@ class Broker:
             raise Refused("nothing to start")
         # (On a machine: its own programs' folders there, _Launch.machine_own.)
         machine_own: list[dict] = []
+        pack_homes: list[Path] = []
         from harness.paths import harness_root
 
         shared = (self.base or harness_root()) / "adapters" / "_shared" / "injail"
@@ -1517,10 +1520,12 @@ class Broker:
                 # (pack.home_links: gstack's ~/.claude/skills/gstack), each a link there,
                 # read-only with the installation its tools bind.
                 pack_mounts = [*pack_mounts, *_home_links(pack_entry, jail_home)]
-            if pack_m.pack.keeps and not remote:
+            if pack_m.pack.keeps:
                 # What its scripts keep for a later run under the home (pack.keeps), from the
-                # home Haskap keeps for the pack; a machine's run starts without it.
+                # home Haskap keeps for the pack; a machine is sent it, and what the run there
+                # changed is put in it (harness.entries.brought_home).
                 mounts += _kept_mounts(pack_entry, jail_home, str(req.get("project") or ""))
+                pack_homes = _homes(pack_entry)
                 mounts += [("--bind", at, at) for at in common.values()]
             if pack_m.pack.own_programs and not remote:
                 more, own_env, its_path = _own_program_mounts(pack_entry)
@@ -2241,7 +2246,7 @@ class Broker:
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
         cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env,
-                                                    str(req.get("project") or ""))
+                                              str(req.get("project") or ""), waits)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -2396,7 +2401,7 @@ class Broker:
                        daemon=daemon_req, machine_engine=machine_engine,
                        machine_stack=machine_stack, machine_appliance=machine_appliance,
                        machine_keys=machine_keys,
-                       machine_own=tuple(machine_own), closers=tuple(closers),
+                       machine_own=tuple(machine_own), pack_homes=tuple(pack_homes), closers=tuple(closers),
                        preview=preview)
 
     # Makes ``entry``'s appliance (sandbox.needs "machine-appliance") ready on the machine this
@@ -2511,9 +2516,10 @@ class Broker:
     # set. On a machine it is not given (the run there downloads its own copy: harness.entries
     # .run says so), nor while another launch of the entry holds it, nor when it cannot be
     # checked; the launch is never refused for it. What it keeps beside the pinned revisions is the
-    # launch's ``project``'s alone.
+    # launch's ``project``'s alone. ``waits``: told when the launch waits for it a while.
     # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
-    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = ""):
+    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = "",
+                   waits=lambda _report: None):
         from harness.entries import entry_cache
 
         holder = entry_cache.keeper(entry, pack)
@@ -2522,7 +2528,7 @@ class Broker:
         what = holder.manifest.cache.what
         try:
             session = entry_cache.Session(holder, project)
-            report = session.begin()
+            report = session.begin(waits)
         except entry_cache.Busy:
             return None, {"phase": "busy", "what": what}
         except (OSError, ValueError) as exc:
@@ -3183,7 +3189,8 @@ class Broker:
                     # the relay's socket is granted to the jail (an ACL on the file), so it
                     # must be there: so its browser is up before its jail is built, not after.
                     browser.start()
-                got = self._launch(req, display=screen, browser=browser)
+                got = self._launch(req, display=screen, browser=browser,
+                                   waits=lambda report: send({"event": "waits", "cache": report}))
                 # Its environment reaches its program through a descriptor (JailSpec.env_fd),
                 # never through the start environment of bubblewrap or the forwarder.
                 env_r, env_w = os.pipe()
@@ -3467,7 +3474,7 @@ class Broker:
     # and stop are relayed over the same session.
     # Every outcome is sent on ``f``'s connection (refused, or started then exited).
     def _serve_remote(self, req: dict, f, send) -> None:
-        from harness.entries import remote
+        from harness.entries import pack_kept, remote
 
         got = browser = None
         sessions: list = []
@@ -3499,11 +3506,18 @@ class Broker:
             # (harness.machines.placement).
             transport = self.machines(machine) if self.machines is not None else None
             kept_home = _given_home(got.entry, req)
+            pack = registry.get(str(req["pack"]), self.base) if got.pack_homes else None
+            own = _homes(got.entry, kept_home)
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=list(self.writable), shared=[*_homes(got.entry, kept_home), *_kept_programs(got.entry)],
-                apart=kept_home is not None,
+                writable=list(self.writable),
+                shared=[*own, *_kept_programs(got.entry), *got.pack_homes],
+                apart=kept_home is not None, locked=got.pack_homes,
+                # (A key or a sign-in kept in a file there is never sent.)
+                staying={**dict.fromkeys(own, pack_kept.staying(got.entry)),
+                         **(dict.fromkeys(got.pack_homes, pack_kept.staying(pack)) if pack is not None else {})},
+                names=dict.fromkeys(got.pack_homes, pack.manifest.name if pack is not None else ""),
                 databases=_kept_databases(got.entry, (req.get("plan") or {}).get("kept_databases") or [], kept_home),
                 risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,

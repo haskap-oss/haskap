@@ -372,6 +372,56 @@ def test_the_daily_limit_holds_over_all_projects(home, tmp_path):
     assert _costs("p-2", "today")["total_usd"] == 2.5
 
 
+# A run in the Linux VM, or on a saved machine from Windows, keeps its own ledger there: the daily limit holds over all
+# computers together, each counted once, whoever ran last; and a run there that could not say what it cost is told of.
+def test_the_daily_limit_holds_over_all_computers(tmp_path, monkeypatch):
+    from harness.machines import vm_guest
+
+    call, entry = "serp_organic_live_advanced", pack._entry()
+    monkeypatch.setattr(vm_guest, "_entry", lambda _i: entry)
+    accounts.save("dataforseo", {"DATAFORSEO_LOGIN": "L", "DATAFORSEO_PASSWORD": "K"})
+
+    def at(computer: str) -> None:
+        agent_runs.homes_in(tmp_path / (computer or "homes"), monkeypatch)
+
+    # A run on ``computer`` that spends ``cost`` there, as run_entry and the guest have it. Returns: what it began with.
+    def run(computer: str, cost: str, *, lost: bool = False) -> float:
+        at("")
+        _before("p-1")
+        here = pack_kept.there(entry, "p-1", computer)
+        pack_kept.starts(entry, computer)
+        at(computer)
+        pack_kept.given_there(entry, "p-1", json.loads(json.dumps(here)))
+        _before("p-1")
+        began = _costs("p-1", "today")["total_usd"]
+        _costs("p-1", "log", call, cost)
+        now = {} if lost else json.loads(json.dumps(vm_guest._pack_over(entry.id, "p-1")))
+        at("")
+        pack_kept.brought(entry, "p-1", here, now.get("here") or {}, computer)
+        return began
+
+    _before("p-2")
+    _costs("p-2", "log", call, "1")
+    assert [run("the Linux VM", "2"), run("big-pc", "4"), run("the Linux VM", "0.5"), run("big-pc", "0.25")] == [1, 3, 7, 7.5]
+    for p in ("p-1", "p-2"):
+        assert "not known to the end" not in _before(p)[1] and _costs(p, "today")["total_usd"] == 7.75
+    assert run("big-pc", "3", lost=True) == 7.75
+    assert "big-pc is not known to the end" in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 7.75
+    # The next run there says all of it, and here nothing may be spent any more.
+    assert run("big-pc", "0") == 10.75
+    assert "not known to the end" not in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 10.75
+    assert _costs("p-2", "check", call)["status"] == "blocked"
+    # Nothing a computer says lowers it or is no amount; and another day begins anew.
+    for said in ({"usd": 0}, {"usd": -1}, {"usd": "9"}, {"usd": float("nan")}, {"usd": 1e12}, {"usd": True}, {}, None, 5):
+        kept.count_of(homes.home(entry.id), "big-pc", said)
+        _before("p-2")
+        assert _costs("p-2", "today")["total_usd"] == 10.75, said
+    store = homes.closed(homes.home(entry.id)) / kept.COMPUTERS
+    store.write_text(json.dumps({**json.loads(store.read_text()), "day": "2020-01-01"}))
+    _before("p-2")
+    assert _costs("p-2", "today")["total_usd"] == 1
+
+
 # A run that notes too much stops all projects until midnight: its end says so, until when, and that a higher limit in
 # Setup lets work go on; an amount no limit can be set above counts for none.
 def test_a_count_too_high_says_until_when_and_what_helps(home):
@@ -605,8 +655,65 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
     assert "Matomo" in _before("p-1", entry=entry)[1] and not _doc(mine, "matomo.json")
 
 
-# In Haskap's Linux VM on a Mac the guest looks at it, where nobody can be asked: what was stored is said to be there.
-def test_the_vm_on_a_mac_says_it(home, tmp_path, monkeypatch, capsys):
+# A run on another machine is sent no key and no sign-in its settings hold, whatever file they are in, and the person is told
+# which accounts it goes without; what DataForSEO cost, its pages, and settings with no key go.
+def test_no_key_it_stored_goes_to_another_machine(home):
+    mine, entry = pack_kept.folder(pack._entry(), "p-1"), pack._entry()
+    stays = pack_kept.staying(entry)
+
+    def goes() -> set[str]:
+        return {p.name for top in kept.BY_PROJECT for p in (mine / top).rglob("*")
+                if not stays(f"by-project/p-1/{p.relative_to(mine).as_posix()}", p)}
+
+    _settings(mine, {"google-api.json": {"default_property": "sc-domain:a.org"}, "dataforseo-costs.json": {"daily_limit": 5},
+                     "dataforseo-ledger.json": {"entries": []}})
+    (mine / kept.CACHE).mkdir(parents=True, exist_ok=True)
+    (mine / kept.CACHE / "page.html").write_text("x")
+    all_of_it = {"google-api.json", "dataforseo-costs.json", "dataforseo-ledger.json", "page.html"}
+    assert goes() == all_of_it and pack_kept.left_here(entry, "p-1") == []
+    _settings(mine, {"google-api.json": {"default_property": "sc-domain:a.org", "api_key": "S"}, "matomo.json": {
+        "matomo_url": THEIR_ADDRESS, "matomo_token": "S"}, "backlinks-api.json": {"moz_api_key": "S"},
+        "oauth-token.json": {"refresh_token": "S"}, "my-service-account.json": {"private_key": "S"}, "what-else.json": {}})
+    (mine / kept.CONFIG / "unread.json").write_text("{")
+    assert goes() == all_of_it - {"google-api.json"}
+    [said, other] = pack_kept.left_here(entry, "p-1")
+    assert "other settings in google-api.json" in other
+    assert "Matomo, Moz, Google API key, Google sign-in." in said and "Setup" in said and entry.manifest.name in said
+    # Of a custom entry made of its scripts, in a project's home of its own, too.
+    assert stays(".config/claude-seo/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
+    assert not stays("sessions/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
+
+
+# A key under any name, or in any place, of a settings file that may go keeps it here, and that is said.
+@pytest.mark.parametrize(("name", "text"), [
+    ("google-api.json", '{"sites": {"a.org": {"gsc_property": "sc-domain:a.org", "api_key": "S"}}}'),
+    ("google-api.json", '{"sites": {"a.org": "S"}}'), ("google-api.json", '{"sites": ["S"]}'),
+    ("google-api.json", '{"default_property": {"token": "S"}}'), ("google-api.json", '{"default_property": "https://me:S@a.org/"}'),
+    ("google-api.json", '{"default_property": {"token": "S"}, "default_property": "a.org"}'),
+    ("google-api.json", '{"default_property": "a.org", "my_token": "S"}'),
+    ("backlinks-api.json", '{"bing_verified_sites": [{"key": "S"}]}'), ("matomo.json", '{"note": "S"}'),
+    ("dataforseo-costs.json", '{"daily_limit": 5, "password": "S"}'),
+    ("dataforseo-costs.json", '{"daily_limit": 5, "warn_endpoints": ["me:S@a.org"]}')])
+def test_a_key_in_an_unknown_place_keeps_its_file_here(home, name, text):
+    entry = pack._entry()
+    mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
+    (mine / kept.CONFIG).mkdir(parents=True, exist_ok=True)
+    at, rel = mine / kept.CONFIG / name, f"by-project/p-1/{kept.CONFIG}/{name}"
+    at.write_text(text)
+    assert stays(rel, at)
+    [said] = pack_kept.left_here(entry, "p-1")
+    assert f"other settings in {name}" in said and "S@" not in said
+    at.write_text(json.dumps({
+        "google-api.json": {"default_property": "sc-domain:a.org", "ga4_property_id": "properties/1", "sites": {
+            "a.org": {"gsc_property": "https://a.org/", "ga4_property_id": "2"}}},
+        "backlinks-api.json": {"bing_verified_sites": ["https://a.org/"], "commoncrawl_cache_dir": "~/.cache/x"},
+        "matomo.json": {}, "dataforseo-costs.json": {"daily_limit": 5, "mode": "always", "warn_endpoints": ["a_b"]}}[name]))
+    assert not stays(rel, at) and pack_kept.left_here(entry, "p-1") == []
+
+
+# In Haskap's Linux VM, and on a saved machine from Windows (without a checkout), the guest looks at it, where nobody can be
+# asked: what was stored is said to be there.
+def test_the_guest_says_it(home, tmp_path, monkeypatch, capsys):
     import io
 
     from harness.entries import packs
@@ -618,11 +725,11 @@ def test_the_vm_on_a_mac_says_it(home, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(packs, name, lambda *_a: None)
     monkeypatch.setattr(packs, "brief", lambda *_a: "")
     monkeypatch.setattr("harness.entries.run._pack_later_environments", lambda *_a: None)
-    for checkout, says in ((True, True), (False, False)):
+    for checkout in (True, False):
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({
             "pack": "claude-seo", "entry_point": "audit-page", "outputs_dir": "/x", "scratch": "/x",
             "checkout": checkout, "project": "p-1"})))
         assert vm_guest._pack() == 0
         kept_said = " ".join(json.loads(capsys.readouterr().out)["kept"])
-        assert ("still in" in kept_said and "Matomo" in kept_said) == says and "SECRET" not in kept_said
+        assert "still in" in kept_said and "Matomo" in kept_said and "SECRET" not in kept_said
     assert "matomo_token" not in _doc(pack_kept.folder(pack._entry(), "p-1"), "matomo.json")

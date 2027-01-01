@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -28,6 +29,7 @@ from harness.entries import (
     schedules,
     setup,
 )
+from harness.machines import vm_guest
 from tests.custom_entries.test_abilities import MCP, OWN, machine  # noqa: F401 - a fixture
 from tests.support import custom_entries_world as world
 
@@ -715,6 +717,40 @@ def test_jobs_of_before_and_a_held_one_wait_together(jail, monkeypatch, tmp_path
     view = schedules.jobs_view(None, e)
     assert started == [] and {j["id"]: j["on"] for j in view["jobs"]} == {f"{mine}:held": False, "no-project:old": False}
     assert sorted("\u201cHeld\u201d did not start" in x["words"] for x in view["limit"]["events"]) == [False, True]
+
+
+# In the Linux VM, or on a saved machine from Windows, its adapter's own step for a run that is over is done there too, in the
+# home that is its project's there, and what the person is to know of that home is said.
+@world.needs_sandbox
+@pytest.mark.parametrize("over", [0, None])
+def test_its_adapters_last_step_is_done_in_the_guest_too(jail, monkeypatch, capfd, over):
+    where = world.write("crm", {"accounts": [OWN], "sandbox": {"home": True}}, ARGV, {"tool/go.sh": GO})
+    world.change(where, "adapter/runner.py", "    def interpret(", f"""    def ended(self, ctx):
+        ({KEPT} / "settings").write_text((ctx.scratch / "left").read_text())
+
+    def interpret(""")
+    world.usable("crm")
+    world.installed("custom-crm", monkeypatch)
+    e = registry.get("custom-crm")
+    (homes.home(e.id) / "settings").write_text("OLD")
+    monkeypatch.setattr("harness.entries.install.install_at_need", lambda: None)
+    for name in ("out", "scratch"):
+        (jail.dir / name).mkdir()
+    (jail.dir / "scratch/left").write_text("what the run did")
+    (jail.dir / "out/out.txt").write_text("said")
+    (jail.dir / "task.md").write_text("x")
+    asked = {"entry": e.id, "entry_point": "go", "workspace": str(jail.dir / "ws"), "outputs_dir": str(jail.dir / "out"),
+             "scratch": str(jail.dir / "scratch"), "inputs": {"task": str(jail.dir / "task.md")}, "connection": "api_key",
+             "model": "m", "proxy_port": 1, "project": A}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asked) + "\n" + json.dumps({"returncode": over}) + "\n"))
+    assert vm_guest.main(["prepare"]) == 0
+    made, *rest = map(json.loads, capfd.readouterr().out.splitlines())
+    assert rest, made
+    [said] = rest
+    assert made["stays"] and ["Use it here" in x for x in made["kept"]] == [True]
+    assert said.get("status") == (None if over is None else "completed")
+    assert (project_homes.given(e, A).mine / "settings").read_text() == "what the run did"
+    assert (homes.home(e.id) / "settings").read_text() == "OLD"
 
 
 # With the older records gone, nobody can tell whose what was kept is: the record of the run that is being made ready does

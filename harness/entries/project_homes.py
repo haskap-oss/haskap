@@ -15,8 +15,8 @@
 #   records name no run of the entry on another one, and to the runs on no project only when they name none on any
 #   (pack_kept.only_on). Else the project begins with nothing, and the
 #   person says in the entry's Setup whether it may be used there (waits, use, stays). The first run's end says which.
-# Used by: harness.entries.broker (given), harness.entries.run (before), harness.entries.setup and .schedules (views, use),
-#   harness.custom_entries.confined (Setup's hooks), tests/custom_entries/test_project_homes.py.
+# Used by: harness.entries.broker (given), harness.entries.run and harness.machines.vm_guest (before), harness.entries.setup
+#   and .schedules (views, use), harness.custom_entries.confined (Setup's hooks), tests/custom_entries/test_project_homes.py.
 
 from __future__ import annotations
 

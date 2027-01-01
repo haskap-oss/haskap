@@ -417,7 +417,8 @@ class Launcher:
                     b.sendall(json.dumps({"op": name, **more}).encode() + b"\n")
 
             b.sendall(json.dumps(launch).encode() + b"\n")
-            first = json.loads(bf.readline() or b"{}")
+            while (first := json.loads(bf.readline() or b"{}")).get("event") == "waits":
+                pass
             if first.get("event") != "started":
                 return tell({"event": "refused",
                              "reason": str(first.get("reason") or "it was not started")})

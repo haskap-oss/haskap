@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -511,6 +512,58 @@ def test_each_project_has_its_own_schedules_and_a_run_says_what_it_did(tmp_path,
     write("one", "a", cron="0 9 * * *", names=("sub-new",))
     [gone] = kept_by_project.after(mine, run_dir, e)
     assert "sub-a" in gone and "taken away" in gone and "0 9 * * *" in gone
+
+
+# A run in the Linux VM of a Windows PC sets, changes and takes away schedules in a table there: they are Haskap's here all
+# the same, which starts them, by the folders of this PC; and a later run there finds what the table says here by then.
+def test_schedules_set_in_the_linux_vm_are_started_here(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness import paths
+    from harness.entries import pack_kept
+    from harness.machines import vm_guest, vm_session
+
+    home, _runs, write, _job = _set_by_a_run(tmp_path, monkeypatch)
+    e, ours, run_dir = registry.get(ID), _named(tmp_path / "ours"), tmp_path / "host-runs/one"
+    (tmp_path / "vm").mkdir()
+
+    # (This PC's folders are under /vm there.)
+    def moved(value, change):
+        if isinstance(value, dict):
+            return {k: moved(v, change) for k, v in value.items()}
+        return [moved(v, change) for v in value] if isinstance(value, list) else change(value)
+
+    vm = SimpleNamespace(
+        guest_path=lambda p: "/vm" + str(p), host_path=lambda s: s.removeprefix("/vm") if s.startswith("/vm/") else s,
+        guest_data=lambda v: moved(v, lambda s: f"/vm{s}" if isinstance(s, str) and s.startswith("/") else s))
+
+    # A run there that leaves the table as ``does`` makes it. Returns: What the person is told.
+    def there(does) -> list[str]:
+        said = pack_kept.before(e, ours, run_dir, ours=True)
+        sent = pack_kept.there(e, ours)
+        with monkeypatch.context() as guest:
+            guest.setattr(paths, "data_dir", lambda: tmp_path / "vm")
+            pack_kept.given_there(e, ours, vm_session.guest_data(sent, vm))
+            table = pack_kept.folder(e, ours) / schedules.TABLE
+            rows = does(json.loads(table.read_text()) if table.exists() else {})
+            table.parent.mkdir(parents=True, exist_ok=True)
+            table.write_text(json.dumps(rows))
+            got = vm_guest._pack_over(ID, ours)
+        pack_kept.brought(e, ours, sent, vm_session.host_data(got["here"], vm))
+        return [*said, *got["kept"], *pack_kept.after(e, ours, run_dir, ours=True)]
+
+    workspace = f"/vm{run_dir}/host/workspace"
+    new = {"cron": "0 7 * * *", "cwd": workspace, "args": ["subscribe", "run", "new"]}
+    seen = []
+    [said] = there(lambda rows: seen.append(rows) or {**rows, "sub-new": new})
+    assert "\u201cnew\u201d was set during this run" in said and seen[0]["sub-a"]["cwd"].startswith("/vm/")
+    [job] = [j for j in schedules.jobs(home) if j["id"] == f"{ours}:sub-new"]
+    assert job["enabled"] and job["run"]["from"] == "one"
+    # One that was taken away here is not set again by what the VM still has, and the other way round.
+    write("one", "a", names=("sub-new",))
+    assert there(lambda rows: seen.append(rows) or rows) == [] and set(seen[1]) == {"sub-new"}
+    assert set(json.loads((pack_kept.folder(e, ours) / schedules.TABLE).read_text())) == {"sub-new"}
+    [gone] = there(lambda _rows: {})
+    assert "taken away" in gone and schedules.jobs(home) == []
 
 
 # The schedules of when every project's were in one table go on, each on its project; one that a run on another project

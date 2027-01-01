@@ -205,6 +205,42 @@ def _run(w, **kw):
     return entry_run.run_entry("echo-agent", "run", **args)
 
 
+# A run in the Linux VM, or on a saved machine by Haskap's Linux side there, tells that side once how it ended: what its adapter
+#   keeps is kept there, and what it says of that is in the outcome. (The guest is this computer.)
+@pytest.mark.parametrize("stopped", [False, True])
+def test_a_run_in_a_guest_has_its_adapter_there_keep_what_it_did(world, monkeypatch, stopped):
+    told, controls = [], entry_run.Controls()
+    monkeypatch.setattr(entry_run, "_passed_on", lambda *_a: "looked at on this computer")
+
+    class Guest:
+        there = staticmethod(str)
+
+        def installed(self, entry, _said):
+            return install.installed(entry)
+
+        def prepare(self, ctx, extra=(), kept=None):
+            return entry_run.load_runner(ctx.entry).prepare(ctx)
+
+        def broker(self, _request, tmp):
+            return str(tmp / broker.SOCKET_NAME)
+
+        def finish(self):
+            told.append("back")
+            return ""
+
+        def over(self, returncode):
+            told.append(returncode)
+            return {"passed_on": "It left a note."} if returncode is None else {
+                "status": "completed", "detail": "Its session is kept.", "passed_on": "It left a note."}
+
+    if stopped:
+        threading.Timer(1.5, controls.stop.set).start()
+    outcome = _run(world, _vm=Guest(), controls=controls, model="gpt-x sleep=60" if stopped else "gpt-x")
+    assert told == ["back", None if stopped else 0], outcome
+    assert outcome.status == ("stopped" if stopped else "completed"), outcome
+    assert outcome.detail.endswith("It left a note.") and ("Its session is kept." in outcome.detail) is not stopped
+
+
 # What its adapter says completed is never called stopped or failed afterwards, also where its agents made the last request
 #   they may just as it ended: an adapter takes what earlier runs left away only by its own word (project_home.completed).
 def test_a_run_that_completed_as_it_reached_its_request_limit_stays_completed(world, monkeypatch):

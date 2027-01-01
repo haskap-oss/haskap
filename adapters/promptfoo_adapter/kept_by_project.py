@@ -11,6 +11,8 @@
 #   schema comes along. A row that is not as promptfoo writes it, or is too long, and a picture that is too large or is
 #   not what the eval had, stay behind, and the person is told how many.
 #   The downloaded models stay where they are: promptfoo downloads a model again when a project needs it.
+#   A run on another machine is sent its evals alone (SENT): its other files hold its sign-in to promptfoo Cloud, the keys
+#   of a device it was paired with, or its logs; the models are downloaded there again.
 # Used by: harness.entries.pack_kept, tests/entries/test_promptfoo_by_project.py.
 
 from __future__ import annotations
@@ -35,10 +37,33 @@ MIGRATIONS = "node_modules/promptfoo/dist/drizzle"
 MADE = 'CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)'
 # How large its pictures, sounds and films may be together, in bytes (one: as pack_kept's). What is over that stays behind.
 PICTURES = 1 << 30
+# What of it goes to another machine and comes back: the evals, and when one was last written.
+SENT = re.compile(rf"{EVALS}|{re.escape(DATABASE)}(?:-wal|-shm|-journal)?|{EVALS}/evalLastWritten|(?:{BLOBS}|{MEDIA})(?:/.*)?",
+                  re.DOTALL)
 # A blob's name (its digest).
 _HASH = re.compile(r"[0-9a-f]{64}")
 # The kinds of pictures, sounds and films its viewer shows that hold nothing that runs.
 _SHOWN = re.compile(r"(?:image/(?:png|jpe?g|gif|webp|bmp|avif|tiff)|(?:audio|video)/[\w.+-]+)")
+
+
+# Returns: Whether ``rel`` of a project's folder stays on this computer when a run is on another machine.
+def stays(rel: str, _at: Path) -> bool:
+    return not SENT.fullmatch(rel)
+
+
+# Returns: What the person is told of such a run on the project with folder ``mine``.
+def left_here(mine: Path, name: str) -> list[str]:
+    said = []
+    try:
+        settings = anchored.read_bytes(mine, f"{EVALS}/promptfoo.yaml", 1 << 20) or b""
+    except OSError:
+        settings = b""
+    if re.search(rb"(?mi)^[ \t\"']*apiKey[\"']?[ \t]*:[ \t]*[^ \t\r\n]", settings):
+        said.append(pack_kept.keys_stay(name, ["promptfoo Cloud"]))
+    if pack_kept.names(mine, MODELS):
+        said.append(f"The models {name} downloaded for its transformers: providers stay on this computer: the run on the "
+                    "other machine downloads those it uses again, and they are not kept there.")
+    return said
 
 
 # Copies to ``to``, a project's folder, the evals in home ``home``, beside those it has by now.

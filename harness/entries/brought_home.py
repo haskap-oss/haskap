@@ -18,19 +18,22 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
+import sys
 import tarfile
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO
 
 from adapters._shared import own_sessions
@@ -57,8 +60,11 @@ TRIES, PAUSE = 4, 0.3
 MAX_JSON = 8 << 20
 # The most that is added to a file of lines, which is done at once, in bytes.
 MAX_MORE = 64 << 20
-# What SQLite keeps beside a database: what was not yet written in it, and its memory of that (never sent for a change).
+# What SQLite keeps beside a database: what was not yet written in it, and its memory of that, which is sent empty (_PLACES.seen)
+# and never for a change.
 LOGS, SHARED = ("-wal", "-journal"), "-shm"
+# What a database is called while it is made ready beside its place (_Back._replaced).
+READY = re.compile(r"\.haskap-[0-9a-f]{16}-db")
 # One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
 # (of a link, what it leads to).
 Thing = tuple[str, int, str]
@@ -85,6 +91,9 @@ class Sent:
     # files is, by their names in the home, until the run is over.
     lock: Path
     old: Path
+    # What stayed here, by its names in the home; and whose home it is, as a person reads it.
+    stayed: frozenset[str] = frozenset()
+    name: str = ""
 
 
 # Returns: The home of ``homes`` that ``place`` is in, None for none.
@@ -101,18 +110,50 @@ def _base(rel: str) -> str:
     return next((rel.removesuffix(end) for end in (*LOGS, SHARED) if rel.endswith(end)), rel)
 
 
+# Takes away of folder ``rel`` of ``home`` what was made ready for a database there by a Haskap that was killed before it was
+#   in its place. ``held``: the home's lock is held, so that it is nobody's at work now.
+def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
+    with contextlib.suppress(OSError):
+        left = [n for n in anchored.names_in(home, rel) if READY.fullmatch(n)]
+        if not left:
+            return
+        fd = None if held else anchored.lock_file(lock, LOCK)
+        try:
+            if fd is not None:
+                file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
+            for name in left:
+                anchored.unlink(home, _joined(rel, name))
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+
 # ---- To the machine
 
-# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive; ``go`` sends that, with the tree's
-#   digest. ``without_keys`` gives a place as it may be sent, without account keys (a context manager). ``lock``: the
-#   entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as long as the run;
-#   ``spool``: where a large file may be meanwhile.
+# Returns: Those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
+#   such a file (a hard link).
+def _left(real: Path, names: list[str], stays: Callable[[str], bool]) -> frozenset[str]:
+    left = {r for r in names if stays(r)}
+    linked = {r: (st.st_dev, st.st_ino) for r in names if stat.S_ISREG((st := (real / r).lstat()).st_mode) and st.st_nlink > 1}
+    secret = {linked[r] for r in left if r in linked}
+    return frozenset(left | {r for r, file in linked.items() if file in secret})
+
+
+# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty, and
+#   without those it is told to leave out; ``go`` sends that, with the tree's digest. ``without_keys`` gives a place as it
+#   may be sent, without account keys (a context manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
+#   long as the run; ``spool``: where a large file may be meanwhile. ``stays``: whether a file (its name in the home, where
+#   it is) stays here: a key or a sign-in that is kept in one. ``name``: whose home it is.
 # Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
 # Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
-def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Callable[[Path, IO[bytes]], None],
-         go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None) -> Sent:
+def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
+         pack: Callable[[Path, IO[bytes], frozenset[str], frozenset[str]], None],
+         go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None,
+         stays: Callable[[str, Path], bool] = lambda _rel, _at: False, name: str = "") -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
+    for rel in {db.rpartition("/")[0] for db in which}:
+        _swept(home, rel, lock)
     for n in range(TRIES + 1):
         last = n == TRIES
         with file_lock.temporary_folder(prefix="hx-home-", dir=spool) as room, tempfile.TemporaryFile(dir=spool) as fh:
@@ -123,13 +164,14 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
                     real = Path(room) / "t"
                     dbs = _copied(place, real)
                     here, own = own, _PLACES.seen(real)[1]
-                    for name in [db + end for db in dbs for end in ("", *LOGS)]:
-                        own.pop(name, None)
-                        if name in here:
-                            own[name] = here[name]
+                    for one in [db + end for db in dbs for end in ("", *LOGS)]:
+                        own.pop(one, None)
+                        if one in here:
+                            own[one] = here[one]
+                left = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
                 with without_keys(real) as it:
-                    digest, was = _PLACES.seen(it)
-                    pack(it, fh)
+                    digest, was = _PLACES.seen(it, list(left))
+                    pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0), left)
                 settled = last or _PLACES.mark(place) == mark
             except (OSError, tarfile.TarError):
                 if last:
@@ -137,7 +179,8 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
                 settled = False
             if settled:
                 sent = Sent(home, at, {_joined(at, r): v for r, v in was.items()},
-                            {_joined(at, r): v for r, v in own.items()}, which, lock, old)
+                            {_joined(at, r): v for r, v in own.items()}, which, lock, old,
+                            frozenset(_joined(at, r) for r in left), name)
                 _put_by(fh, sent)
                 fh.seek(0)
                 go(fh, digest)
@@ -201,6 +244,9 @@ def changed(got: Path, sent: Sent, covered: Iterable[str] = (), left: Iterable[t
 # Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
 def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str, left: Iterable[tuple[str, str]] = ()
              ) -> list[str]:
+    name = sent.name or name
+    # (What the run there made in the place of what stayed here is no change of that.)
+    made = [r for r in made if r not in sent.stayed and sent.stayed.isdisjoint(p.as_posix() for p in PurePosixPath(r).parents)]
     said = [(kind_of(to), _joined(sent.at, rel), to) for rel, to in left
             if sent.was.get(_joined(sent.at, rel)) != ("link", 0, to)]
     back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
@@ -411,6 +457,14 @@ def _held(home: Path, db: str, was: Thing) -> Iterator[bool]:
         os.close(fd)
 
 
+def _is_database(root: Path, at: str) -> bool:
+    with contextlib.suppress(OSError):
+        if _thing(root, at) not in (None, OTHER):
+            with anchored.opened(root, at) as fh:
+                return fh.read(16) == b"SQLite format 3\0"
+    return False
+
+
 @dataclass
 class _Back:
 
@@ -451,15 +505,17 @@ class _Back:
         out, there = set(), {*made, *self.sent.was}
         for rel in (*made, *gone):
             db = _base(rel)
-            if db in self.sent.databases or db != rel and db in there:
+            if db in self.sent.databases or db != rel and db in there and (not rel.endswith(SHARED) or self._has_shared(db, there)):
                 out.add(db)
-            elif rel in made and _thing(*self._there(rel)) not in (None, OTHER):
-                with contextlib.suppress(OSError), anchored.opened(*self._there(rel)) as fh:
-                    if fh.read(16) == b"SQLite format 3\0":
-                        out.add(rel)
-            elif any(rel + end in self.sent.was for end in (*LOGS, SHARED)):
+            elif rel in made and _is_database(*self._there(rel)) or any(rel + end in self.sent.was for end in LOGS) \
+                    or rel + SHARED in self.sent.was and self._has_shared(rel, there):
                 out.add(rel)
         return out
+
+    # Returns: Whether the file named like what SQLite shares of ``db`` is that, and no file of its own: ``db`` is a database,
+    #   here or there, or has a log in ``there`` (one that is encrypted does not say what it is).
+    def _has_shared(self, db: str, there: set[str]) -> bool:
+        return any(db + end in there for end in LOGS) or _is_database(*self._there(db)) or _is_database(self.home, db)
 
     # Has ``do`` put ``rel`` in place, or keeps it beside. Returns: What ``do`` gave; True when it could not.
     def _tried(self, rel: str, do: Callable[[str], bool]) -> bool:
@@ -622,7 +678,9 @@ class _Back:
             if logged:
                 run_database_change.whole(root / at, Path(room) / "whole")
                 root, at = Path(room), "whole"
-            ready = f"{db}.{os.urandom(4).hex()}"
+            above = db.rpartition("/")[0]
+            _swept(self.home, above, self.sent.lock, held=True)
+            ready = _joined(above, f".haskap-{os.urandom(8).hex()}-db")
             anchored.put_file(root, at, self.home, ready)
             try:
                 with contextlib.nullcontext(True) if here[0] is None else _held(self.home, db, here[0]) as held, \
@@ -634,9 +692,12 @@ class _Back:
                         # (One that was made here a moment ago stays; a log without its database is of no use to it.)
                         if any(here[1:]):
                             self._alone(db)
-                        with contextlib.suppress(PermissionError, NotImplementedError):
+                        try:
                             os.link(new, name, src_dir_fd=d, dst_dir_fd=d, follow_symlinks=False)
                             return True
+                        except (OSError, NotImplementedError):
+                            # (A disk that gives no file a second name says so in many ways. A full one fails below too.)
+                            return _only_there(d, new, name)
                     self._alone(db)
                     os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
             except FileExistsError:
@@ -653,6 +714,26 @@ class _Back:
     def _alone(self, db: str) -> None:
         for end in (SHARED, *LOGS):
             anchored.unlink(self.home, db + end)
+
+
+# Renames ``new`` to ``name`` in the folder open as ``d``, where nothing is of that name. Returns: False when something is.
+# Errors: OSError.
+def _only_there(d: int, new: str, name: str) -> bool:
+    call, flag = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}.get(sys.platform, ("", 0))
+    try:
+        rename = getattr(ctypes.CDLL(None, use_errno=True), call) if call else None
+    except (AttributeError, OSError):
+        rename = None
+    if rename is not None:
+        if rename(d, os.fsencode(new), d, os.fsencode(name), ctypes.c_uint(flag)) == 0:
+            return True
+        if ctypes.get_errno() == errno.EEXIST:
+            return False
+    # (This system, or its disk, cannot do both in one step.)
+    if name in anchored.names_at(d):
+        return False
+    os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
+    return True
 
 
 # Returns: The digest of the first ``size`` bytes of ``file``.

@@ -328,11 +328,17 @@ class Launch:
     env: dict[str, str]
     writable: list[Path]
     # What its entry keeps between runs, which other runs may write in meanwhile: its home (the first) and the folders
-    # beside it; and what its plan says of the databases in it (contract.KeptDatabase).
+    # beside it, and the home of its skill pack; and what its plan says of the databases in it (contract.KeptDatabase).
     shared: list[Path] = field(default_factory=list)
     # Whether those are its project's own, some with what is every project's among them (harness.entries.project_homes):
     # what comes back to one of them is put in place under its own lock, and not the first one's.
     apart: bool = False
+    # Those of them with a lock of their own all the same.
+    locked: tuple[Path, ...] = ()
+    # {one of them: what tells of a file in it whether it stays here (harness.entries.pack_kept.staying)}; and whose it is,
+    # where that is not the entry's.
+    staying: dict[Path, object] = field(default_factory=dict)
+    names: dict[Path, str] = field(default_factory=dict)
     databases: list = field(default_factory=list)
     proxy: Path | None = None          # the way out here (relay or gate), or None
     risk: Path | None = None           # the risk service here, or None
@@ -752,10 +758,18 @@ def covered_filter(covered: dict[int, list[str]] | None):
     return keep
 
 
-# Writes ``real`` to the open file ``fh`` as an archive.
-def _pack(real: Path, fh) -> None:
+# Writes ``real`` to the open file ``fh`` as an archive, its files ``empty`` (their names in it) without what is in them, and
+#   nothing of ``left``.
+def _pack(real: Path, fh, empty: frozenset[str] = frozenset(), left: frozenset[str] = frozenset()) -> None:
+    def each(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        if info.name.partition("/")[2] in left:
+            return None
+        if info.isreg() and info.name.partition("/")[2] in empty:
+            info.size = 0
+        return _shippable(info)
+
     with tarfile.open(fileobj=fh, mode="w") as tar:
-        tar.add(str(real), arcname="t", filter=_shippable)
+        tar.add(str(real), arcname="t", filter=each)
 
 
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,
@@ -967,6 +981,12 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
         elif (home := brought_home.home_of(src, launch.shared)) or brought_home.home_of(src, launch.writable):
             there = f"{run_dir}/places/{i}"
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
+            if home and home != src and src.is_dir() and home in launch.staying \
+                    and launch.staying[home](src.relative_to(home).as_posix(), src):
+                # (All of it stays here: the run there has an empty one for itself.)
+                m.sh(f"mkdir -m 700 -- {shlex.quote(there)}")
+                plan.mounts.append((op, there, *group[2:]))
+                continue
             if home:
                 if plan.old is None:
                     plan.old = file_lock.temporary_folder(prefix="hx-sent-", dir=spool_dir())
@@ -1000,12 +1020,14 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
 # Sends ``src``, a place in ``home``, which the entry keeps between runs, to ``there``. Returns: What was sent.
 # Errors: RemoteRefused when it cannot be read or sent.
 def _send_kept(m: Machine, launch: Launch, home: Path, src: Path, there: str, old: Path) -> brought_home.Sent:
+    name = launch.names.get(home, launch.entry_name)
     try:
         return brought_home.send(home, src, launch.databases, _pack, lambda fh, digest: m._send(fh, digest, there),
-                                 lambda p: _without_keys(p, launch.keys), home if launch.apart else launch.shared[0], old,
-                                 spool_dir())
+                                 lambda p: _without_keys(p, launch.keys),
+                                 home if launch.apart or home in launch.locked else launch.shared[0], old, spool_dir(),
+                                 launch.staying.get(home, lambda _rel, _at: False), name)
     except (OSError, tarfile.TarError) as exc:
-        raise RemoteRefused(f"what {launch.entry_name} keeps could not be sent to the machine: {exc}") from None
+        raise RemoteRefused(f"what {name} keeps could not be sent to the machine: {exc}") from None
 
 
 # Returns: ``env`` with every account key of ``keys`` (harness.entries.intercept.KeyPlan, or
@@ -1397,7 +1419,7 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
             got = Path(d) / str(i)
             if os.path.lexists(got):
                 sent = plan.sent.get(i)
-                what = "what the entry wrote" if sent is None else f"what {launch.entry_name} keeps"
+                what = "what the entry wrote" if sent is None else f"what {sent.name or launch.entry_name} keeps"
                 try:
                     plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch)
                 except BROKEN as exc:
