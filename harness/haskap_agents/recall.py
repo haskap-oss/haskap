@@ -22,6 +22,8 @@
 #   fold(conv, opener=None, force=)  folds what slid out of the recent window into the summary
 #                                    (with ``force`` all of it now; else only once FOLD_EVERY
 #                                    messages wait); returns the summary. Never raises.
+#   fold_behind(conv, opener=None)   the same beside the conversation, once FOLD_EVERY messages wait
+#   rest(idle)                       closes the archives nobody used for ``idle`` seconds
 #   summary_block(conv)              the summary as text for a new session ("" when none)
 #   archive_new(conv)                archives the conversation's messages not archived yet
 #   archive(cid, kind, key, text, meta=None, root=None)   archives one record (idempotent)
@@ -78,6 +80,10 @@ _WHO = {"person": "Person", "planner": "Haskap", "haskap": "Haskap (system)",
 _MU = threading.Lock()
 _ARCHIVES: dict[str, Archive] = {}
 _FOLDING: dict[str, threading.Lock] = {}
+# The conversations deleted for good while Haskap runs: a fold still going on keeps nothing of them (_KEEPING is held by
+# who keeps something for one, and by who deletes it).
+_GONE: set[str] = set()
+_KEEPING = threading.RLock()
 # LangMem's search tool, in a process kept for a moment after a search.
 _SEARCHER = langmem_work.Searcher()
 
@@ -127,6 +133,14 @@ def _archive_all(cid: str, records: list[tuple[str, str, str]], meta: dict | Non
             kept.put(db, ("haskap", cid, kind), str(key), {
                 "content": str(text or ""), "kind": kind, "cid": cid, "at": at,
                 "said": ledger.said(at), **{k: v for k, v in (meta or {}).items() if k != "at"}})
+
+
+# Closes the archives nobody has used for ``idle`` seconds.
+def rest(idle: float = 0.0) -> None:
+    with _MU:
+        kept = list(_ARCHIVES.values())
+    for archive_ in kept:
+        archive_.rest(idle)
 
 
 def _meta_get(cid: str, root: Path | None) -> dict:
@@ -189,6 +203,8 @@ def archive_run(cid: str, ev: dict, *, root: Path | None = None) -> None:
 #   deliverable summaries in the archive, and the folder of its ledger and rolling summary.
 def forget(cid: str, *, root: Path | None = None) -> None:
     there = ledger.folder(cid, root)
+    with _KEEPING:
+        _GONE.add(cid)
     for namespace in (("haskap", cid), ("haskap-meta", cid)):
         _archive(root).forget(namespace)
     if there.is_dir() and not there.is_symlink():
@@ -325,6 +341,30 @@ def fold(conv, opener=None, *, force: bool = False) -> dict:
             return summary(conv.id, root=conv.root)
 
 
+# As fold, on a thread of its own once FOLD_EVERY messages wait: no turn waits for a summary only a new session is given.
+# Returns: The thread, or None when nothing is to be folded.
+def fold_behind(conv, opener=None) -> threading.Thread | None:
+    from harness.haskap_agents import conversation
+
+    through = summary(conv.id, root=conv.root)["through"]
+    older = _spoken(conv)[:-conversation.HANDOFF_MESSAGES]
+    if sum(1 for i, _m in older if i > through) < FOLD_EVERY:
+        return None
+    thread = threading.Thread(target=fold, args=(conv, opener), daemon=True, name=f"fold-{conv.id}")
+    thread.start()
+    return thread
+
+
+# While held, what is kept for conversation ``cid`` is not deleted in between.
+# Errors: RuntimeError when it was deleted for good.
+@contextlib.contextmanager
+def _kept_for(cid: str):
+    with _KEEPING:
+        if cid in _GONE:
+            raise RuntimeError("the conversation was deleted")
+        yield
+
+
 def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
     from harness.haskap_agents import conversation, hosting
 
@@ -342,7 +382,8 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
         left = None if conv.on_plan() else max(conv.request_allowance()
                                                - conv.requests_used() - used["requests"], 1)
         r = session.turn(text=text, images=[], output_schema=None, effort=None,
-                         timeout=FOLD_SECONDS, cancelled=lambda: False, max_requests=left)
+                         timeout=FOLD_SECONDS, cancelled=lambda: conv.id in _GONE,
+                         max_requests=left)
         r = r if isinstance(r, dict) else {}
         used["requests"] += int(r.get("requests") or 0)
         if r.get("status") != "completed" or not str(r.get("text") or "").strip():
@@ -354,11 +395,12 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
         nonlocal kept
         if name == "model":
             return ask(given["text"])
-        _save_summary(conv.id, {
-            "version": 1, "text": given["text"], "through": given["through"],
-            "folded": sum(1 for i, _m in spoken if i <= given["through"]),
-            "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
-            "updated": time.time()}, conv.root)
+        with _kept_for(conv.id):
+            _save_summary(conv.id, {
+                "version": 1, "text": given["text"], "through": given["through"],
+                "folded": sum(1 for i, _m in spoken if i <= given["through"]),
+                "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
+                "updated": time.time()}, conv.root)
         kept = summary(conv.id, root=conv.root)
         return True
 
@@ -377,10 +419,11 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
                 usage["requests"] = int(usage.get("requests") or 0) + used["requests"]
                 usage["summary_requests"] = (int(usage.get("summary_requests") or 0)
                                              + used["requests"])
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(OSError, RuntimeError), _kept_for(conv.id):
                 conv.save()
     if kept["text"]:
-        archive(conv.id, "summary", "rolling", kept["text"], {"who": "Haskap"}, root=conv.root)
+        with _kept_for(conv.id):
+            archive(conv.id, "summary", "rolling", kept["text"], {"who": "Haskap"}, root=conv.root)
     return summary(conv.id, root=conv.root)
 
 

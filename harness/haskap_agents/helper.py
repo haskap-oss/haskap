@@ -15,7 +15,7 @@
 # A help conversation is a Conversation (harness.haskap_agents.conversation) of kind "help",
 # kept in the same store as Haskap's conversations ("help-<16 hex>.json"; the sidebar lists only
 # "planner-*"). The owner has one at a time: the newest made ("new" starts another). It keeps no
-# ledger, archive or summary of its own (memory_head, _sync_ledger), and each turn may make at
+# ledger, archive or summary of its own (memory_head, memory_after, _sync_ledger), and each turn may make at
 # most TURN_REQUESTS model requests on a key (a plan's use is not capped, as everywhere).
 #
 # The helper's message: {"who": "helper", "text" (the turn's final text, as every conversation
@@ -518,6 +518,9 @@ class Helper(Conversation):
     # Returns: Nothing: a help conversation keeps no ledger, archive or summary of its own.
     def memory_head(self, fresh: bool, opener=None) -> str:
         return ""
+
+    def memory_after(self, opener=None) -> None:
+        return None
 
     # A help conversation keeps no ledger (Conversation._sync_ledger brings one up to date).
     def _sync_ledger(self) -> None:

@@ -397,13 +397,13 @@ class Conversation:
     # Returns: What a turn is given before anything else: the ledger (what changed in it, once the
     #   session was given it whole), then (for a new session,
     #   ``fresh``) the kept summary of the older conversation. Archives what was said and brings
-    #   the ledger up to the plan's runs first, and folds the older messages into the summary
-    #   when it is due (all of them for a new session). None of it ever fails the turn.
+    #   the ledger up to the plan's runs first, and for a new session folds the older messages into
+    #   the summary (memory_after does it for the others). None of it ever fails the turn.
     def memory_head(self, fresh: bool, opener=None) -> str:
         from harness.haskap_agents import ledger, recall
 
         for step in (lambda: recall.archive_new(self), lambda: ledger.sync_runs(self),
-                     lambda: recall.fold(self, opener, force=fresh)):
+                     lambda: fresh and recall.fold(self, opener, force=True)):
             with contextlib.suppress(Exception):
                 step()
         head = ""
@@ -414,6 +414,14 @@ class Conversation:
             with contextlib.suppress(Exception):
                 head += recall.summary_block(self)
         return head
+
+    # After a turn's answer: the older messages go into the kept summary when it is due, beside the
+    #   conversation, as only a new session is given it.
+    def memory_after(self, opener=None) -> None:
+        from harness.haskap_agents import recall
+
+        with contextlib.suppress(Exception):
+            recall.fold_behind(self, opener)
 
     # Returns: What this turn is told just before the person's words about their standing
     #   requests (by subclass); "" when nothing.
@@ -997,6 +1005,7 @@ class Conversation:
             turned.back()
             self._end_turn("done")
             self.save()
+            self.memory_after(opener)
             return self.view()
         finally:
             # (Finished, failed or stopped: no draft outlives its turn.)
@@ -1200,7 +1209,10 @@ class Reaper:
     def _loop(self) -> None:
         while not self._stop.wait(self.every):
             try:
+                from harness.haskap_agents import recall
+
                 close_idle()
+                recall.rest(REAP_SECONDS)
             except Exception:  # noqa: BLE001 - the next pass tries again
                 _log.debug("idle-session reaper pass failed", exc_info=True)
 
