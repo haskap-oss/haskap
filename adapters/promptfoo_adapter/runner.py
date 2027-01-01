@@ -617,7 +617,8 @@ class _Runner:
                 (ctx.workspace / c for c in CONFIGS if (ctx.workspace / c).is_file()), None)
             if config is None or not config.is_file():
                 raise ValueError("there is no promptfooconfig.yaml to evaluate")
-            argv += ["--root", str(config.parent), "--config", str(config)]
+            argv += ["--root", str(config.parent), "--config", str(config),
+                     *(("--top", str(ctx.workspace)) if config.is_relative_to(ctx.workspace) else ())]
             extra_ro += [config.parent] if config.parent != ctx.workspace else []
             # The remote test data its config names, reached through its way out, on the
             # accounts promptfoo reads it on; and a Google Sheet its outputPath names, written

@@ -177,6 +177,25 @@ def keep(args, results: Path, was: dict[str, str]) -> list[str]:
     return ["", f"This eval is not among the project's kept ones: {' '.join(why)[-500:]}"] if why else []
 
 
+# Returns: Where a red team's probes are written: promptfoo looks for the files its config names (a prompt, a target's
+#   code) beside them, as it writes them beside the config. The working copy is not written in, so they go to a folder in
+#   ``work`` with links to all that is beside ``config``, and beside each folder above it up to ``top``.
+def probes_in(work: Path, config: Path, top: Path) -> Path:
+    at, here = work / "redteam", config.parent.resolve()
+    top = top.resolve()
+    way = here.relative_to(top).parts if here.is_relative_to(top) else ()
+    real = top if here.is_relative_to(top) else here
+    for step in (*way, None):
+        at.mkdir(parents=True, exist_ok=True)
+        for one in real.iterdir():
+            if one.name != step and not (step is None and one.name == "redteam.yaml"):
+                with contextlib.suppress(OSError):
+                    (at / one.name).symlink_to(one)
+        if step is not None:
+            at, real = at / step, real / step
+    return at / "redteam.yaml"
+
+
 # Writes the config of a judge in ``work``: one test for each of ``names``, files of ``root``, graded against
 #   ``rubric``. Returns: promptfoo's arguments for it.
 def judged(root: Path, names: list[str], rubric: str, work: Path) -> list[str]:
@@ -556,6 +575,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", type=Path)
     ap.add_argument("--port", type=int, default=15500)
     ap.add_argument("--cloud", action="store_true", help="the person's promptfoo Cloud account")
+    # The working copy, when the config is in it (a red team's: probes_in).
+    ap.add_argument("--top", type=Path)
     ap.add_argument("--rubric", type=Path)
     ap.add_argument("--config", type=Path)
     ap.add_argument("--provider", default="")
@@ -643,13 +664,13 @@ def main(argv: list[str] | None = None) -> int:
         # redteam provider, then evaluated against its targets), written to its own database
         # in the run's scratch, then that eval exported as its results.
         say("Writing the attack probes")
+        probes = probes_in(work, args.config, args.top or args.config.parent)
         cmd = [*pf(args), "redteam", "run", "-c", str(args.config),
-               "-o", str(work / "redteam.yaml"), "--no-progress-bar", "-j", "1", *fresh]
+               "-o", str(probes), "--no-progress-bar", "-j", "1", *fresh]
         if args.replace:
             # On the run's model: its own two steps, `redteam generate` with the run's model as
             # the probes' generator, then `eval` of the probes it wrote with the run's model as
             # their grader (its targets stay the config's).
-            probes = work / "redteam.yaml"
             gen = subprocess.run([*pf(args), "redteam", "generate", "-c",
                                   str(args.config), "-o", str(probes), "--provider",
                                   args.provider, "--force", "-j", "1", *fresh],
