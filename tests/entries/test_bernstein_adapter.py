@@ -1313,6 +1313,8 @@ def test_aider_agents_compete_jailed(tmp_path):
         shutil.rmtree(ptmp, ignore_errors=True)
     assert outcome.status == "completed", outcome
     assert (ws / "hello.txt").read_text(encoding="utf-8") == "hello from bernstein\n"
+    # (Nothing of Aider's own, or of Bernstein's, is in the change.)
+    assert sorted(p.name for p in ws.iterdir()) == ["README.md", "hello.txt"]
     record = json.loads((tmp_path / "out" / "compete.json").read_text(encoding="utf-8"))
     assert record["agent"] == "aider" and len(record["candidates"]) == 2
     assert all(c["tests_passing"] for c in record["candidates"])

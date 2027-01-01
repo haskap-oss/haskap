@@ -15,6 +15,8 @@
 #   * anything else (the person's tests and quality gates, a completion signal the manager
 #     wrote, a plan's own commands) is shown to Haskap's safety check first, then starts the
 #     same way; one that is refused does not run and says why.
+#   Where its git is about to hide what Bernstein wrote for an agent, to take that away or to merge the agent's branch,
+#   what is the agent's in it is kept first (haskap_bernstein_own.py).
 # Used by: adapters/bernstein_adapter/shim/sitecustomize.py.
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
+from pathlib import Path
+
+import haskap_bernstein_own as own
 
 AGENTS = "HASKAP_BERNSTEIN_AGENTS"
 # What an agent's wrapper needs of its environment, which Bernstein filters: the run's grant (the
@@ -81,6 +87,29 @@ def with_git(env: dict) -> dict:
     return out
 
 
+_KEEPING = threading.local()
+
+
+# Keeps what is an agent's own of the files Bernstein writes for it, before git does ``words`` in ``cwd``.
+def keep(words: list[str], cwd: Path) -> None:
+    if getattr(_KEEPING, "on", False):
+        return
+    _KEEPING.on = True
+    try:
+        in_worktree = cwd.parent.parts[-2:] == tuple(own.WORKTREES.split("/"))
+        if "merge" in words and words[-1].startswith(own.BRANCHES):
+            if (cwd / own.WORKTREES / words[-1].removeprefix(own.BRANCHES) / ".git").is_file():
+                own.settled(cwd, words[-1])
+        elif in_worktree and own.ORDERS in words and "--skip-worktree" in words:
+            own.written(cwd)
+        elif in_worktree and own.ORDERS in words and ("--no-skip-worktree" in words or "checkout" in words):
+            own.settled(cwd.parents[2], own.BRANCHES + cwd.name)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"Haskap could not keep what an agent wrote in {own.ORDERS}: {exc}\n")
+    finally:
+        _KEEPING.on = False
+
+
 # Has every program this process starts go by the rules above.
 def install() -> None:
     import confine
@@ -109,6 +138,7 @@ def install() -> None:
         for name in names:
             env.pop(name, None)
         if kind == "git":
+            keep(words, Path(os.fsdecode(kw.get("cwd") or os.getcwd())))
             env = with_git(env)
         elif kind == "server":
             args = [OUR_APP if w == SERVER_APP else w for w in words]

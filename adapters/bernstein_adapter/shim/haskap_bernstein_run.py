@@ -36,6 +36,7 @@ import urllib.request
 from pathlib import Path
 
 import haskap_bernstein_compete as compete
+import haskap_bernstein_own as own
 import haskap_bernstein_port
 import haskap_bernstein_pull as pull
 
@@ -50,8 +51,6 @@ compete.confined = list
 PORT = 8052
 URL = f"http://127.0.0.1:{PORT}"
 BRANCH = "haskap"
-# Bernstein's own files in the project, never part of what it changed.
-OWN = (*compete.OWN, ".claude/mcp.json")
 # Bernstein starts no agent it finds no key or sign-in of; each has the run's connection through
 # its wrapper, which puts its own in place of these.
 KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
@@ -95,13 +94,17 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
         compete._git("init", "-q", "-b", "main", cwd=project)
         compete._git("commit", "-q", "--allow-empty", "-m", "start", cwd=project)
         compete._git("checkout", "-q", "-b", BRANCH, cwd=project)
+    else:
+        # (Its settings are not kept. Without what git itself writes there, git takes none a worktree has of its own,
+        # by which Bernstein keeps what it writes for an agent out of the agent's change.)
+        compete._git("init", "-q", cwd=project)
     # (Of the last run's, git's history alone is left: ../kept_by_project.py.)
     for key, value in (("user.name", "Haskap"), ("user.email", "haskap@localhost"),
                        ("commit.gpgsign", "false")):
         compete._git("config", key, value, cwd=project)
     (project / ".git" / "info").mkdir(exist_ok=True)
     with open(project / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
-        f.write("".join(f"/{p}\n" for p in OWN))
+        f.write("".join(f"/{p}\n" for p in own.OWN))
     if again:
         compete._git("checkout", "-q", "-f", BRANCH, cwd=project)
     _refresh(workspace, project)
@@ -122,8 +125,9 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
 # Puts what was merged since ``base`` in the working copy.
 # Returns: The files changed.
 def bring_back(project: Path, base: str, work: Path, workspace: Path) -> list[str]:
+    own.settled(project, BRANCH, base)
     patch = compete._git_exact("diff", "--binary", base, BRANCH, "--", ".",
-                               *(f":(exclude){p}" for p in OWN), cwd=project)
+                               *(f":(exclude){p}" for p in own.OWN), cwd=project)
     if not patch.strip():
         return []
     work.mkdir(parents=True, exist_ok=True)
