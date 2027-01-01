@@ -100,7 +100,7 @@ lines say `browser: chrome`. Its jail still does not reach that browser: a relay
 your computer (`adapters/browser_use_adapter/person_chrome.py`) judges each command,
 asks you before each change unless your approval mode is Full auto, and asks before a
 login, a payment, a purchase or any use of the browser's cookies in every mode. It
-can read every page open there, so text on such a page can reach the run's model.
+can read every page open there, and what the page's own scripts can, so text on such a page can reach the run's model.
 See [What every entry gets](../guides/entries.md#what-every-entry-gets).
 
 **Network access is a named permission.** A jail has no network of its own,

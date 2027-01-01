@@ -84,7 +84,7 @@ LOOKS = frozenset({
     "Page.getResourceContent", "Page.searchInResource", "Page.captureSnapshot",
     "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck", "Page.stopLoading",
     "Runtime.enable", "Runtime.disable", "Runtime.releaseObject", "Runtime.releaseObjectGroup",
-    "Runtime.getProperties", "Runtime.awaitPromise", "Runtime.runIfWaitingForDebugger",
+    "Runtime.getProperties", "Runtime.runIfWaitingForDebugger",
     "Runtime.globalLexicalScopeNames", "Runtime.discardConsoleEntries",
     "DOM.enable", "DOM.disable", "DOM.focus", "DOM.getDocument", "DOM.getFlattenedDocument", "DOM.describeNode",
     "DOM.resolveNode", "DOM.requestNode", "DOM.requestChildNodes", "DOM.querySelector",
@@ -142,6 +142,8 @@ REFUSED = {
     "Network.setRequestInterception": OWN_CHECK, "Network.continueInterceptedRequest": OWN_CHECK,
     "Network.loadNetworkResource": "open the address as a page",
     "Emulation.setScriptExecutionDisabled": "Haskap's own check of each page is a script in it",
+    # (The page's guard goes by the page's clock.)
+    "Emulation.setVirtualTimePolicy": NOT_HERE,
     "Page.setBypassCSP": NOT_HERE}
 # Whole parts of Chrome that are no page's: its settings, extensions, saved passwords and cards,
 # security keys, apps, the computer and the network it is on.
@@ -150,14 +152,19 @@ REFUSED_PARTS = frozenset({"Fetch", "Extensions", "Autofill", "WebAuthn", "FedCm
                            "Memory", "HeapProfiler", "Debugger", "FileSystem", "SmartCardEmulation"})
 # What its JavaScript may be given to be tried without changing anything.
 _TRIED = {"Runtime.evaluate": frozenset({"expression", "objectGroup", "silent", "contextId",
-                                         "uniqueContextId", "returnByValue", "generatePreview",
-                                         "timeout", "awaitPromise", "userGesture", "replMode",
-                                         "serializationOptions", "disableBreaks"}),
+                                         "uniqueContextId", "returnByValue", "timeout",
+                                         "awaitPromise", "userGesture", "replMode",
+                                         "disableBreaks"}),
           "Runtime.callFunctionOn": frozenset({"functionDeclaration", "objectId", "arguments",
-                                               "silent", "returnByValue", "generatePreview",
-                                               "userGesture", "awaitPromise", "executionContextId",
-                                               "uniqueContextId", "objectGroup",
-                                               "serializationOptions"})}
+                                               "silent", "returnByValue", "userGesture",
+                                               "awaitPromise", "executionContextId",
+                                               "uniqueContextId", "objectGroup"})}
+# The numbers JSON has no way to write. (V8 reads such an argument as code, before the call.)
+_NUMBER = re.compile(r"-?[0-9]{1,1000}n|NaN|-?Infinity|-0")
+# A value as JSON, as V8 hands one over by value (a date or a function as an empty object): what is handed over is read
+# after the look is over, when a getter in it would run as any code of the page's.
+_COPY = """function () { return JSON.stringify(this, function (k, v) {
+ return typeof this[k] === 'function' ? {} : this[k]; }); }"""
 _SIDE_EFFECT = "EvalError: Possible side-effect in debug-evaluate"
 # An address a browser reads in another way than Python does (as in jcode's person_browser.py).
 _TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
@@ -168,7 +175,8 @@ _AT = """(x, y) => { const e = x === null ? document.activeElement : document.el
  if (!e || e === document.body && x === null) return ''; const own = e.closest('button,a,input,select,textarea,label,[role],[onclick]') || e;
  const a = (n) => own.getAttribute(n) || ''; const said = own.type === 'password' ? '' :
  (own.innerText || (own.type === 'submit' || own.type === 'button' ? own.value : '') || '');
- return JSON.stringify({tag: e.tagName, edits: e.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.tagName),
+ return JSON.stringify({tag: e.tagName, edits: e.isContentEditable || e.tagName === 'TEXTAREA' ||
+  e.tagName === 'INPUT' && !/^(button|submit|reset|image|checkbox|radio|file|color|range|hidden)$/.test(e.type),
  secret: e.type === 'password', n: Array.prototype.indexOf.call(document.getElementsByTagName(e.tagName), e), kind: own.tagName + (own.type ? ' ' + own.type : ''),
  says: [a('aria-label'), said, a('placeholder'), a('title'), a('name')].map((t) => t.trim()).find((t) => t) || '',
  to: own.href ? String(own.href) : own.form && own.form.action ? String(own.form.action) : '',
@@ -273,6 +281,7 @@ class Relay:
         self.page_of: dict[str, str] = {}
         self.worlds: dict[str, set[int]] = {}
         self.known: dict[str, dict[int | str, bool]] = {}
+        self.unique: dict[str, dict[int, str]] = {}
         # The address each page had when browser-use came to it, which stays open to it.
         self.came: dict[str, str] = {}
         # When it last did something in a page, and the pages its own JavaScript changed something in.
@@ -282,7 +291,8 @@ class Relay:
         self.tabs: set[str] = set()
         self.sites: set[str] = set()
         self.passes: dict[tuple[str, str], float] = {}
-        self.pressed: set[str] = set()
+        # Where the mouse is held down in each page, and whether what it holds is dragged.
+        self.pressed: dict[str, tuple[float, float, bool]] = {}
         self.typing: dict[str, tuple] = {}
         # What browser-use drew in a page (the object it was told of it by), the fields it gives files it made
         # itself (the object the relay looked each up as), and the sizes of the pieces
@@ -379,6 +389,12 @@ class Relay:
             if method in ("Target.targetCreated", "Target.targetInfoChanged"):
                 info = p["targetInfo"]
                 self.targets[info["targetId"]] = info
+                # (A window of a page it drives is that page's doing too, from before it is looked at.)
+                opener = info.get("openerId") or ""
+                if method == "Target.targetCreated" and info.get("type") == "page" and opener in self.own \
+                        and self.drives(opener):
+                    self.page_of[info["targetId"]] = self.page_of.get(opener, opener)
+                    threading.Thread(target=self._watch_window, args=(info["targetId"],), daemon=True).start()
             elif method == "Target.targetDestroyed":
                 self.targets.pop(p["targetId"], None)
                 self.owned.pop(self.own.pop(p["targetId"], ""), None)
@@ -390,7 +406,10 @@ class Relay:
                 else self._own_event(sid, method, p)
             return
         for c in list(self.clients.values()):
-            if sid in c.sessions:
+            # (Nothing of what is no page of the web's, where the person went on in that tab.)
+            if sid in c.sessions and (method == "Target.detachedFromTarget" or shown(
+                    self.targets.get(c.sessions[sid]) or {"type": "page"})) and (
+                    method != "Page.frameNavigated" or shown({"type": "page", **p["frame"]})):
                 c.event(sid, method, p, msg)
 
     # ---- the relay's own look at the pages browser-use is attached to
@@ -404,6 +423,10 @@ class Relay:
                 return
             sid = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
             self._watched(sid, target)
+
+    def _watch_window(self, target: str) -> None:
+        with contextlib.suppress(Gone):
+            self.watch(target)
 
     def _watched(self, sid: str, target: str) -> None:
         self.worlds.setdefault(sid, set())
@@ -436,8 +459,14 @@ class Relay:
                 known[c["id"]] = own
                 if c.get("uniqueId"):
                     known[c["uniqueId"]] = own
+                    self.unique.setdefault(target, {})[c["id"]] = c["uniqueId"]
                 if own:
                     self.worlds[sid].add(c["id"])
+            elif method in ("Runtime.executionContextDestroyed", "Runtime.executionContextsCleared"):
+                unique, known = self.unique.get(target, {}), self.known.get(target, {})
+                for n in [p["executionContextId"]] if "executionContextId" in p else list(known):
+                    known.pop(unique.pop(n, None), None)
+                    known.pop(n, None)
             elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
                 self.scripted.discard(target)
             elif method == "Target.attachedToTarget":
@@ -462,6 +491,9 @@ class Relay:
             elif info.get("type") != "iframe":
                 self.owned[sid] = child
                 self.told("Fetch.enable", PATTERNS, sid)
+                # (The workers it starts itself.)
+                self.told("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
+                                                   "flatten": True}, sid)
         finally:
             self.told("Runtime.runIfWaitingForDebugger", {}, sid)
 
@@ -614,13 +646,28 @@ class Relay:
                 return "that context is Haskap's own, or gone"
         return ""
 
+    # Returns: ``params`` with the context they name by its number named by the id no other ever has: a command waits
+    #   while a page changes, and the number may then be the guard's.
+    def _by_unique(self, method: str, params: dict, target: str) -> dict:
+        by = {"Runtime.evaluate": "contextId", "Runtime.callFunctionOn": "executionContextId"}.get(method, "")
+        unique = self.unique.get(target, {}).get(params.get(by)) if "uniqueContextId" not in params else None
+        return {**{k: v for k, v in params.items() if k != by}, "uniqueContextId": unique} if unique else params
+
     # Returns: What ``method`` is: "looks", "asks", "always" (asked in every mode) or why it is refused.
     def rule(self, method: str, params: dict, target: str) -> str:
         from harness.runtime import browser_relay
 
         part = method.partition(".")[0]
+        # (The person went on in that tab to a page that is none of the web's: a file, their settings.)
+        if target in self.targets and not shown(self.targets[target]) and method != "Target.detachFromTarget":
+            return "the person has something else than a page of the web open in that tab now"
         if why := self._own_world(params, target):
             return why
+        if method == "Runtime.runScript" and "executionContextId" in params:
+            return "run it in that context with Runtime.evaluate"
+        # (One of no named world is put in the guard's too, in the place of what it uses.)
+        if method == "Runtime.addBinding" and not params.get("executionContextName"):
+            return "name the world it is for (executionContextName)"
         if method in REFUSED:
             return REFUSED[method]
         if part in REFUSED_PARTS:
@@ -645,7 +692,7 @@ class Relay:
             info = self.targets.get(str(params.get("targetId")), {})
             # (One a page of its own opened is held to where Haskap opens any.)
             return "there is no such page" if not shown(info) else \
-                info.get("openerId") in self.own and info["targetId"] not in self.own and \
+                info.get("openerId") in self.own and \
                 browser_relay.navigation_refusal(str(info.get("url") or ""), local=self.local) or "looks"
         if method == "Target.setAutoAttach":
             if params.get("autoAttach") and (params.get("flatten") is not True or not target):
@@ -658,9 +705,12 @@ class Relay:
         if method == "Page.handleJavaScriptDialog":
             return "asks" if params.get("accept") else "looks"
         if method == "Input.dispatchMouseEvent":
-            return "asks" if params.get("type") == "mousePressed" else \
-                "asks" if params.get("type") == "mouseReleased" and target not in self.pressed else \
-                "looks" if params.get("type") in ("mouseMoved", "mouseWheel", "mouseReleased") else "asks"
+            kind, held = params.get("type"), self.pressed.get(target)
+            if kind == "mouseWheel" or kind == "mouseMoved" and (held is None or held[2]):
+                return "looks"
+            # (A press and its release in one place are the click the person was asked about.)
+            return "looks" if kind in ("mouseMoved", "mouseReleased") and held and not held[2] \
+                and not _away(params, held) else "asks"
         if method == "Input.dispatchKeyEvent" and params.get("type") == "keyUp":
             return "looks"
         return "asks"
@@ -681,14 +731,19 @@ class Relay:
                 sites = ["", *sites]
                 lines.append((tr("in place of"), plain(url, 400)))
         elif method == "Input.dispatchMouseEvent":
-            at = self._at(target, params.get("x"), params.get("y"))
-            what = tr("click")
+            held, kind = self.pressed.get(target), params.get("type")
+            drags = kind == "mouseMoved" and held is not None
+            at = self._at(target, *(held[:2] if drags else (params.get("x"), params.get("y"))))
+            what = tr("drag what it pressed") if drags else \
+                tr("drop what it dragged here") if kind == "mouseReleased" and held else tr("click")
         elif method == "Input.dispatchKeyEvent":
             at = self._at(target)
-            key = str(params.get("key") or params.get("text") or params.get("code") or "")
             enter = _enters(params)
-            what = tr("press {key}", key=plain(key, 40)) if enter or len(key) != 1 or not at else \
+            what = tr("press {key}", key=_key_name(params)) \
+                if enter or len(str(params.get("key") or "")) != 1 or not at.get("edits") else \
                 tr("type in a field, key by key (your yes is for this field)")
+            # (What is no one key is shown whole.)
+            lines = _named(params) if enter and params.get("commands") or not _one_key(params) else []
         elif method == "Input.insertText":
             at = self._at(target)
             what = tr("type text")
@@ -793,9 +848,14 @@ class Relay:
             return self._open(params)
         got = self.told(method, params, sid, wait=COMMAND_S)
         self.drove[page] = time.monotonic()
-        if method == "Input.dispatchMouseEvent" and params.get("type") == "mousePressed" \
-                and "result" in got:
-            self.pressed.add(target)
+        if method == "Input.dispatchMouseEvent" and "result" in got:
+            kind, held = params.get("type"), self.pressed.get(target)
+            if kind == "mousePressed":
+                self.pressed[target] = (float(params.get("x") or 0), float(params.get("y") or 0), False)
+            elif kind == "mouseReleased":
+                self.pressed.pop(target, None)
+            elif kind == "mouseMoved" and held and _away(params, held):
+                self.pressed[target] = (*held[:2], True)
         return self._after(method, params, got)
 
     # Opens a tab, watched from before it has a page. Returns: The whole answer to its command.
@@ -844,10 +904,11 @@ class Relay:
         if method == "Target.detachFromTarget" and str(params.get("sessionId") or "") not in client.sessions:
             return _error("that session is not this connection's")
         rule = self.rule(method, params, target)
+        params = self._by_unique(method, params, target)
         if rule == "asks" and self._looks_after_all(method, params, sid, target):
             rule = "looks"
         # (In Full auto too: only what changed something is its doing from then on.)
-        if rule == "asks" and method in _TRIED and (got := self._tried(method, params, sid)) is not None:
+        if rule == "asks" and method in _TRIED and (got := self._tried(method, params, sid, target)) is not None:
             return got
         if rule == "asks" and method == "DOM.setFileInputFiles":
             try:
@@ -866,8 +927,6 @@ class Relay:
                 return self._attached(client, self.told(method, params), str(params["targetId"]))
             # (What the page does on it is browser-use's doing.)
             if method in _STIRS:
-                if params.get("type") == "mouseReleased":
-                    self.pressed.discard(target)
                 return self._change(client, method, params, sid, target)
             got = self._after(method, params, self.told(method, params, sid, wait=COMMAND_S))
             if method == "Runtime.callFunctionOn" and \
@@ -933,15 +992,20 @@ class Relay:
 
     # Runs JavaScript in V8's way to look without changing.
     # Returns: Its answer, None when it was stopped at a change (nothing was done then).
-    def _tried(self, method: str, params: dict, sid: str) -> dict | None:
-        if set(params) - _TRIED[method]:
+    def _tried(self, method: str, params: dict, sid: str, target: str) -> dict | None:
+        # (What an async function answers with is asked for its "then" after the look is over.)
+        if "async" in str(params.get("expression") or params.get("functionDeclaration") or ""):
+            return None
+        if set(params) - _TRIED[method] or any(
+                not _NUMBER.fullmatch(str(a["unserializableValue"]))
+                for a in params.get("arguments") or [] if "unserializableValue" in a):
             return None
         made = ""
         if method == "Runtime.callFunctionOn":
             # (That way holds for what the function does, not for what its text does while it is read as
             # one: read first as an expression, for which it does.)
             named = _OBJECT.fullmatch(str(params.get("objectId") or ""))
-            where = {"contextId": int(named[1])} if named else {
+            where = self._by_unique("Runtime.evaluate", {"contextId": int(named[1])}, target) if named else {
                 k: params[n] for k, n in (("contextId", "executionContextId"),
                                           ("uniqueContextId", "uniqueContextId")) if n in params}
             read = self.told("Runtime.evaluate", {
@@ -964,15 +1028,27 @@ class Relay:
                 self.send("Runtime.releaseObject", {"objectId": made}, sid, lambda _m: None)
 
     def _looked(self, method: str, params: dict, sid: str) -> dict | None:
-        look = {**params, "throwOnSideEffect": True, "awaitPromise": False, "userGesture": False}
-        # (A promise handed over as a value is an empty one: seen first as what it is, and waited for by
-        # no look.)
-        for more in ([{"returnByValue": False}] if params.get("awaitPromise") else []) + [{}]:
-            got = self.told(method, {**look, **more}, sid, wait=COMMAND_S)
-            result = got.get("result") or {}
-            if _stopped(result) or (more and (result.get("result") or {}).get("subtype") == "promise"):
-                return None
-        return got
+        got = self.told(method, {**params, "throwOnSideEffect": True, "awaitPromise": False, "userGesture": False,
+                                 "returnByValue": False}, sid, wait=COMMAND_S)
+        result = got.get("result") or {}
+        what = result.get("result") or {}
+        # (A promise is waited for by no look.)
+        if _stopped(result) or (params.get("awaitPromise") and what.get("subtype") == "promise"):
+            return None
+        if not params.get("returnByValue") or "exceptionDetails" in result or not what.get("objectId"):
+            return got
+        try:
+            copied = self.told("Runtime.callFunctionOn", {
+                "functionDeclaration": _COPY, "objectId": what["objectId"], "throwOnSideEffect": True,
+                "returnByValue": True, "silent": True}, sid, wait=COMMAND_S).get("result") or {}
+        finally:
+            self.send("Runtime.releaseObject", {"objectId": what["objectId"]}, sid, lambda _m: None)
+        try:
+            value = json.loads((copied.get("result") or {}).get("value"))
+        except (TypeError, ValueError):
+            return None
+        return {**got, "result": {**result, "result": {
+            **{k: v for k, v in what.items() if k != "objectId"}, "value": value}}}
 
     def _attached(self, client: _Client, got: dict, target: str) -> dict:
         if opened := (got.get("result") or {}).get("sessionId"):
@@ -1066,17 +1142,38 @@ class _Client:
             self.sessions[p["sessionId"]] = p["targetInfo"]["targetId"]
         elif method == "Target.detachedFromTarget":
             self.sessions.pop(p.get("sessionId"), None)
-        elif method in ("Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo"):
-            p = {k: v for k, v in p.items() if k not in (
-                "associatedCookies", "blockedCookies", "exemptedCookies", "headersText")}
-            p["headers"] = {k: v for k, v in (p.get("headers") or {}).items() if k.lower() not in (
-                "cookie", "set-cookie", "authorization", "proxy-authorization")}
-            if method == "Network.requestWillBeSentExtraInfo":
-                p["associatedCookies"] = []
-            else:
-                p["blockedCookies"] = []
-            msg = {**msg, "params": p}
+        elif method.startswith("Network."):
+            msg = {**msg, "params": _no_cookies(p)}
         self.send(msg)
+
+
+_HEADERS = re.compile(r"(?i)(.*headers)")
+_SECRET_HEADERS = frozenset({"cookie", "set-cookie", "set-cookie2", "authorization", "proxy-authorization"})
+
+
+# Returns: ``value``, a part of an event of the network's, without the cookies and sign-ins that its headers and its own
+#   lists hold.
+def _no_cookies(value):
+    if isinstance(value, list):
+        return [_no_cookies(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if k in ("associatedCookies", "blockedCookies", "exemptedCookies"):
+            out[k] = []
+        elif k.lower().endswith("headerstext"):
+            continue
+        elif _HEADERS.fullmatch(k) and isinstance(v, dict):
+            out[k] = {n: x for n, x in v.items() if n.lower() not in _SECRET_HEADERS}
+        else:
+            out[k] = _no_cookies(v)
+    return out
+
+
+# Returns: Whether the mouse of ``params`` is somewhere else than where it was ``held`` down.
+def _away(params: dict, held: tuple) -> bool:
+    return max(abs(float(params.get("x") or 0) - held[0]), abs(float(params.get("y") or 0) - held[1])) > 3
 
 
 def _named(params: dict) -> list[tuple[str, str]]:
@@ -1098,15 +1195,42 @@ def _lines(*rows) -> str:
     return "\n".join(f"{k}: {_UNSEEN.sub('', str(v))}" for k, v in rows if v)
 
 
-# Returns: Whether the key of ``params`` is one that may send or leave (Enter, Tab, Escape, a shortcut).
+# The keys by name that stay in a field, those that may leave it, and their numbers; the names of the keys that write
+# something.
+_IN_FIELD = {"Backspace": 8, "End": 35, "Home": 36, "ArrowLeft": 37, "ArrowRight": 39, "Delete": 46}
+_LEAVES = {"Tab": 9, "Enter": 13, "Escape": 27, "PageUp": 33, "PageDown": 34, "ArrowUp": 38, "ArrowDown": 40}
+_WRITES = re.compile(r"Key[A-Z]|(Digit|Numpad)[0-9]|Numpad(Add|Subtract|Multiply|Divide|Decimal|Comma)|Minus|Equal|"
+                     r"Bracket(Left|Right)|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|"
+                     r"Intl(Backslash|Ro|Yen)")
+
+
+# Returns: Whether all that ``params`` say of a key say the same: a page, or Chrome itself, goes by any of them.
+def _one_key(params: dict) -> bool:
+    key, code, text = (str(params.get(k) or "") for k in ("key", "code", "text"))
+    numbers = {int(params.get(k) or 0) for k in ("windowsVirtualKeyCode", "nativeVirtualKeyCode")} - {0}
+    if len(key) != 1:
+        return text in ("", {"Enter": "\r", "Tab": "\t"}.get(key, "")) and code in ("", key) \
+            and numbers <= {_IN_FIELD.get(key) or _LEAVES.get(key)}
+    return key.isprintable() and {text, str(params.get("unmodifiedText") or "")} <= {"", key, key.lower(), key.upper()} \
+        and (code in ("", key) or code == "Space" and key == " " or bool(_WRITES.fullmatch(code))) \
+        and all(n in (ord(key), ord(key.upper()[0])) or 186 <= n <= 226 for n in numbers)
+
+
+# Returns: Whether the key of ``params`` is one that may send or leave (Enter, Tab, Escape, a shortcut), or
+#   is not the same key in all that is said of it.
 def _enters(params: dict) -> bool:
-    text = str(params.get("text") or "")
-    key = str(params.get("key") or "")
-    plain_key = len(key) == 1 or key in ("Backspace", "Delete", "ArrowLeft", "ArrowRight", "Home", "End")
+    key, code = str(params.get("key") or ""), str(params.get("code") or "")
     held = int(params.get("modifiers") or 0) & ~8
     chosen = str(params.get("commands") or "[]").lower() in ("[]", "['selectall']")
-    return "\r" in text or "\n" in text or not plain_key or not chosen or (
-        bool(held) and key.lower() != "a")
+    return not (len(key) == 1 or key in _IN_FIELD) or not chosen or not _one_key(params) or (
+        bool(held) and (key.lower() != "a" or code.lower() not in ("", "a", "keya")))
+
+
+# Returns: The key of ``params`` with the keys held down with it ("Ctrl+v"), as a question names it.
+def _key_name(params: dict) -> str:
+    held = int(params.get("modifiers") or 0)
+    names = [n for bit, n in ((2, "Ctrl"), (1, "Alt"), (4, "Meta"), (8, "Shift")) if held & bit]
+    return "+".join([*names, plain(params.get("key") or params.get("text") or params.get("code"), 40)])
 
 
 def _header(req: dict, name: str) -> str:
@@ -1228,8 +1352,8 @@ def hold(ctx) -> dict:
 
     if ctx.approval() != "full_auto":
         got = ctx.ask(tr(
-            "Let Browser Use work in the Chrome you have open, for this run? You asked for it in the "
-            "task. It can then read every page open there, with your sign-ins. Before it opens, clicks, "
+            "Let Browser Use work in the Chrome you have open, for this run? This step's task asks "
+            "for it. It can then read every page open there, with your sign-ins. Before it opens, clicks, "
             "types or changes anything, Haskap asks you and shows you what. Chrome asks you once more "
             "itself."), [tr("Let it"), tr("Don't let it")])
         yes = bool(got.get("answered")) and got.get("choice") == 0

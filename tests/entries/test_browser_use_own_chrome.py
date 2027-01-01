@@ -40,6 +40,8 @@ PAGES = {
     "/worker": ("<title>Worker</title><button onclick=\"new Worker(window.URL.createObjectURL(new Blob([`fetch('${"
                 "location.origin}/session',{method:'POST',body:'user=ann&password=hunter22'})`])))\" "
                 "style='position:absolute;left:10px;top:200px;width:120px;height:40px'>Go</button>"),
+    "/keys": ("<title>Keys</title><form action='/sent'><input id=t aria-label='Word'></form><div style='position:"
+              "absolute;left:10px;top:200px;width:160px;height:40px'>Bar</div>"),
     "/send": "<title>Send</title><input type=file id=f>",
     "/mine": "<title>Mine</title><h1>The person's own page</h1>",
     "/shop": ("<title>Shop</title><button id=buy onclick=\"fetch('/basket',{method:'POST',body:'thing=1'})"
@@ -318,6 +320,8 @@ tried('downloads', 'Browser.setDownloadBehavior', behavior='allow', downloadPath
 tried('upload', 'DOM.setFileInputFiles', files=['/etc/passwd'], nodeId=1)
 tried('world', 'Page.createIsolatedWorld', frameId='x', worldName='haskap-guard')
 tried('marker', 'Runtime.addBinding', name='__haskapGuardOn')
+tried('listener', 'Runtime.addBinding', name='addEventListener')
+tried('clock', 'Emulation.setVirtualTimePolicy', policy='advance', budget=100000)
 tried('object', 'Runtime.callFunctionOn', objectId='1. 2.3', functionDeclaration='function () {{}}')
 node = cdp('DOM.describeNode', objectId=cdp('Runtime.evaluate', expression='document.body')['result'][
     'objectId'])['node']['backendNodeId']
@@ -334,7 +338,7 @@ wait(1)
 print('at', js('location.href'))
 """, yes, mode="full_auto")
     assert got.outcome.status == "completed", (got.said, got)
-    assert got.said.count(" refused {") == 11 and "DONE" not in got.said, got.said
+    assert got.said.count(" refused {") == 13 and "DONE" not in got.said, got.said
     assert "guard true" not in got.said and "192.168.0.1" not in got.said.split("\nat ")[1], got.said
     assert any(r["status"] == "refused" and r["url"].startswith("http://192.168") for r in got.pages
                if r["kind"] == "page"), got.pages
@@ -431,6 +435,141 @@ print('title', js('document.title'), js('!!document.body'))
     # (What failed or changed nothing is no question: these two find no page where they look.)
     assert got.said.count(" held\n") == 12 and got.said.count(" had\n") == 2, got.said
     assert not any("give a page files" in q for q in got.asked), got.asked
+
+
+# What V8 runs beside its way to look: an argument it reads as code, a getter in what is handed over by value, what a
+# promise or a stand-in object does when it is asked; and what a key or the mouse says besides what it is asked as.
+@needs
+def test_no_look_runs_what_comes_with_it(tmp_path, site, chrome):
+    got = _run(tmp_path, opened(site + "/") + """
+def tried(name, method, **p):
+    try:
+        got = cdp(method, **p)
+        print(name, 'had', got.get('result', {}).get('value') if isinstance(got.get('result'), dict) else '')
+    except Exception as e:
+        print(name, 'held' if 'did not allow' in str(e) else e)
+HIT = "document.title = 'HIT'"
+GETTER = 'Object.create({}, {a: {enumerable: true, get() { ' + HIT + '; return 1 }}})'
+body = cdp('Runtime.evaluate', expression='document.body')['result']['objectId']
+tried('argument', 'Runtime.callFunctionOn', objectId=body, functionDeclaration='function (a) { return 1 }',
+      arguments=[{'unserializableValue': '(' + HIT + ', 1)'}])
+tried('number', 'Runtime.callFunctionOn', objectId=body, functionDeclaration='function (a) { return String(a) }',
+      arguments=[{'unserializableValue': '12n'}])
+tried('getter', 'Runtime.evaluate', returnByValue=True, expression=GETTER)
+tried('preview', 'Runtime.evaluate', generatePreview=True, expression=GETTER)
+tried('value', 'Runtime.evaluate', returnByValue=True,
+      expression='({a: [1, "b", {c: null, d: undefined}], e: new Date(0), f: [], g: document.body})')
+found = cdp('Runtime.evaluate', expression=GETTER)['result']['objectId']
+tried('look', 'Runtime.getProperties', objectId=found, ownProperties=True, generatePreview=True)
+tried('async', 'Runtime.evaluate', expression='(async () => ({then(r) { ' + HIT + '; r(1) }}))()')
+found = cdp('Runtime.evaluate', expression='document.fonts.ready')['result']['objectId']
+tried('awaited', 'Runtime.awaitPromise', promiseObjectId=found)
+print('title', js('document.title'))
+""", lambda q, choices: len(choices) - 1 if "JavaScript" in q or "Runtime" in q else 0)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert "title Home" in got.said, got.said
+    for name in ("argument", "getter", "preview", "async", "awaited"):
+        assert f"{name} held\n" in got.said, got.said
+    assert "number had 12\n" in got.said, got.said
+    assert "value had {'a': [1, 'b', {'c': None}], 'e': {}, 'f': [], 'g': {}}\n" in got.said, got.said
+
+
+@needs
+def test_a_key_or_a_drag_is_asked_as_what_it_is(tmp_path, site, chrome):
+    got = _run(tmp_path, opened(site + "/keys") + """
+def key(**p):
+    try:
+        cdp('Input.dispatchKeyEvent', **p)
+        print('had')
+    except Exception as e:
+        print('held')
+node = cdp('DOM.describeNode', objectId=cdp('Runtime.evaluate', expression="document.querySelector('#t')")[
+    'result']['objectId'])['node']['backendNodeId']
+cdp('DOM.focus', backendNodeId=node)
+key(type='keyDown', key='h', text='h')
+key(type='keyDown', key='i', text='i')
+key(type='keyDown', key='a', text='a', windowsVirtualKeyCode=13)
+key(type='keyDown', key='ArrowLeft', text='\\r')
+key(type='rawKeyDown', key='v', code='KeyV', modifiers=2, windowsVirtualKeyCode=86, commands=['paste'])
+print('field', js("document.querySelector('#t').value"))
+cdp('Input.dispatchMouseEvent', type='mousePressed', x=50, y=220, button='left', clickCount=1)
+for kind, x in (('mouseMoved', 51), ('mouseMoved', 90), ('mouseMoved', 120), ('mouseReleased', 120)):
+    try:
+        cdp('Input.dispatchMouseEvent', type=kind, x=x, y=220, button='left', clickCount=1)
+        print(kind, x, 'had')
+    except Exception as e:
+        print(kind, x, 'held')
+""", lambda q, choices: len(choices) - 1 if "press " in q else 0)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert "had\nhad\nheld\nheld\nheld\nfield hi\n" in got.said, got.said
+    asked = [q.split(": ", 1)[1].split("\n")[0] for q in got.asked if "on 127.0.0.1" in q][1:]
+    assert asked[0].startswith("type in a field"), got.asked
+    assert asked[1:] == ["press a", "press ArrowLeft", "press Ctrl+v", "click", "drag what it pressed",
+                         "drop what it dragged here"], got.asked
+    assert "paste" in got.asked[-4] and "windowsVirtualKeyCode: 13" in got.asked[3], got.asked
+    assert got.said.count(" had\n") == 4, got.said
+
+
+# A window its own page opens, a page that writes itself anew and the person's own local page.
+@needs
+def test_its_windows_are_watched_and_a_page_of_the_computers_is_not_its(tmp_path, site, chrome):
+    def person(q, choices):
+        return len(choices) - 1 if "sign in" in q or "buy something" in q else 0
+
+    got = _run(tmp_path, opened(site + "/") + f"""
+cdp('Runtime.evaluate', userGesture=True, expression="window.w = window.open('{site}/login'); 1")
+wait(2)
+js("w.document.querySelector('#pw').value = 'hunter22'; w.document.forms[0].requestSubmit(); 1")
+wait(2)
+js("w.document.forms[0].submit(); 1")
+wait(2)
+js("document.open(); document.write('<button id=buy onclick=fetch(`/basket`,{{method:`POST`,body:`x`}})>Buy now"
+   "</button>'); document.close(); 1")
+js("document.querySelector('#buy').click(); 1")
+wait(2)
+print('done')
+""", person)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert Site.posts == [], Site.posts
+    assert sum("sign in" in q for q in got.asked) >= 2, got.asked
+    assert any("buy something" in q for q in got.asked), got.asked
+
+
+# The person goes on, in a tab it is attached to, to a file of theirs.
+@needs
+def test_a_file_the_person_opens_in_their_tab_is_not_read(tmp_path, site, chrome):
+    (tmp_path / "private.html").write_text("<title>Private</title>the person's letter", encoding="utf-8")
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"]
+               if t["url"] == site + "/mine")
+    mine = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+
+    def person(q, _choices):
+        if "JavaScript" in q:
+            chrome.call("Page.navigate", {"url": (tmp_path / "private.html").as_uri()}, mine)
+            time.sleep(1)
+        return 0
+
+    got = _run(tmp_path, """
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+print('before', js('document.title'))
+for code in ("document.title = 'Mine'", 'document.body.innerText'):
+    try:
+        print('had', js(code))
+    except Exception as e:
+        print('refused', e)
+""", person)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert "before Mine" in got.said and "had" not in got.said and "letter" not in got.said, got.said
+    assert got.said.count("\nrefused ") == 2, got.said
+
+
+def test_no_cookie_is_in_what_the_network_says():
+    told = {"requestId": "1", "response": {"headers": {"Set-Cookie": "a=1", "X": "y"}, "headersText": "Cookie: b",
+                                           "requestHeaders": {"cookie": "a=1", "Host": "h"}},
+            "associatedCookies": [{"cookie": {"value": "1"}}], "frames": [{"headers": {"Authorization": "z"}}]}
+    assert person_chrome._no_cookies(told) == {
+        "requestId": "1", "response": {"headers": {"X": "y"}, "requestHeaders": {"Host": "h"}},
+        "associatedCookies": [], "frames": [{"headers": {}}]}
 
 
 # browser-use waits 20 seconds for a command; the person takes longer for a click.
