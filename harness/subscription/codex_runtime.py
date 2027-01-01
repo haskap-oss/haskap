@@ -38,6 +38,7 @@ from pathlib import Path
 from harness.platform import native
 from harness.runtime import file_lock, toolchains
 from harness.runtime.run_env import subprocess_env
+from harness.subscription import own_folder
 
 # What Codex says read, and the turn followed (src/subscription/codex_runtime.rs of the native library).
 _RULES = native.part("codex_runtime")
@@ -209,10 +210,7 @@ def model_catalog(home: Path, *, hosted: bool = False) -> Path:
     if catalog is None:
         raise RuntimeUnavailable("the Codex runtime listed its models in a shape Haskap does not "
                                  "know")
-    tmp = out.with_suffix(".tmp")
-    tmp.write_text(catalog, encoding="utf-8")
-    tmp.replace(out)
-    return out
+    return own_folder.put(home, out.name, catalog)
 
 
 # How long ``codex debug models --bundled`` may take (model_catalog).
@@ -254,9 +252,7 @@ def plan_lists(home: Path) -> dict[str, list[str]]:
     if not found or set(found) != set(known_models(home)):
         found = {}
     with contextlib.suppress(OSError):
-        tmp = out.with_suffix(".tmp")
-        tmp.write_text(json.dumps(found), encoding="utf-8")
-        tmp.replace(out)
+        own_folder.put(home, out.name, json.dumps(found))
     return found
 
 
@@ -533,22 +529,16 @@ class AppServer:
         catalog = model_catalog(self.home, hosted=self.hosted or self.together)
         # Haskap's own configuration file, so nothing else in the runtime's
         # home can add a server, a hook or a provider to what it is given.
-        (self.home / "config.toml").write_text(CONFIG_TOML, encoding="utf-8")
+        own_folder.put(self.home, "config.toml", CONFIG_TOML)
         # Codex reads instructions from its home whatever project_doc_max_bytes
         # says (found by tests/security/test_subscription_boundary.py); the role's
         # instructions are the only ones it gets.
-        for name in OWN_FILES_REMOVED:
-            target = self.home / name
-            if target.is_dir() and not target.is_symlink():
-                file_lock.rmtree(target, ignore_errors=True)
-            else:
-                target.unlink(missing_ok=True)
+        own_folder.without(self.home, OWN_FILES_REMOVED)
         mcp = None
         wrap: list[str] = []
         mcp_env: dict[str, str] = {}
         if self.tools_socket is not None:
-            bridge = self.home / "mcp_bridge.py"
-            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
+            bridge = own_folder.put(self.home, "mcp_bridge.py", BRIDGE.read_text(encoding="utf-8"))
             # Codex hands its own environment to some MCP children; the
             # bridge needs nothing of it, least of all the token.
             mcp = {"command": system_python(), "args": ["-I", str(bridge), str(self.tools_socket)],
@@ -562,8 +552,7 @@ class AppServer:
 
                 from harness.platform.windows import windows_jail
 
-                http = self.home / HTTP_BRIDGE.name
-                http.write_text(HTTP_BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
+                http = own_folder.put(self.home, HTTP_BRIDGE.name, HTTP_BRIDGE.read_text(encoding="utf-8"))
                 port = windows_jail.free_port()
                 mcp = {"url": f"http://127.0.0.1:{port}/mcp",
                        "bearer_token_env_var": MCP_TOKEN_ENV}
@@ -576,8 +565,7 @@ class AppServer:
             # Haskap), asking in its gate directory (``_gate``).
             from harness.subscription import search_gate_check
 
-            hook = self.home / GATE_HOOK.name
-            hook.write_text(GATE_HOOK.read_text(encoding="utf-8"), encoding="utf-8")
+            hook = own_folder.put(self.home, GATE_HOOK.name, GATE_HOOK.read_text(encoding="utf-8"))
             gate = search_gate_check.hook_command((system_python(), "-I", str(hook),
                                                    str(self.home / GATE_DIR)),
                                                   windows_shell="powershell")
@@ -1091,10 +1079,10 @@ def _haskap_version() -> str:
 
 # A new empty working directory for one session under ``root/work``.
 def fresh_workdir(root: Path) -> Path:
-    d = root / "work" / f"{int(time.time() * 1000)}-{os.getpid()}-{threading.get_ident()}"
-    file_lock.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    return d
+    rel = f"work/{int(time.time() * 1000)}-{os.getpid()}-{threading.get_ident()}"
+    own_folder.without(root, [rel])
+    own_folder.made(root, [rel])
+    return root / rel
 
 
 # The models the pinned Codex lists through its app-server's ``model/list``, every page:

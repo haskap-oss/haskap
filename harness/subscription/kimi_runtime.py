@@ -39,7 +39,7 @@ from pathlib import Path
 from harness import paths
 from harness.platform import native
 from harness.runtime import file_lock, run_control
-from harness.subscription import classify
+from harness.subscription import classify, own_folder
 from harness.subscription import kimi_server as ks
 from harness.subscription.codex_runtime import (
     BRIDGE,
@@ -222,12 +222,10 @@ class AcpRuntime:
         except ks.ServerError as exc:
             raise RuntimeUnavailable(str(exc)) from exc
         stamp = f"{int(time.time() * 1000)}-{os.getpid()}-{threading.get_ident()}"
-        root = ks.kimi_code_home() / "sessions" / stamp
-        self.session_home = root / "home"
-        self.workdir = root / "work"
-        for d in (root, self.session_home, self.workdir):
-            d.mkdir(parents=True, exist_ok=True)
-            os.chmod(d, 0o700)
+        root = ks.kimi_code_home()
+        self.session_home = root / "sessions" / stamp / "home"
+        self.workdir = root / "sessions" / stamp / "work"
+        own_folder.made(root, [f"sessions/{stamp}", f"sessions/{stamp}/home", f"sessions/{stamp}/work"])
         if self.search and self.search_strict:
             # The hook answers a check, run as the CLI runs it, or this
             # session searches not at all (``search_gate_check``).
@@ -247,13 +245,8 @@ class AcpRuntime:
                     cli = ks.prepare_home(False, self._settings())
                 except ks.ServerError as exc:
                     raise RuntimeUnavailable(str(exc)) from exc
-        agents = self.session_home / ".agents" / "agents"
-        agents.mkdir(parents=True, exist_ok=True)
-        (agents / "agent.md").write_text(agent_file(self.instructions, self.search), encoding="utf-8")
-        bridge = ks.kimi_code_home() / "mcp_bridge.py"
-        if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(encoding="utf-8"):
-            bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
-        self._bridge = bridge
+        own_folder.put(root, f"sessions/{stamp}/home/.agents/agents/agent.md", agent_file(self.instructions, self.search))
+        self._bridge = own_folder.put(root, "mcp_bridge.py", BRIDGE.read_text(encoding="utf-8"))
         argv, ro = ks.cli_argv(found, "acp")
         bound = (str(int(self.max_steps)) if self.max_steps
                  else (paths.env("PLAN_MAX_REQUESTS", "") or ""))
