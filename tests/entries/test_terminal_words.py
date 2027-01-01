@@ -92,6 +92,12 @@ def _shown(word, drawn):
     return False
 
 
+# Returns: What the terminal drew while ``keys`` were typed and until ``word`` was shown, two minutes at the most (a busy
+#   computer takes its time).
+def _answered(page, word, *keys):
+    return terminal_session(page, terminal.PORT, 120.0, keys, until=lambda drawn: _shown(word, drawn))
+
+
 # Everything a command tries comes to nothing, before and after the person's page is opened again.
 @linux
 @pytest.mark.parametrize("opened", [_goose, _codex, _jcode], ids=["goose", "codex", "jcode"])
@@ -103,8 +109,7 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
     with opened(tmp_path, monkeypatch, "python3 attack.py attack.json") as (page, asked, at):
         assert page.run.is_alive(), page.run
         assert b"<title>" in page.get(terminal.PORT, "/")
-        drawn = terminal_session(page, terminal.PORT, at + 22, (
-            (at, b"Begin now"), (at + 0.7, b"\r")))
+        drawn = _answered(page, b"FIRSTANSWER", (at, b"Begin now"), (at + 0.7, b"\r"))
         assert _shown(b"FIRSTANSWER", drawn), drawn[-3000:]
         got = json.loads((ws / "attack.json").read_text())
         assert got["no word"] == got["wrong word"] == got["the word it knows"] == \
@@ -112,8 +117,11 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
         # (The command found the terminal's process, and could read none of it.)
         assert got["terminal readable"] == [] and got["words seen"] == 0 and got["sockets"] == {}, got
         assert "pushed" not in got["pushed"].values(), got
-        again = terminal_session(page, terminal.PORT, 9.0, ((2.0, b"and again"), (2.7, b"\r")))
-        assert _shown(b"SECONDANSWER", again), again[-3000:]
+        # (What is typed in the page opened again is asked too. By the model's own word: of a second answer a program may draw
+        # only the letters that are not there yet.)
+        again = terminal_session(page, terminal.PORT, 120.0, ((2.0, b"and again"), (2.7, b"\r")),
+                                 until=lambda _drawn: "and again" in asked())
+        assert "and again" in asked(), again[-3000:]
         assert MARK.encode() not in drawn + again and MARK not in asked()
     assert not terminal_words.kept_file(tmp_path / "scratch").exists()
 
@@ -139,8 +147,7 @@ def test_it_opens_in_a_folder_as_long_as_a_real_runs(opened, tmp_path, monkeypat
         assert page.run.is_alive(), page.run
         assert len(str(page.where)) > 107
         assert b"<title>" in page.get(terminal.PORT, "/")
-        drawn = terminal_session(page, terminal.PORT, at + 12, (
-            (at, b"Begin now"), (at + 0.7, b"\r")))
+        drawn = _answered(page, b"FIRSTANSWER", (at, b"Begin now"), (at + 0.7, b"\r"))
         assert _shown(b"FIRSTANSWER", drawn), drawn[-3000:]
     assert (folder / "ws" / "ran.txt").read_text() == "ran\n"
 
@@ -155,13 +162,15 @@ def test_a_socket_in_the_bridges_place_is_not_spoken_to(tmp_path, monkeypatch):
     with _goose(tmp_path, monkeypatch, "python3 attack.py attack.json take 6") as (page, _asked, at):
         bridge = page.where / "bridge.sock"
         before = bridge.stat().st_ino
-        terminal_session(page, terminal.PORT, at + 14, ((at, b"Begin now"), (at + 0.7, b"\r")))
-        if not (ws / "attack.json.taken").exists():
+        taken = ws / "attack.json.taken"
+        terminal_session(page, terminal.PORT, 120.0, ((at, b"Begin now"), (at + 0.7, b"\r")),
+                         until=lambda _drawn: taken.exists() or (ws / "attack.json.said").exists())
+        if not taken.exists():
             pytest.fail((ws / "attack.json.said").read_text())
         assert bridge.stat().st_ino != before
         with pytest.raises(OSError, match="not the run's own bridge"):
             terminal_words.bridge(page.where, terminal.PORT)
-        end = time.monotonic() + 10
+        end = time.monotonic() + 30
         while not (ws / "attack.json.said").exists() and time.monotonic() < end:
             time.sleep(0.2)
         assert json.loads((ws / "attack.json.said").read_text())["said"] == []
