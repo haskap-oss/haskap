@@ -1434,9 +1434,15 @@ struct Back<'a> {
 // What the person should know of what came back: what it is ("link": a link that leads out was left out; "gone": a link here
 // that leads out, or is on the way of one that would without it, is not there any more, and stays; "changed": another link is in
 // its place there; "apart": files are; "way": a link by which one here would lead out was left out; "out": one here leads out
-// now, since what was on its way is another; "same": what the system takes for another that came, "A" for "a", was left out), its
-// name in the place, and what it leads to.
+// now, since what was on its way is another; TWIN and LATE), its name in the place, and what it leads to.
 type Said = (&'static str, Told, Told);
+
+// What is said of what is not put in its place (Back.aside), of a link and of what is none: of one in whose place a link of the
+// person's stays; of one that the system takes for another that came, "A" for "a", or for a link here that stays; and of one
+// whose name another program gave to something else in that moment.
+const STAYS: [&str; 2] = ["changed", "apart"];
+const TWIN: [&str; 2] = ["twin", "same"];
+const LATE: [&str; 2] = ["late", "taken"];
 
 // Returns: Whether folder ``rel`` ("" for the place itself) holds one of ``places``.
 fn has_one_in<'a>(mut places: impl Iterator<Item = &'a Vec<u8>>, rel: &[u8]) -> bool {
@@ -1459,11 +1465,20 @@ impl Back<'_> {
         })
     }
 
-    // Makes ``name`` in ``at`` what ``from`` is (of a folder, only the folder). Returns: Whether that is a folder.
-    fn one(&self, at: &Folder, name: &OsStr, from: &Path, rel: &[u8]) -> PyResult<bool> {
+    // Makes ``name`` in ``at`` what ``from`` is (of a folder, only the folder). ``is_new``: nothing was there a moment ago.
+    // Returns: Whether that is a folder. Errors: FileExistsError when something is there all the same, which stays; python's.
+    fn one(
+        &self,
+        at: &Folder,
+        name: &OsStr,
+        from: &Path,
+        rel: &[u8],
+        is_new: bool,
+    ) -> PyResult<bool> {
         let is = fs::symlink_metadata(from).map_err(|e| refused_at(&e, from))?;
         let failed = |e: io::Error| python(&e, &at.path.join(name));
         let had = match at.about(name) {
+            Ok(_) if is_new => return Err(failed(io::ErrorKind::AlreadyExists.into())),
             Ok(had) => Some(had.kind),
             Err(e) if is_gone(&e) => None,
             Err(e) => return Err(failed(e)),
@@ -1509,14 +1524,23 @@ impl Back<'_> {
         Ok(is.is_dir())
     }
 
-    // Keeps what came back as ``from`` where the person finds it, since ``place`` stays as it is here.
-    fn aside(&mut self, from: &Path, place: &[u8]) -> PyResult<()> {
-        let to = under(self.apart, place);
+    // Keeps what came back as ``from`` where the person finds it, since ``place`` stays as it is here; ``why``: as STAYS.
+    fn aside(&mut self, from: &Path, place: &[u8], why: [&'static str; 2]) -> PyResult<()> {
         if is_link(from) {
             self.said
-                .push(("changed", Told(place.into()), Told(link_of(from)?)));
+                .push((why[0], Told(place.into()), Told(link_of(from)?)));
             return Ok(());
         }
+        // (By its name there, or in a folder "2", "3" ... where that is taken, also by one that the system takes for it.)
+        let is_free = |to: &PathBuf| {
+            let ways = to.ancestors().skip(1);
+            let mut ways = ways.take_while(|way| way.starts_with(self.apart));
+            !is_there(to) && ways.all(|way| !is_there(way) || !is_link(way) && way.is_dir())
+        };
+        let first = under(self.apart, place);
+        let more = (2..).map(|n| under(&self.apart.join(format!("{n}")), place));
+        let to = std::iter::once(first).chain(more).find(is_free);
+        let to = to.expect("one of them is free");
         let moved = to.parent().map_or(Ok(()), |above| {
             let mut how = fs::DirBuilder::new();
             how.recursive(true);
@@ -1527,7 +1551,27 @@ impl Back<'_> {
         let moved = moved.and_then(|()| fs::rename(from, &to));
         moved.map_err(|e| refused_at(&e, &to))?;
         self.said
-            .push(("apart", Told(place.into()), Told(bytes_of(to.as_os_str()))));
+            .push((why[1], Told(place.into()), Told(bytes_of(to.as_os_str()))));
+        Ok(())
+    }
+
+    // Puts ``theirs`` of the copy, which the system here takes for ``mine`` in it, where the person finds it; of two folders, what
+    // is in the one goes into the other, but for what has the name of something there.
+    fn twin(&mut self, theirs: &[u8], mine: &[u8]) -> PyResult<()> {
+        let (from, to) = (under(self.src, theirs), under(self.src, mine));
+        let is_folder = |path: &Path| !is_link(path) && path.is_dir();
+        if !is_folder(&from) || !is_folder(&to) {
+            return self.aside(&from, theirs, TWIN);
+        }
+        for (name, _) in names(&from).map_err(|e| refused_at(&e, &from))? {
+            let (it, there) = (after(theirs, &name), after(mine, &name));
+            if is_there(&under(self.src, &there)) {
+                self.twin(&it, &there)?;
+            } else {
+                let to = under(self.src, &there);
+                fs::rename(under(self.src, &it), &to).map_err(|e| refused_at(&e, &to))?;
+            }
+        }
         Ok(())
     }
 
@@ -1560,7 +1604,8 @@ impl Back<'_> {
             here.keys().find(is_it).unwrap_or(name).clone()
         };
         let mut new = BTreeMap::new();
-        let mut stays = BTreeSet::new();
+        // (Of the links that were left out, where each is here, and those called so here: the person's.)
+        let (mut stays, mut links) = (BTreeSet::new(), BTreeSet::new());
         if let Some(from) = from {
             let path = under(self.src, from);
             let all = names(&path).map_err(|e| refused_at(&e, &path))?;
@@ -1574,10 +1619,15 @@ impl Back<'_> {
                 if name == here {
                     std::mem::swap(had, &mut name);
                 }
-                self.said
-                    .push(("same", Told(after(rel, &name)), Told(Vec::new())));
+                let mine = new[&here].clone();
+                self.twin(&after(from, &name), &after(from, &mine))?;
             }
             let left = self.left.get(from).into_iter().flatten();
+            links.extend(
+                left.clone()
+                    .filter(|name| here.contains_key(*name))
+                    .cloned(),
+            );
             stays.extend(left.map(real));
         }
         let mut inside = Vec::new();
@@ -1602,6 +1652,7 @@ impl Back<'_> {
                 within::remove(at, path_of(name).as_os_str(), *kind)?;
             }
         }
+        let mut made = HashSet::new();
         for (name, theirs) in new {
             let place = after(rel, &name);
             if self.kept.contains(&place) {
@@ -1610,17 +1661,29 @@ impl Back<'_> {
             let of = after(from.unwrap_or_default(), &theirs);
             let path = under(self.src, &of);
             let is_folder = !is_link(&path) && path.is_dir();
-            let is_there =
-                !here.contains_key(&name) && at.about(path_of(&name).as_os_str()).is_ok();
-            if is_there {
-                // (It is one of the others that came, as the system reads its name.)
-                self.said.push(("same", Told(place), Told(Vec::new())));
+            let (here_as, is_new) = (path_of(&name), !here.contains_key(&name));
+            if links.contains(&name) {
+                // (It came back too, as it was or to be left out, beside this one.)
+                self.aside(&path, &after(rel, &theirs), TWIN)?;
                 continue;
             }
             if self.own.contains_key(&place) || !is_folder && has_one_in(self.own.keys(), &place) {
-                self.aside(&path, &place)?;
-            } else if self.one(at, path_of(&name).as_os_str(), &path, &place)? {
-                inside.push((Some(of), place));
+                self.aside(&path, &place, STAYS)?;
+                continue;
+            }
+            match self.one(at, here_as.as_os_str(), &path, &place, is_new) {
+                Ok(true) => inside.push((Some(of), place)),
+                Ok(false) => {}
+                Err(e) if is_new && is_taken(&e) => {
+                    let is = at.about(here_as.as_os_str()).map(|is| is.ino);
+                    let is_twin = is.is_ok_and(|is| made.contains(&is));
+                    self.aside(&path, &place, if is_twin { TWIN } else { LATE })?;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            if is_new && let Ok(is) = at.about(here_as.as_os_str()) {
+                made.insert(is.ino);
             }
         }
         if let Some(from) = from {
@@ -1637,7 +1700,7 @@ impl Back<'_> {
         let name = dst.file_name().ok_or(io::ErrorKind::InvalidInput.into());
         let name = name.map_err(failed)?;
         let above = Folder::open(dst.parent().unwrap_or(Path::new("."))).map_err(failed)?;
-        if !self.one(&above, name, self.src, b"")? {
+        if !self.one(&above, name, self.src, b"", false)? {
             return Ok(());
         }
         let root = above.folder(name).map_err(failed)?;
@@ -1649,6 +1712,11 @@ impl Back<'_> {
         }
         Ok(())
     }
+}
+
+// Returns: Whether ``e`` is that something is there already.
+fn is_taken(e: &PyErr) -> bool {
+    Python::attach(|py| e.is_instance_of::<pyo3::exceptions::PyFileExistsError>(py))
 }
 
 // Returns: Which file the system takes ``rel`` in ``root`` for, no link on the way to it followed; None for none.

@@ -13,13 +13,14 @@
 #     outcome says. What the run there deleted and another changed here stays.
 #   All that came back is there, and was judged (harness.entries.remote, Machine.fetch), before the first file is put in
 #   place, each whole or not at all, through no link that a run here could have put in the way (harness.runtime.anchored).
-# Used by: harness.entries.remote; tests/entries/test_brought_home.py.
+# Used by: harness.entries.remote, harness.machines.placement; tests/entries/test_brought_home.py, test_one_name_here.py.
 
 from __future__ import annotations
 
 import contextlib
 import errno
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -28,9 +29,10 @@ import stat
 import tarfile
 import tempfile
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO
 
 from adapters._shared import own_sessions
@@ -64,9 +66,10 @@ LOGS, SHARED = ("-wal", "-journal"), "-shm"
 Thing = tuple[str, int, str]
 # What is no thing that is sent: a pipe, or something on the way that is no folder.
 OTHER: Thing = ("other", 0, "")
-# What a file leads to that was left out of what came back since this computer takes its name for that of another one in it
-# (harness.entries.remote.unpack): nothing that a link can lead to.
-SAME = "\0"
+# How what a file leads to begins that was left out of what came back since this computer takes its name for that of another
+# one in it (harness.entries.remote.unpack): nothing that a link can lead to. After it: a number, by which it is in TWINS, a
+# folder beside the copies, until it is where the person finds it; "/"; and that other one's name.
+SAME, TWINS = "\0", "twins"
 
 
 # What was sent of a place in a home: a folder of it, or one file.
@@ -185,13 +188,147 @@ def _put_by(fh: IO[bytes], sent: Sent) -> None:
 
 # Returns: (what the run there made or changed of ``sent``, what it took away), by the names in the home; ``got`` is what
 #   came back, without what is in its places ``covered``, which it could not change, and without the links ``left`` out of
-#   it (harness.entries.remote.unpack), which it did not take away.
+#   it (harness.entries.remote.unpack), which it did not take away. What the system here takes for a thing that was sent, "A"
+#   for "a", is called as that in ``got`` after this. Errors: OSError.
 def changed(got: Path, sent: Sent, covered: Iterable[str] = (), left: Iterable[tuple[str, str]] = ()
             ) -> tuple[list[str], list[str]]:
-    now = {_joined(sent.at, r): v for r, v in _PLACES.seen(got)[1].items()}
-    shut = [_joined(sent.at, c) for c in [*covered, *(rel for rel, _ in left)]]
-    gone = [r for r in sent.was if r not in now and not any(r == c or r.startswith(c + "/") for c in shut)]
-    return [r for r, v in now.items() if v != sent.was.get(r)], gone
+    home = Names(sent.home)
+    out = [_joined(sent.at, rel) for rel, _ in left]
+    shut = [*(_joined(sent.at, c) for c in covered), *out, *(r for r in map(home.of, out) if r is not None)]
+
+    def compared() -> tuple[list[str], list[str]]:
+        now = {_joined(sent.at, r): v for r, v in _PLACES.seen(got)[1].items()}
+        return [r for r, v in now.items() if v != sent.was.get(r)], [r for r in sent.was if r not in now and not _is_in(r, shut)]
+
+    made, gone = compared()
+    if gone and any(r not in sent.was for r in made) and _called_as_here(got, sent, gone, home):
+        return compared()
+    return made, gone
+
+
+# Calls what is in ``got`` as it was ``sent``, where that is ``gone`` and the system, in ``got`` or in the home, takes what came
+#   under another name for it. Returns: Whether there was any. Errors: OSError.
+def _called_as_here(got: Path, sent: Sent, gone: list[str], home: Names) -> bool:
+    came, start, any_ = Names(got), f"{sent.at}/" if sent.at else "", False
+    for r in sorted(r for r in gone if r != sent.at):
+        rel = r.removeprefix(start)
+        other = came.of(rel) or next((n for n in came.alike(rel) if home.of(start + n) == r), None)
+        if other is not None and other != rel and start + other not in sent.was:
+            came.rename(other, rel)
+            any_ = True
+    return any_
+
+
+# Returns: ``name`` as some systems take it, for which "A" is "a", and an accent written another way or a letter that is not
+#   seen is no other one. (What the system here does is asked of it: Names.)
+def folded(name: str) -> str:
+    if name.isascii():
+        return name.lower()
+    name = unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+    return "".join(c for c in name if unicodedata.category(c) != "Cf" and not "\ufe00" <= c <= "\ufe0f")
+
+
+# What things in folder ``root`` are called there, where the system may take other names for theirs. A folder is known as it
+# was when it was first asked for.
+class Names:
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._known: dict[str, str | None] = {"": ""}
+        self._in: dict[str, tuple[set[str], dict[str, list[str]]]] = {}
+
+    # Returns: What ``rel`` is called; None when nothing is there, or no folder is on the way to it.
+    def of(self, rel: str) -> str | None:
+        if rel not in self._known:
+            self._known[rel] = self._of(*os.path.split(rel)) if os.path.lexists(self.root / rel) else None
+        return self._known[rel]
+
+    def _of(self, above: str, name: str) -> str | None:
+        if (at := self.of(above)) is None:
+            return None
+        with contextlib.suppress(OSError):
+            folder = self.root / at
+            if at and not stat.S_ISDIR(os.lstat(folder).st_mode):
+                return None
+            names, alike = self._listed(at)
+            if name in names:
+                return _joined(at, name)
+            is_ = os.lstat(folder / name)
+            for n in alike.get(folded(name)) or sorted(names):
+                with contextlib.suppress(FileNotFoundError):
+                    if os.path.samestat(os.lstat(folder / n), is_):
+                        return _joined(at, n)
+        return None
+
+    # Returns: The names in folder ``at``, also by what some systems take them for. Errors: OSError.
+    def _listed(self, at: str) -> tuple[set[str], dict[str, list[str]]]:
+        if at not in self._in:
+            alike: dict[str, list[str]] = {}
+            for n in (names := os.listdir(self.root / at)):
+                alike.setdefault(folded(n), []).append(n)
+            self._in[at] = set(names), alike
+        return self._in[at]
+
+    # Returns: Whether another one has the name of ``rel`` there, or one that is no folder that of a folder on the way to it.
+    def is_taken(self, rel: str) -> bool:
+        at = rel
+        while at and (called := self.of(at)) is None:
+            at = os.path.dirname(at)
+        return bool(at) and called != at and (at == rel or not stat.S_ISDIR(os.lstat(self.root / called).st_mode))
+
+    # Returns: What is there that some systems take for ``rel``.
+    def alike(self, rel: str) -> list[str]:
+        above, name = os.path.split(rel)
+        with contextlib.suppress(OSError):
+            if (at := self.of(above)) is not None and (not at or stat.S_ISDIR(os.lstat(self.root / at).st_mode)):
+                return [_joined(at, n) for n in self._listed(at)[1].get(folded(name), ())]
+        return []
+
+    # Calls ``rel`` ``new``, another name in the same folder. Errors: OSError.
+    def rename(self, rel: str, new: str) -> None:
+        (above, name), last = os.path.split(rel), os.path.basename(new)
+        # (By a third name: a system that takes the two for one may leave it as it is.)
+        spare = self.root / above / os.urandom(8).hex()
+        os.rename(self.root / rel, spare)
+        os.rename(spare, self.root / above / last)
+        names, alike = self._listed(above)
+        names.discard(name)
+        names.add(last)
+        alike[folded(name)] = [n for n in alike[folded(name)] if n != name]
+        alike.setdefault(folded(last), []).append(last)
+        self._known[_joined(above, last)] = _joined(above, last)
+
+
+# Gives the files of the person's their own places in copy ``got``, where the system here takes two for one and another that
+#   came has it: that one is left out instead. ``left``: what was left out (harness.entries.remote.unpack), and the folders on
+#   the way to that are called as here after this; ``here``: the place it is to be put back on, as it was ``sent`` (None: as it
+#   is).
+# Returns: What is left out now. Errors: OSError.
+def mine_first(got: Path, here: Path, left: list[tuple[str, str]], sent: Sent | None) -> list[tuple[str, str]]:
+    names, came, out = Names(here), Names(got), []
+
+    def is_here(rel: str) -> bool:
+        return names.of(rel) == rel if sent is None else _joined(sent.at, rel) in sent.was
+
+    for theirs, to in left:
+        rel = theirs
+        for n in range(1, rel.count("/") + 1):
+            parts = rel.split("/")
+            if (folder := names.of("/".join(parts[:n]))) is not None:
+                rel = "/".join([folder, *parts[n:]])
+                if (other := came.of(folder)) not in (None, folder):
+                    came.rename(other, folder)
+        if kind_of(to) == "same":
+            number, other = number_of(to), to.partition("/")[2]
+            if is_here(theirs) and not is_here(other) and (at := came.of(rel)) is not None:
+                twin, spare = got.parent / TWINS / number, got.parent / TWINS / f"{number}-"
+                os.rename(got / at, spare)
+                os.rename(twin, got / os.path.dirname(at) / os.path.basename(rel))
+                os.rename(spare, twin)
+                out.append((other, f"{SAME}{number}/{rel}"))
+                continue
+        out.append((rel, to))
+    return out
 
 
 # Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back but for
@@ -216,6 +353,13 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
             made, gone = ([r for r in all_ if not _is_in(r, out)] for all_ in (made, gone))
             own += [_joined(sent.at, rel) for rel in links.stays]
             kept = {r: _is_in(r, own) for r in (*made, *gone)}
+            # (What is new, and here under the name of another, or has that of a link left out for it: that stays, and this is
+            # kept beside.)
+            names, links_ = Names(sent.home), [_joined(sent.at, rel) for rel, to in left if kind_of(to) == "link"]
+            twins = {r for r in made if not kept[r] and (r not in sent.was and names.is_taken(r) or _is_in(r, links_))}
+            for rel in sorted(twins):
+                back.twin(rel)
+            made = [r for r in made if r not in twins]
             try:
                 back.all([r for r in made if not kept[r]], [r for r in gone if not kept[r]])
             finally:
@@ -229,11 +373,13 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
                     said.append(("changed", rel, ""))
                 else:
                     back._apart(rel)
-            said += back.left + [("apart", rel, "") for rel in back.beside] + [("gone", rel, "") for rel in gone if kept[rel]]
+            said += [*back.left, *back.twins, *(("apart", rel, "") for rel in back.beside),
+                     *(("gone", rel, "") for rel in gone if kept[rel])]
         finally:
             os.close(held)
     else:
         beside = []
+    said += keep_twins(got, [(_joined(sent.at, rel), to) for rel, to in left], sent.home, back.apart)
     apart = sent.home / back.apart
     out = told(f"{name}'s own folder", dict.fromkeys(said), apart)
     if beside:
@@ -298,7 +444,52 @@ def some(names: Iterable[str]) -> str:
 
 # Returns: What told calls what was left out of a copy, by what it leads to (harness.entries.remote.unpack).
 def kind_of(to: str) -> str:
-    return "same" if to == SAME else "link" if to else "other"
+    return "same" if to.startswith(SAME) else "link" if to else "other"
+
+
+# Returns: Where ``rel`` can be put in folder ``at`` of ``root``, as a name in ``root``: by its name there, or in a folder "2",
+#   "3" ... of it where that or a folder on the way to it is taken, also by one that the system takes for it.
+def free_in(root: Path, at: str, rel: str) -> str:
+    def is_folder(way: str) -> bool:
+        return not os.path.lexists(root / way) or stat.S_ISDIR(os.lstat(root / way).st_mode)
+
+    for n in itertools.count(1):
+        name = f"{at}/{rel}" if n == 1 else f"{at}/{n}/{rel}"
+        ways = [p.as_posix() for p in PurePosixPath(name).parents if p.is_relative_to(at)]
+        if not os.path.lexists(root / name) and all(map(is_folder, ways)):
+            return name
+    raise AssertionError("one of them is free")
+
+
+# Returns: The number of a file left out for its name (SAME), of what it leads to.
+def number_of(to: str) -> str:
+    return to.removeprefix(SAME).partition("/")[0]
+
+
+# Puts the files left out of copy ``got`` for their names (SAME), of those ``left`` out of it, in folder ``at`` of ``root``,
+#   each by its name (free_in).
+# Returns: What told says of the links in one that is a folder (mine_first): they are left out. Errors: OSError.
+def keep_twins(got: Path, left: Iterable[tuple[str, str]], root: Path, at: str) -> list[tuple[str, str, str]]:
+    said = []
+    for rel, to in left:
+        if kind_of(to) != "same":
+            continue
+        number = number_of(to)
+        twin = got.parent / TWINS / number
+        name = free_in(root, at, rel)
+        if not twin.is_dir():
+            anchored.put_file(twin.parent, number, root, name)
+            continue
+        anchored.folder(root, name)
+        for p in sorted(twin.rglob("*")):
+            inside = p.relative_to(twin).as_posix()
+            if p.is_symlink():
+                said.append(("twin", f"{rel}/{inside}", ""))
+            elif p.is_dir():
+                anchored.folder(root, f"{name}/{inside}")
+            else:
+                anchored.put_file(twin, inside, root, f"{name}/{inside}")
+    return said
 
 
 # Returns: What is ``said`` of what came back to the place that the person knows as ``at``, a sentence for each kind: (what it
@@ -317,8 +508,14 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
         "changed": f"These links {stays}, though the run made them lead elsewhere on the machine: {{names}}.",
         "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}. "
                  "You can delete that folder when you do not need it.",
-        "same": f"Left out of what came back from the machine to {at}, since this computer takes their names for the names of "
-                "others that came back, \"A\" for \"a\": {names}.",
+        "same": f"This computer takes their names for the names of others that came back to {at}, \"A\" for \"a\", so these are "
+                f"in {apart} instead: {{names}}. You can delete that folder when you do not need it.",
+        "twin": f"Left out of what came back from the machine to {at}, since they are links whose names this computer takes for "
+                "the names of others that came back, \"A\" for \"a\": {names}.",
+        "taken": f"Another program here made something of their names in {at} at the moment they were put there. That stays, and "
+                 f"what came back from the machine is in {apart}: {{names}}. You can delete that folder when you do not need it.",
+        "late": f"Left out of what came back from the machine, since they are links and another program here made something of "
+                f"their names in {at} at that moment: {{names}}.",
         "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
     return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
@@ -421,10 +618,28 @@ class _Back:
     beside: list[str] = field(default_factory=list)
     # Links that may not be in it either: from there they would lead out of the home; as told takes them.
     left: list[tuple[str, str, str]] = field(default_factory=list)
+    # What was kept in it for its name, as told takes it.
+    twins: list[tuple[str, str, str]] = field(default_factory=list)
+    _names: Names | None = None
 
     @property
     def home(self) -> Path:
         return self.sent.home
+
+    # Returns: What the thing at ``rel`` in the home is called there: another one may be there that the system takes for it.
+    def _called(self, rel: str) -> str | None:
+        if self._names is None or self._names.of(rel) is None:
+            self._names = Names(self.home)
+        return self._names.of(rel)
+
+    # Keeps ``rel``, whose name another one has here, in the folder for that; of a folder, what is in it is looked at by itself.
+    def twin(self, rel: str) -> None:
+        if (is_ := _thing(*self._there(rel))) is None or is_[0] == "folder":
+            return
+        beside, self.beside = self.beside, []
+        self._apart(rel)
+        self.twins += [("same", name, "") for name in self.beside]
+        self.beside = beside
 
     # Returns: Where ``rel`` of the home is in what came back: (a folder, a name in it).
     def _there(self, rel: str) -> tuple[Path, str]:
@@ -473,17 +688,19 @@ class _Back:
 
     # Keeps file or link ``rel`` as it came back (a database with its log) in the folder for that.
     def _apart(self, rel: str) -> None:
-        for name in (rel, *(rel + end for end in LOGS)):
+        to = free_in(self.home, self.apart, rel)
+        for end in ("", *LOGS):
+            name = rel + end
             root, at = self._there(name)
             if (thing := _thing(root, at)) is not None and thing[0] in ("file", "program"):
-                anchored.put_file(root, at, self.home, f"{self.apart}/{name}")
+                anchored.put_file(root, at, self.home, to + end)
                 if name == rel:
                     self.beside.append(rel)
             elif thing is not None and thing[0] == "link" \
-                    and _PLACES.leading_out([(f"{self.apart}/{name}", thing[2])], os.name == "nt"):
+                    and _PLACES.leading_out([(to + end, thing[2])], os.name == "nt"):
                 self.left.append(("link", name, thing[2]))
             elif thing is not None and thing[0] == "link":
-                with anchored.own_way(self.home, f"{self.apart}/{name}") as (d, last):
+                with anchored.own_way(self.home, to + end) as (d, last):
                     anchored.symlink_at(d, last, thing[2])
                 self.beside.append(name)
 
@@ -493,6 +710,9 @@ class _Back:
         root, at = self._there(rel)
         new, here, had = _thing(root, at), _thing(self.home, rel), self.sent.own.get(rel)
         if new is None or here == new:
+            return True
+        if here is not None and self._called(rel) not in (None, rel):
+            self.twin(rel)
             return True
         free = here is None or here == had
         if had is not None and here is not None and had[0] == here[0] == new[0] and new[0] in ("file", "program") \
@@ -572,7 +792,7 @@ class _Back:
     # Takes ``rel`` away where it is as it was when it was sent; a folder only when nothing is in it.
     def _gone(self, rel: str) -> None:
         here = _thing(self.home, rel)
-        if here is None or here != self.sent.own.get(rel):
+        if here is None or here != self.sent.own.get(rel) or self._called(rel) != rel:
             return
         if here[0] != "folder":
             anchored.unlink(self.home, rel)

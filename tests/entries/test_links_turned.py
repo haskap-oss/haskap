@@ -28,6 +28,8 @@ class Place:
 
     def __init__(self, tmp: Path, how: str) -> None:
         self.tmp, self.how, self.n = tmp, how, 0
+        # Where what comes back is unpacked (None: in a folder of the run's).
+        self.into = None
         self.here, self.disk = tmp / "here", tmp / "disk"
         (self.here / "d").mkdir(parents=True)
         (self.here / "d" / "f").write_text("f")
@@ -60,11 +62,12 @@ class Place:
         change(there)
         meanwhile(self.here)
         m = self._incus(there, tmp) if self.how == "incus" else remote.Machine(remote.LocalTransport(), root=str(tmp / "root"))
-        (tmp / "into").mkdir()
-        left = m.fetch([str(there)], tmp / "into")
+        into = (self.into or tmp) / "into"
+        into.mkdir()
+        left = m.fetch([str(there)], into)
         launch = SimpleNamespace(keys=None, entry_name="Echo", spec=SimpleNamespace(
             chdir="/", mounts=(("--bind", str(self.here), str(there)),)))
-        return "\n".join(remote._put_back(tmp / "into" / "0", self.here, sent, (), left.get(0, []), launch))
+        return "\n".join(remote._put_back(into / "0", self.here, sent, (), left.get(0, []), launch))
 
     def _incus(self, there: Path, tmp: Path) -> placement.IncusMachine:
         pack = [sys.executable, "-I", remote_agent.__file__, "packto", str(tmp / "back.tar"), str(there)]
@@ -266,7 +269,7 @@ def test_two_names_that_are_one_here(tmp_path):
     out = json.loads(p.stdout)
     assert len(out) == 14 and all(leads_out == [] for leads_out, *_ in out.values()), out
     assert "takes their names for the names of others" in out["mirror"][2], out
-    assert out["unpack"][1] == "b" and out["unpack"][2].endswith(": B."), out
+    assert out["unpack"][1] == "b" and " instead: B. " in out["unpack"][2], out
 
 
 # Links of two runs, each on the way of the next, as high up as one likes.
