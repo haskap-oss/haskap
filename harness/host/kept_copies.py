@@ -279,7 +279,7 @@ class Kept:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.mkdir()
         try:
-            with tempfile.TemporaryDirectory(prefix=".base-", dir=dest.parent) as tmp:
+            with file_lock.temporary_folder(prefix=".base-", dir=dest.parent) as tmp:
                 own = _BaseTree(Path(tmp), sources, doc["base"])
                 parts = [doc, *(self.list_of(p) for g, p in doc["groups"].items()
                                 if g not in lost["folders"])]

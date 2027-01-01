@@ -45,7 +45,6 @@ import dataclasses
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -54,6 +53,7 @@ from adapters._shared import said, scanner
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_files
 from harness.entries.contract import Outcome
+from harness.runtime import file_lock
 
 # What its jail says of its steps, for its graph (adapters/_shared/said.py; its manifest's
 # signals): Vale itself says nothing of them.
@@ -479,7 +479,7 @@ class _Runner:
             # change) beside them (internal/lint/dita.go: prepareDITA).
             project = ctx.scratch / "project"
             if project.exists():
-                shutil.rmtree(project)
+                file_lock.rmtree(project)
             project.mkdir(parents=True)
             copy_project(ctx.workspace, project)
             sync = ["--sync"] if names else []
@@ -516,7 +516,7 @@ class _Runner:
                              checked)
         prose = ctx.scratch / "prose"
         if prose.exists():
-            shutil.rmtree(prose)
+            file_lock.rmtree(prose)
         prose.mkdir(parents=True)
         copy_prose(ctx.workspace, prose, inert=not own, read=read)
         library = (getattr(ctx, "inputs", None) or {}).get("library")

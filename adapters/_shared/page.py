@@ -19,7 +19,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import socket
 from collections.abc import Iterable
 from pathlib import Path
@@ -27,7 +26,7 @@ from pathlib import Path
 from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan, Outcome, RunContext
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 INJAIL = Path(__file__).resolve().parent / "injail"
 SCRIPT = INJAIL / "live_page.py"
@@ -173,7 +172,7 @@ def ended(ctx: RunContext) -> None:
             if path.parent.resolve() != path.parent:
                 continue
             if not was:
-                shutil.rmtree(path)
+                file_lock.rmtree(path)
             elif _what(path) == was:
                 path.unlink()
         except OSError:

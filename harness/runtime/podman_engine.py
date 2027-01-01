@@ -514,13 +514,7 @@ def _system(args: list[str]) -> list[list[str]]:
 # Removes ``path``, whose files the daemon's root wrote as this account (so it can), opening its
 # folders first (overlay leaves some with no permission at all; a link is never followed).
 def _rmtree(path: Path) -> None:
-    todo = [path] if path.is_dir() and not path.is_symlink() else []
-    while todo:
-        at = todo.pop()
-        with contextlib.suppress(OSError):
-            os.chmod(at, 0o700)
-            todo += [Path(e.path) for e in os.scandir(at) if e.is_dir(follow_symlinks=False)]
-    shutil.rmtree(path, ignore_errors=True)
+    file_lock.rmtree(path, ignore_errors=True, unlock=True)
 
 
 # Returns: systemd-run arguments ``scope`` (memory_limit.argv) with the scope's cgroup given to

@@ -1047,7 +1047,7 @@ def _moved_mark(root: Path, name: str) -> Path:
 def _still_served(entry: Entry, env, tmp: Path, downloads_url: str) -> bool:
     from harness.entries import py_source_build
 
-    with tempfile.TemporaryDirectory(dir=tmp) as there:
+    with file_lock.temporary_folder(dir=tmp) as there:
         try:
             for a in py_source_build.read_builds(entry.adapter_dir / env.builds):
                 _fetch(a.url, a.sha256, Path(there) / a.filename, downloads_url)
@@ -1301,8 +1301,8 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
                               "GPU)", name=name) if env.gpu else
                        saying("Installing its {name} environment (for its {data}, now it is "
                               "here)", name=name, data=env.with_data)))
-        with tempfile.TemporaryDirectory(prefix=f"haskap-gpu-{entry.id}-",
-                                         dir=str(installed_dir.parent)) as tmp:
+        with file_lock.temporary_folder(prefix=f"haskap-gpu-{entry.id}-",
+                                        dir=str(installed_dir.parent)) as tmp:
             try:
                 _environments_into(entry, uv, installed_dir, Path(tmp), index_url,
                                    downloads_url, gpu=name)
@@ -1477,7 +1477,7 @@ def _record_source(entry: Entry, venv: Path, more: str = "") -> None:
         else:
             file_lock.replace(new, dist)
     except BaseException:
-        shutil.rmtree(new, ignore_errors=True)
+        file_lock.rmtree(new, ignore_errors=True)
         raise
 
 
@@ -2179,12 +2179,12 @@ def _windows_unpacked(got: Path, d, target: Path, unpacked: Path | None) -> None
         kept = unpacked / d.sha256
         if not kept.is_dir():
             unpacked.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=unpacked) as tmp:
+            with file_lock.temporary_folder(dir=unpacked) as tmp:
                 done = (_unmsi if d.unpack == "msi" else _un7zip)(got, d, Path(tmp))
                 done.rename(kept)
         _place_unpacked(kept, d, target, name)
         return
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+    with file_lock.temporary_folder(dir=target.parent) as tmp:
         _place_unpacked((_unmsi if d.unpack == "msi" else _un7zip)(got, d, Path(tmp)), d,
                         target, name)
 
@@ -2262,7 +2262,7 @@ def _undmg(got: Path, d, target: Path) -> None:
     name = Path(d.url).name
     if sys.platform != "darwin":
         _refuse(f"refused: {name} is a macOS disk image, opened on a Mac only")
-    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+    with file_lock.temporary_folder(dir=target.parent) as tmp:
         mount = Path(tmp) / "volume"
         mount.mkdir()
         done = subprocess.run([HDIUTIL, "attach", "-readonly", "-nobrowse", "-noautoopen",
@@ -2374,8 +2374,8 @@ def fetch_optional(entry: Entry, name: str, data_url: str = "") -> Path:
         built = Path(tempfile.mkdtemp(prefix=f".{where.name}.building-",
                                        dir=str(where.parent)))
         try:
-            with tempfile.TemporaryDirectory(prefix="haskap-optional-",
-                                             dir=str(data_store())) as tmp:
+            with file_lock.temporary_folder(prefix="haskap-optional-",
+                                            dir=str(data_store())) as tmp:
                 for f in sets[name].files:
                     kept = _stored_gated(d, f, gated, Path(tmp)) if d.account \
                         else _stored(f, Path(tmp), data_url)
@@ -2715,7 +2715,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
                 f"{', '.join(sorted(m.release_platforms))})")
     dest = install_dir(entry)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+    with file_lock.temporary_folder(dir=dest.parent) as tmp:
         work, fetched = Path(tmp) / "env", Path(tmp) / "downloads"
         work.mkdir()
         fetched.mkdir()
@@ -3273,11 +3273,14 @@ def removable(entry: Entry) -> bool:
 def _remove_tree(path: Path) -> None:
     import stat
 
+    if sys.platform != "win32":
+        file_lock.rmtree(path, unlock=True)
+        return
+
     cleared = []
 
     def again(func, p, exc):
-        if sys.platform == "win32" and isinstance(exc, PermissionError) \
-                and func in (os.unlink, os.remove) and not os.path.isdir(p):
+        if isinstance(exc, PermissionError) and func in (os.unlink, os.remove) and not os.path.isdir(p):
             os.chmod(p, stat.S_IWRITE)
             cleared.append(p)
             func(p)

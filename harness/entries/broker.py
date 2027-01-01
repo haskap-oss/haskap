@@ -911,13 +911,12 @@ class Broker:
     # Listens on the broker's socket (owner-only), made in a private 0700 folder beside it
     # and moved into place, so no process-wide umask is changed.
     def start(self) -> Broker:
-        import tempfile
 
         if sys.platform == "win32":
             srv = winsock_unix.unix_listen(str(self.path), 16)
         else:
             srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            with tempfile.TemporaryDirectory(prefix=".hb-", dir=self.path.parent) as d:
+            with file_lock.temporary_folder(prefix=".hb-", dir=self.path.parent) as d:
                 os.chmod(d, 0o700)
                 made = Path(d) / "b.sock"
                 srv.bind(str(made))
@@ -951,7 +950,7 @@ class Broker:
         with self._lock:
             scrub, self._scrub = self._scrub, []
         for d in scrub:
-            shutil.rmtree(d, ignore_errors=True)
+            file_lock.rmtree(d, ignore_errors=True)
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 
@@ -992,7 +991,7 @@ class Broker:
         except (OSError, ValueError, sqlite3.Error):
             # (The run goes on without them, as on a computer without that browser: its import
             # says it finds none. Its Setup says why when the person looks: choose() checks.)
-            shutil.rmtree(out, ignore_errors=True)
+            file_lock.rmtree(out, ignore_errors=True)
             return [], {}
 
     # Stops display ``d`` and forgets it.

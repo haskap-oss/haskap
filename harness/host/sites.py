@@ -17,6 +17,7 @@ from pathlib import Path
 
 from harness.host import run_files
 from harness.platform import native
+from harness.runtime import file_lock
 
 # (Looked for, told apart and copied in Rust: harness/platform/shared/native/src/host/sites.rs.)
 _native = native.part("sites")
@@ -78,10 +79,10 @@ def keep(run_dir: Path, node: str, workspace: Path, before: str) -> bool:
     try:
         (made / RECORD).write_text(json.dumps({
             "digest": now, "from": at, "files": files, "bytes": size, "at": round(time.time(), 3)}), encoding="utf-8")
-        shutil.rmtree(home / node, ignore_errors=True)
+        file_lock.rmtree(home / node, ignore_errors=True)
         made.rename(home / node)
     finally:
-        shutil.rmtree(made, ignore_errors=True)
+        file_lock.rmtree(made, ignore_errors=True)
     return True
 
 
@@ -91,7 +92,7 @@ def adopt(run_dir: Path, node: str, step: str) -> None:
     home = Path(run_dir) / "host" / DIR
     if not _NODE.fullmatch(node) or not _NODE.fullmatch(step):
         return
-    shutil.rmtree(home / step, ignore_errors=True)
+    file_lock.rmtree(home / step, ignore_errors=True)
     if of(run_dir, node) is not None:
         shutil.copytree(home / node, home / step)
 

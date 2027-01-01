@@ -415,7 +415,7 @@ class IncusMachine(remote.Machine):
         except (ValueError, IndexError):
             raise remote.RemoteRefused("the instance gave no fingerprints for what the step "
                                        "wrote") from None
-        with tempfile.TemporaryDirectory(prefix="hx-pull-", dir=remote.spool_dir()) as d:
+        with file_lock.temporary_folder(prefix="hx-pull-", dir=remote.spool_dir()) as d:
             got = Path(d) / "back.tar"
             try:
                 self.pull(there, got)

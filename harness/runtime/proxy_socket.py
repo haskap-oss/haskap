@@ -15,12 +15,11 @@ from __future__ import annotations
 import contextlib
 import os
 import socket
-import tempfile
 import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from harness.runtime import sock_compat, socket_path
+from harness.runtime import file_lock, sock_compat, socket_path
 
 # The longest Unix socket path this computer accepts (sun_path, minus its final NUL): 107 on
 # Linux, 103 on macOS (harness.runtime.socket_path).
@@ -126,7 +125,7 @@ class Relay:
 # Side effects: The directory and socket are removed on exit.
 @contextlib.contextmanager
 def serve(port: int, *, parent: Path | None = None) -> Iterator[Path]:
-    with tempfile.TemporaryDirectory(prefix="hx-", dir=parent) as d:
+    with file_lock.temporary_folder(prefix="hx-", dir=parent) as d:
         os.chmod(d, 0o700)
         relay = Relay(Path(d) / "proxy.sock", port).start()
         try:

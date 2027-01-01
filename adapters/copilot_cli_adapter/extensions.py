@@ -150,7 +150,7 @@ def unpack(binary: Path, cache_home: Path) -> Path:
         _unpack(Path(binary), tmp)
         file_lock.replace(tmp, final)
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
     return final
 
 
@@ -185,7 +185,7 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
                          ) from exc
     if any(_is_stub_text(b) for b in kept.values()):
         raise ValueError("GitHub Copilot CLI's own extension bootstrap is not in its package")
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
     (folder / "upstream").mkdir(parents=True)
     for name, data in kept.items():
         (folder / "upstream" / name).write_bytes(data)

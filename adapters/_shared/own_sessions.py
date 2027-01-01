@@ -25,7 +25,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -630,7 +629,7 @@ def folder(home: Path, rel: str) -> Path:
 #   place of (anchored.remove takes away one further in).
 def remove(p: Path) -> None:
     if p.is_dir() and not p.is_symlink():
-        shutil.rmtree(p, ignore_errors=True)
+        file_lock.rmtree(p, ignore_errors=True)
     else:
         p.unlink(missing_ok=True)
 

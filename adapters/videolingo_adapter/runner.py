@@ -59,6 +59,7 @@ from adapters._shared import grant_env, pinned_files
 from adapters._shared.jail_path import jail_path
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 INJAIL = HERE.parent / "_shared" / "injail"
@@ -603,7 +604,7 @@ def make_copy(ctx, dest: Path) -> None:
     why = ctx.entry.source_refusal()
     if why:
         raise ValueError(why)
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     shutil.copytree(ctx.entry.source_dir, dest, symlinks=True,
                     ignore=shutil.ignore_patterns("docs", "tests", ".haskap-upstream.json",
                                                   "*.ipynb", "Dockerfile", "*.bat"))

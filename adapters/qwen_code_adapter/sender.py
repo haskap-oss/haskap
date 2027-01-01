@@ -19,12 +19,12 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
 from adapters._shared import show_parts, signed_in_mcp
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_github_send.py"
@@ -165,7 +165,7 @@ def question(ctx, ask: dict, body: bytes, file: Path | None, kind: str, said: st
 def _body(req: dict, ctx) -> tuple[bytes, Path | None]:
     if req.get("file"):
         file = Path(os.path.realpath(str(req["file"])))
-        with tempfile.TemporaryDirectory(prefix="haskap-github-") as tmp:
+        with file_lock.temporary_folder(prefix="haskap-github-") as tmp:
             return ctx.file(str(file), Path(tmp) / "body").read_bytes(), file
     try:
         return base64.b64decode(str(req.get("body") or ""), validate=True), None

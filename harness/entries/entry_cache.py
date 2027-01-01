@@ -218,6 +218,11 @@ def _remove(path: Path) -> None:
                 os.rmdir(path)
         return
 
+    if sys.platform != "win32":
+        # (In little memory, however deep a run put folders in one another.)
+        file_lock.rmtree(path, ignore_errors=True, unlock=True)
+        return
+
     def again(func, p, _exc):
         for d in {os.path.dirname(p), p}:
             if os.path.isdir(d) and not os.path.islink(d):

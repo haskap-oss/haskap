@@ -35,7 +35,6 @@ import json
 import os
 import secrets
 import select
-import shutil
 import signal
 import sqlite3
 import stat
@@ -237,7 +236,7 @@ def _asked(at: Path, ask: _Question, wait: float) -> list[tuple]:
 # Returns: {table: how many rows of it}.
 # Errors: as ``answer``; another OSError for a fault of the disk.
 def _copied_to(at: Path, to: Path, request: dict, end: float, seconds: float, wait: float) -> dict[str, int]:
-    with tempfile.TemporaryDirectory(prefix=MAKING, dir=to.parent, ignore_cleanup_errors=True) as made_in:
+    with file_lock.temporary_folder(prefix=MAKING, dir=to.parent, ignore_cleanup_errors=True) as made_in:
         made = Path(made_in) / _NAME
         # (One that is Haskap's own to change is worked on where it is: SQLite writes beside it.)
         rw = (Path(made_in), *((at.parent,) if request["own"] else ()))
@@ -503,7 +502,7 @@ def room_of(base: Path | None = None) -> Iterator[tuple[Path, int]]:
     for left in base.iterdir():
         with contextlib.suppress(OSError):
             fd = _locked(left)
-            shutil.rmtree(left, ignore_errors=True)
+            file_lock.rmtree(left, ignore_errors=True)
             os.close(fd)
     while True:
         room = base / secrets.token_hex(8)
@@ -515,7 +514,7 @@ def room_of(base: Path | None = None) -> Iterator[tuple[Path, int]]:
     try:
         yield room, fd
     finally:
-        shutil.rmtree(room, ignore_errors=True)
+        file_lock.rmtree(room, ignore_errors=True)
         os.close(fd)
 
 

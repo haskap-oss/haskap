@@ -18,7 +18,6 @@ import contextlib
 import json
 import os
 import secrets
-import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,6 +26,7 @@ from harness.custom_entries import planning, registry, tools
 from harness.haskap_agents import activity, research
 from harness.haskap_agents.tools import Spec, _obj
 from harness.host import given_tools
+from harness.runtime import file_lock
 from harness.ui.words import in_english, said_error_text
 
 NAME = "use_custom_entry"
@@ -144,7 +144,7 @@ def _start(conv, t: tools.Tool, args: dict, on: str, connection: str) -> str:
                   "works_on": "nothing"}
     host_runs.root_of(state).mkdir(parents=True, exist_ok=True)
     # (Beside the runs, so a big folder is moved to its run, never copied twice.)
-    with tempfile.TemporaryDirectory(prefix=".chat-tool-", dir=host_runs.root_of(state)) as held:
+    with file_lock.temporary_folder(prefix=".chat-tool-", dir=host_runs.root_of(state)) as held:
         kept, files = Path(held) / "kept", Path(held) / "files"
         body["given"] = given = {}
         for key, raw in named.items():

@@ -20,10 +20,11 @@ import contextlib
 import json
 import re
 import secrets
-import shutil
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 FOLDER = "ambient"
 # Haskap's list of its wake-ups: {"jobs": {id: {"item" (as jcode wrote it), "from" (the Haskap run
@@ -131,7 +132,7 @@ def _gather(folder: Path, doc: dict) -> None:
                 elif over:
                     j["folder"] = ""
         if over:
-            shutil.rmtree(folder / "runs" / path.stem, ignore_errors=True)
+            file_lock.rmtree(folder / "runs" / path.stem, ignore_errors=True)
             path.unlink(missing_ok=True)
     for jid in [i for i, j in jobs.items()
                 if j.get("taken") and j["taken"] < time.time() - KEEP_TAKEN]:

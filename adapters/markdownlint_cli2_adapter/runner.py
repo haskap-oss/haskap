@@ -35,13 +35,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 
 from adapters._shared import scanner
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_files
+from harness.runtime import file_lock
 
 # Its pinned Node (install.extra; Windows' build is node.exe at the top of its folder).
 NODE = "node/node.exe" if sys.platform == "win32" else "node/bin/node"
@@ -428,7 +428,7 @@ class _Runner:
         # A check: a copy of its Markdown, by Haskap's own configuration alone.
         docs = ctx.scratch / "markdown"
         if docs.exists():
-            shutil.rmtree(docs)
+            file_lock.rmtree(docs)
         docs.mkdir(parents=True)
         copy_markdown(ws, docs)
         if library is not None:

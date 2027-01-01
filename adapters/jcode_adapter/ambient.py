@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
 import time
 import urllib.parse
 from datetime import UTC, datetime
@@ -28,7 +27,7 @@ from pathlib import Path
 
 from adapters._shared import own_sessions
 from adapters.jcode_adapter import asking, wakes
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 POINT = "ambient"
 # Its projects: {key: {"name", "from" (the last Haskap run of it), "on", "since", "next", "last",
@@ -150,7 +149,7 @@ def end(kept: Path, own: Path, key: str) -> tuple[str, str]:
     state = wakes._json(_read(own / "state.json"))
     if not fresh or not state:
         return "", ""
-    shutil.rmtree(was / "transcripts", ignore_errors=True)
+    file_lock.rmtree(was / "transcripts", ignore_errors=True)
     (was / "transcripts").mkdir(parents=True)
     for name in sorted(docs)[-CYCLES:]:
         wakes._save(was / "transcripts" / name, docs[name])

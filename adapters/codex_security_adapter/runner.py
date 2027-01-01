@@ -61,7 +61,7 @@ from adapters.codex_adapter.runner import (
 )
 from adapters.codex_security_adapter import kept_by_project
 from harness.entries.contract import KeptDatabase, LaunchPlan
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 HERE = Path(__file__).resolve().parent
 
@@ -628,7 +628,7 @@ class _Runner:
         # (Its account keys' file, should its shell not have removed it, and the run's copy
         # of the SonarQube CLI.)
         (ctx.scratch / SEALED).unlink(missing_ok=True)
-        shutil.rmtree(ctx.scratch / SONAR_COPY, ignore_errors=True)
+        file_lock.rmtree(ctx.scratch / SONAR_COPY, ignore_errors=True)
         # (Its Cloud sign-in file, which held the run's grant.)
         forget_cloud_signin(ctx)
         if ctx.entry_point.id == "cloud-findings":
@@ -732,7 +732,7 @@ def _sonar_copy(ctx) -> Path:
         raise ValueError(sonar_cli_missing(ctx.entry.manifest)
                          or "its Sonar import needs the SonarQube CLI, which is not installed")
     folder = ctx.scratch / SONAR_COPY
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
     _private_folder(folder)
     copy = folder / Path(SONAR).name
     shutil.copyfile(pinned, copy)

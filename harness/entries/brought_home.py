@@ -112,7 +112,7 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
     for n in range(TRIES + 1):
         last = n == TRIES
-        with tempfile.TemporaryDirectory(prefix="hx-home-", dir=spool) as room, tempfile.TemporaryFile(dir=spool) as fh:
+        with file_lock.temporary_folder(prefix="hx-home-", dir=spool) as room, tempfile.TemporaryFile(dir=spool) as fh:
             try:
                 mark, own, real = _PLACES.mark(place), _PLACES.seen(place)[1], place
                 if last:
@@ -438,7 +438,7 @@ class _Back:
             return True
         # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
         if here[0] is None or free and not _is_open(self.home, db):
-            with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
+            with file_lock.temporary_folder(prefix="hx-home-", dir=self.sent.old) as room:
                 if any(new[1:]):
                     run_database_change.whole(root / at, Path(room) / "whole")
                     root, at = Path(room), "whole"
@@ -455,7 +455,7 @@ class _Back:
         if how is None:
             self._apart(db)
             return True
-        with tempfile.TemporaryDirectory(prefix="hx-home-", dir=self.sent.old) as room:
+        with file_lock.temporary_folder(prefix="hx-home-", dir=self.sent.old) as room:
             there, was = Path(room) / "there.db", None
             run_database_change.whole(root / at, there)
             if (self.sent.old / db).is_file():

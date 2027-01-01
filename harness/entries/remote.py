@@ -757,7 +757,7 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
             if home:
                 if plan.old is None:
-                    plan.old = tempfile.TemporaryDirectory(prefix="hx-sent-", dir=spool_dir())
+                    plan.old = file_lock.temporary_folder(prefix="hx-sent-", dir=spool_dir())
                 old = Path(plan.old.name) / str(i)
                 old.mkdir()
                 plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
@@ -1045,7 +1045,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                    **({"ports": [int(p) for p in ports.split(",") if p]} if ports else {})}
         cmd = cmd[at + 1:]
     sent, view_at = _without_view(cmd)
-    with tempfile.TemporaryDirectory(prefix="hx-kit-") as d:
+    with file_lock.temporary_folder(prefix="hx-kit-") as d:
         kit = m.tree(build_kit(Path(d)))
     guard = None
     if launch.guard and m.guard_ok():
@@ -1174,7 +1174,7 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
         paths.append(record)
     if not paths:
         return ""
-    with tempfile.TemporaryDirectory(prefix="hx-back-", dir=spool_dir()) as d:
+    with file_lock.temporary_folder(prefix="hx-back-", dir=spool_dir()) as d:
         try:
             covered = getattr(plan, "covered", None) or {}
             if covered:
@@ -1460,7 +1460,7 @@ def _assembled(m: Machine, part: dict) -> dict:
     for ref, lock_here in sorted((part.get("assembled") or {}).items()):
         lock = deb_image.load_lock(Path(lock_here))
         cache = _deb_cache()
-        with tempfile.TemporaryDirectory(prefix="hx-debs-", dir=spool_dir()) as d:
+        with file_lock.temporary_folder(prefix="hx-debs-", dir=spool_dir()) as d:
             for deb in lock.get("debs") or []:
                 deb_image.fetch_deb(deb, cache)
                 shutil.copy2(cache / f"{deb['sha256']}.deb", Path(d) / f"{deb['sha256']}.deb")

@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from adapters.jcode_adapter import asking
+from harness.runtime import file_lock
 
 NAME = "macos_computer_use"
 RECORD = "mac-computer.jsonl"
@@ -147,7 +147,7 @@ def tool(program: Path, name: str, given: dict, timeout_s: float = CALL_S
     finally:
         server.shutdown()
         server.server_close()
-        shutil.rmtree(folder, ignore_errors=True)
+        file_lock.rmtree(folder, ignore_errors=True)
     found = (re.fullmatch(r"data:([\w/.+-]+);base64,(.*)", u, re.DOTALL)
              for u in server.pictures)
     return server.text, [(m.group(1), m.group(2)) for m in found if m]

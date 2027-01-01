@@ -36,13 +36,12 @@ import secrets
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from harness.runtime import confine
+from harness.runtime import confine, file_lock
 from harness.runtime.run_env import subprocess_env
 
 # Every process a run of untrusted code starts carries this variable, with a
@@ -154,8 +153,8 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
     confine_check.require_confined("check")
 
     token = secrets.token_hex(12)
-    with tempfile.TemporaryDirectory(prefix="haskap-untrusted-",
-                                     ignore_cleanup_errors=True) as scratch:
+    with file_lock.temporary_folder(prefix="haskap-untrusted-",
+                                    ignore_cleanup_errors=True) as scratch:
         allowed = [*([cwd] if cwd_writable else []), *writable, Path(scratch)]
         # Registry-only, as a terminal under a prohibited search: the proxy
         # (this process's, started on first use) and the configured indexes

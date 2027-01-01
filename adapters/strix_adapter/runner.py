@@ -42,7 +42,7 @@ from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from adapters.strix_adapter import kept_by_project
 from harness.entries.contract import LaunchPlan
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 from harness.runtime.text_words import named
 
 HERE = Path(__file__).resolve().parent
@@ -257,7 +257,7 @@ def tui_home(ctx) -> Path:
                          "preview runs")
     home = ctx.scratch / TUI_HOME
     package = home / "strix"
-    shutil.rmtree(home, ignore_errors=True)
+    file_lock.rmtree(home, ignore_errors=True)
     (package / "bin").mkdir(parents=True)
     for child in sorted((ctx.entry.source_dir / "strix").iterdir()):
         if child.name not in ("bin", "__pycache__"):
