@@ -26,7 +26,7 @@ from harness.entries import broker, brought_home, homes, pack_kept, remote, remo
 from harness.entries import run as entry_run
 from harness.entries.contract import KeptDatabase
 from harness.platform import native
-from harness.runtime import plain_copy
+from harness.runtime import anchored, plain_copy
 from tests.entries import test_remote_entry as entry
 from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works
 
@@ -161,6 +161,7 @@ def test_what_a_packs_scripts_keep_is_kept_from_a_run_on_a_machine(tmp_path, mon
     m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
     at.write_text(yaml.safe_dump(m))
     mine = homes.home("key-pack") / "by-project/app-1/.cache/kp"
+    shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
     mine.mkdir(parents=True)
     (mine / "list.jsonl").write_text("here\n")
     fetch = remote.Machine.fetch
@@ -724,7 +725,8 @@ def test_what_a_program_writes_as_the_database_is_put_back_is_never_lost(home, t
         real = brought_home._is_open
         monkeypatch.setattr(brought_home, "_is_open", lambda *a: (real(*a), opened())[0])
         put = brought_home.anchored.put_file
-        monkeypatch.setattr(brought_home.anchored, "put_file", lambda *a: (opened() if SESSIONS in a[3] else None, put(*a))[1])
+        monkeypatch.setattr(brought_home.anchored, "put_file", lambda *a: (
+            opened() if SESSIONS in a[3] or a[3].endswith("-db") else None, put(*a))[1])
     else:
         for name, do in (("replace", os.replace), ("link", os.link)):
             monkeypatch.setattr(brought_home.os, name, lambda *a, _do=do, **k: (
@@ -764,6 +766,65 @@ def test_a_new_database_has_its_place_on_any_disk(home, trip, tmp_path, monkeypa
     assert t.back() == ""
     monkeypatch.undo()
     assert _said(home) == {"a": ["first"], **({"b": ["first"]} if made_here else {})}
+
+
+# Nor over one that is made here at the last moment.
+@pytest.mark.parametrize("at_once", [True, False])
+def test_a_new_database_is_never_put_over_one_made_just_then(home, trip, tmp_path, monkeypatch, at_once):
+    t = trip(databases=[_how(home)])
+    _db(t.there, "a")
+    (tmp_path / "other").mkdir()
+    _db(tmp_path / "other", "b")
+    link, looked, placed = os.link, anchored.names_at, getattr(brought_home, "_only_there", None)
+
+    def made() -> None:
+        if not (home / SESSIONS).exists():
+            shutil.copy(tmp_path / "other" / SESSIONS, home / SESSIONS)
+
+    def refused(*a, **k):
+        if Path(a[1]).name != Path(SESSIONS).name:
+            return link(*a, **k)
+        raise OSError(errno.EPERM, "no")
+
+    # (Right after it was looked for.)
+    def names(fd):
+        got = looked(fd)
+        if any(n.endswith("-db") or n.startswith("s.db.") for n in got):
+            made()
+        return got
+
+    def put(*a):
+        made()
+        return placed(*a)
+
+    monkeypatch.setattr(brought_home.os, "link", refused)
+    if placed is None:
+        monkeypatch.setattr(anchored, "names_at", names)
+    else:
+        monkeypatch.setattr(brought_home, "_only_there", put)
+        if not at_once:
+            monkeypatch.setattr(brought_home.ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace())
+    assert t.back() == ""
+    monkeypatch.undo()
+    assert _said(home) == {"a": ["first"], "b": ["first"]}
+
+
+# What was made ready beside its place by a Haskap that was killed then goes to no machine, and does not stay.
+def test_what_a_killed_haskap_left_of_a_database_is_taken_away(home, trip, monkeypatch):
+    t, link, left = trip(databases=[_how(home)]), os.link, []
+    _db(t.there, "a")
+
+    def seen(src, to, **k):
+        if Path(to).name == Path(SESSIONS).name:
+            left.append((home / SESSIONS).with_name(Path(src).name))
+        return link(src, to, **k)
+
+    monkeypatch.setattr(brought_home.os, "link", seen)
+    assert t.back() == ""
+    assert len(left) == 1 and not left[0].exists()
+    left[0].write_bytes(b"half of it")
+    t = trip(databases=[_how(home)])
+    assert [p.name for p in (t.there / SESSIONS).parent.iterdir()] == ["s.db"] and not left[0].exists()
 
 
 # What a program that was ended left beside it says nothing of one at work.

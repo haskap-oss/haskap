@@ -18,13 +18,16 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
+import sys
 import tarfile
 import tempfile
 import time
@@ -60,6 +63,8 @@ MAX_MORE = 64 << 20
 # What SQLite keeps beside a database: what was not yet written in it, and its memory of that, which is sent empty (_PLACES.seen)
 # and never for a change.
 LOGS, SHARED = ("-wal", "-journal"), "-shm"
+# What a database is called while it is made ready beside its place (_Back._replaced).
+READY = re.compile(r"\.haskap-[0-9a-f]{16}-db")
 # One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
 # (of a link, what it leads to).
 Thing = tuple[str, int, str]
@@ -99,6 +104,24 @@ def _base(rel: str) -> str:
     return next((rel.removesuffix(end) for end in (*LOGS, SHARED) if rel.endswith(end)), rel)
 
 
+# Takes away of folder ``rel`` of ``home`` what was made ready for a database there by a Haskap that was killed before it was
+#   in its place. ``held``: the home's lock is held, so that it is nobody's at work now.
+def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
+    with contextlib.suppress(OSError):
+        left = [n for n in anchored.names_in(home, rel) if READY.fullmatch(n)]
+        if not left:
+            return
+        fd = None if held else anchored.lock_file(lock, LOCK)
+        try:
+            if fd is not None:
+                file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
+            for name in left:
+                anchored.unlink(home, _joined(rel, name))
+        finally:
+            if fd is not None:
+                os.close(fd)
+
+
 # ---- To the machine
 
 # Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty; ``go``
@@ -111,6 +134,8 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
          go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None) -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
+    for rel in {db.rpartition("/")[0] for db in which}:
+        _swept(home, rel, lock)
     for n in range(TRIES + 1):
         last = n == TRIES
         with file_lock.temporary_folder(prefix="hx-home-", dir=spool) as room, tempfile.TemporaryFile(dir=spool) as fh:
@@ -504,7 +529,9 @@ class _Back:
             if logged:
                 run_database_change.whole(root / at, Path(room) / "whole")
                 root, at = Path(room), "whole"
-            ready = f"{db}.{os.urandom(4).hex()}"
+            above = db.rpartition("/")[0]
+            _swept(self.home, above, self.sent.lock, held=True)
+            ready = _joined(above, f".haskap-{os.urandom(8).hex()}-db")
             anchored.put_file(root, at, self.home, ready)
             try:
                 with contextlib.nullcontext(True) if here[0] is None else _held(self.home, db, here[0]) as held, \
@@ -521,8 +548,7 @@ class _Back:
                             return True
                         except (OSError, NotImplementedError):
                             # (A disk that gives no file a second name says so in many ways. A full one fails below too.)
-                            if name in anchored.names_at(d):
-                                return False
+                            return _only_there(d, new, name)
                     self._alone(db)
                     os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
             except FileExistsError:
@@ -539,6 +565,26 @@ class _Back:
     def _alone(self, db: str) -> None:
         for end in (SHARED, *LOGS):
             anchored.unlink(self.home, db + end)
+
+
+# Renames ``new`` to ``name`` in the folder open as ``d``, where nothing is of that name. Returns: False when something is.
+# Errors: OSError.
+def _only_there(d: int, new: str, name: str) -> bool:
+    call, flag = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}.get(sys.platform, ("", 0))
+    try:
+        rename = getattr(ctypes.CDLL(None, use_errno=True), call) if call else None
+    except (AttributeError, OSError):
+        rename = None
+    if rename is not None:
+        if rename(d, os.fsencode(new), d, os.fsencode(name), ctypes.c_uint(flag)) == 0:
+            return True
+        if ctypes.get_errno() == errno.EEXIST:
+            return False
+    # (This system, or its disk, cannot do both in one step.)
+    if name in anchored.names_at(d):
+        return False
+    os.replace(new, name, src_dir_fd=d, dst_dir_fd=d)
+    return True
 
 
 # Returns: The digest of the first ``size`` bytes of ``file``.
