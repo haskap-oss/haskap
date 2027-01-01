@@ -4,6 +4,7 @@
 //   from under a place the jail could not change) and put back on the person's own files, through no link.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/remote.py.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 
@@ -545,10 +546,15 @@ fn is_absolute(target: &[u8], windows: bool) -> bool {
     target.starts_with(b"/") || (windows && (target.starts_with(b"\\") || target.contains(&b':')))
 }
 
-// The links of a tree: those of a folder, or those an archive holds.
+// The links of a tree by their names in it, and what each leads to.
+type Tree = IndexMap<Parts, Vec<u8>>;
+
+// The links of a tree: those of a folder, those that are named, or those of a folder held open as the system itself finds them
+// there (what it said is kept).
 enum Links<'a> {
     In(&'a Path),
-    Of(&'a IndexMap<Parts, Vec<u8>>),
+    Of(&'a Tree),
+    Here(&'a Folder, RefCell<HashMap<Parts, Option<Vec<u8>>>>),
 }
 
 impl Links<'_> {
@@ -559,6 +565,14 @@ impl Links<'_> {
             Links::In(root) => {
                 let path = at_parts(root, parts);
                 is_link(&path).then(|| link_of(&path)).transpose()
+            }
+            Links::Here(root, known) => {
+                if let Some(to) = known.borrow().get(parts) {
+                    return Ok(to.clone());
+                }
+                let to = link_at(root, parts);
+                known.borrow_mut().insert(parts.clone(), to.clone());
+                Ok(to)
             }
         }
     }
@@ -576,6 +590,18 @@ fn leads_out(
     target: &[u8],
     is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
     windows: bool,
+) -> PyResult<bool> {
+    goes_out(links, at, target, is_shut, windows, &mut Vec::new())
+}
+
+// Returns: As leads_out; the links on the way are added to ``by``.
+fn goes_out(
+    links: &Links<'_>,
+    at: &[Vec<u8>],
+    target: &[u8],
+    is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
+    windows: bool,
+    by: &mut Vec<Parts>,
 ) -> PyResult<bool> {
     let steps = |target: &[u8]| -> Vec<Vec<u8>> {
         let all = target.split(|b| *b == b'/' || (windows && *b == b'\\'));
@@ -600,6 +626,7 @@ fn leads_out(
             return Ok(true);
         }
         if let Some(to) = links.at(&parts)? {
+            by.push(parts.clone());
             parts.pop();
             followed += 1;
             if followed > FOLLOWED || is_absolute(&to, windows) {
@@ -617,14 +644,15 @@ fn is_in(parts: &[Vec<u8>], places: &[Parts]) -> bool {
     places.any(|place| parts.starts_with(place))
 }
 
-// Returns: The links in tree ``root`` (an unpacked copy of a place, no link itself) that lead out of it once it is the place,
-//   or to a place that ``is_shut``, each with what it leads to.
+// Returns: (the links in tree ``root``, an unpacked copy of a place, no link itself, that lead out of it once it is the place,
+//   or to a place that ``is_shut``, each with what it leads to; its other links).
+#[allow(clippy::type_complexity)]
 fn led_out_of(
     root: &Path,
     is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
     windows: bool,
-) -> PyResult<Vec<(Parts, Vec<u8>)>> {
-    let mut out = Vec::new();
+) -> PyResult<(Vec<(Parts, Vec<u8>)>, Tree)> {
+    let (mut out, mut rest) = (Vec::new(), Tree::new());
     let mut waiting: Vec<Parts> = vec![Vec::new()];
     while let Some(folder) = waiting.pop() {
         let mut all = names(&at_parts(root, &folder)).unwrap_or_default();
@@ -636,13 +664,15 @@ fn led_out_of(
                 let to = link_of(&path)?;
                 if leads_out(&Links::In(root), &folder, &to, is_shut, windows)? {
                     out.push((place, to));
+                } else {
+                    rest.insert(place, to);
                 }
             } else if is_folder {
                 waiting.push(place);
             }
         }
     }
-    Ok(out)
+    Ok((out, rest))
 }
 
 // A link, by its name in its place, and what it leads to.
@@ -669,7 +699,7 @@ fn led_out(
             return Ok(Default::default());
         }
         let kept: Vec<Parts> = kept.iter().map(|rel| parts_of(rel, windows)).collect();
-        let all = led_out_of(&root, &|parts| is_in(parts, &kept), windows)?;
+        let (all, _) = led_out_of(&root, &|parts| is_in(parts, &kept), windows)?;
         let all = all
             .into_iter()
             .map(|(rel, to)| (Told(shown(&rel)), Told(to)));
@@ -680,11 +710,7 @@ fn led_out(
 // Returns: Which of a place's ``links`` (their names, and what each leads to) lead out of it.
 #[pyfunction]
 fn leading_out(links: Vec<(PathBuf, OsString)>, windows: bool) -> PyResult<Vec<Told>> {
-    let links: IndexMap<Parts, Vec<u8>> = links
-        .iter()
-        .map(|(rel, to)| (parts_of(rel, windows), bytes_of(to)))
-        .filter(|(rel, _)| !rel.is_empty())
-        .collect();
+    let links = tree_of(&links, windows);
     let mut out = Vec::new();
     for (rel, to) in &links {
         let at = &rel[..rel.len() - 1];
@@ -930,8 +956,310 @@ mod within {
     }
 }
 
+// Returns: Those of ``links``, a tree's, that lead out of it or to a place that ``is_shut``.
+fn led_out_here(
+    links: &Tree,
+    is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
+    windows: bool,
+) -> PyResult<Tree> {
+    let mut own = Tree::new();
+    for (rel, to) in links {
+        if leads_out(
+            &Links::Of(links),
+            &rel[..rel.len() - 1],
+            to,
+            is_shut,
+            windows,
+        )? {
+            own.insert(rel.clone(), to.clone());
+        }
+    }
+    Ok(own)
+}
+
+// How often what would lead out is looked for once more, as each link that is left out may change the way of others; then all
+// that is new is left out.
+const PASSES: usize = 50;
+
+// Returns: Of the links of a place as they are to be (``after``, which ``links`` finds), where one that did not lead out of it
+//   ``before`` (but those in ``own``, the person's) would now: itself when it is new, else what is new on its way (the last of
+//   those links; or a link that is no more). Each with what is said of it when it is left out: "link", or "way" for one on the
+//   way. Empty when none does. ``known``: what a name on the way is called in them.
+fn amiss(
+    before: &Tree,
+    after: &Tree,
+    links: &Links<'_>,
+    own: &Tree,
+    known: &dyn Fn(&Parts) -> Parts,
+    is_shut: &dyn Fn(&[Vec<u8>]) -> bool,
+    windows: bool,
+) -> PyResult<IndexMap<Parts, &'static str>> {
+    let mut out = IndexMap::new();
+    let is_new = |rel: &Parts| before.get(rel) != after.get(rel);
+    for (rel, to) in after {
+        if own.get(rel) == Some(to) || is_shut(rel) {
+            continue;
+        }
+        let (at, mut by) = (&rel[..rel.len() - 1], Vec::new());
+        if !goes_out(links, at, to, is_shut, windows, &mut by)? {
+            continue;
+        }
+        if is_new(rel) {
+            out.insert(rel.clone(), "link");
+        } else if let Some(new) = by.iter().rev().map(known).find(is_new) {
+            out.entry(new).or_insert("way");
+        } else {
+            by.clear();
+            goes_out(&Links::Of(before), at, to, is_shut, windows, &mut by)?;
+            if let Some(new) = by.into_iter().find(is_new) {
+                out.entry(new).or_insert("way");
+            }
+        }
+    }
+    Ok(out)
+}
+
+// Returns: The names that are not the same link, or none, in ``a`` and ``b``, as amiss gives them.
+fn unlike(a: &Tree, b: &Tree) -> IndexMap<Parts, &'static str> {
+    let all = a.keys().chain(b.keys());
+    all.filter(|rel| a.get(*rel) != b.get(*rel))
+        .map(|rel| (rel.clone(), "way"))
+        .collect()
+}
+
+// Returns: Whether ``rel`` or a folder it is in is one that ``is`` tells.
+fn within_one(rel: &[Vec<u8>], is: impl Fn(&[Vec<u8>]) -> bool) -> bool {
+    (1..=rel.len()).any(|n| is(&rel[..n]))
+}
+
+fn link_at(root: &Folder, rel: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let rel = path_of(&shown(rel));
+    let (at, name) = root.way(&rel).ok()?;
+    if at.about(name).ok()?.kind != Kind::Link {
+        return None;
+    }
+    Some(bytes_of(at.link(name).ok()?.as_os_str()))
+}
+
+// Returns: Whether the system takes "A" and "a" in ``root`` for one name, as far as one of ``links`` there tells.
+fn is_one_case(root: &Folder, links: &Tree) -> bool {
+    links.keys().any(|rel| {
+        let Some((name, at)) = rel.split_last() else {
+            return false;
+        };
+        let turned = |b: &u8| b ^ (u8::from(b.is_ascii_alphabetic()) << 5);
+        let other = [at, &[name.iter().map(turned).collect()]].concat();
+        let is = file_at(root, &shown(rel));
+        other != *rel
+            && !links.contains_key(&other)
+            && is.is_some()
+            && file_at(root, &shown(&other)) == is
+    })
+}
+
+// Puts right in ``root`` what makes a link there lead out of it that did not ``before`` (amiss): one of the links that were
+//   ``put`` there goes, and one that was there is back where nothing is in its place. (What was foreseen was right by then: this
+//   is for what came otherwise, since something could not be put in place, or the system takes two names for one.)
+// Returns: The links that went, and those that lead out all the same ("out").
+fn put_right(
+    root: &Folder,
+    before: &Tree,
+    put: &Tree,
+    own: &Tree,
+    kept: &[Parts],
+    windows: bool,
+) -> PyResult<Vec<Said>> {
+    let is_shut = |parts: &[Vec<u8>]| is_in(parts, kept);
+    let (mut said, mut done) = (Vec::new(), HashSet::new());
+    let mut now = links_in(root, kept)?;
+    if unlike(before, &now).is_empty() {
+        return Ok(said);
+    }
+    let one_case = is_one_case(root, &now);
+    for n in 0.. {
+        let which: HashMap<u64, Parts> = if one_case {
+            let all = now.keys().chain(before.keys());
+            all.filter_map(|rel| Some((file_at(root, &shown(rel))?, rel.clone())))
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let known = |rel: &Parts| {
+            let is = one_case.then(|| file_at(root, &shown(rel))).flatten();
+            is.and_then(|is| which.get(&is)).unwrap_or(rel).clone()
+        };
+        // (Not one that another program has made there meanwhile.)
+        let came: Tree = put
+            .iter()
+            .map(|(rel, to)| (known(rel), to.clone()))
+            .collect();
+        let links = if one_case {
+            Links::Here(root, RefCell::default())
+        } else {
+            Links::Of(&now)
+        };
+        let mut wrong = amiss(before, &now, &links, own, &known, &is_shut, windows)?;
+        if n >= PASSES && !wrong.is_empty() {
+            wrong = unlike(before, &now);
+        }
+        wrong.retain(|rel, _| done.insert(rel.clone()));
+        if wrong.is_empty() {
+            break;
+        }
+        for (rel, kind) in wrong {
+            let path = path_of(&shown(&rel));
+            let Ok((at, name)) = root.way(&path) else {
+                continue;
+            };
+            if let Some(to) = now.get(&rel)
+                && came.get(&rel) == Some(to)
+                && at.about(name).is_ok_and(|is| is.kind == Kind::Link)
+            {
+                within::remove(&at, name, Kind::Link)?;
+                said.push((kind, Told(shown(&rel)), Told(to.clone())));
+            }
+            if let Some(to) = before.get(&rel)
+                && at.about(name).is_err_and(|e| is_gone(&e))
+            {
+                within::make_link(&at, name, to)?;
+            }
+        }
+        now = links_in(root, kept)?;
+    }
+    for (rel, to) in led_out_here(&now, &is_shut, windows)? {
+        if before.get(&rel) == Some(&to) && own.get(&rel) != Some(&to) {
+            said.push(("out", Told(shown(&rel)), Told(to)));
+        }
+    }
+    Ok(said)
+}
+
+fn tree_of(links: &[(PathBuf, OsString)], windows: bool) -> Tree {
+    let all = links
+        .iter()
+        .map(|(rel, to)| (parts_of(rel, windows), bytes_of(to)));
+    all.filter(|(rel, _)| !rel.is_empty()).collect()
+}
+
+// Returns: Folder ``at`` ("" for itself) of ``root``, no link on the way to it followed.
+fn place_in(root: &Path, at: &Path) -> io::Result<Folder> {
+    Folder::open(root)?.at(at)
+}
+
+fn told_of(links: &Tree) -> Vec<Led> {
+    let all = links.iter();
+    all.map(|(rel, to)| (Told(shown(rel)), Told(to.clone())))
+        .collect()
+}
+
+// What is to be known before what a run made and took away is put in a place that others change too: the links in the place
+// now, those of them that lead out of it, and those that came; which of these are left out, as they or others would lead out by
+// them; and which that are here stay, as others would lead out without them.
+type Foreseen = (Vec<Led>, Vec<Led>, Vec<Led>, Vec<Said>, Vec<Told>);
+
+// Returns: That of place ``at`` in ``home``, None when no link is made, changed or taken away. ``got``: the copy of it that came
+//   back; ``made``, ``gone``: what of it is put there and taken away, where it is still as it was sent (``had``: the links that
+//   were sent); ``own``: those of them that lead out. Names are those in the place. Errors: OSError.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn foreseen(
+    py: Python<'_>,
+    home: PathBuf,
+    at: PathBuf,
+    got: PathBuf,
+    made: Vec<PathBuf>,
+    gone: Vec<PathBuf>,
+    had: Vec<(PathBuf, OsString)>,
+    own: Vec<(PathBuf, OsString)>,
+    windows: bool,
+) -> PyResult<Option<Foreseen>> {
+    py.detach(|| {
+        let names = |all: &[PathBuf]| -> HashSet<Parts> {
+            all.iter().map(|rel| parts_of(rel, windows)).collect()
+        };
+        let (made, gone) = (names(&made), names(&gone));
+        let had = tree_of(&had, windows);
+        let root = Folder::open(&got).map_err(|e| python(&e, &got))?;
+        let mut new = links_in(&root, &[])?;
+        new.retain(|rel, _| made.contains(rel));
+        let less = |rel: &&Parts| made.contains(*rel) || gone.contains(*rel);
+        let less: Vec<&Parts> = had.keys().filter(less).collect();
+        if new.is_empty() && less.is_empty() {
+            return Ok(None);
+        }
+        // (When the place is no folder now, nothing that came gets there.)
+        let before =
+            place_in(&home, &at).map_or_else(|_| Ok(Tree::new()), |at| links_in(&at, &[]))?;
+        let mut own = tree_of(&own, windows);
+        own.extend(led_out_here(&before, &|_| false, windows)?);
+        let (mut left, mut stays) = (IndexMap::new(), IndexSet::new());
+        for n in 0.. {
+            let is_out = |rel: &[Vec<u8>]| {
+                within_one(rel, |rel| {
+                    left.contains_key(rel) || stays.contains(rel) || own.contains_key(rel)
+                })
+            };
+            let is_free = |rel: &Parts| before.get(rel) == had.get(rel) && !is_out(rel);
+            let mut after = before.clone();
+            for rel in less.iter().filter(|rel| is_free(rel)) {
+                after.shift_remove(*rel);
+            }
+            for (rel, to) in new.iter().filter(|(rel, _)| is_free(rel)) {
+                after.insert(rel.clone(), to.clone());
+            }
+            let known = |rel: &Parts| rel.clone();
+            let links = Links::Of(&after);
+            let mut wrong = amiss(&before, &after, &links, &own, &known, &|_| false, windows)?;
+            if wrong.is_empty() {
+                break;
+            }
+            if n >= PASSES {
+                wrong = unlike(&before, &after);
+            }
+            for (rel, kind) in wrong {
+                if before.get(&rel) != after.get(&rel)
+                    && let Some(to) = after.get(&rel)
+                {
+                    left.insert(rel, (kind, to.clone()));
+                } else {
+                    stays.insert(rel);
+                }
+            }
+        }
+        let left = left.into_iter();
+        let left = left.map(|(rel, (kind, to))| (kind, Told(shown(&rel)), Told(to)));
+        let (left, stays) = (
+            left.collect(),
+            stays.iter().map(|rel| Told(shown(rel))).collect(),
+        );
+        let (before, own) = (told_of(&before), told_of(&own));
+        Ok(Some((before, own, told_of(&new), left, stays)))
+    })
+}
+
+// Returns: As put_right, of place ``at`` in ``home``, after foreseen said what its links were ``before``, those of them that lead
+//   out (``own``), and those that came (``put``).
+#[pyfunction]
+fn righted(
+    py: Python<'_>,
+    home: PathBuf,
+    at: PathBuf,
+    before: Vec<(PathBuf, OsString)>,
+    own: Vec<(PathBuf, OsString)>,
+    put: Vec<(PathBuf, OsString)>,
+    windows: bool,
+) -> PyResult<Vec<Said>> {
+    py.detach(|| {
+        let tree = |links| tree_of(links, windows);
+        place_in(&home, &at).map_or_else(
+            |_| Ok(Vec::new()),
+            |at| put_right(&at, &tree(&before), &tree(&put), &tree(&own), &[], windows),
+        )
+    })
+}
+
 // Returns: The links in folder ``root`` but those in the ``kept`` places. Errors: Python's OSError.
-fn links_in(root: &Folder, kept: &[Parts]) -> PyResult<IndexMap<Parts, Vec<u8>>> {
+fn links_in(root: &Folder, kept: &[Parts]) -> PyResult<Tree> {
     let mut out = IndexMap::new();
     let mut waiting: Vec<Parts> = vec![Vec::new()];
     while let Some(folder) = waiting.pop() {
@@ -974,8 +1302,9 @@ struct Back<'a> {
 }
 
 // What the person should know of what came back: what it is ("link": a link that leads out was left out; "gone": a link here
-// that leads out is not there any more, and stays; "changed": another link is in its place there; "apart": files are), its
-// name in the place, and what it leads to.
+// that leads out, or is on the way of one that would without it, is not there any more, and stays; "changed": another link is in
+// its place there; "apart": files are; "way": a link by which one here would lead out was left out; "out": one here leads out
+// now, since what was on its way is another), its name in the place, and what it leads to.
 type Said = (&'static str, Told, Told);
 
 // Returns: Whether folder ``rel`` ("" for the place itself) holds one of ``places``.
@@ -1179,11 +1508,49 @@ fn file_at(root: &Folder, rel: &[u8]) -> Option<u64> {
     at.about(name).ok().map(|is| is.ino)
 }
 
+// Returns: The links of a place once the copy, whose links are ``new``, is put back on what is there, whose links are ``here``:
+//   what is in ``left``, ``own`` and the ``kept`` places stays as it is here.
+fn will_be(
+    here: &Tree,
+    new: &Tree,
+    left: &[(Vec<u8>, Vec<u8>)],
+    own: &BTreeMap<Vec<u8>, Vec<u8>>,
+    kept: &[Parts],
+) -> Tree {
+    if here.is_empty() && own.is_empty() {
+        return new.clone();
+    }
+    let left: HashSet<&Vec<u8>> = left.iter().map(|(rel, _)| rel).collect();
+    // (A link that came in the place of a folder with one of the person's in it is put aside.)
+    let is_over = |rel: &Parts| {
+        let start = [&shown(rel)[..], b"/"].concat();
+        let mut after = own.range(start.clone()..);
+        after.next().is_some_and(|(rel, _)| rel.starts_with(&start))
+    };
+    let over: HashSet<&Parts> = new.keys().filter(|rel| is_over(rel)).collect();
+    let stays = |rel: &[Vec<u8>]| {
+        is_in(rel, kept)
+            || within_one(rel, |rel| {
+                let name = shown(rel);
+                rel.last().is_some_and(|name| name == SKIP)
+                    || left.contains(&name)
+                    || own.contains_key(&name)
+                    || over.contains(&rel.to_vec())
+            })
+    };
+    let here = here.iter().filter(|(rel, _)| stays(rel));
+    let new = new.iter().filter(|(rel, _)| !stays(rel));
+    here.chain(new)
+        .map(|(rel, to)| (rel.clone(), to.clone()))
+        .collect()
+}
+
 // Makes ``dst`` (here) what ``src`` (a copy, judged by led_out) is: files written, links made, what is no longer there removed
 //   (byte-code caches and what was never shipped kept, and the ``kept`` places); links in ``dst`` are never followed. A link
 //   here that leads out of ``dst`` stays as it is, whatever came back in its place: what is no link is moved to ``apart``, a
 //   folder made for that. ``left``: the links that led_out took out of ``src``, whatever is there here stays too; so are links
-//   that lead out here, through one that stays.
+//   that lead out here, through one that stays. Where a link that is here already would lead out by what is new on its way
+//   (amiss), that is left out, or what was there stays.
 // Returns: (what the person should know of it, the links here that lead out of ``dst``).
 // Errors: RemoteRefused for a kept place in the way; OSError.
 #[pyfunction]
@@ -1202,19 +1569,18 @@ fn put_back(
         let is_shut = |parts: &[Vec<u8>]| is_in(parts, &kept);
         let is_folder = |path: &Path| fs::symlink_metadata(path).is_ok_and(|is| is.is_dir());
         let mut own = BTreeMap::new();
+        let (mut before, mut theirs, mut put) = (Tree::new(), Tree::new(), Tree::new());
+        let (mut ways, mut is_to_check) = (HashSet::new(), false);
         let mut left: Vec<(Vec<u8>, Vec<u8>)> = left
             .iter()
             .map(|(rel, to)| (bytes_of(rel), bytes_of(to)))
             .collect();
         if is_folder(&dst) {
             let root = Folder::open(&dst).map_err(|e| python(&e, &dst))?;
-            let links = links_in(&root, &kept)?;
-            for (rel, to) in &links {
-                let at = &rel[..rel.len() - 1];
-                if leads_out(&Links::Of(&links), at, to, &is_shut, windows)? {
-                    own.insert(shown(rel), to.clone());
-                }
-            }
+            before = links_in(&root, &kept)?;
+            theirs = led_out_here(&before, &is_shut, windows)?;
+            theirs.sort_keys();
+            own.extend(theirs.iter().map(|(rel, to)| (shown(rel), to.clone())));
             if is_folder(&src) {
                 let stay = own.keys().cloned().chain(kept.iter().map(|rel| shown(rel)));
                 let stay: Vec<Vec<u8>> = stay.filter(|rel| !rel.is_empty()).collect();
@@ -1228,14 +1594,51 @@ fn put_back(
                             || stay.contains(&rel)
                             || file_at(&root, &rel).is_some_and(|is| which.contains(&is)))
                 };
-                for (rel, to) in led_out_of(&src, &is_shut, windows)? {
+                let (out, mut new) = led_out_of(&src, &is_shut, windows)?;
+                for (rel, to) in out {
                     remove(&at_parts(&src, &rel))?;
                     left.push((shown(&rel), to));
                 }
+                for n in 0.. {
+                    let after = will_be(&before, &new, &left, &own, &kept);
+                    if after == before {
+                        break;
+                    }
+                    is_to_check = true;
+                    let known = |rel: &Parts| rel.clone();
+                    let links = Links::Of(&after);
+                    let shut = |parts: &[Vec<u8>]| is_in(parts, &kept);
+                    let mut wrong =
+                        amiss(&before, &after, &links, &theirs, &known, &shut, windows)?;
+                    if wrong.is_empty() {
+                        break;
+                    }
+                    if n >= PASSES {
+                        wrong = unlike(&before, &after);
+                    }
+                    for (rel, kind) in wrong {
+                        if before.get(&rel) != after.get(&rel)
+                            && let Some(to) = new.shift_remove(&rel)
+                        {
+                            if kind == "way" {
+                                ways.insert(shown(&rel));
+                            }
+                            remove(&at_parts(&src, &rel))?;
+                            left.push((shown(&rel), to));
+                        } else if let Some(to) = before.get(&rel) {
+                            own.insert(shown(&rel), to.clone());
+                        }
+                    }
+                }
+                put = new;
             }
         }
-        let news = left.iter().filter(|(rel, to)| own.get(rel) != Some(to));
-        let said = news.map(|(rel, to)| ("link", Told(rel.clone()), Told(to.clone())));
+        let is_here = |rel: &[u8]| before.get(&parts_of(&path_of(rel), false));
+        let news = left.iter().filter(|(rel, to)| is_here(rel) != Some(to));
+        let said = news.map(|(rel, to)| {
+            let kind = if ways.contains(rel) { "way" } else { "link" };
+            (kind, Told(rel.clone()), Told(to.clone()))
+        });
         let said = said.collect();
         let mut by_folder: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
         for (rel, _) in &left {
@@ -1251,12 +1654,14 @@ fn put_back(
             apart: &apart,
             said,
         };
-        back.all(&dst)?;
-        let own = back.own.into_iter();
-        Ok((
-            back.said,
-            own.map(|(rel, to)| (Told(rel), Told(to))).collect(),
-        ))
+        let done = back.all(&dst);
+        if is_to_check && is_folder(&dst) {
+            let root = Folder::open(&dst).map_err(|e| python(&e, &dst))?;
+            let more = put_right(&root, &before, &put, &theirs, &kept, windows)?;
+            back.said.extend(more);
+        }
+        done?;
+        Ok((back.said, told_of(&theirs)))
     })
 }
 
@@ -1265,7 +1670,7 @@ fn put_back(
 pub mod part {
     #[pymodule_export]
     use super::{
-        Digests, archived, holds_key, leading_out, led_out, mark, put_back, put_keys_back,
-        remove_there, seen, take_keys_out, way_problem,
+        Digests, archived, foreseen, holds_key, leading_out, led_out, mark, put_back,
+        put_keys_back, remove_there, righted, seen, take_keys_out, way_problem,
     };
 }
