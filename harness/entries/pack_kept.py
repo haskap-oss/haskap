@@ -66,9 +66,10 @@ FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
 
 
 # What another machine is sent of a file that is never sent whole, as an adapter's ``stays`` says it: ``write`` writes it to
-#   the path it is given. ``joined`` puts what a run there did of it in the one here: given where that is, what was sent and
-#   what came back, it returns whether that could be done (None: it is a database, whose rows are joined). The one here is
-#   never replaced by what came back, nor taken away.
+#   the path it is given, a new file of Haskap's own. ``joined`` puts what a run there did of it in the one here: given where
+#   that is, in a folder where runs write (only to be read and written with harness.runtime.anchored), what was sent and what
+#   came back, it returns whether that could be done (None: it is a database, whose rows are joined). The one here is never
+#   replaced by what came back, nor taken away. Anything but a plain file of that name stays here whole.
 @dataclass(frozen=True)
 class Part:
     write: Callable[[Path], object]

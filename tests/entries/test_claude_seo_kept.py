@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,7 +22,7 @@ import pytest
 from adapters.claude_seo_adapter import kept_by_project as kept
 from harness.entries import accounts, ask_person, homes, pack_kept, registry
 from tests.entries import test_claude_seo_pack as pack
-from tests.entries.test_brought_home import Trip
+from tests.entries.test_brought_home import PLANTED, Trip, planted
 from tests.support import agent_runs
 
 THEIR_ADDRESS = f"http://{pack.THEIRS}/"
@@ -770,6 +771,36 @@ def test_only_what_it_cost_goes_to_another_machine(home, tmp_path):
     assert at.name in t.back() and at.read_bytes() == was
     at.write_text("{")
     assert stays(rel, at) is True
+
+
+# A run can put a link in the place of the ledger or its lock: no file it leads to is written, or read for the machine.
+@pytest.mark.skipif(os.name == "nt", reason="a run there makes none")
+@pytest.mark.parametrize("what", PLANTED)
+@pytest.mark.parametrize("name", [kept.LEDGER, kept.LEDGER_LOCK])
+def test_the_ledger_is_never_what_a_link_leads_to(home, tmp_path, name, what):
+    entry, line = pack._entry(), {"timestamp": datetime.now().isoformat(), "endpoint": "serp", "cost": 1}
+    mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
+    at, far, text = mine / kept.LEDGER, tmp_path / "far/file", json.dumps({"entries": [{**line, "note": "the person's"}]})
+    far.parent.mkdir()
+    far.write_text(text)
+    for when in ("before", "after"):
+        shutil.rmtree(mine / kept.CONFIG, ignore_errors=True)
+        _settings(mine, {at.name: {"entries": [line]}})
+        (mine / kept.LEDGER_LOCK).write_text("x")
+        if when == "before":
+            planted(mine / name, what, far)
+        (tmp_path / when).mkdir()
+        t = Trip(home, tmp_path / when, place=mine / kept.CONFIG, stays=stays)
+        if when == "before":
+            assert f"by-project/p-1/{name}" not in t.sent.parts and not (t.there / (mine / name).name).is_file()
+            assert not any(b"the person's" in p.read_bytes() for p in t.there.iterdir() if p.is_file())
+        else:
+            (t.there / at.name).write_text(json.dumps({"entries": [line, {**line, "cost": 4}]}))
+            planted(mine / name, what, far)
+            t.back()
+            if name == kept.LEDGER_LOCK and what != "a folder":
+                assert [e["cost"] for e in _doc(mine, at.name)["entries"]] == [1, 4]
+        assert [(p.name, p.read_text()) for p in far.parent.iterdir()] == [("file", text)]
 
 
 # A stored page that has another name may be a sign-in's file, whose own folder is looked at apart: it stays here, and is said to.

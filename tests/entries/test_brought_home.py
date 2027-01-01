@@ -299,6 +299,75 @@ def test_the_whole_file_here_outlives_its_part(home, trip, name):
     got = []
     (t := sent(lambda *how: got.append(how) is None)).there.joinpath(name).write_text("[1, 3]")
     assert t.back() == "" and got == [(home / name, b"[1]", b"[1, 3]")] and (home / name).read_text() == "[1, 2]"
+    # An account key is taken out of a part as of any file.
+    asked = []
+    without = contextmanager(lambda at: (asked.append((at / name).read_text()), (yield at)))
+    trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda to: to.write_text("[1]")), without_keys=without)
+    assert asked == ["[1]"]
+
+
+# Puts at ``at`` what a run can leave there: a link to the file or folder ``far``, or to nothing, a pipe, or a folder.
+def planted(at: Path, what: str, far: Path) -> None:
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.unlink(missing_ok=True)
+    if what == "a pipe":
+        os.mkfifo(at)
+    elif what == "a folder":
+        at.mkdir()
+        (at / "in it").write_text("x")
+    else:
+        at.symlink_to({"a link": far, "a link to a folder": far.parent, "a link to nothing": far.parent / "nothing"}[what])
+
+
+PLANTED = ("a link", "a link to a folder", "a link to nothing", "a pipe", "a folder")
+
+
+# What a run leaves at the name of a file that goes in part is never written through by Haskap, which could reach what the
+# run cannot: on the way there, also when it is put there at the last moment, and on the way back.
+@pytest.mark.skipif(sys.platform == "win32", reason="a run there makes none")
+@pytest.mark.parametrize("what", PLANTED)
+def test_a_part_is_never_written_through_what_a_run_left_there(home, trip, tmp_path, monkeypatch, what):
+    far = tmp_path / "far/file"
+    far.parent.mkdir()
+    far.write_text("the person's")
+    wrote = []
+    stays = lambda rel, _at: rel == "d/a" and pack_kept.Part(
+        lambda to: to.write_text("[1]"), lambda at, _was, there: wrote.append(at) or not anchored.put_bytes(home, "d/a", there))
+    planted(home / "d/a", what, far)
+    t = trip(stays=stays)
+    # (A pipe is no thing that is sent.)
+    stayed = {"d/a"} - ({"d/a"} if what == "a pipe" else set())
+    assert stayed <= t.sent.stayed and not t.sent.parts and not (t.there / "d/a").is_file()
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    copy, late = plain_copy.copy_tree, [1]
+
+    def copied(src, *a, **k):
+        if late and late.pop():
+            planted(home / "d/a", what, far)
+        return copy(src, *a, **k)
+    monkeypatch.setattr(plain_copy, "copy_tree", copied)
+    t = trip(stays=stays)
+    assert not late and stayed <= t.sent.stayed and not t.sent.parts
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    t = trip(stays=stays)
+    (t.there / "d/a").write_text("[1, 3]")
+    planted(home / "d/a", what, far)
+    assert "d/a" in t.back() and wrote == []
+    # A link for the folder on the way.
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    t = trip(stays=stays)
+    (t.there / "d/a").write_text("[1, 3]")
+    shutil.rmtree(home / "d")
+    (far.parent / "a").write_text("the person's")
+    (home / "d").symlink_to(far.parent)
+    t.back()
+    assert wrote == [] and sorted((p.name, p.read_text()) for p in far.parent.iterdir()) == [("a", "the person's"), ("file", "the person's")]
 
 
 # ---- Files

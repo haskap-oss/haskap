@@ -144,9 +144,10 @@ def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
 # ---- To the machine
 
 # Returns: (those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
-#   such a file (a hard link); {another one of them: the part of it that is sent}).
+#   such a file (a hard link); {another one of them: the part of it that is sent}). Only a plain file goes in part: a link,
+#   a pipe or a folder a run put in its place stays.
 def _left(real: Path, names: list[str], stays: Callable[[str], bool | Part]) -> tuple[frozenset[str], dict[str, Part]]:
-    said = {r: how for r in names if (how := stays(r)) is not False}
+    said = {r: how is True or not stat.S_ISREG((real / r).lstat().st_mode) or how for r in names if (how := stays(r)) is not False}
     linked = {r: (st.st_dev, st.st_ino) for r in names if stat.S_ISREG((st := (real / r).lstat()).st_mode) and st.st_nlink > 1}
     secret = {linked[r] for r in said if r in linked}
     left = {r for r, how in said.items() if how is True} | {r for r, file in linked.items() if file in secret}
@@ -154,17 +155,21 @@ def _left(real: Path, names: list[str], stays: Callable[[str], bool | Part]) -> 
 
 
 # Yields: ``it``, a place as it may be sent, with ``instead`` ({a file in it: the part that is sent}): itself without any, else a
-#   copy. ``spool``: where that is meanwhile.
+#   copy. ``spool``: where that is meanwhile. (Each is made outside that copy and then put in it as a new file: what a run
+#   has there by then, a link to a file of the person's, is never written through.)
 @contextlib.contextmanager
 def _with(it: Path, instead: dict[str, Part], spool: str | None) -> Iterator[Path]:
     if not instead:
         yield it
         return
     with file_lock.temporary_folder(prefix="hx-some-", dir=spool) as room:
-        copy = Path(room) / "t"
+        copy, new = Path(room) / "t", Path(room) / "part"
         plain_copy.copy_tree(it, copy, leave_out=[os.fsdecode(n) for n in SKIP])
         for rel, part in instead.items():
-            part.write(copy / rel)
+            new.unlink(missing_ok=True)
+            part.write(new)
+            new.chmod(0o600)
+            anchored.put_file(room, new.name, copy, rel)
         yield copy
 
 
@@ -198,7 +203,8 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
                         if one in here:
                             own[one] = here[one]
                 left, instead = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
-                with without_keys(real) as safe, _with(safe, instead, spool) as it:
+                # (The keys are taken out of the parts too.)
+                with _with(real, instead, spool) as some, without_keys(some) as it:
                     digest, was = _PLACES.seen(it, list(left))
                     pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0), left)
                 settled = last or _PLACES.mark(place) == mark
@@ -915,7 +921,9 @@ class _Back:
 
     # Has the pack put what the run there did of ``rel``, of which it had only a part, in the one here, or keeps it beside.
     def _part(self, rel: str) -> bool:
-        joined, (root, at) = self.sent.parts[rel].joined, self._there(rel)
+        joined, (root, at), here = self.sent.parts[rel].joined, self._there(rel), _thing(self.home, rel)
+        if here is not None and here[0] not in ("file", "program"):
+            joined = None
         was, there = anchored.read_bytes(self.sent.old, rel), anchored.read_bytes(root, at, MAX_MORE + 1)
         if joined is None or was is None or there is None or len(there) > MAX_MORE or not joined(self.home / rel, was, there):
             self._apart(rel)

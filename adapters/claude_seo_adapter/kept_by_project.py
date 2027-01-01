@@ -122,7 +122,7 @@ _WHEN = re.compile(r"\d{4}-\d\d-\d\d(?:[T ][\d:.]{0,15}(?:Z|[+-]\d\d:?\d\d)?)?")
 
 
 # Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
-#   one; or what is sent of it, where that is not all.
+#   one; or the part of it that is sent.
 def stays(rel: str, at: Path) -> bool | pack_kept.Part:
     if not rel.startswith(f"{CONFIG}/"):
         # (Its scripts give no file another name; one that has may be a sign-in's.)
