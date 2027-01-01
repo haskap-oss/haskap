@@ -28,6 +28,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.entries.contract import KeptDatabase
 from harness.runtime import anchored, run_database_change
 
 CONFIG, AGENTS = "config", "agents"
@@ -52,6 +53,10 @@ SESSIONS = "sessions/sessions.db"
 _OF, _COUNTED = {"sessions": "id", "*": "session_id"}, ("messages", "usage_ledger")
 # (The chats an earlier version of it had sessions in, each with a name: those of the sessions copied.)
 _THEN = ("DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM sessions WHERE thread_id IS NOT NULL)",)
+
+
+# Every column with a session's id.
+_IDS = {"sessions": ("id", "parent_session_id"), "*": ("session_id",)}
 
 
 # ---- What is each project's
@@ -119,6 +124,11 @@ def _jobs_of(at: own_sessions.Place, folder: Path, rel: str, ids: list[str]) -> 
         _write(folder / TAKEN, json.dumps(sorted({*_json(folder / TAKEN, list), *took})))
 
 
+# Returns: What its sessions database ``db`` holds, for what a run on a machine brings back.
+def database(db: Path) -> KeptDatabase:
+    return KeptDatabase(db, _OF, (*_COUNTED, "thread_messages"), _IDS)
+
+
 # Brings the project's folder ``mine`` the session named or with the id ``which`` that is kept elsewhere
 #   (own_sessions.elsewhere; the one changed last), under a new id when another there has its.
 def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
@@ -139,8 +149,7 @@ def fetch(at: own_sessions.Place, mine: Path, rel: str, which: str) -> None:
             anchored.put_file(making, SESSIONS, mine, to.relative_to(mine).as_posix())
             return
         had = {str(i) for (i,) in own_sessions.rows(to, "sessions", "SELECT id FROM sessions")}
-        run_database_change.renamed(extra, had, {"sessions": ("id", "parent_session_id"),
-                                          "*": ("session_id",)})
+        run_database_change.renamed(extra, had, _IDS)
         run_database_change.add(extra, to, tuple(_COUNTED))
     finally:
         own_sessions.remove(making)

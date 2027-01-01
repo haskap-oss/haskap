@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import json
 import os
 import shutil
 import sqlite3
@@ -21,6 +22,7 @@ import pytest
 
 from adapters.hermes_agent_adapter import history_schema, runner, sessions
 from harness.entries import homes
+from harness.runtime import run_database
 from tests.entries import test_hermes_agent_adapter as hermes
 
 MAGIC = bytes.fromhex("d9d505f920a163d7")
@@ -541,7 +543,6 @@ def test_a_large_history_is_given_to_the_run_however_long_its_index_takes(three,
 # that run and others leave waits for it. Once it can be read the next run has all of it, each thing once.
 @pytest.mark.parametrize("at", ["its rows", "its index"])
 def test_a_history_that_is_not_read_in_time_stays_and_what_runs_leave_waits_for_it(three, tmp_path, monkeypatch, at):
-    from harness.runtime import run_database
 
     kept, run, _mine = three
     was, copied, filled = kept.read_bytes(), run_database.copied, sessions._filled
@@ -641,7 +642,6 @@ def test_what_waits_and_is_no_history_is_put_aside(three, tmp_path):
 
 # What waits and is not read in time goes on waiting, and that is said: the run has the history as it is.
 def test_what_waits_and_is_not_read_in_time_holds_up_no_run(three, tmp_path, monkeypatch):
-    from harness.runtime import run_database
 
     kept, run, _mine = three
     waiting, copied = homes.programs(kept.parent) / homes.WAITING, run_database.copied
@@ -679,13 +679,12 @@ def of_rows(db: Path, sessions_: dict, messages: list = ()) -> None:
 
 
 # However a run's rows are made, what Haskap does with each takes no longer because there are many: titles within titles,
-# things asked for, messages shown as one, a session with a long row.
-@pytest.mark.parametrize("what", ["titles", "goal", "shown as one", "long row", "forgotten"])
+# things asked for, messages shown as one, a session with a long row, or with long settings, which are kept whole.
+@pytest.mark.parametrize("what", ["titles", "goal", "shown as one", "long row", "long settings", "forgotten"])
 def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
-    import json
 
     kept, run, _mine = three
-    base = tmp_path / "base.db"
+    base, settings = tmp_path / "base.db", json.dumps({"x": "y" * 3_000_000})
     one = [{"session_id": "new", "content": "a", "display_identity": b"x", "message_uid": f"u{i}"} for i in range(12_000)]
     if what == "titles":
         of_rows(run, {f"{n}.{i}": {"title": "A" + " #x" * i} for i in range(1600) for n in "ab"})
@@ -696,16 +695,17 @@ def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
                 {"goal": "g", "gates": [{"command": str(i)} for i in range(100_000)]}),))
             con.commit()
     else:
-        of_rows(run, {"new": {"system_prompt": "x" * 5_000_000 if what == "long row" else ""}}, one)
-    if what in ("shown as one", "long row"):
+        of_rows(run, {"new": {"system_prompt": "x" * 5_000_000 if what == "long row" else "",
+                              **({"model_config": settings} if what in ("long settings", "forgotten") else {})}}, one)
+    if what in ("shown as one", "long row", "long settings"):
         sessions.merge_back(run, None, kept)
         run.unlink()
         sessions.start_copy(kept, run, base)
         with contextlib.closing(sqlite3.connect(run)) as con:
             for name, in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall():
                 con.execute(f"DROP TRIGGER {name}")
-            con.execute("UPDATE messages SET active = id % 2, content = 'b' || content WHERE session_id = 'new'" if what ==
-                        "long row" else "UPDATE messages SET active = id % 2 WHERE session_id = 'new'")
+            con.execute("UPDATE messages SET active = id % 2, content = 'b' || content WHERE session_id = 'new'" if what !=
+                        "shown as one" else "UPDATE messages SET active = id % 2 WHERE session_id = 'new'")
             con.commit()
     assert ends(lambda: sessions.merge_back(run, base if base.exists() else None, kept)) == (True, [])
     with contextlib.closing(sqlite3.connect(kept)) as con:
@@ -715,6 +715,9 @@ def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
             # (Each that is seen is in the place of the first that is.)
             assert con.execute("SELECT count(*), count(DISTINCT display_order), min(display_order) - min(id) FROM messages "
                                "WHERE session_id = 'new' AND active = 1").fetchone() == (6000, 1, 0)
+        elif what == "long settings":
+            assert con.execute("SELECT model_config FROM sessions WHERE id = 'new'").fetchone() == (settings,)
+            assert con.execute("SELECT count(*) FROM messages_fts_trigram WHERE messages_fts_trigram MATCH 'quest'").fetchone() == (1,)
     if what == "forgotten":
         assert ends(lambda: sessions.forget(kept, "new")) == (True, [])
         assert hermes._sessions_in(kept) == {"old": "a question"}
@@ -763,6 +766,55 @@ def test_what_is_cut_off_once_is_added_by_the_next_run(three, tmp_path, monkeypa
     assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
     assert hermes._sessions_in(kept) == {"old": "a question", "big": " ".join(["words"] * 15_000)} and sound(kept)
     assert not list((homes.programs(kept.parent) / homes.WAITING).iterdir())
+
+
+# What is a helper's by its long settings stays one: its messages are not among the words that are searched.
+def test_long_settings_still_say_what_is_searched(three, tmp_path):
+    kept, run, _mine = three
+    for first in (True, False):
+        of_rows(run, {n + str(first): {"model_config": json.dumps({"x": "y" * 5000, **more})} for n, more in (
+            ("helper", {"_delegate_from": "a"}), ("own", {}))},
+            [{"session_id": n + str(first), "content": f"{n} marmalade", "message_uid": n + str(first)} for n in ("helper", "own")])
+        if first:
+            kept.unlink()
+        sessions.merge_back(run, None, kept)
+        with contextlib.closing(sqlite3.connect(kept)) as con:
+            found = con.execute("SELECT m.session_id FROM messages_fts_trigram AS f JOIN messages AS m ON m.id = f.rowid "
+                                "WHERE messages_fts_trigram MATCH 'marmalade' ORDER BY m.id").fetchall()
+            assert found == [("ownTrue",), ("ownFalse",)][:1 if first else 2]
+            assert min(length for length, in con.execute("SELECT length(model_config) FROM sessions")) > 5000
+
+
+# A person who ends Haskap each time it adds what waits (a start takes long for it, and longer the next time) is rid of it
+# after two: it is put aside, which is said, and the next start waits for nothing.
+def test_what_haskap_is_ended_over_is_put_aside(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    rooms, copy, base = homes.programs(kept.parent), tmp_path / "copy.db", tmp_path / "base.db"
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+        with pytest.raises(OSError, match="full"):
+            sessions.merge_back(run, None, kept)
+    begun = []
+
+    def ended(*_given):
+        begun.append(1)
+        raise Stopped
+
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_merged", ended)
+        with pytest.raises(Stopped):
+            sessions.start_copy(kept, copy, base)
+        # (A fault in between is none of these.)
+        m.setattr(sessions, "_merged", lambda *_a: (_ for _ in ()).throw(run_database.Unfinished(errno.EIO, "busy")))
+        assert "still wait" in sessions.start_copy(kept, copy, base)
+        m.setattr(sessions, "_merged", ended)
+        with pytest.raises(Stopped):
+            sessions.start_copy(kept, copy, base)
+        said = sessions.start_copy(kept, copy, base)
+    (aside,) = (rooms / sessions.ASIDE).glob("run *.db")
+    assert len(begun) == 2 and str(aside) in said and "Haskap was ended 2 times" in said
+    assert list(hermes._sessions_in(aside)) == ["new"] and not list((rooms / homes.WAITING).iterdir())
+    assert sessions.start_copy(kept, copy, base) == "" and hermes._sessions_in(copy) == {"old": "a question"}
 
 
 # A home that an earlier version let a run write in can say anything in Haskap's own notes there, and have a session whose
@@ -825,7 +877,6 @@ def test_a_title_that_was_numbered_stays_as_the_run_goes_on(three, tmp_path):
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is read in a jail on Linux")
 @pytest.mark.parametrize("how", ["none", "not started"])
 def test_no_sandbox_puts_no_history_aside(three, tmp_path, monkeypatch, how):
-    from harness.runtime import run_database
 
     kept, run, _mine = three
     was, its, ready = kept.read_bytes(), run.read_bytes(), homes.programs(kept.parent) / homes.READY

@@ -966,6 +966,12 @@ token. The kernel-level exec check runs there and asks the same safety check. Wh
 pulled back with Incus's file pull, checked against the fingerprints the instance gave, and its
 outputs are checked here.
 
+What an entry keeps between runs (its sessions, its memory) is sent along, and only what the run
+changed there is put back: what other runs kept here meanwhile stays. Of a session that went on on both
+sides the agent has both where it can, and of a setting changed on both, the one here counts. What
+cannot be put together is kept in `from-machines/` in the entry's folder under `entry-homes`, and the
+outcome names it.
+
 What only some entries need is given there too:
 
 * **A virtual display:** an Xvfb of its own in the instance, in a jail with no network,

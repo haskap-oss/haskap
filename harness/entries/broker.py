@@ -3482,7 +3482,9 @@ class Broker:
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=[*self.writable, *_homes(got.entry), *_kept_programs(got.entry)], risk=got.risk, gpu=got.gpu,
+                writable=list(self.writable), shared=[*_homes(got.entry), *_kept_programs(got.entry)],
+                databases=_kept_databases(got.entry, (req.get("plan") or {}).get("kept_databases") or []),
+                risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
                         "record": str(record) if record else "", "marked": marked,
@@ -4718,6 +4720,29 @@ def _kept_programs(entry) -> list[Path]:
     from harness.entries import homes
 
     return [p.resolve() for p in homes.given(entry.id)] if _homes(entry) else []
+
+
+# Returns: The databases a plan names (LaunchPlan.kept_databases, as its request has them) in ``entry``'s home.
+# Errors: Refused for one that is not there, or not said as it must be.
+def _kept_databases(entry, rows: list) -> list:
+    from harness.entries import homes
+    from harness.entries.contract import KeptDatabase
+
+    out = []
+    for row in rows:
+        try:
+            s = KeptDatabase(**row)
+            names = [*s.columns, *s.columns.values(), *s.counted, *s.links,
+                     *(c for cs in s.links.values() for c in cs)]
+            if any(n != "*" and not re.fullmatch(r"\w+", n) for n in names):
+                raise ValueError("a table or column is not named as one")
+            db = Path(os.path.normpath(s.db))
+            home = next(h for h in (homes.home(entry.id), *_homes(entry)) if h in db.parents)
+        except (TypeError, ValueError, AttributeError, StopIteration) as exc:
+            raise Refused(f"{entry.manifest.name} names a database it keeps that is none of its home's: "
+                          f"{exc or row.get('db')}") from None
+        out.append(dataclasses.replace(s, db=home.resolve() / db.relative_to(home)))
+    return out
 
 
 # Returns: The folder holding plan sign-in ``kind`` (manifest Sandbox.signin).

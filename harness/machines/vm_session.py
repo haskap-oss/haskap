@@ -125,6 +125,7 @@ def host_plan(plan, backend=None):
         plan, chdir=one(plan.chdir), ro=conv(plan.ro), rw=conv(plan.rw),
         hidden=conv(plan.hidden), sealed=conv(plan.sealed),
         own_folders=tuple((one(o), one(d)) for o, d in plan.own_folders),
+        kept_databases=tuple(dataclasses.replace(s, db=one(s.db)) for s in plan.kept_databases),
         browser_uploads=conv(plan.browser_uploads),
         offered_skills=one(plan.offered_skills), login_shell=one(plan.login_shell))
 

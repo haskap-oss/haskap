@@ -606,6 +606,7 @@ class _Runner:
                               *jail_path.git_folder()),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *(kept if own else ())),
+                          kept_databases=own_runs.databases(kept[0]) if own else (),
                           sealed=(conf, *((folder,) if folder is not None else ()),
                                   *((ctx.scratch / PACK_HOOKS,)
                                     if (ctx.scratch / PACK_HOOKS).is_dir() else ()),

@@ -36,7 +36,13 @@ from pathlib import Path
 
 from harness.custom_entries.manifest import is_call
 from harness.custom_entries.refusals import CustomRefused
-from harness.entries.contract import AgentJail, LaunchPlan, Outcome, RunContext
+from harness.entries.contract import (
+    AgentJail,
+    KeptDatabase,
+    LaunchPlan,
+    Outcome,
+    RunContext,
+)
 
 # How long one call may take, and the most it may answer.
 CALL_S = 300
@@ -49,7 +55,7 @@ PYTHON = ("python", "python3")
 _PLAN = {
     "argv": "texts", "env": "env", "chdir": "path", "ro": "paths", "rw": "paths",
     "agents": "names", "hidden": "paths", "sealed": "paths", "swapped": "pairs",
-    "own_folders": "pairs",
+    "own_folders": "pairs", "kept_databases": "databases",
     "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
     "agent_jails": "jails",
     "model_names": "names", "role_models": "names", "browser_uploads": "paths",
@@ -59,6 +65,10 @@ _PLAN = {
     "gemini_client": "flag", "plan_rehosted": "flag", "direct": "flag", "offline": "flag",
     "accounts": "flag", "keys_outside": "text", "hosted": "texts",
     "hosts": "texts", "http_hosts": "texts", "host_patterns": "texts",
+}
+_DATABASE = {
+    "db": "path", "columns": "names", "counted": "texts",
+    "links": "lists", "files": "flag",
 }
 _JAIL = {
     "host": "text", "command": "text", "connection": "text", "binary": "path", "flags": "texts",
@@ -513,6 +523,8 @@ def _typed(v, kind: str):
         return rows
     if kind == "names" and isinstance(v, dict) and len(v) <= 1000:
         return {_typed(k, "text"): _typed(x, "text") for k, x in v.items()}
+    if kind == "lists" and isinstance(v, dict) and len(v) <= 1000:
+        return {_typed(k, "text"): _typed(x, "texts") for k, x in v.items()}
     if isinstance(v, list) and len(v) <= 20_000:
         if kind in ("texts", "paths", "numbers"):
             return tuple(_typed(x, kind[:-1]) for x in v)
@@ -520,6 +532,8 @@ def _typed(v, kind: str):
             return tuple((_typed(a, "path"), _typed(b, "path")) for a, b in v)
         if kind == "jails" and all(isinstance(x, dict) for x in v):
             return tuple(AgentJail(**_fields(x, _JAIL)) for x in v)
+        if kind == "databases" and all(isinstance(x, dict) for x in v):
+            return tuple(KeptDatabase(**_fields(x, _DATABASE)) for x in v)
     raise ValueError(f"a value is not {kind}")
 
 

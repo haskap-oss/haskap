@@ -9,7 +9,7 @@
 #   shorten those, and the system then ends only that process.
 #   On Windows a database is opened where it is: the folders on the way are held, and cannot be replaced.
 # Used by: adapters/_shared/own_sessions.py, adapters/goose_adapter/kept.py, adapters/opencode_adapter/own_runs.py;
-#   tests/runtime/test_run_database.py, tests/entries/test_kept_home_links.py.
+#   harness/entries/brought_home.py; tests/runtime/test_run_database.py, tests/entries/test_kept_home_links.py.
 
 from __future__ import annotations
 
@@ -38,6 +38,13 @@ _OUT, _TO = "out.db", "read.db"
 # For how many seconds one is copied and cut, or added to, all told.
 SECONDS = 900.0
 _TRIES = 5
+# The worker's last words when it is done.
+_DONE = ("done", run_database_change_worker.PARTLY)
+
+
+# Raised when a row that was to be put in a database was changed there too.
+class Clash(OSError):
+    pass
 
 
 # Copies the SQLite database ``source`` to ``to``, a file in a folder of Haskap's own, with only what is of the sessions
@@ -50,18 +57,29 @@ def only(source: Path, to: Path, columns: dict[str, str], ids: Iterable[str], th
          holds: dict[str, str] | None = None, names: Iterable[str] = ()) -> list[str]:
     end, names = time.monotonic() + SECONDS, list(names)
     with _made_at(to) as out:
-        def copied(at: Path, wait: float) -> bool:
-            for more in ("", "-journal", "-wal", "-shm"):
-                out.with_name(out.name + more).unlink(missing_ok=True)
-            _asked({"do": "copy", "from": str(at), "to": str(out), "wait": wait}, end, out.parent, at.parent,
-                   ro=run_database.held(at))
-            return True
-
-        run_database.reading(source, copied, end, 30)
+        _copied(source, out, end)
         got = _changed(to, {"do": "cut", "to": str(out), "columns": columns, "ids": [str(i) for i in ids],
                             "then": list(then), "holds": holds or {}, "names": names}, end, out.parent)
         held = set(got["held"])
         return [n for n in names if n in held]
+
+
+# Copies the whole SQLite database ``source`` to ``to``, a file in a folder of Haskap's own: one file, with what its log holds.
+# Errors: as ``only``.
+def whole(source: Path, to: Path) -> None:
+    with _made_at(to) as out:
+        _copied(source, out, time.monotonic() + SECONDS)
+
+
+def _copied(source: Path, out: Path, end: float) -> None:
+    def copied(at: Path, wait: float) -> bool:
+        for more in ("", "-journal", "-wal", "-shm"):
+            out.with_name(out.name + more).unlink(missing_ok=True)
+        _asked({"do": "copy", "from": str(at), "to": str(out), "wait": wait}, end, out.parent, at.parent,
+               ro=run_database.held(at))
+        return True
+
+    run_database.reading(source, copied, end, 30)
 
 
 # Gives the sessions in SQLite database ``db`` (one ``only`` made) whose id is among ``taken`` another one, in every
@@ -120,6 +138,26 @@ def _room_for(folder: Path) -> int:
 #   they are. ``anew``: the tables whose "id" is only a count, which goes on from its own. An agent may be at work in it.
 # Errors: OSError when that cannot be done; ``db`` is then as it was.
 def add(extra: Path, db: Path, anew: tuple[str, ...] = (), wait: float = 30) -> None:
+    _changed_in_place(db, {"do": "add", "extra": str(extra), "anew": anew}, wait)
+
+
+# Puts in the SQLite database ``db`` what was changed in ``there``, a copy of it made when it was ``was`` (None when it was
+#   not there yet), both Haskap's own. ``columns``: as ``only`` has them, whose rows are put in session by session, each as it
+#   is there; {} when none is of a session: row by row. What went on in both stays as it is here, and that of ``there`` is one
+#   more session, with another id in the columns ``links`` (as ``renamed`` has them), when there are any. ``anew``: as ``add``.
+#   An agent may be at work in it.
+# Returns: Whether all of it is there now: False when a session went on in both and can have no other id, or a row of one has
+#   a key that is taken.
+# Errors: Clash when without ``columns`` a row was changed in both, or the two do not have the same tables; OSError when it cannot be done; ``db`` is then as it was.
+def join(there: Path, was: Path | None, db: Path, columns: dict[str, str], anew: tuple[str, ...] = (),
+         links: dict[str, tuple[str, ...]] | None = None, wait: float = 30) -> bool:
+    return _changed_in_place(db, {"do": "join", "there": str(there), "was": str(was or ""), "columns": columns,
+                                  "anew": anew, "links": links or {}}, wait) != run_database_change_worker.PARTLY
+
+
+# Has the worker do ``what`` to the database ``db``, which an agent may have open. Returns: Its last word.
+# Errors: as ``join``.
+def _changed_in_place(db: Path, what: dict, wait: float) -> str:
     until, tries, why, base = time.monotonic() + wait, 0, "", paths.data_dir() / FOLDER
     while tries < _TRIES or time.monotonic() < until:
         tries += 1
@@ -130,14 +168,16 @@ def add(extra: Path, db: Path, anew: tuple[str, ...] = (), wait: float = 30) -> 
                     # (A journal names a file SQLite deletes. These agents' databases have a log, and none.)
                     raise anchored.UnsafePath(errno.EINVAL, "a journal is beside it")
                 if sys.platform == "win32":
-                    why = _added(db, extra, anew, wait, lambda: True)
+                    why = _told(db, what, wait, lambda: True)
                 else:
-                    why = _added_beside(d, name, extra, anew, wait, base)
-            if not why:
+                    why = _told_beside(d, name, what, wait, base)
+            if why in _DONE:
                 if base.name != FOLDER:
                     with contextlib.suppress(OSError):
                         base.rmdir()
-                return
+                return why
+        except Clash:
+            raise
         except run_database.Never as exc:
             why = str(exc)
             break
@@ -152,8 +192,8 @@ def add(extra: Path, db: Path, anew: tuple[str, ...] = (), wait: float = 30) -> 
 
 
 # Does so to the database ``name`` of the folder open as ``d``, by second names for it, its log and its shared memory.
-# Returns: "", or why it was not done.
-def _added_beside(d: int, name: str, extra: Path, anew: tuple[str, ...], wait: float, base: Path) -> str:
+# Returns: One of _DONE, or why it was not done.
+def _told_beside(d: int, name: str, what: dict, wait: float, base: Path) -> str:
     # (The version its header names for writing: 2 with a log.)
     parts = ("", "-wal", "-shm") if anchored.read_at(d, name, 20)[18:19] == b"\2" else ("",)
     for more in parts[1:]:
@@ -172,19 +212,20 @@ def _added_beside(d: int, name: str, extra: Path, anew: tuple[str, ...], wait: f
                     return False
             return True
 
-        return _added(room / _TO, extra, anew, wait, same)
+        return _told(room / _TO, what, wait, same)
 
 
 # Has the program do it to the database ``at``. ``same``: whether what it has open and locked is still what an agent
 #   would open; asked before anything is written.
-# Returns: "", or why it was not done.
+# Returns: One of _DONE, or why it was not done.
 # Errors: harness.runtime.run_database.Never when to try again does not help.
-def _added(at: Path, extra: Path, anew: tuple[str, ...], wait: float, same: Callable[[], bool]) -> str:
+def _told(at: Path, what: dict, wait: float, same: Callable[[], bool]) -> str:
     size = sum(p.stat().st_size for p in (at, at.with_name(at.name + "-wal")) if p.exists())
-    request = {"do": "add", "to": str(at), "extra": str(extra), "wait": wait, "anew": anew, "cpu": int(2 * SECONDS),
+    request = {**what, "to": str(at), "wait": wait, "cpu": int(2 * SECONDS),
                "file": size + _room_for(at.parent)}
     with tempfile.TemporaryFile() as err, run_database.started(
-            WORKER, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, rw=(at.parent,), ro=(extra,)) as going:
+            WORKER, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, rw=(at.parent,),
+            ro=tuple(Path(what[k]) for k in ("extra", "there", "was") if what.get(k))) as going:
         assert going.stdin is not None and going.stdout is not None
         late = threading.Event()
 
@@ -212,8 +253,12 @@ def _added(at: Path, extra: Path, anew: tuple[str, ...], wait: float, same: Call
                 got = said("go")
                 if got == "writing":
                     got = said("")
-            if got == "done":
-                return ""
+            if got in _DONE:
+                return got
+            if got == run_database_change_worker.CLASH:
+                raise Clash(errno.EAGAIN, f"{at.name}: {got}")
+        except Clash:
+            raise
         except OSError as exc:
             got = exc.strerror or str(exc)
         finally:

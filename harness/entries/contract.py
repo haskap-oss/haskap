@@ -119,6 +119,25 @@ class Connection:
     proxy_token: str
 
 
+# A SQLite database an entry keeps in its home, and what its rows are: what a run on another machine changed is put in the
+# one here by this, where other runs may have it open and write in it meanwhile (harness.entries.brought_home). One that no
+# plan names is only replaced whole, when nothing else changed it.
+@dataclass(frozen=True)
+class KeptDatabase:
+
+    db: Path
+    # {table: the column that names the session (or another thing of a run's own) a row is of}, "*" for every other table.
+    # {} for one without: every row has a key that is its alone, whatever run made it.
+    columns: dict[str, str] = field(default_factory=dict)
+    # The tables whose rows have a number of this database alone as their "id".
+    counted: tuple[str, ...] = ()
+    # {table: every column with a session's id}, "*" for every other: a session that went on here too is then kept as one
+    # more, with an id of its own. {} for an agent whose sessions' ids cannot be changed.
+    links: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Whether its sessions are files too, which the agent reads, and the database only lists them.
+    files: bool = False
+
+
 # What to start inside the entry's jail. ``ro`` and ``rw`` are bound in at the same path;
 # ``argv[0]`` must be inside one of them. ``env`` is the whole environment (nothing is
 # inherited).
@@ -154,6 +173,8 @@ class LaunchPlan:
     # neither run reads or changes the other's there (Claude Code's session-env and shell-snapshots, which
     # its shell runs). Linux, on this computer: elsewhere no run is given a folder another has. () for most.
     own_folders: tuple[tuple[Path, Path], ...] = ()
+    # The databases in the home it keeps between runs. () for most.
+    kept_databases: tuple[KeptDatabase, ...] = ()
     # False: the computer's own compilers and build tools (cc, gcc, g++, clang, ld, as, ar,
     # cmake, make, ninja, ... in /usr/bin and /usr/local/bin, and the system's C headers and
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned

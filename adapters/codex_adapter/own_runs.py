@@ -23,6 +23,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
+from harness.entries.contract import KeptDatabase
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -270,6 +271,16 @@ _THEN = (("DELETE FROM projects WHERE id NOT IN (SELECT project_id FROM threads 
          "DELETE FROM rollout_migration_skipped_rollouts",
          ("UPDATE stage1_outputs SET selected_for_phase2 = 0, "
          "selected_for_phase2_source_updated_at = NULL"))
+
+
+# Its databases (codex-rs/state), and whether Codex makes what each says of a session anew from the session's file.
+_DATABASES = {"state_5": True, "logs_2": True, "thread_history_1": True, "goals_1": False, "queue_1": False,
+              "memories_1": False, "memories_v2_1": False}
+
+
+# Returns: What the databases of its home ``home`` hold, for what a run on a machine brings back.
+def databases(home: Path) -> tuple[KeptDatabase, ...]:
+    return tuple(KeptDatabase(home / f"{name}.sqlite", _OF, ("logs",), files=files) for name, files in _DATABASES.items())
 
 
 # Copies to ``folder`` the project's sessions of when every project's were kept together: those whose
