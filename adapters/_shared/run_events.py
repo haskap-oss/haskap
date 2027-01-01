@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from collections import Counter
@@ -17,22 +18,40 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from harness.runtime import anchored
 
+# How much is read at once.
+PIECE = 1 << 16
 
-# Yields: The lines of ``f``, each without what ends it; not one that is more than is read of one document.
+
+# Yields: The lines of ``f``, which nothing was read of yet, each without what ends it; not one that is more than is read
+#   of one document, and none with a hole in it (a run can make a file of any size of those; no document has one).
 def _lines(f) -> Iterator[bytes]:
-    most = own_sessions.REMEMBERED + 1
-    while line := f.readline(most):
-        if len(line) < most or line.endswith(b"\n"):
-            yield line.rstrip()
-            continue
-        while line and not line.endswith(b"\n"):
-            if hasattr(os, "SEEK_DATA"):
-                # (To where the next of it is: a run can make a file of any size that is nothing but a hole.)
-                try:
-                    f.seek(os.lseek(f.fileno(), f.tell(), os.SEEK_DATA))
-                except OSError:
+    f, at, kept, size, whole = f.raw, 0, [], 0, True
+    while True:
+        if hasattr(os, "SEEK_DATA"):
+            try:
+                if (data := os.lseek(f.fileno(), at, os.SEEK_DATA)) != at:
+                    at, kept, whole = data, [], False
+            except OSError as e:
+                # (No data from here on: nothing at all, or a hole.)
+                if e.errno == errno.ENXIO and f.read(1):
                     return
-            line = f.readline(most)
+        piece = f.read(PIECE)
+        if not piece:
+            break
+        at += len(piece)
+        for n, part in enumerate(piece.split(b"\n")):
+            if n:
+                if whole:
+                    yield b"".join(kept).rstrip()
+                kept, size, whole = [], 0, True
+            size += len(part)
+            whole = whole and size <= own_sessions.REMEMBERED
+            if whole:
+                kept.append(part)
+            else:
+                kept = []
+    if whole and size:
+        yield b"".join(kept).rstrip()
 
 
 # Yields: The JSON objects in the file ``path``, in order; of ``kinds`` only, where some are given: those with one of them
