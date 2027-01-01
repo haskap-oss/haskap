@@ -139,8 +139,7 @@ def store(root: Path | None = None) -> Path:
 # Returns: Conversation records of this kind. Crews keeps translations beside the record
 #   under the same name with ".translations" before ".json".
 def record_files(kind: str, root: Path | None = None) -> list[Path]:
-    return [f for f in store(root).glob(f"{kind}-*.json")
-            if not f.name.endswith(".translations.json")]
+    return _HEADS.files(store(root), kind)
 
 
 # Returns: (file, head) for each conversation record of this kind that can be read: of the record only what the
@@ -149,8 +148,7 @@ def record_files(kind: str, root: Path | None = None) -> list[Path]:
 #   path, each of "runs", the ids of "guests" and the "guest" of each message), read again only when its
 #   file changed (harness/platform/shared/native/src/haskap_agents/heads.rs). Not to be changed: they are kept.
 def heads(kind: str, root: Path | None = None) -> list[tuple[Path, dict]]:
-    files = record_files(kind, root)
-    return [(f, h) for f, h in zip(files, _HEADS.heads(files), strict=True) if h is not None]
+    return _HEADS.of_kind(store(root), kind)
 
 
 # Returns: The head (heads) of conversation ``cid``'s record, None when it cannot be read.
@@ -1344,23 +1342,7 @@ def await_requests(conv: Conversation) -> None:
 #   the turn kept to retry, or ""),
 #   runs (the runs started from its plan: [{run_id, at}]).
 def listing(kind: str, root: Path | None = None) -> list[dict]:
-    out = []
-    for _f, doc in heads(kind, root):
-        # (A conversation a voice call started is "Voice call" until the person says something.)
-        title = ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
-                 or str(doc.get("request") or "")[:80]
-                 or ("Voice call" if doc.get("started_on_call") else ""))
-        cid = str(doc.get("id") or "")
-        stop = doc.get("stop") if isinstance(doc.get("stop"), dict) else {}
-        if not stop and isinstance(doc.get("pending"), dict) and not _lock(cid).locked():
-            stop = {"kind": "failed"}            # cut off by a restart (Conversation._cut_off)
-        out.append({"id": cid, "kind": doc.get("kind"), "title": title,
-                    "state": doc.get("state"), "connection": doc.get("connection"),
-                    "created": doc.get("created"), "updated": doc.get("updated"),
-                    "speaking": _lock(cid).locked(), "stop": str(stop.get("kind") or ""),
-                    "runs": [{"run_id": str(r.get("run_id") or ""), "at": r.get("at")}
-                             for r in doc.get("runs") or [] if isinstance(r, dict)]})
-    return sorted(out, key=lambda r: -(r.get("updated") or 0))
+    return _HEADS.rows(store(root), kind, speaking)
 
 
 # Returns: Whether a voice call on conversation ``cid`` is live in this process (its session

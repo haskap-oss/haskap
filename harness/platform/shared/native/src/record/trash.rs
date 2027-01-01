@@ -42,7 +42,7 @@ fn unless_absent<T: Default>(py: Python<'_>, read: PyResult<T>) -> PyResult<T> {
 }
 
 // Returns: The ids of the conversations deleted permanently (a "deleted" line of the journal at ``path``).
-fn deleted(py: Python<'_>, path: &Path) -> PyResult<Arc<HashSet<Text>>> {
+pub fn deleted(py: Python<'_>, path: &Path) -> PyResult<Arc<HashSet<Text>>> {
     static HELD: Kept<File<HashSet<Text>>> = Kept::new(4);
     let read = HELD.file(py, path, |data| {
         let gone = |l: &Val| l.get("event").is_some_and(|e| e.is("deleted"));

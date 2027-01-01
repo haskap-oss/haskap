@@ -386,6 +386,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::text_diff::part as text_diff;
     #[pymodule_export]
+    use crate::ui::conversation_list::part as conversation_list;
+    #[pymodule_export]
     use crate::ui::front::part as front;
     #[pymodule_export]
     use crate::ui::kept::part as kept;

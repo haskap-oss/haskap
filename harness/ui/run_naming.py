@@ -19,9 +19,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from harness.platform import native
 from harness.record import conversations as conv
 from harness.ui.words import tr
 
+_LIST = native.part("conversation_list")
 KINDS = ("first", "revision", "continued", "resumed")
 UNTITLED = "Untitled conversation"
 
@@ -29,10 +31,7 @@ UNTITLED = "Untitled conversation"
 # Returns: A run's task title from its facts: its request made concise, else its ticket's
 #   headline; "" when it has neither.
 def task_title(f: dict) -> str:
-    from harness.ui import conversation_list
-
-    return conv.request_title(str(f.get("objective") or "")) \
-        or conv.request_title(conversation_list.ticket_headline(str(f.get("ticket_path") or "")))
+    return _LIST.task_title(str(f.get("objective") or ""), str(f.get("ticket_path") or ""))
 
 
 # Returns: title(cid), the title shown for conversation cid: the title its person gave, else a

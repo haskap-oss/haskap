@@ -1,6 +1,6 @@
 // harness/platform/shared/native/src/record/run_dirs.rs
 // Purpose: Finds the run folders under a list of run roots (a live root and its archive), and one run by its id.
-// Used by: lib.rs (harness/record/run_dirs.py).
+// Used by: lib.rs (harness/record/run_dirs.py), ui/conversation_list.rs.
 
 use std::cmp::Reverse;
 use std::ffi::{OsStr, OsString};
@@ -52,13 +52,18 @@ fn runs(roots: Vec<Place>, wanted: impl Fn(&OsStr) -> bool) -> Vec<Place> {
     all.into_iter().map(|(_, place)| place).collect()
 }
 
+// Returns: The runs under ``roots``, the one written to last first.
+pub fn all(roots: Vec<Place>) -> Vec<Place> {
+    runs(roots, |_| true)
+}
+
 #[pymodule(name = "run_dirs")]
 pub mod part {
     use super::*;
 
     #[pyfunction]
     fn run_dirs(py: Python<'_>, roots: Vec<Place>) -> Vec<Place> {
-        py.detach(|| runs(roots, |_| true))
+        py.detach(|| all(roots))
     }
 
     #[pyfunction]

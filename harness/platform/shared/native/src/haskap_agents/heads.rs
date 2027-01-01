@@ -2,22 +2,29 @@
 // Purpose: What the lists of conversations need of each conversation's record, and no more: a record holds every
 //   message, and the lists are asked for again and again. Each is read once and then only when its file
 //   changed; its messages are passed over, not built.
-// Used by: harness/haskap_agents/conversation.py (heads).
+// Used by: harness/haskap_agents/conversation.py (heads, listing), ui/conversation_list.rs.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::{fs, io};
 
 use pyo3::exceptions::PyValueError;
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyDict, PyFloat, PyList, PyRange, PyString};
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
-use crate::py;
+use crate::chars;
+use crate::data::{Any, Dict, as_dict, dict, items_at, some, text_at};
+use crate::py::{self, Text};
 use crate::record::tail::{Id, number};
+
+// The most characters of a request that are its title until it has one.
+const TITLE: usize = 80;
 
 // What is read of a value: all of it, some keys of an object, or a part of each item of a list.
 enum Part {
@@ -149,8 +156,10 @@ fn stamp(path: &PathBuf) -> Option<Stamp> {
 
 // Returns: The head of the record of a conversation in each of ``paths``, None for one that cannot be read. Nobody
 //   changes them: they are the ones kept.
-#[pyfunction]
-fn heads<'py>(py: Python<'py>, paths: Vec<PathBuf>) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
+pub fn heads<'py>(
+    py: Python<'py>,
+    paths: Vec<PathBuf>,
+) -> PyResult<Vec<Option<Bound<'py, PyDict>>>> {
     let mut had: Heads = {
         let mut all = HEADS
             .lock_py_attached(py)
@@ -208,9 +217,185 @@ fn heads<'py>(py: Python<'py>, paths: Vec<PathBuf>) -> PyResult<Vec<Option<Bound
     Ok(out)
 }
 
+// Returns: The records of the conversations of ``kind`` in folder ``store``, as the folder has them; none where there is
+//   no such folder, or it may not be read. (Crews keeps translations beside a record, under its name with
+//   ".translations" before ".json".) Errors: OSError.
+fn files(store: &Path, kind: &str) -> io::Result<Vec<PathBuf>> {
+    if !store.is_dir() {
+        return Ok(Vec::new());
+    }
+    let all = match fs::read_dir(store) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(Vec::new()),
+        all => all?,
+    };
+    let (start, mut out) = (format!("{kind}-"), Vec::new());
+    for one in all {
+        let name = one?.file_name();
+        // (Windows: whatever their case.)
+        let as_told = name.as_encoded_bytes();
+        let told = if cfg!(windows) {
+            as_told.to_ascii_lowercase()
+        } else {
+            as_told.to_vec()
+        };
+        let rest = told.strip_prefix(start.as_bytes());
+        if rest.is_some_and(|r| r.ends_with(b".json")) && !as_told.ends_with(b".translations.json")
+        {
+            out.push(store.join(name));
+        }
+    }
+    Ok(out)
+}
+
+fn files_of(py: Python<'_>, store: &Path, kind: &str) -> PyResult<Vec<PathBuf>> {
+    let found = py.detach(|| files(store, kind));
+    found.map_err(|e| crate::files::raised(py, &e, store))
+}
+
+// Returns: (file, head) of every conversation of ``kind`` in folder ``store`` whose record can be read.
+pub fn of_kind<'py>(
+    py: Python<'py>,
+    store: &Path,
+    kind: &str,
+) -> PyResult<Vec<(PathBuf, Dict<'py>)>> {
+    let files = files_of(py, store, kind)?;
+    let all = files.iter().cloned().zip(heads(py, files.clone())?);
+    Ok(all.filter_map(|(file, head)| Some((file, head?))).collect())
+}
+
+// Returns: ``(head.get(key) or {}).get(name)``, None where Python takes it for false. Errors: Python's own, for what is no
+//   dict.
+pub fn within<'py>(head: &Dict<'py>, key: &str, name: &str) -> PyResult<Option<Any<'py>>> {
+    let Some(held) = some(head, key)? else {
+        return Ok(None);
+    };
+    match as_dict(&held) {
+        Some(held) => some(&held, name),
+        None => held.call_method1("get", (name,)).map(Some),
+    }
+}
+
+// Puts ``rows`` in the order of what they are ``updated``, the last first (sorted(key=-updated)). Errors: Python's own,
+// for what is no number.
+fn newest_first<'py>(rows: Vec<(Option<Any<'py>>, Dict<'py>)>) -> PyResult<Vec<Dict<'py>>> {
+    let is_plain = |v: &Any<'_>| v.cast_exact::<PyFloat>().is_ok_and(|f| !f.value().is_nan());
+    if rows.iter().all(|(at, _)| at.as_ref().is_none_or(is_plain)) {
+        let at = |v: &Option<Any<'_>>| v.as_ref().map_or(0.0, |v| v.extract().unwrap_or(0.0));
+        let mut rows: Vec<(f64, Dict<'py>)> = rows.into_iter().map(|(v, r)| (at(&v), r)).collect();
+        rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+        return Ok(rows.into_iter().map(|(_, row)| row).collect());
+    }
+    let Some((_, first)) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let py = first.py();
+    let keys = PyList::empty(py);
+    for (at, _) in &rows {
+        match at {
+            Some(at) => keys.append(at.neg()?)?,
+            None => keys.append(0)?,
+        }
+    }
+    let by = dict!(py, {"key" => keys.getattr("__getitem__")?});
+    let order = py.import("builtins")?.call_method(
+        "sorted",
+        (PyRange::new(py, 0, rows.len() as isize)?,),
+        Some(&by),
+    )?;
+    let order: Vec<usize> = order.extract()?;
+    Ok(order.into_iter().map(|i| rows[i].1.clone()).collect())
+}
+
 // What harness/haskap_agents/conversation.py calls.
 #[pymodule(name = "heads")]
 pub mod part {
-    #[pymodule_export]
-    use super::heads;
+    use super::*;
+
+    #[pyfunction]
+    fn heads<'py>(py: Python<'py>, paths: Vec<PathBuf>) -> PyResult<Vec<Option<Dict<'py>>>> {
+        super::heads(py, paths)
+    }
+
+    // Returns: The files of files_of.
+    #[pyfunction]
+    fn files(py: Python<'_>, store: PathBuf, kind: &str) -> PyResult<Vec<PathBuf>> {
+        files_of(py, &store, kind)
+    }
+
+    #[pyfunction]
+    fn of_kind<'py>(
+        py: Python<'py>,
+        store: PathBuf,
+        kind: &str,
+    ) -> PyResult<Vec<(PathBuf, Dict<'py>)>> {
+        super::of_kind(py, &store, kind)
+    }
+
+    // Returns: The rows of the lists of conversations (harness/haskap_agents/conversation.py, listing). ``speaking`` says
+    //   which of them someone speaks in, asked once the records were read: a turn holds its conversation before it writes
+    //   there that it began.
+    #[pyfunction]
+    fn rows<'py>(
+        py: Python<'py>,
+        store: PathBuf,
+        kind: &str,
+        speaking: &Any<'py>,
+    ) -> PyResult<Vec<Dict<'py>>> {
+        let heads = super::of_kind(py, &store, kind)?;
+        let speaking: Vec<Text> = speaking.call0()?.extract()?;
+        let mut rows = Vec::with_capacity(heads.len());
+        for (_, head) in heads {
+            let id = text_at(&head, "id")?;
+            let speaks = speaking.contains(&id);
+            let title = match within(&head, "task", "title")? {
+                Some(title) => Some(title),
+                None => within(&head, "workflow", "name")?,
+            };
+            let title = match title {
+                Some(title) => title,
+                None => {
+                    let asked = text_at(&head, "request")?;
+                    let asked = match chars::cut(asked.as_ref(), TITLE) {
+                        // (One a voice call started, until the person says something.)
+                        b"" if some(&head, "started_on_call")?.is_some() => b"Voice call",
+                        asked => asked,
+                    };
+                    Text::part(asked).into_pyobject(py)?.into_any()
+                }
+            };
+            let of = |key: &str| head.get_item(key);
+            let stop = of("stop")?
+                .and_then(|s| as_dict(&s))
+                .filter(|s| !s.is_empty());
+            let is_cut =
+                || Ok::<_, PyErr>(!speaks && of("pending")?.is_some_and(|p| as_dict(&p).is_some()));
+            let stop = match stop {
+                Some(stop) => text_at(&stop, "kind")?,
+                // (Cut off by a restart: Conversation._cut_off.)
+                None if is_cut()? => "failed".into(),
+                None => Text::default(),
+            };
+            let runs = PyList::empty(py);
+            for run in items_at(&head, "runs")? {
+                if let Some(run) = as_dict(&run) {
+                    let at = run.get_item("at")?;
+                    runs.append(dict!(py, {"run_id" => text_at(&run, "run_id")?, "at" => at}))?;
+                }
+            }
+            let row = dict!(py, {
+                intern!(py, "id") => id,
+                intern!(py, "kind") => of("kind")?,
+                intern!(py, "title") => title,
+                intern!(py, "state") => of("state")?,
+                intern!(py, "connection") => of("connection")?,
+                intern!(py, "created") => of("created")?,
+                intern!(py, "updated") => of("updated")?,
+                intern!(py, "speaking") => speaks,
+                intern!(py, "stop") => stop,
+                intern!(py, "runs") => runs,
+            });
+            rows.push((some(&head, "updated")?, row));
+        }
+        newest_first(rows)
+    }
 }
