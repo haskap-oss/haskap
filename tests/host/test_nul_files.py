@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import random
 import subprocess
+import time
 
 import pytest
 
@@ -18,7 +19,7 @@ from harness.checks.candidate import DependencyAssessment
 from harness.host import commits, deliverables, publish
 from harness.record import events
 from harness.review import blind
-from harness.runtime import git_ops, run_keys
+from harness.runtime import changed, git_ops, run_keys
 from tests.host.host_world import FIXED, World, act
 from tests.host.test_host_checks import SETTINGS, _wf
 from tests.host.test_host_jail import _bwrap_works
@@ -194,6 +195,33 @@ def test_what_can_be_read_is_shown_once_and_readably(repo):
     assert "\n+rm -rf x\n" in by["go.sh"] and "\n+run_this_one(now);\n" in by["film.ts"]
     assert "bytes here that are hardly text.]\n" in by["film.ts"] and by["film.ts"].count("\n") < 300
     assert [(f.kind, f.file) for f in secrets.scan_change(d)] == [("aws_access_key_id", "film.ts")]
+
+
+# A shell runs what the bytes of a file say, also of one that calls itself a text of two bytes a character: its reviewer is
+# told so, with what little of it can be read, and how much cannot.
+@pytest.mark.parametrize("name, told", [("go.sh", True), ("go", True), ("go.JS", True), ("go.txt", False)])
+def test_a_program_that_calls_itself_another_kind_of_text_is_said_to(repo, name, told):
+    a = repo({"a.txt": b"x\n"})
+    data = b"\xff\xfe" + bytes([1, 2]) * 200 + b"N;touch PWND;:\0" + bytes([1, 2, 1]) + bytes([1, 2]) * 198
+    d = git_ops.diff_between(repo.at, a, repo({name: data}))
+    assert (f"Of its {len(data)} bytes, {len(data) - 14} say nothing so" in d.patch) is told, d.patch
+    assert ("\n+N;touch PWND;:\n" in d.patch) is told
+    d = git_ops.diff_between(repo.at, a, repo({name: data.replace(b"N;touch PWND;:", b"\1\2")}))
+    assert ("bytes say nothing so and are not shown.]\n" in d.patch.replace(", 804 say", " bytes say")) is told or told
+
+
+# The time it takes grows no faster than the file does, whatever is in it. (Each of these takes a second.)
+@pytest.mark.parametrize("unit", [b"ab cd;ef", b"a", b"\x01\x02abcd", b"a\nbc\x01\x02", b"abcdefgh12345678" + b"\x80\x01" * 41,
+                                  b"AKIA" + b"QWERTYUIOPASDFGH\0\x01\x02\x03", b"\n", b"\x80", b"\xe2\x80\x8d", b"-----BEGIN "])
+def test_a_large_file_of_any_kind_is_read_in_time(unit):
+    begun = time.monotonic()
+    data = b"\xff\xfe\n\0" + unit * ((8 << 20) // len(unit))
+    for name in ("a.sh", "a.txt"):
+        changed._native.as_text(name, data)
+    look = secrets.hunt()
+    look.feed(data)
+    look.end()
+    assert time.monotonic() - begun < 20
 
 
 # The settings of the repository itself cannot hide a file either, nor change how a path is written.

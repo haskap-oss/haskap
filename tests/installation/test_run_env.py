@@ -304,8 +304,9 @@ def _inherits_nothing(expr, tree) -> bool:
 
 # The functions that make an environment safe to hand a child: Haskap's own
 # (strips every credential) and the confined one (an allowlist of names), which is
-# what host_git._confined_env gives a git in a working copy.
-SANITIZERS = ("subprocess_env", "untrusted_environment", "_confined_env")
+# what host_git._confined_env gives a git in a working copy; host_git._own_env is
+# subprocess_env without GIT_* names, for a git with Haskap's own rights.
+SANITIZERS = ("subprocess_env", "untrusted_environment", "_confined_env", "_own_env")
 
 # Spawns reviewed one by one whose env= no syntactic rule can prove clean, by
 # (file, enclosing function), each with why it inherits nothing it should not.
