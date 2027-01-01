@@ -483,10 +483,11 @@ class Session:
                     remote.mirror(got, here)
 
     # Has the entry's adapter prepare the run in the guest (its places shipped first, and what
-    # the adapter wrote into them brought back after).
+    # the adapter wrote into them brought back after). What the person is told of what it keeps there
+    # for its project is added to ``kept``.
     # Returns: The LaunchPlan, its paths the guest's (the same as here for the run's places).
     # Errors: ValueError with the adapter's own refusal; VmRefused.
-    def prepare(self, ctx, extra=()) -> object:
+    def prepare(self, ctx, extra=(), kept: list | None = None) -> object:
         self.places = [p for p in dict.fromkeys(
             (ctx.workspace, ctx.outputs_dir, ctx.scratch)) if p]
         inside = lambda p: any(Path(p) == w or w in Path(p).parents
@@ -509,6 +510,8 @@ class Session:
             self._let_go()
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
+        if kept is not None:
+            kept += [str(x) for x in got.get("kept") or ()]
         plan = host_plan(vm_guest.plan_from(got["plan"]), self.backend)
         if plan.agent_jails:
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "

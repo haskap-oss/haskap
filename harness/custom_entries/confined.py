@@ -372,7 +372,7 @@ class ConfinedRunner:
         self.entry, self.broker_path = entry, str(broker_path)
         # What its runner says of itself (harness.entries.contract), once it was asked for a plan.
         self.client_env: tuple[str, ...] = ()
-        self._ends = False
+        self.ends = False       # (whether it has a step of its own for when the run is over)
 
     # Returns: The checked plan for ``ctx``.
     # Errors: CustomRefused when the helper could not run it, or its answer asks for more than
@@ -382,7 +382,7 @@ class ConfinedRunner:
             plan = _call_plan(ctx)
         else:
             got = self._call("prepare", ctx, {})
-            self._ends = got.get("ended") is True
+            self.ends = got.get("ended") is True
             self.client_env = tuple(x for x in got.get("client_env") or () if isinstance(x, str))
             plan = checked_plan(got.get("plan"), ctx)
         # Its accounts' variables, when its runner gave none of them itself.
@@ -415,7 +415,7 @@ class ConfinedRunner:
 
     # Its runner's own clean-up once the run is over, when it has one.
     def ended(self, ctx: RunContext) -> None:
-        if self._ends:
+        if self.ends:
             self._call("ended", ctx, {})
 
     # Calls ``op`` of the runner in the helper. Returns: its answer. Errors: CustomRefused.

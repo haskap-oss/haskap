@@ -773,7 +773,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
                 ctx, extra=(*((library,) if library is not None else ()),
-                            *(p for _n, p in workspace_skills))))
+                            *(p for _n, p in workspace_skills)), kept=kept_said))
         except ValueError as exc:
             from adapters._shared import own_sessions
 

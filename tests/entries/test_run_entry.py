@@ -218,7 +218,7 @@ def test_a_run_in_a_guest_has_its_adapter_there_keep_what_it_did(world, monkeypa
         def installed(self, entry, _said):
             return install.installed(entry)
 
-        def prepare(self, ctx, extra=()):
+        def prepare(self, ctx, extra=(), kept=None):
             return entry_run.load_runner(ctx.entry).prepare(ctx)
 
         def broker(self, _request, tmp):

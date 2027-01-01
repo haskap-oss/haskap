@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import sys
@@ -254,43 +255,58 @@ def _use_accounts(store: str) -> None:
         accounts.use_store(Path(store))
 
 
-# Returns: The plan of a custom entry's runner for ``ctx``, asked in its own sandbox here.
-def _custom_plan(ctx):
+# The runner of ``ctx``'s entry; that of a custom entry is asked in its own sandbox here, by a broker that is there as long
+#   as it may be asked (``held``).
+def _runner(ctx, held: contextlib.ExitStack):
     from harness.custom_entries import confined
+    from harness.entries.run import load_runner
 
+    if not ctx.entry.custom or ctx.pack:
+        return load_runner(ctx.entry)
     places = [p for p in (ctx.workspace, ctx.outputs_dir, ctx.scratch) if p]
-    with confined._own_broker(places) as (sock, _scratch):
-        return confined.ConfinedRunner(ctx.entry, sock).prepare(ctx)
+    return confined.ConfinedRunner(ctx.entry, held.enter_context(confined._own_broker(places))[0])
+
+
+# Makes what ``ctx``'s entry keeps here ready for its project, as harness.entries.run does on a Linux PC (a skill pack's:
+#   _pack). Returns: What the person is told of it. Errors: ValueError, OSError.
+def _ready(ctx) -> list[str]:
+    from harness.entries import pack_kept, project_homes
+
+    if ctx.pack:
+        return []
+    return project_homes.before(ctx.entry, ctx.project) if ctx.entry.custom else pack_kept.before(ctx.entry, ctx.project, None)
 
 
 def _prepare() -> int:
     from harness.entries import install
-    from harness.entries.run import _runner_ended, load_runner
+    from harness.entries.run import _runner_ended
 
     # (An orchestrator's agent it starts is installed here when its adapter first asks for it.)
     install.install_at_need()
     data = json.loads(sys.stdin.readline())
     _use_accounts(data.pop("accounts_store", ""))
     ctx = context_from(data)
-    runner = None if ctx.entry.custom and not ctx.pack else load_runner(ctx.entry)
-    # (It is what the run is once it is over that is kept: a run that never started ends here as well.)
-    stays = runner is not None and (callable(getattr(runner, "ended", None)) or bool(ctx.entry.manifest.sandbox.home))
-    try:
-        plan = _custom_plan(ctx) if runner is None else runner.prepare(ctx)
-    except (ValueError, install.InstallError) as exc:
-        if stays:
+    with contextlib.ExitStack() as held:
+        runner = _runner(ctx, held)
+        try:
+            kept = _ready(ctx)
+            plan = runner.prepare(ctx)
+        except (ValueError, OSError, install.InstallError) as exc:
             _runner_ended(runner, ctx)
-        print(json.dumps({"refused": str(exc)}), flush=True)
-        return 0
-    try:
-        print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir), "stays": stays}), flush=True)
-        if not stays:
+            print(json.dumps({"refused": str(exc)}), flush=True)
             return 0
-        over = json.loads(sys.stdin.readline() or "{}")
-    except BaseException:
-        _runner_ended(runner, ctx)
-        raise
-    print(json.dumps(_over(runner, ctx, over.get("returncode"))), flush=True)
+        # (It is what the run is once it is over that is kept: a run that never started ends here as well.)
+        stays = bool(ctx.entry.manifest.sandbox.home) or getattr(runner, "ends", callable(getattr(runner, "ended", None)))
+        try:
+            print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir), "kept": kept, "stays": stays}),
+                  flush=True)
+            if not stays:
+                return 0
+            over = json.loads(sys.stdin.readline() or "{}")
+        except BaseException:
+            _runner_ended(runner, ctx)
+            raise
+        print(json.dumps(_over(runner, ctx, over.get("returncode"))), flush=True)
     return 0
 
 
