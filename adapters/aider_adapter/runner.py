@@ -32,8 +32,8 @@
 #     takes one: its help extra installed, CPU PyTorch): its embedding model
 #     (BAAI/bge-small-en-v1.5, install.optional_data, fetched the first time) read offline
 #     from a Hugging Face cache laid out over it in the run's scratch (help_cache), the index
-#     it builds of its documentation kept in its home (~/.aider/caches, as Aider keeps it), so
-#     only its first /help builds it;
+#     it builds of its documentation kept in its home for the project (~/.aider/caches, as Aider
+#     keeps it; a run's commands can write there), so only a project's first /help builds it;
 #   * its page scraper (a URL in the task, or /web) on Playwright's Chromium: the Chrome
 #     Headless Shell its Playwright pins, installed with it (PLAYWRIGHT_BROWSERS_PATH), and
 #     the pinned pandoc it converts pages with on its PATH, so it never installs either;
@@ -286,10 +286,8 @@ class _Runner:
 
             help_model = (_install.optional_ready(ctx.entry, HELP_DATA)
                           or _install.fetch_optional(ctx.entry, HELP_DATA))
-        from harness.entries import homes
-
-        caches = homes.home(ctx.entry.id) / "caches"
-        caches.mkdir(parents=True, exist_ok=True)
+        # (Apart for each project: a command of a run can write there, and its model is told what the index says.)
+        caches = own_runs.caches(own_sessions.place(ctx))
         (home / ".aider").mkdir(exist_ok=True)
         _link_folder(home / ".aider" / "caches", caches)
         _prices(ctx.install_dir, caches)
