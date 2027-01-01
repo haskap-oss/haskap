@@ -25,7 +25,7 @@ from harness.host import graph, publish
 from harness.record import before_merge as store
 from harness.record import saved_workflows
 from harness.record.audit import AuditLog
-from harness.runtime import host_git
+from harness.runtime import host_git, ui_target
 from harness.ui import before_merge, host_runs, notifications_routes, run_finish
 from tests.host.host_world import act
 from tests.host.test_host_checks import SETTINGS
@@ -77,7 +77,8 @@ def _drive(w, g, argv, script):
     r.base = host_git.out(r.workspace, "rev-parse", "HEAD").strip()
     r.wf = json.loads((host_runs._ui_dir(g["state"], rid) / "workflow.json").read_text("utf-8"))
     r.settings = {**{k: v for k, v in SETTINGS.items() if k not in ("fail_to_pass", "protected")},
-                  "may_change_nothing": bool(follow.get("may_change_nothing"))}
+                  "may_change_nothing": bool(follow.get("may_change_nothing")),
+                  "protected": tuple(a.split("=", 1)[1] for a in argv if a.startswith("--protected="))}
     w.script = {"claude-code": lambda _n: script}
     graph.write_json(r.run_dir / "host" / "run.json",
                      {"repo": str(w.repo), "follow_up": follow, "goal": "x"})
@@ -159,6 +160,69 @@ def test_it_runs_once_the_pull_request_is_green_and_the_merge_waits(tmp_path, mo
     watch = run_finish.poll(g["state"], r.run_id, now=time.time())
     assert watch["phase"] == "merged" and watch["merged_by"] == "standing", watch
     assert len(g["seen"]) == seen and g["fake"].merges[0]["head"] == new
+
+
+# What the run that made the pull request may not change stays so for the workflow that then changes the
+# same pull request: a round that does is refused, with the file named.
+@needs_sandbox
+def test_what_the_work_may_not_change_its_round_may_not_either(tmp_path, monkeypatch, chosen):
+    from harness.host import needs_you
+
+    w, g = _waiting(tmp_path, monkeypatch)
+    ui = host_runs._ui_dir(g["state"], w.run_id) / "started.json"
+    graph.write_json(ui, {**json.loads(ui.read_text("utf-8")), "protected": ["rust/**"]})
+    _green(w, g)
+    r = _drive(w, g, g["seen"][-1], act(workspace=RUST))
+    assert r.status["status"] != "waiting", "what it made is offered for approval"
+    assert "rust/app.rs" in " ".join(needs_you.reasons(r.run_dir)), needs_you.reasons(r.run_dir)
+    assert _view(g, r.run_id)["protected"] == [{"from": "pull_request", "entries": ["rust/**"], "number": 1}]
+
+
+# Returns: The files the last run started may not change.
+def _kept_from(g) -> list[str]:
+    return [a.split("=", 1)[1] for a in g["seen"][-1] if a.startswith("--protected=")]
+
+
+# A list set for the workflow holds with the one of the run that made the pull request; on one the person pushed it
+# holds alone, and without one their last list for the project does.
+@needs_sandbox
+def test_its_own_list_holds_with_the_runs(tmp_path, monkeypatch, chosen):
+    w, g = _waiting(tmp_path, monkeypatch)
+    ui_target.keep_protected(str(w.repo), ["docs/**"])
+    store.choose(FULL, chosen["id"], {}, path=str(w.repo), protected=["*.lock"])
+    ui = host_runs._ui_dir(g["state"], w.run_id) / "started.json"
+    graph.write_json(ui, {**json.loads(ui.read_text("utf-8")), "protected": ["rust/**", "*.lock"]})
+    _green(w, g)
+    assert _kept_from(g) == ["rust/**", "*.lock"]
+
+
+@needs_sandbox
+@pytest.mark.parametrize("own,want", [(None, ["docs/**"]), (["*.lock"], ["*.lock"]), ([], [])])
+def test_on_a_pull_request_the_person_pushed_their_list_holds(tmp_path, monkeypatch, chosen, own, want):
+    w, g, _head = _pushed(tmp_path, monkeypatch, chosen)
+    ui_target.keep_protected(str(w.repo), ["docs/**"])
+    store.choose(FULL, chosen["id"], {}, path=str(w.repo), protected=own)
+    for _ in range(3):
+        before_merge.look_at_pushes(g["state"])
+    assert _rounds(g) == 1 and _kept_from(g) == want
+
+
+# The page's save and its box: what is kept, what it begins with, which entries match no file.
+def test_its_list_is_kept_with_the_choice(tmp_path, monkeypatch, chosen):
+    monkeypatch.setattr(before_merge, "repositories", lambda state: [{"repo": FULL, "path": str(tmp_path)}])
+    ui_target.keep_protected(str(tmp_path), ["docs/**"])
+    body = {"repo": FULL, "workflow": chosen["id"], "inputs": {}, "pushes": True}
+    assert before_merge.listing(None)["repos"][0]["protected"] == ["docs/**"]
+    assert before_merge.save(None, {**body, "protected": ["rust/**"]})[0] == 200
+    assert before_merge.save(None, body)[0] == 200
+    assert before_merge.listing(None)["chosen"][0]["protected"] == ["rust/**"], "one that says nothing of it keeps it"
+    assert before_merge.save(None, {**body, "protected": [1]})[0] == 400
+    for more in ({}, {"press": "look"}):
+        code, out = before_merge.save(None, {**body, **more, "protected": ["x" * 5000]})
+        assert code == 400 and "longer than the name of a file can be" in out["error"], out
+    assert before_merge.save(None, {**body, "protected": []})[0] == 200 and store.of(FULL)["protected"] == []
+    assert before_merge.save(None, {"repo": FULL, "press": "look", "protected": ["x/**"]})[0] == 200
+    assert before_merge.save(None, {"repo": "a/b", "press": "look", "protected": ["x/**"]})[0] == 400
 
 
 # Leftovers of running the project (a __pycache__ it does not ignore) are not a change either.

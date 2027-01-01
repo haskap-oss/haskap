@@ -387,7 +387,7 @@ def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypat
     e = registry.entries()["bambooai"]
     point = next(p for p in e.manifest.entry_points if p.id == "app")
     assert e.manifest.sandbox.preview and e.manifest.sandbox.home
-    home = tmp_path / "home" / "bambooai" / "bambooai"
+    home = tmp_path / "home" / "bambooai" / "by-project" / "one-1" / "bambooai"
     (home / "config" / "u1").mkdir(parents=True)
     (home / "config" / "u1" / "LLM_CONFIG.json").write_text(json.dumps({"agent_configs": [
         {"agent": "Analyst", "details": {"model": "gpt-old", "provider": "groq",
@@ -398,7 +398,7 @@ def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypat
         entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
         outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={},
         connection="openrouter", model="openrouter/qwen/qwen3-coder",
-        proxy_port=broker.PROXY_PORT, proxy_token="hx-grant"))
+        proxy_port=broker.PROXY_PORT, proxy_token="hx-grant", project="one-1"))
     argv = list(plan.argv)
     # The launch targets the shim (haskap_bamboo_app), started by Haskap's grant guard
     # (GRANT_RUN), not `bambooai serve` directly: the shim starts the executor as a grant-free
@@ -412,7 +412,7 @@ def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypat
     # port (not 5000) is what is previewed.
     assert plan.preview_exclude == (runner.EXECUTOR_PORT,) and runner.EXECUTOR_PORT == 5000
     assert runner.HERE / "shim" in plan.ro
-    assert home.parent in plan.rw
+    assert home in plan.rw and not [p for p in plan.rw if home.is_relative_to(p) and p != home]
     assert plan.env["OPENAI_API_KEY"] == "hx-grant"
     # The data sources whose keys the person saves in the app are within its reach, through the
     # run's one way out, which the jail has no route around.
@@ -828,7 +828,7 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
             workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
             inputs={"task": task, "library": lib}, connection="openrouter",
             model="openrouter/qwen/qwen3-coder", proxy_port=broker.PROXY_PORT,
-            proxy_token="hx-grant"))
+            proxy_token="hx-grant", project="one-1"))
 
     argv = list(plan("prompts: p.yaml\nMean of y?").argv)
     assert argv[argv.index("--data") + 1] == str(ws / "a.csv")
@@ -838,8 +838,8 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
         str(lib / "notes.md")]
     assert argv[argv.index("--prompts") + 1] == str(ws / "p.yaml")
     memory = Path(argv[argv.index("--memory") + 1])
-    assert memory == tmp_path / "home" / "bambooai" / "bambooai" / "memory" / "local" / \
-        "memory_pack.yaml"
+    assert memory == tmp_path / "home" / "bambooai" / "by-project" / "one-1" / "bambooai" / "memory" / "local" / \
+        "memory_pack.yaml" and memory.parent.is_dir()
     with pytest.raises(ValueError, match="not a file of the working copy"):
         plan("prompts: ../task.md\nMean of y?")
 

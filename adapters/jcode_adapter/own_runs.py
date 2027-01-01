@@ -18,7 +18,7 @@ import re
 import secrets
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 # Its folder in its home and in each project's own there, and that of its sessions in both.
@@ -51,8 +51,13 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
                 own_sessions.brought(at.home, rel, making)
     memory: dict = {}
     for folder in where:
-        got = _doc(at.home, f"{HOME_DIR}/memory/{PROJECTS}/{memory_name(folder)}.json")
-        memory = own_sessions.merged({}, got, memory)
+        got = _memory(at.home, f"{HOME_DIR}/memory/{PROJECTS}/{memory_name(folder)}.json")
+        new = own_sessions.merged({}, got, memory)
+        if own_sessions.readable(json.dumps(new).encode()):
+            memory = new
+        else:
+            passed_on.note(at, f"What jcode remembers of {folder} was not put with the rest of the project's: it would be too "
+                               "much. It stays kept.")
     if memory:
         own_sessions.put(making, MEMORY, json.dumps(memory))
 
@@ -75,6 +80,32 @@ def _doc(folder: Path, rel: str) -> dict:
     except (ValueError, RecursionError):
         return {}
     return doc if isinstance(doc, dict) else {}
+
+
+# Returns: What jcode remembers by the file ``rel`` of ``folder``, which a run may have written: {} for none, and for what
+#   jcode itself would read as none.
+def _memory(folder: Path, rel: str) -> dict:
+    return own_sessions.remembered(folder, rel, _fits) or {}
+
+
+def _fits(doc: dict) -> bool:
+    return all(isinstance(doc.get(k, {}), dict) for k in ("memories", "tags", "clusters", "edges")) \
+        and isinstance(doc.get("entries", []), list) \
+        and all(isinstance(m, dict) for m in (*doc.get("memories", {}).values(), *doc.get("entries", [])))
+
+
+# Returns: What of the memory ``doc`` its model is given, a line each: what each says, whether it is set aside, what it is
+#   filed under when that is no kind of jcode's, and its tags. (Its other fields only say which comes first.)
+def _says(doc: dict, room: passed_on.Room) -> str:
+    out, more = [], []
+    for m in (*doc.get("memories", {}).values(), *doc.get("entries", [])):
+        says = passed_on.texts(m.get("content"), room)
+        out += [says] if m.get("active") is not False else [f"(set aside) {line}" for line in says.split("\n")]
+        if m.get("category") not in ("correction", "fact", "preference", "entity", None):
+            more.append("filed under " + ", ".join(passed_on.texts(m["category"], room).split("\n")))
+        if m.get("tags"):
+            more.append("tagged " + ", ".join(passed_on.texts(m["tags"], room).split("\n")))
+    return "\n".join((*out, *more))
 
 
 # Returns: How jcode names what it remembers of the project in ``folder``: the digest its language's own
@@ -123,13 +154,19 @@ def begin(at: own_sessions.Place, scratch: Path) -> Path:
     settle(at)
     mine, key = own(at), secrets.token_hex(8)
     with own_sessions.alone(at):
-        given = {PERSON: _doc(at.home, f"{HOME_DIR}/memory/{PERSON}"),
-                 f"{PROJECTS}/{memory_name(str(at.workspace))}.json": _doc(mine, MEMORY)}
+        places = {PERSON: (at.home, f"{HOME_DIR}/memory/{PERSON}"),
+                  f"{PROJECTS}/{memory_name(str(at.workspace))}.json": (mine, MEMORY)}
+        given = {rel: own_sessions.remembered(*place, _fits) for rel, place in places.items()}
+        for rel, doc in given.items():
+            if doc is None:
+                passed_on.note(at, f"What jcode remembers of {'you' if rel == PERSON else 'the project'} was not given to this "
+                                   "run: Haskap cannot read it, or it is too much. It stays kept.")
         anchored.folder(mine, f"{RUNS}/{key}/{PROJECTS}")
         for rel, doc in given.items():
             if doc:
                 own_sessions.put(mine, f"{RUNS}/{key}/{rel}", json.dumps(doc))
-        own_sessions.put(mine, f"{RUNS}/{key}.json", json.dumps({"scratch": str(scratch), "given": given}))
+        own_sessions.put(mine, f"{RUNS}/{key}.json", json.dumps({"scratch": str(scratch), "given": {
+            rel: doc or {} for rel, doc in given.items()}}))
     return mine / RUNS / key
 
 
@@ -139,7 +176,9 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
     from adapters.jcode_adapter import wakes
 
     mine = own(at)
-    with own_sessions.alone(at):
+    memory = own_sessions.remembering(at.home, f"{HOME_DIR}/memory/{PERSON}", _fits)
+    remembers = passed_on.Words("What jcode remembers of you", lambda room: _says(memory(), room))
+    with own_sessions.alone(at), passed_on.around(at, remembers):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
             if path.stem != key and not wakes._over(note):
@@ -147,12 +186,18 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
             folder, given = path.with_suffix(""), note.get("given") or {}
             for rel in (PERSON, *sorted(f"{PROJECTS}/{p.name}" for p in (folder / PROJECTS).glob("*.json"))):
                 where = (at.home, f"{HOME_DIR}/memory/{PERSON}") if rel == PERSON else (mine, MEMORY)
-                got, now = _doc(folder, rel), _doc(*where)
+                got, had = (own_sessions.remembered(*place, _fits) for place in ((folder, rel), where))
+                now, why = had or {}, "Haskap cannot read it, or it is too much"
                 try:
                     new = own_sessions.merged(given.get(rel) or {}, got, now) if got else now
-                    if new != now:
-                        own_sessions.put(*where, json.dumps(new))
+                    if new != now and not own_sessions.readable((text := json.dumps(new)).encode()):
+                        got, why = None, "with what was remembered already it is too much"
+                    elif new != now:
+                        (own_sessions.put_beside if had is None else own_sessions.put)(*where, text)
                 except RecursionError:
-                    continue        # (No memory of jcode's is that deep.)
+                    got = None      # (No memory of jcode's is that deep.)
+                if got is None:
+                    passed_on.note(at, f"What this run had jcode remember of {'you' if rel == PERSON else 'the project'} was "
+                                       f"not kept: {why}.")
             own_sessions.remove(folder)
             path.unlink(missing_ok=True)

@@ -296,11 +296,10 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
             late.daemon = True
             late.start()
             try:
-                # (Read with a buffer: without one a line is read byte by byte.)
-                f, lines = s.makefile("wb", buffering=0), s.makefile("rb")
+                f = s.makefile("rb")
 
                 def send(obj: dict) -> None:
-                    f.write(json.dumps(obj).encode() + b"\n")
+                    s.sendall(json.dumps(obj).encode() + b"\n")
 
                 def feed(data: bytes) -> None:
                     for i in range(0, len(data), 1 << 16):
@@ -308,7 +307,7 @@ def run_jailed(entry, broker_path: str, argv: list[str], *, env: dict[str, str],
                             data[i:i + (1 << 16)]).decode("ascii")})
 
                 send(launch)
-                for line in iter(lines.readline, b""):
+                for line in iter(f.readline, b""):
                     msg = json.loads(line)
                     event = msg.get("event")
                     if event == "refused":

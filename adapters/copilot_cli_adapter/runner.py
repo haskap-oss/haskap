@@ -952,8 +952,8 @@ class _Runner:
         if returncode == 0 and not problems and result.get("exitCode") == 0:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"GitHub Copilot CLI finished its task{detail}." + more)
-        why = next((str((e.get("data") or {}).get("message") or "")[:500] for e in reversed(seen)
-                    if e.get("type") in ("session.error", "error")), "")
+        why = next((str((data.get("message") if isinstance(data := e.get("data"), dict) else data) or "")[:500]
+                    for e in reversed(seen) if e.get("type") in ("session.error", "error")), "")
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"GitHub Copilot CLI exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + more)

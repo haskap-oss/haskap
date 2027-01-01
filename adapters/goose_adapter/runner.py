@@ -42,7 +42,7 @@ import secrets
 import shlex
 from pathlib import Path
 
-from adapters._shared import model_env, own_sessions
+from adapters._shared import model_env, own_sessions, passed_on
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept, taken
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -720,6 +720,10 @@ class _Runner:
                           rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
                           kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     def interpret(self, ctx, returncode, outputs, problems):
         said, point = "", ctx.entry_point.id

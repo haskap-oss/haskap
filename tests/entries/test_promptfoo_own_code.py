@@ -62,6 +62,13 @@ def test_what_is_not_known_is_never_called_harmless(tmp_path, change):
     assert _part(tmp_path, change)[0] == own_code.UNSURE
 
 
+def test_a_model_an_earlier_run_downloaded_is_said(tmp_path):
+    model = "transformers:text-generation:Xenova/gpt2"
+    assert _part(tmp_path, {"providers": [model]}) == (own_code.KEPT_MODEL, model)
+    assert _part(tmp_path, {"providers": [model, "file://own.js"]})[0] == own_code.CODE
+    assert _part(tmp_path, {"providers": [model]}, replaced=True)[0] == own_code.NONE
+
+
 def test_its_options_and_the_runs_own_model_count(tmp_path):
     assert _part(tmp_path, options=["--repeat", "2"])[0] == own_code.NONE
     assert _part(tmp_path, options=["--extension=own"])[0] == own_code.UNSURE

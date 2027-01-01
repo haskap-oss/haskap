@@ -347,12 +347,12 @@ class Launcher:
 
     def _serve(self, conn: socket.socket) -> None:
         with conn:
-            inner = conn.makefile("rwb", buffering=0)
+            inner = conn.makefile("rb")
             sending = threading.Lock()
 
             def tell(obj: dict) -> None:
                 with sending, contextlib.suppress(OSError):
-                    inner.write(json.dumps(obj).encode() + b"\n")
+                    conn.sendall(json.dumps(obj).encode() + b"\n")
 
             try:
                 line = inner.readline(MAX_REQUEST)
@@ -409,14 +409,14 @@ class Launcher:
         except OSError as exc:
             return tell({"event": "refused", "reason": f"the entry broker is gone ({exc})"})
         with b:
-            bf = b.makefile("rwb", buffering=0)
+            bf = b.makefile("rb")
             to_broker = threading.Lock()
 
             def op(name: str, **more) -> None:
                 with to_broker, contextlib.suppress(OSError):
-                    bf.write(json.dumps({"op": name, **more}).encode() + b"\n")
+                    b.sendall(json.dumps({"op": name, **more}).encode() + b"\n")
 
-            bf.write(json.dumps(launch).encode() + b"\n")
+            b.sendall(json.dumps(launch).encode() + b"\n")
             first = json.loads(bf.readline() or b"{}")
             if first.get("event") != "started":
                 return tell({"event": "refused",

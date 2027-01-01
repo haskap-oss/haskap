@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from adapters._shared import own_sessions
-from harness.entries import homes
+from harness.entries import homes, pack_kept, registry
 from harness.runtime import run_database_change
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
@@ -323,12 +323,12 @@ def test_a_pipe_in_a_home_never_holds_up_its_setup_page(kept, monkeypatch):
 def test_codex_security_state(kept):
     from adapters.codex_security_adapter import runner
 
-    (kept.home / "state").symlink_to(kept.person)
-    ctx = SimpleNamespace(entry=SimpleNamespace(id="codex-security"))
+    ctx = SimpleNamespace(entry=registry.get("codex-security"), project="one-1")
+    state = pack_kept.folder(ctx.entry, "one-1") / "state"
+    state.symlink_to(kept.person)
     os.close(runner._lock_file(ctx))
     _untouched(kept)
-    assert not (kept.home / "state").is_symlink()
-    assert (kept.home / "state").stat().st_mode & 0o777 == 0o700
+    assert not state.is_symlink() and state.stat().st_mode & 0o777 == 0o700
 
 
 # The mark Haskap leaves once a project's dependencies are installed, where what it installed
@@ -480,7 +480,7 @@ def _goose_gateway(kept):
 def _codex_security(kept):
     from adapters.codex_security_adapter import runner
 
-    ctx = SimpleNamespace(entry=SimpleNamespace(id="codex-security"), proxy_token="a-grant")
+    ctx = SimpleNamespace(entry=registry.get("codex-security"), project="one-1", proxy_token="a-grant")
     kept.monkeypatch.setattr(runner, "_hold_cloud", lambda _ctx: None)
     kept.monkeypatch.setattr("harness.subscription.openai_signin.account_id", lambda: "an-account")
     ctx.proxy_port, ctx.outputs_dir = 1, kept.tmp

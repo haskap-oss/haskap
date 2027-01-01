@@ -10,7 +10,8 @@
 # Kept in <config dir>/before-merge.json, private (0600), one writer at a time:
 #     {"version": 1, "repos": {"<owner/name, lower case>": {"repo": "<owner/name>", "workflow":
 #         <the saved workflow's id>, "inputs": {<name>: <value>}, "path": <the project's folder on
-#         this computer, or "">, "pushes": <bool>, "at": <time>}}}
+#         this computer, or "">, "pushes": <bool>, "protected": [<the files, folders and patterns
+#         it may not change>] (left out when it never was set), "at": <time>}}}
 # Nothing here runs a workflow or reads GitHub; a file that cannot be read says nothing is chosen.
 
 from __future__ import annotations
@@ -70,10 +71,11 @@ def filled(rec: dict, given: dict | None) -> tuple[list[dict], list[str]]:
 
 # Has saved workflow ``workflow`` run before the changes of repository ``full`` are merged, in place
 #   of the one it had, with ``inputs`` ({name: value}); ``path``: the project's folder ("" keeps the
-#   one known); ``pushes``: also on pull requests the person pushes themselves.
+#   one known); ``pushes``: also on pull requests the person pushes themselves; ``protected``: the files it may not
+#   change (None: those set for that repository before stay).
 # Returns: The choice as kept.  Errors: BeforeMergeError.
 def choose(full: str, workflow: str, inputs: dict | None = None, *, path: str = "",
-           pushes: bool = True) -> dict:
+           pushes: bool = True, protected: list[str] | None = None) -> dict:
     from harness.record import saved_workflows
     from harness.runtime import private_json
 
@@ -91,6 +93,8 @@ def choose(full: str, workflow: str, inputs: dict | None = None, *, path: str = 
         row = {"repo": full, "workflow": rec["id"],
                "inputs": {v["name"]: v["value"] for v in values},
                "path": str(path or old.get("path") or ""), "pushes": bool(pushes),
+               **({"protected": list(kept)} if (kept := old.get("protected") if protected is None
+                                                else protected) is not None else {}),
                "at": time.time()}
         private_json.write_json(private_json.config_dir() / NAME,
                                 {"version": 1, "repos": {**repos, full.lower(): row}})

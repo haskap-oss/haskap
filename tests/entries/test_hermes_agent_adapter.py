@@ -475,7 +475,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     # the folder of its terminal's bash (Haskap's confined shell).
     assert set(plan.sealed) == {hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                 hermes / ".env", ctx.scratch / runner.CONFINED_SHELL_DIR,
-                                ctx.scratch / runner.HISTORY_SAID}
+                                ctx.scratch / runner.HISTORY_SAID,
+                                ctx.scratch / runner.job_changes.BEGAN}
     assert plan.hidden == ()
     # Of the home Haskap keeps for it, the folders it writes: not its session history beside them.
     # (And its project's own packages: tests/entries/test_hermes_agent_programs.py.)

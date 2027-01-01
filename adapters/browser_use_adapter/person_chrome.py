@@ -41,6 +41,8 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from adapters._shared.shown_address import UNSEEN, site, spelled
+
 RECORD = "own-chrome.jsonl"
 SOCKET = "own-chrome.sock"
 # What a command that is asked about is answered with, before its ticket.
@@ -166,10 +168,7 @@ _NUMBER = re.compile(r"-?[0-9]{1,1000}n|NaN|-?Infinity|-0")
 _COPY = """function () { return JSON.stringify(this, function (k, v) {
  return typeof this[k] === 'function' ? {} : this[k]; }); }"""
 _SIDE_EFFECT = "EvalError: Possible side-effect in debug-evaluate"
-# An address a browser reads in another way than Python does (as in jcode's person_browser.py).
-_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
 _OBJECT = re.compile(r"-?\d+\.(\d+)\.\d+")
-_UNSEEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 # What stands at a point of a page or has its keys, told in the relay's own world of it.
 _AT = """(x, y) => { const e = x === null ? document.activeElement : document.elementFromPoint(x, y);
  if (!e || e === document.body && x === null) return ''; const own = e.closest('button,a,input,select,textarea,label,[role],[onclick]') || e;
@@ -186,20 +185,8 @@ _AT = """(x, y) => { const e = x === null ? document.activeElement : document.el
 # Returns: ``text`` as a question shows it: one line of it, no unseen characters, the curly quotes it
 #   is shown in not its to end, at most ``most``.
 def plain(text, most: int = 200) -> str:
-    said = _UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
+    said = UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
     return said if len(said) <= most else said[:most - 1] + "…"
-
-
-# Returns: The site of address ``url`` (its host), "" for none and for one read in two ways.
-def site(url) -> str:
-    text = str(url or "")
-    if _TWO_WAYS.search(text):
-        return ""
-    try:
-        u = urlsplit(text)
-        return (u.hostname or "") if u.scheme in ("http", "https") else ""
-    except ValueError:
-        return ""
 
 
 def _origin(url: str) -> str:
@@ -615,6 +602,12 @@ class Relay:
             self.worlds[sid].discard(context)
         return {}
 
+    # Returns: The address of the page of tab ``target``'s history that ``params`` names, "" for none.
+    def _entry(self, params: dict, target: str) -> str:
+        got = self.told("Page.getNavigationHistory", {}, self.own.get(target, "")).get("result") or {}
+        return next((str(e.get("url") or "") for e in got.get("entries") or []
+                     if e.get("id") == params.get("entryId")), "")
+
     # Returns: Why a command names the guard's own world of page ``target``, or one not known, as a
     #   context or by an object of it (V8's object ids are "<isolate>.<context>.<number>"), at any
     #   depth; "" when it names none. Code run there could answer the guard for the person.
@@ -684,6 +677,8 @@ class Relay:
             if url not in ("", "about:blank") and self.opened >= self.pages:
                 return f"the run's page-visit limit is reached ({self.pages} more when it began)"
             return "looks" if method != "Page.navigate" and url in ("", "about:blank") else "asks"
+        if method == "Page.navigateToHistoryEntry":
+            return browser_relay.navigation_refusal(self._entry(params, target) or "none:", local=self.local) or "asks"
         if method in ("Target.closeTarget", "Page.close"):
             return "looks" if str(params.get("targetId") or target) in self.tabs else "asks"
         if method == "Target.attachToTarget":
@@ -775,6 +770,9 @@ class Relay:
         elif method in CHANGED_SIGN_INS:
             what = tr("change or clear your browser's cookies, which are your sign-ins")
             sites, lines = [""], _named(params)
+        elif method == "Page.navigateToHistoryEntry":
+            to = self._entry(params, target)
+            what, sites, lines = tr("open an address"), ["", site(to)], [(tr("address"), plain(to, SHOWN))]
         elif method == "Page.reload":
             what = tr("load the page again")
         elif method == "Page.handleJavaScriptDialog":
@@ -877,6 +875,10 @@ class Relay:
                 result["targetInfos"] = [t for t in result.get("targetInfos") or [] if shown(t)]
             elif method == "Target.getTargetInfo" and not shown(result.get("targetInfo") or {}):
                 return _error("there is no such page")
+            elif method == "Page.getNavigationHistory":
+                # (A file or a settings page the person had open in that tab is not named.)
+                result["entries"] = [e if shown({"type": "page", "url": e.get("url")}) else {
+                    **e, **{k: "" for k in ("url", "userTypedURL", "title") if k in e}} for e in result.get("entries") or []]
         return got
 
     # Returns: The field of page ``target`` that has its keys, as it is told from another.
@@ -903,6 +905,12 @@ class Relay:
             params = {"targetId": target}
         if method == "Target.detachFromTarget" and str(params.get("sessionId") or "") not in client.sessions:
             return _error("that session is not this connection's")
+        if method in ("Page.navigate", "Target.createTarget") and params.get("url"):
+            # (What the person is shown is what is opened, to the letter.)
+            try:
+                params = {**params, "url": spelled(str(params["url"]))}
+            except ValueError:
+                return _error(f"Haskap refused {method}: the address cannot be read")
         rule = self.rule(method, params, target)
         params = self._by_unique(method, params, target)
         if rule == "asks" and self._looks_after_all(method, params, sid, target):
@@ -1192,7 +1200,7 @@ def _error(why: str) -> dict:
 
 
 def _lines(*rows) -> str:
-    return "\n".join(f"{k}: {_UNSEEN.sub('', str(v))}" for k, v in rows if v)
+    return "\n".join(f"{k}: {UNSEEN.sub('', str(v))}" for k, v in rows if v)
 
 
 # The keys by name that stay in a field, those that may leave it, and their numbers; the names of the keys that write

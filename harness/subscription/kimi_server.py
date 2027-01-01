@@ -51,6 +51,7 @@ from harness.paths import (
 from harness.paths import local_only as _local_only
 from harness.platform import native
 from harness.runtime import file_lock, run_control, toolchains
+from harness.subscription import own_folder
 
 # The CLI's configuration kept to what Haskap allows, and whose the server's sockets are (src/subscription/kimi_server.rs
 # of the native library, which names what is taken out of the configuration and why).
@@ -99,13 +100,9 @@ def cli_home() -> Path:
 # directory.
 def _dirs() -> tuple[Path, Path, Path]:
     root = kimi_code_home()
-    root.mkdir(parents=True, exist_ok=True)
-    os.chmod(root, 0o700)
     out = (cli_home(), root / "home", root / "work")
     # On a Mac the CLI's temp directory is in here too (kimi_macos.tmp_dir).
-    for d in (*out, *([root / "tmp"] if sys.platform == "darwin" else [])):
-        d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o700)
+    own_folder.made(root, [*(d.relative_to(root).as_posix() for d in out), *(["tmp"] if sys.platform == "darwin" else [])])
     return out
 
 
@@ -214,18 +211,9 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
     import tomllib
 
     cli, home, _ = _dirs()
-    for root in (cli, home):
-        for name in OWN_FILES_REMOVED:
-            target = root / name
-            if target.is_dir() and not target.is_symlink():
-                file_lock.rmtree(target, ignore_errors=True)
-            else:
-                target.unlink(missing_ok=True)
-    cfg = cli / "config.toml"
-    try:
-        text = cfg.read_text(encoding="utf-8")
-    except OSError:
-        text = ""
+    for folder in (cli, home):
+        own_folder.without(folder, OWN_FILES_REMOVED)
+    text = own_folder.text(cli, "config.toml")
     new = _config_text(text, search, compaction)
     parsed = tomllib.loads(new)
     if (parsed.get("tools") or {}).get("enabled") != list(tools_enabled(search)) \
@@ -235,17 +223,10 @@ def prepare_home(search: bool = False, compaction: dict | None = None) -> Path:
     if (parsed.get(LOOP_CONTROL) or {}) != {k: int(v) for k, v in (compaction or {}).items()
                                             if k in LOOP_SETTINGS}:
         raise ServerError("start_failed", "Haskap could not set where the Kimi Code CLI compacts.")
-    hook = kimi_code_home() / GATE_HOOK.name
-    if not hook.is_file() or hook.read_text(encoding="utf-8") != GATE_HOOK.read_text(encoding="utf-8"):
-        hook.write_text(GATE_HOOK.read_text(encoding="utf-8"), encoding="utf-8")
-    file_lock.mkdir_private(gate_root(), exist_ok=True)
-    if new != text:
-        tmp = cfg.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.BINARY, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(new)
-        # (On Windows the running CLI may have it open for a moment: file_lock.replace.)
-        file_lock.replace(tmp, cfg)
+    root = kimi_code_home()
+    own_folder.put(root, GATE_HOOK.name, GATE_HOOK.read_text(encoding="utf-8"))
+    own_folder.made(root, [gate_root().relative_to(root).as_posix()])
+    own_folder.put(cli, "config.toml", new, mode=0o600)
     return cli
 
 
@@ -609,8 +590,7 @@ def _start() -> dict:
         jailed = jail_argv(argv, ro=ro, home=home, workdir=workdir,
                            sockets=[_relay_dir()] if sys.platform == "win32" else (),
                            listener=(lsock.fileno(), lsock.getsockname()[1]) if lsock else None)
-        log = (kimi_code_home() / "server.log").open("ab")
-        os.chmod(kimi_code_home() / "server.log", 0o600)
+        log = own_folder.log(kimi_code_home(), "server.log")
         # Its output carries the token in its banner: it goes to Haskap's own
         # private log file only, never to Haskap's output or records.
         proc = _spawn(jailed, env=_env(home, **extra), stdin=subprocess.DEVNULL,

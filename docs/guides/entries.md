@@ -71,7 +71,7 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report; or its own web UI | MIT | Yes (Linux x86-64 and arm64) |
 | [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and its concept figure (Autoillustrate's editable draw.io diagram, restyled as a picture where a connection makes images), every agent in its own container on Haskap's container daemon, as it runs by default; a task's `agents: claude, pi` line runs its investigation alone with one of those agents drawn for each cycle; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
 | [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval; its own CLI runs your Python in the same browser; a task's profile: <name> keeps its browser's logins and storage across runs; its agent mode (agent) gives your coding agent its own MCP server (browser_exec, its Python checked first, browser_screenshot, browser_feedback sent only on your yes), its skill and its CLI on Haskap's relay browser | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
-| [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
+| [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits; its memory, threads and settings are kept apart for each project | MIT | Yes (Linux x86-64 and arm64, Windows x64) |
 | [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best, its score (which Haskap measures again with your evaluator) and its own figures of how it got there; its agent mode sets a task up, runs it in steps and explains the result, with its own four skills | Apache-2.0 | Yes |
 | [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check (the check says when code of your project is part of the eval, or when that cannot be told: such code runs inside promptfoo and could change the result; judge runs none); its own web viewer opens in your browser, on every eval of your project it has run (each project has its own, and a judge or a check starts with no earlier eval or answer); its agent mode (test) gives your coding agent its four skills (evals, provider setup, red-team setup and run), its command line and its own MCP server (13 of its tools; share_evaluation on your promptfoo Cloud account), on the same kept history of evals as its viewer | MIT | Yes |
 | [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page (its WCAG tags, rules, selectors and locale as the task's lines give them), and what needs a person's review; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
@@ -113,11 +113,11 @@ test_manifest_and_registry.py` checks no other is kept). The catalog puts each o
 | [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack) | Write my Kubernetes, Terraform or CI setup: all 91 of its plugins whole, with their 185 skills (cloud, Kubernetes, CI/CD, observability and incident response, and guides for the rest of software work), 199 agents and 103 commands (start your task with `/<plugin>:<command>`), its policy and signed-receipt hooks in a project that uses them, and its plugin-eval, written in your project, never applied to a cloud or cluster | MIT | Yes |
 | [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack) | Review my code's security: all 97 of its skills (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage and the rest), with the tools they run and second opinions from Codex and your own Antigravity | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes (aflpp, atheris, ossfuzz and ruzzy on Linux and macOS only) |
 | [Cloudflare Security Audit](https://github.com/cloudflare/security-audit-skill) b76cf16 (skill pack) | Audit my codebase for security vulnerabilities: Cloudflare's source-first security-audit skill (guidance, diff review, unit review with second checks and cross-unit, lifecycle and variant passes, six-phase audit, threat model), its scripts on the pinned Node; its dependency check asks you before it sends package names to OSV | MIT | Yes |
-| [Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter) v2.1.0 (skill pack) | A bug-bounty and external red-team skill bundle: web and API vulnerability-class hunting (SQLi, SSRF, RCE, SSTI, IDOR, auth), enterprise platform attack chains, recon and OSINT, and triage, validation and reporting; its 15 slash commands (start a task with one: `/hunt`, `/recon`, `/report`), its `cbh` command (recon, surface, classify, triage, scope import) and its HackerOne tools, on your HackerOne account once you connect it, run on your coding agent against a target you confirm is your own; what it learned in a hunt is kept for the next | MIT | Yes |
+| [Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter) v2.1.0 (skill pack) | A bug-bounty and external red-team skill bundle: web and API vulnerability-class hunting (SQLi, SSRF, RCE, SSTI, IDOR, auth), enterprise platform attack chains, recon and OSINT, and triage, validation and reporting; its 15 slash commands (start a task with one: `/hunt`, `/recon`, `/report`), its `cbh` command (recon, surface, classify, triage, scope import) and its HackerOne tools, on your HackerOne account once you connect it, run on your coding agent against a target you confirm is your own; what it learned in a hunt is kept for the next on the same project, or, with the line `memory: all projects` in a task, for every hunt with that line (what it notes of one client can then be read in another's run) | MIT | Yes |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) v0.23.3 | Nous Research's general agent: works in its terminal, files, a browser and the web, delegates to sub-agents, and keeps memories and skills from run to run | MIT | Yes |
-| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only) | Apache-2.0 | Yes |
+| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only); its scan history is kept apart for each project | Apache-2.0 | Yes |
 | [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), its full active scan, API scans and Automation Framework plans when you ask; or ZAP itself as a daemon (its API in your browser) or with its full desktop interface in your browser, reaching only your app; Proxy: point your own browser's HTTP and HTTPS proxy at the address the run's page shows (Copy address; also in zap-api.json; this computer's loopback, while the run lasts, also when the run is on a machine), trust zap-root-ca.pem from its outputs once (ZAP keeps the same root certificate for its later proxy runs here) (in a browser profile you keep for ZAP, removed afterwards), and the pages you open are reached on the public web, each connection recorded; `view: gui` shows ZAP's desktop in the preview | Apache-2.0 | Yes |
-| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up and its viewer (the `view` entry point) shows one in your browser; `strix: --config <file>` reads its config file, and `strix: --mcp-config <file>` gives its agents your own MCP servers | Apache-2.0 | Yes (Linux x86-64 and arm64) |
+| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, each project's apart, so `strix: --resume <run name>` picks one up and its viewer (the `view` entry point) shows one in your browser; `strix: --config <file>` reads its config file, and `strix: --mcp-config <file>` gives its agents your own MCP servers | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [ARTEX](https://github.com/BaaRai/ARTEX) v0.7.1 | Test my app for security vulnerabilities (autonomous): an AI penetration tester that decomposes a goal into intents, runs real tools in per-task containers against the target, and reports each finding with the request and response that prove it; its multi-service appliance runs on a machine's own Docker, driven headless by Haskap | AGPL-3.0 | Yes (Linux x86-64 and arm64, on a machine) |
 | [REA](https://github.com/morluto/rea) rea-agents-6.9.0 (skill pack) | Reverse-engineer this binary or app: REA's own skill and its analysis tools over MCP for native binaries, .NET assemblies, Android APKs, Electron apps, firmware and packet captures, in the sandbox only | MIT | Yes (Linux, macOS) |
 | [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file, with samples from GitHub, any public address, Shabda (freesound.org, and spoken words) or your own folder; or played live in your browser (`play`) | AGPL-3.0-or-later (run unmodified) | Yes |
@@ -428,6 +428,19 @@ kept. The run's page then also has **No, it is another project**, and you can st
 earlier project went. On the command line, `harness entries moved` in the folder asks the same, with the
 command for each answer. Haskap tells the folders apart by when they were made, where the disk says
 it, from the first run after this version on.
+
+Some other entries keep what they learned or found between runs, and there too each project has its own
+(promptfoo's evals, for example). What such an entry had kept while all projects shared it goes to a project
+only when Haskap's records show runs of the entry on no other project. Otherwise the project begins with
+nothing, the run says so, and the entry's Setup offers "Use it here". Say yes only if you trust every project
+the entry worked on.
+
+Claude-BugHunter can also have one hunt memory for all projects: a run has it when its task has the line
+`memory: all projects`. The line counts only in your own words: the task of a run you start, or a step's task as
+it stands in the plan you started, also in a workflow you run at set times. It does not count in what another
+step handed on, in what the leader of a team asks of a member, in a plan Haskap changed while the run went on,
+in a teammate's step, or in a workflow that runs before a merge, whose steps are told the pull request's title
+and files. The run then keeps to its own project's memory, and its outcome says so.
 
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
@@ -852,9 +865,25 @@ run on every connection, the plans re-hosted:
     Such a cycle searches the web through Haskap and reads pages in its browser; jcode gives it no
     MCP servers. What you write back in Telegram, Discord or by email does not reach it: you answer
     in Haskap.
-  * **Not offered yet:** its desktop helpers (a
-    talk key that works in every window, the Waybar meter). Haskap's web search and
-    page reading take the place of its own two. Its telemetry, update checks and transcript sharing
+  * **Its desktop helpers** (Linux only), each off until you switch it on in jcode's Setup, **On your
+    desktop**. They need your Nari Labs account, as its voice does, and run while Haskap does.
+    * **Talk key:** hold it in any window and speak; let it go, and your words are sent to the jcode
+      screen that is open (the one that listens all the time, else the one opened last). A
+      notification names that screen and stays while your microphone records; without something
+      visible, on a locked computer or before your yes to the microphone in that run, nothing is
+      recorded. Your desktop asks you which keys (KDE, GNOME 48 or newer, Hyprland), and tells Haskap
+      of those alone. The Copilot key, Fn and Right Shift are keys no desktop gives an app: Haskap
+      reads them from the keyboard you choose, if your account already may. That right (the group
+      `input`) lets every program you start read every key you press, passwords too; Haskap neither
+      asks you for it nor changes it. With no screen open, the key can open one that listens all the
+      time, when you switched that on.
+    * **Icon:** in the status area while a jcode screen with voice is open; it says whether it
+      records, and a click pauses it or goes on. GNOME shows it with its AppIndicator extension.
+    * **Waybar meter:** jcode's own, and its count of sessions, fed by Haskap. The Setup shows the
+      lines for your Waybar settings; Haskap does not change them.
+    The meter, the icon and a click are for one screen at a time. If you run a jcode of your own with
+    its `companion` on the same key, both would hear it: give one of them another key.
+    Haskap's web search and page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its
@@ -2872,10 +2901,25 @@ run that keeps what was done before it ([workflows.md](workflows.md#going-back-t
 * Haskap's final decision.
 
 Give them with the check's `tests`, `fail_to_pass`, `protected` and `reviewers` fields,
-or with the run's `--test-command`, `--fail-to-pass`, `--protected` and `--reviewer`. With
-no reviewer named, the review falls back as every result's does (below). If no model of
-another family is connected, the other checks still decide, the change is marked not
-reviewed, and only you can approve it: no approval mode applies it for you.
+or with the run's `--test-command`, `--fail-to-pass`, `--protected` and `--reviewer`. In
+the window, the protected paths are **Files it may not change** on the plan's card, above
+**Start run**: a file, folder or pattern (`tests/**`, `*.lock`) on each line, for any run of a
+plan that changes your project, also where two agents try a step at the same time. It begins
+with what you gave last for that project (kept with the project you chose, in
+`ui-target.json` of Haskap's state folder), and an emptied box protects nothing. An entry that
+matches no file the run would begin with (what your project has committed) is named under the
+box at once; that is a note, and the run can start all the same. When a run changes one, the
+check's result names the file and the entry it falls under. `package-lock.json` is only the one
+at the top of the project; `**/package-lock.json` is the one in every folder, and `.` is the
+whole project. When a protected file is a link to another file of the project, that file is
+protected too. A [workflow at set times or before
+merging](workflows.md#before-merging) has the same box. An entry that starts by itself on your
+project (a job it scheduled, a wake-up it set) may not change what the run it goes on from may
+not, nor what your last list for the project names. The run's **Workflow** tab says which
+files those are and where the list is from. With no reviewer named, the review falls back as
+every result's does (below). If no model of another family is connected, the other checks still
+decide, the change is marked not reviewed, and only you can approve it: no approval mode applies
+it for you.
 
 Every other result (a report, a document, data, slides, a picture, sound, a video, a
 diagram, a 3D model, a game build) gets Haskap's general checks:

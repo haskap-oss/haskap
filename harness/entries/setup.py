@@ -180,7 +180,7 @@ def _place_of(entry, item: str) -> tuple[Path, str]:
     if home is None:
         raise SetupRefused("It keeps no home here.")
     if not project_homes.apart(entry):
-        return home, item
+        return home, BEFORE if item.endswith(f":{BEFORE}") else item
     name, _, own = item.partition(":")
     at = next((at for n, at in _views(entry, home) if n == name), None)
     if at is None or not own:
@@ -372,7 +372,8 @@ def browser_signins(entry) -> dict:
 #   keeps between runs: harness.entries.entry_cache.view; left out when none), "gpu" (it has
 #   GPU environments, install.environments gpu: nvidia, whose size its page shows beside its
 #   own), "optional" (its optional downloads that wait for the person's yes, each with its
-#   answer kept: harness.entries.optional_terms.status; left out when none), "installed": True}.
+#   answer kept: harness.entries.optional_terms.status; left out when none), "desktop" (what it offers
+#   on the person's own desktop: harness.entries.desktop_helpers.view; left out when none), "installed": True}.
 #   An entry that is not installed has {"installed": False, "accounts", "services", "home"}, with
 #   "licence" when it asks for one to be accepted first (its Install is refused until it is): its
 #   accounts can be connected before it is installed too, the same as after.
@@ -402,6 +403,9 @@ def setup_of(entry) -> dict | None:
 
     gpu = bool(install.gpu_environments(entry))
     optional = _optional(entry)
+    from harness.entries import desktop_helpers
+
+    desktop = desktop_helpers.view(entry)
     # (Every entry has a Setup: its size at least.)
     from harness.entries import accounts, entry_cache
 
@@ -417,6 +421,7 @@ def setup_of(entry) -> dict | None:
             **({"optional": optional} if optional else {}),
             **({"browser_signins": browser_signins(entry)}
                if m.pack is not None and m.pack.browser_signins else {}),
+            **({"desktop": desktop} if desktop else {}),
             **({"version": _version(entry)} if _upgradable(entry) else {}),
             "gpu": gpu, "installed": True}
 
@@ -662,8 +667,7 @@ def _plain_items(entry, home: Path) -> list[dict]:
 #   (home_items(home)), with home_item_text(home, id) and home_forget(home, id); without them,
 #   its listing's files.
 def kept(entry) -> dict:
-    from harness.entries import project_homes
-    from harness.ui.words import tr
+    from harness.entries import pack_kept, project_homes
 
     home = home_path(entry)
     out = {"id": entry.id, "name": entry.manifest.name, "size": 0, "changed": 0.0,
@@ -683,10 +687,13 @@ def kept(entry) -> dict:
                    "detail": " · ".join(x for x in (whose, str(i.get("detail") or "")) if x)}
                   for i in found if isinstance(i, dict) and i.get("id") != BEFORE]
         if project_homes.waits(entry, name):
-            size, at = _tree_size(home)
-            items.append({"kind": "other", "id": f"{name}:{BEFORE}", "detail": whose, "size": size, "changed": at,
-                          "name": tr("What it kept before each project had its own"), "use": tr("Use it here"),
-                          "needs_idle": True})
+            items.append(_before_item(name, whose, *_tree_size(home)))
+    if not project_homes.apart(entry):
+        # (One whose home is every project's, but for some of its folders.)
+        found = [_tree_size(p) for p in _before_folders(entry, home)] or [(0, 0.0)]
+        late = pack_kept.waiting_ones(entry)
+        items = [*items, *(_before_item(name, _view_words(name, late), sum(s for s, _ in found), max(t for _, t in found))
+                           for name in late)]
     # (A run may have chosen it.)
     items = [{**i, "name": _plain(str(i.get("name") or "")), "detail": _plain(str(i.get("detail") or ""))}
              for i in items if isinstance(i, dict)]
@@ -702,6 +709,21 @@ def kept(entry) -> dict:
     out["summary"] = ", ".join(f"{g['count']} {_KIND_WORDS[g['kind']][g['count'] != 1]}"
                                for g in out["groups"])
     return out
+
+
+# Returns: The item (as kept gives them) BEFORE of project ``name``, called ``whose`` on the page.
+def _before_item(name: str, whose: str, size: int, changed: float) -> dict:
+    from harness.ui.words import tr
+
+    return {"kind": "other", "id": f"{name}:{BEFORE}", "detail": whose, "size": size, "changed": changed,
+            "name": tr("What it kept before each project had its own"), "use": tr("Use it here"), "needs_idle": True}
+
+
+# Returns: The folders with what entry ``entry`` kept in ``home`` before each project had its own.
+def _before_folders(entry, home: Path) -> list[Path]:
+    from harness.entries import pack_kept, project_homes
+
+    return [home] if project_homes.apart(entry) else [home / p for p in pack_kept.apart(entry) if (home / p).is_dir()]
 
 
 # Returns: The items (as kept gives them) of one folder ``home`` of what entry ``entry`` keeps.
@@ -809,12 +831,13 @@ def use_item(entry, item: str, *, running: bool = False) -> str:
 # Returns: What the page says, as Markdown, of what entry ``entry`` kept before each project had its own: where it is, whose
 #   it may be, and the names of its files.
 def _before_words(entry) -> str:
-    from harness.entries import homes
+    from harness.entries import homes, pack_kept
     from harness.ui.words import tr
 
     home, found = homes.home(entry.id), []
-    for at, folders, files in os.walk(home):
-        folders.sort()
+    for at, folders, files in (x for top in _before_folders(entry, home) for x in os.walk(top)):
+        # (What the projects have by now is theirs.)
+        folders[:] = sorted(f for f in folders if (Path(at, f) != home / pack_kept.FOLDER))
         found += [Path(at, f).relative_to(home).as_posix() for f in sorted(files)]
         if len(found) > SHOWN_NAMES:
             break

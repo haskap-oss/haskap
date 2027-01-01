@@ -416,7 +416,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import commits, deliverables, packages, run_files
+    from harness.host import commits, deliverables, packages, protected_links, run_files
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -591,7 +591,8 @@ def run_checks(run, node, visit: int, results: dict,
     outcome = gate.resolve_consensus(branch=cand["branch"], verdicts=verdicts,
                                      expected=len(roles), missing_roles=missing)
     run.record(candidate._consensus_event(ticket, visit, build, outcome))
-    protected = list(dict.fromkeys([*node.protected, *run.protected]))
+    named = list(dict.fromkeys([*node.protected, *run.protected]))
+    protected = protected_links.with_targets(named, run.protected_links)
     result = gate.evaluate(
         diff=diff, outcome=outcome, reviewed_diff=reviewable,
         check_results={**{k: v for k, v in checks.items() if not k.startswith("_")},
@@ -641,4 +642,4 @@ def run_checks(run, node, visit: int, results: dict,
         words.update({beside.named(n): "passed" if r.passed and not r.collected_nothing else "failed" for n, r in ran})
     return {"passed": passed and not problems_before, "problems": problems,
             "candidate": cand, "checks": words, "not_reviewed": not_reviewed,
-            "unprotected": gate.unmatched(git_ops.files_at(frozen, cand["base"]), protected) if protected else ""}
+            "unprotected": gate.unmatched(git_ops.files_at(frozen, cand["base"]), named) if named else ""}

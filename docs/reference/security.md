@@ -372,19 +372,31 @@ git configuration, a model's commands, a downloaded package.
 | A Git publishing step (push, pull request, merge) | no | your account; it holds the GitHub token |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt` | no (pinned digests) | your shell, when you run `./setup.sh` |
 | The UI server, the demo | no | your account |
+| jcode's talk key, icon and status bar meter (Linux, off unless you turn them on) | what jcode says of itself, read field by field and shown as plain text | your account, in Haskap's own process. Nothing in the jail can begin a recording, hide one, learn a key you press or name a file: the recorder, its state and your Nari key are Haskap's. It records only while the key is held, with a notification shown, on your yes of that run, and never on a locked computer. A key your desktop cannot give is read from `/dev/input` only if your account already may; Haskap never changes that right, and keeps no key but the chosen one |
 
 ### Protected paths and the denylist
 
-A run's protected paths (`harness host run --protected`, or a check step's own)
+A run's protected paths (**Files it may not change** on a plan's card, `harness host run
+--protected`, or a check step's own)
 and the gate's denylisted paths (`gate.denylist_paths` in
 `config/pipeline.yaml`: CI files, Dockerfiles, deployment definitions, keys)
 are checked on the change: a change that touches, deletes or moves one is
 refused by the final check `protected_files` or `denylist_paths`. Path matching
 fails closed: an ambiguous pattern matches. A protected path is a file, a folder
 (with all that is in it) or a pattern (`tests/**`, `*.lock`, `data/[ab].csv`; a
-file of just that name is protected too); capitals make no difference. One that
+file of just that name is protected too); capitals make no difference, nor does the
+way an accent is stored (as one character or as two). Only `*`, `**`, `?` and `[ab]`
+are signs: braces and backslash escapes are not. A name without one of them is the
+file at the top (`**/package-lock.json` is the one in every folder), and `.` or `/` is
+the whole project. What a protected link leads to inside the project is protected with
+it (`harness.host.protected_links`, read before the first step); what is outside the
+project is not in the run's copy. One that
 matches no file the run begins with is named when the run starts and in the
-check's result. These paths are not read-only while
+check's result. A run nobody presses Start for has
+them too: a schedule and a workflow before a merge have a list of their own, such a workflow
+also keeps the list of the run that made the pull request, an entry that starts by itself keeps
+the one of the run it goes on from, and where none was set the person's last list for the
+project holds (`host_runs.may_not_change`). These paths are not read-only while
 the work is done: an entry can change them in its copy, and the check then
 refuses the change.
 
@@ -554,13 +566,25 @@ is for. Text can pass from one project to another there: a run on a project you
 do not trust could write in it, and an agent would read it in your next project.
 These keep such notes:
 
-* **Hermes Agent:** all it learns and its past sessions.
+* **Hermes Agent:** all it learns, its skills, its scheduled jobs and its past
+  sessions.
 * **Claude Code:** what its agents with `memory: user` note.
-* **Qwen Code:** its memories about you.
+* **Qwen Code:** its memories about you, and its own set-up that its Commands
+  change.
 * **Gemini CLI:** what it remembers of you (its own GEMINI.md).
-* **goose:** the apps it made.
-* **jcode:** what it remembers with the scope "global".
+* **goose:** the apps it made and what it notes of your projects.
+* **jcode:** what it remembers with the scope "global", and the wake-ups it set.
 * **OpenHands**, with `tools: tom`: its Tom agent's profile of you.
+
+The outcome of a run names what is new, changed or gone in these places once it
+is over, in a few short lines (`adapters/_shared/passed_on.py`): read them after
+a run on a project you do not trust, and take away what should not stay: in
+Settings > Memory, or, where that does not list it, by telling the agent in a
+run to forget it or in its folder under `entry-homes` of Haskap's data folder.
+Hermes Agent and Qwen Code write in theirs while they work, so
+what another of their runs wrote meanwhile is named too. Where a run left more
+than Haskap looks at, or something it cannot read, the outcome says that. Not named: Hermes
+Agent's past sessions, Qwen Code's set-up and jcode's wake-ups.
 
 What was kept while all projects' was in one place is copied to the project it
 names, and stays there too. What names none is given to no run by itself and

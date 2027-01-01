@@ -67,7 +67,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters._shared import model_env, own_sessions
+from adapters._shared import model_env, own_sessions, passed_on
 from adapters.jcode_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -809,6 +809,10 @@ class _Runner:
 
         voice.close(ctx.scratch / TOOLS_DIR)
         settle(ctx, "")
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     # Returns: completed when its last event says it is done; failed otherwise, saying what it
     #   reported. Its session's id is named for a later "resume:" line.

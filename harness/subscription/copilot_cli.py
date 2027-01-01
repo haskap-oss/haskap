@@ -43,8 +43,9 @@ from pathlib import Path
 
 from harness.paths import copilot_home, local_only
 from harness.platform import native
-from harness.runtime import file_lock, run_control
+from harness.runtime import run_control
 from harness.runtime.language import kept
+from harness.subscription import own_folder
 from harness.ui.words import saying
 
 # What the CLI answers of its account (src/subscription/copilot_cli.rs of the native library).
@@ -170,23 +171,13 @@ def refusal() -> str:
 #   sessions are left as they are.
 # Returns: The configuration folder.
 def prepare_home() -> Path:
-
-    root = copilot_home()
-    for d in (root, config_home(), work_dir(), agents_dir(), root / "home", root / "cache"):
-        d.mkdir(parents=True, exist_ok=True)
-        os.chmod(d, 0o700)
-    for name in OWN_FILES_REMOVED:
-        p = config_home() / name
-        if p.is_dir() and not p.is_symlink():
-            file_lock.rmtree(p, ignore_errors=True)
-        else:
-            p.unlink(missing_ok=True)
-    settings = config_home() / "settings.json"
-    tmp = settings.with_name(".settings.json.tmp")
-    tmp.write_text(json.dumps(SETTINGS, indent=1) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
-    file_lock.replace(tmp, settings)
-    return config_home()
+    root, config = copilot_home(), config_home()
+    rel = config.relative_to(root).as_posix()
+    own_folder.made(root, [d.relative_to(root).as_posix() for d in (
+        config, work_dir(), agents_dir(), root / "home", root / "cache")])
+    own_folder.without(config, OWN_FILES_REMOVED)
+    own_folder.put(root, f"{rel}/settings.json", json.dumps(SETTINGS, indent=1) + "\n", mode=0o600)
+    return config
 
 
 # Returns: The CLI's whole environment: its folders, updates, plugins, telemetry and the

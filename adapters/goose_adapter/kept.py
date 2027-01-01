@@ -37,7 +37,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from adapters.goose_adapter import recipes, taken
 from harness.entries.contract import KeptDatabase
 from harness.runtime import anchored, file_lock, run_database_change
@@ -98,8 +98,13 @@ def own(at: own_sessions.Place, root: str, inside: str) -> Path:
 # Gives every project what a run changed of the person's part of its data ``rel`` in the project's folder
 #   ``mine``.
 def ended(at: own_sessions.Place, mine: Path, rel: str) -> None:
-    for part in PERSONS if mine.is_dir() else ():
-        own_sessions.shared_again(_folder(mine, mine / rel), _folder(at.home, at.home / rel), part)
+    if not mine.is_dir():
+        return
+    shared = _folder(at.home, at.home / rel)
+    with passed_on.around(at, passed_on.Things("apps of goose", shared, PERSONS[0], lambda f, _all: Path(f).stem or f),
+                          passed_on.Files("What goose notes of your projects", shared, PERSONS[1])):
+        for part in PERSONS:
+            own_sessions.shared_again(_folder(mine, mine / rel), shared, part)
 
 
 # Copies to ``folder`` what was the project's of the data ``rel`` when every project's was together: its

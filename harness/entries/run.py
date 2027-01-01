@@ -373,7 +373,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
               key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
-              approval: str = "", _vm=None) -> Outcome:
+              approval: str = "", person_asked: str = "", _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -427,6 +427,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
     kept_said: list[str] = []
+    kept_common = False
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -473,6 +474,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             briefed = scratch / "pack-task.md"
             # (A task that starts one of its slash commands is what that command says.)
             asked = Path(inputs["task"]).read_text(encoding="utf-8")
+            if pack_kept.in_common(pack, asked) and not pack_kept.in_common(pack, person_asked):
+                # (Words of another step's, or of an agent's that leads this one, give it no more than its project's own.)
+                kept_said.append(pack_kept.not_asked(pack))
+            elif pack_kept.in_common(pack, asked):
+                kept_common = not machine and _vm is None
+                # (The other machine has the project's own alone.)
+                kept_said.append(pack_kept.means(pack) if kept_common else pack_kept.not_in_common(pack))
             briefed.write_text(brief + "\n" + packs.command_task(
                 pack, asked, "" if _vm is None else "the pack's source"), encoding="utf-8")
             inputs = {**inputs, "task": briefed}
@@ -492,7 +500,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 raise refused_as(exc) from exc
             # What its scripts keep, apart for each project, as this run is given it.
             try:
-                kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -558,7 +566,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # What it sees as the home it keeps, made for this project.
         if _vm is None:
             try:
-                kept_said = project_homes.before(entry, project)
+                kept_said += project_homes.before(entry, project)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
@@ -1262,6 +1270,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 "pack": pack.id if pack else "",
                 # The project it works on, whose own part of what the pack keeps it is given.
                 "project": project,
+                # Whether it has, of some of that, the one that every project's runs have (pack_kept.in_common).
+                **({"kept_common": True} if kept_common else {}),
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),
@@ -1442,6 +1452,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # Prepared but never launched: its clean-up still happens.
             if ctx is not None:
                 _runner_ended(runner, ctx)
+                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -1470,7 +1481,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             except OSError as exc:
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}")
             else:
-                outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
+                outcome = _interpreted(runner, ctx, int(exited.get("returncode", -1)), found, problems)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
             live.files_kept()
             tail = str(exited.get("output") or "").strip()
@@ -1522,14 +1533,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
         _runner_ended(runner, ctx)
+        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
         raise
     account_slots.release(places)
     _runner_ended(runner, ctx)
-    if signed:
-        # (What became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-        from dataclasses import replace as _replace_signed
-
-        outcome = _replace_signed(outcome, detail="\n".join((outcome.detail, *signed)).strip())
+    # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
+    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -1970,6 +1979,67 @@ def _runner_ended(runner, ctx) -> None:
     if callable(ended):
         with contextlib.suppress(Exception):
             ended(ctx)
+
+
+# Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
+#   its agent keeps for all the person's projects (adapters/_shared/passed_on.py); "" for nothing.
+def _passed_on(runner, ctx) -> str:
+    said = getattr(runner, "passed_on", None)
+    try:
+        return said(ctx) if said is not None else ""
+    except Exception:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+        return "Haskap could not tell what this run left for your other projects."
+
+
+# Returns: What ``runner`` makes of the run that is over (Runner.interpret). What a run wrote may have any shape: one whose
+#   adapter cannot read it failed, and keeps its outputs.
+def _interpreted(runner, ctx, returncode: int, outputs: tuple, problems: tuple):
+    from harness.entries.contract import Outcome
+
+    try:
+        return runner.interpret(ctx, returncode, outputs, problems)
+    except Exception as exc:  # noqa: BLE001 - whatever a run left, it has an outcome
+        import traceback
+
+        where = traceback.extract_tb(exc.__traceback__)[-1]
+        return Outcome(status="failed", outputs=outputs, problems=problems, detail=(
+            f"Haskap could not read what this run left of itself ({type(exc).__name__}, {Path(where.filename).name}, line "
+            f"{where.lineno}). It exited with status {returncode}."))
+
+
+# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the person's other
+#   projects (_passed_on), when it left anything.
+def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit) -> None:
+    from harness.record import redaction
+
+    if words := _passed_on(runner, ctx):
+        with contextlib.suppress(Exception):
+            emit({"event": "adapter_finished", "entry_id": entry_id, "entry_point": entry_point, "status": "failed",
+                  "detail": redaction.hiding(ends=True)(words)[:DETAIL_MAX], "outputs": [], "problems": [], "grant_id": grant_id})
+
+
+# What is kept of an outcome's detail in a run's record (harness.host.graph), and the least of it that is the run's own.
+DETAIL_MAX, DETAIL_RUNS = 4000, 400
+
+
+# Returns: ``outcome`` with Haskap's own ``words`` after what the run said. That is cut where both together would be more
+#   than is kept: a run that says much would have them left out.
+def _also_said(outcome, *words: str):
+    from dataclasses import replace
+
+    mine = "\n".join(w for w in words if w)
+    if not mine:
+        return outcome
+    if len(mine) > DETAIL_MAX - DETAIL_RUNS:
+        last = "\u2026 There is more than is told here."
+        mine = mine[:DETAIL_MAX - DETAIL_RUNS - len(last)] + last
+    from harness.record import redaction
+
+    # (A key is looked for before it is cut: half of one would not be known for it.)
+    room, said = DETAIL_MAX - len(mine) - 1, redaction.hiding(ends=True)(outcome.detail)
+    if len(said) > room:
+        said = said[:room - 1].rstrip() + "\u2026"
+    return replace(outcome, detail=f"{said}\n{mine}".strip())
 
 
 # Returns: For each model grant of a run (``grant_of``: each connection's; ``others``: more of
@@ -2931,8 +3001,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
     with winsock_unix.unix_connect(broker_path) as s:
-        f = s.makefile("rwb", buffering=0)
-        f.write(json.dumps(request).encode() + b"\n")
+        f = s.makefile("rb")
+        s.sendall(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
@@ -3027,7 +3097,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                     taken += 1
                 said = browser.tick(grant_id)
                 if said is not None:
-                    f.write(json.dumps(said).encode() + b"\n")
+                    s.sendall(json.dumps(said).encode() + b"\n")
             if asking is not None:
                 # Its questions to the person: asked, answered, unanswered (each recorded).
                 for ev in asking.drain():
@@ -3048,7 +3118,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 if paused and hold is not None:
                     # Its way out first, so nothing new leaves as its processes stop.
                     hold(True)
-                f.write(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "pause" if paused else "resume"}).encode() + b"\n")
                 if also is not None:
                     # Its agents in jails of their own are held and go on with it.
                     also.control("pause" if paused else "resume")
@@ -3077,7 +3147,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 why = f"stopped at its time limit ({timeout_s} s)"
             if why and not stop_sent:
                 stop_sent = True
-                f.write(json.dumps({"op": "stop"}).encode() + b"\n")
+                s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
                 if also is not None:
                     also.control("stop")
                 emit({"event": "adapter_control", "control": "stop", "reason": why,

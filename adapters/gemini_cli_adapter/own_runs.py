@@ -18,16 +18,18 @@
 
 from __future__ import annotations
 
+import bisect
 import contextlib
-import difflib
 import fnmatch
+import hashlib
 import json
 import re
 import sys
 import uuid
+from collections import Counter
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
@@ -70,8 +72,9 @@ KEPT = ("tmp", "history")
 # the project's notes.
 MEMORY = "memory.md"
 NOTES = "\n<!-- Haskap's notes about this project -->\n"
-# In its user folder: that file as a run was given it.
-GIVEN = "haskap-given.md"
+# In that home, where no run writes: a file for each run, with the run's folder in its first line and then that file as
+# the run was given it.
+GIVEN = "given"
 # In what is kept of a project: the working copies its sessions may name, one a line.
 COPIES = "haskap-copies.txt"
 # A session's id, and its file's name.
@@ -209,9 +212,63 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
 # Writes its user GEMINI.md in ``gemini_dir``: what it remembers of the person, then ``notes``.
 def remembered(at: own_sessions.Place, gemini_dir: Path, notes: str) -> None:
     given = own_sessions.text(at.home, MEMORY) + (NOTES + notes if notes else "")
-    own_sessions.put(gemini_dir, GIVEN, given)
+    # (What runs were given that were cut off is taken away once the run's folder is gone.)
+    for name in anchored.names_in(at.home, GIVEN):
+        run = (anchored.read_bytes(at.home, f"{GIVEN}/{name}", 4096) or b"").partition(b"\n")[0].decode(errors="surrogateescape")
+        if not run or not Path(run).exists():
+            anchored.unlink(at.home, f"{GIVEN}/{name}")
+    own_sessions.put(at.home, _given(at), f"{_run(at)}\n{given}")
     if given:
         own_sessions.put(gemini_dir, "GEMINI.md", given)
+
+
+# Returns: The folder run ``at`` is known by, in one line.
+def _run(at: own_sessions.Place) -> str:
+    return " ".join((at.run or str(at.workspace)).split("\n"))
+
+
+def _given(at: own_sessions.Place) -> str:
+    return f"{GIVEN}/{hashlib.sha256(_run(at).encode(errors='surrogateescape')).hexdigest()[:20]}.md"
+
+
+def _lines(text: str) -> list[str]:
+    return text.removesuffix("\n").split("\n") if text else []
+
+
+# Returns: The lines of ``before`` and ``after`` that are the same ones, as (its place in the one, in the other), both
+#   ascending: what they begin and end with, and between that the lines each has once, with those beside them. (Work
+#   for each line once, whatever a run wrote.)
+def _same(before: list[str], after: list[str]) -> list[tuple[int, int]]:
+    least = min(len(before), len(after))
+    top = next((i for i in range(least) if before[i] != after[i]), least)
+    end = next((i for i in range(least - top) if before[-1 - i] != after[-1 - i]), least - top)
+    ends = len(before) - end, len(after) - end
+    mine, theirs = Counter(before[top:ends[0]]), Counter(after[top:ends[1]])
+    there = {line: k for k, line in enumerate(after[top:ends[1]], top) if theirs[line] == 1}
+    # Of those, the most that are in the same order in both: ``last`` has the one each length of it ends with.
+    both = [(i, there[line]) for i, line in enumerate(before[top:ends[0]], top) if mine[line] == 1 and line in there]
+    last, at, came = [], [], [-1] * len(both)
+    for n, (_i, k) in enumerate(both):
+        place = bisect.bisect(last, k)
+        last[place:place + 1], at[place:place + 1] = [k], [n]
+        came[n] = at[place - 1] if place else -1
+    chain, n = [], at[-1] if at else -1
+    while n >= 0:
+        chain.append(both[n])
+        n = came[n]
+    out = [(i, i) for i in range(top)]
+    for i, k in (*reversed(chain), ends):
+        a, b = out[-1] if out else (-1, -1)
+        while a + 1 < i and b + 1 < k and before[a + 1] == after[b + 1]:
+            a, b = a + 1, b + 1
+            out.append((a, b))
+        back = 1
+        while i - back > a and k - back > b and before[i - back] == after[k - back]:
+            back += 1
+        out += [(i - n, k - n) for n in range(back - 1, 0, -1)]
+        if (i, k) != ends:
+            out.append((i, k))
+    return out + [(ends[0] + n, ends[1] + n) for n in range(end)]
 
 
 # Returns: ``now``, what is remembered of the person, with what a run that was ``given`` its user
@@ -223,25 +280,70 @@ def _merged(given: str, left: str, now: str) -> str:
         rest, mark, notes = left.removesuffix(mark + notes), "", ""
     if now == known and not mark:
         return rest
-    mine, out, after = known.splitlines(), now.splitlines(), rest.splitlines()
-    before = (known + mark + notes).splitlines()
-    for what, i, j, k, m in difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes():
-        # (Of the project's notes it changed or took away nothing is theirs to keep.)
-        if what in ("equal", "delete") or what == "replace" and j > len(mine):
-            continue
-        # After the line it follows, when that is there still; else at the end.
-        near = next((line for line in reversed(before[:i]) if line in out and line), None)
-        at = 0 if i == 0 and mine else len(out) if near is None or i >= len(mine) else out.index(near) + 1
-        out[at:at] = [line for line in after[k:m] if not line or line not in out]
-    for line in mine:
-        if line and line not in after and line in out:
-            out.remove(line)
-    return "\n".join(out) + ("\n" if out else "")
+    mine, out, after, before = (_lines(text) for text in (known, now, rest, known + mark + notes))
+    first: dict[str, int] = {}
+    for n, line in enumerate(out):
+        first.setdefault(line, n)
+    have, more = set(out), {}
+    i = k = seen = 0
+    near = None
+    for j, m in (*_same(before, after), (len(before), len(after))):
+        # Lines i to j of what it was given are k to m of what it left. (What it put in place of the project's notes alone is
+        # no word about the person.)
+        if k < m and not len(mine) <= i < j:
+            # After the line it follows, when that is there still; else at the end.
+            for line in before[seen:i]:
+                near = first[line] + 1 if line and line in first else near
+            seen = max(seen, i)
+            at = 0 if i == 0 and mine else len(out) if near is None or i >= len(mine) else near
+            more.setdefault(at, []).extend(line for line in after[k:m] if not line or line not in have)
+            have.update(after[k:m])
+        i, k = j + 1, m + 1
+    stays = set(after)
+    gone = Counter(line for line in mine if line and line not in stays)
+    new = []
+    for n, line in enumerate(out):
+        new += more.get(n, ())
+        if gone[line] > 0:
+            gone[line] -= 1
+        else:
+            new.append(line)
+    new += more.get(len(out), ())
+    return "\n".join(new) + ("\n" if new else "")
 
 
 # Notes in ``record`` which session a run is, and when it started.
 def started(record: Path, sid: str) -> None:
     record.write_text(json.dumps({"session": sid}), encoding="utf-8")
+
+
+# Keeps what the run at ``at`` changed in its user GEMINI.md in ``gemini_dir``. One that Haskap does not read is left
+#   out, which is said: what is remembered stays as it is.
+def _take_over(at: own_sessions.Place, gemini_dir: Path) -> None:
+    kept, what = anchored.read_bytes(at.home, _given(at)), "What Gemini CLI remembers of you"
+    if kept is None:
+        return
+    given = kept.decode("utf-8", "surrogateescape").partition("\n")[2]
+    anchored.unlink(at.home, _given(at))
+    try:
+        data = anchored.read_bytes(gemini_dir, "GEMINI.md", own_sessions.REMEMBERED + 1)
+    except OSError:
+        data = b"\n" * (own_sessions.PIECES + 1)
+    left = "" if data is None else data.decode("utf-8", "surrogateescape")
+    if data is None or left == given:
+        return
+    remembers = passed_on.Words(what, lambda room: room.take(own_sessions.text(at.home, MEMORY)))
+    with own_sessions.alone(at), passed_on.around(at, remembers):
+        now = own_sessions.text(at.home, MEMORY)
+        why = "Haskap cannot read it, or it is too much"
+        if len(data) <= own_sessions.REMEMBERED and max(text.count("\n") for text in (given, left, now)) <= own_sessions.PIECES:
+            new = _merged(given, left, now)
+            # (With the project's notes, as a run is given it: what is left of that would be read no more.)
+            full, why = new + "".join(given.partition(NOTES)[1:]), "with what was remembered already it is too much"
+            if len(full.encode("utf-8", "surrogateescape")) <= own_sessions.REMEMBERED and full.count("\n") <= own_sessions.PIECES:
+                own_sessions.put(at.home, MEMORY, new)
+                return
+        passed_on.note(at, f"{what} was not taken over from this run: {why}.")
 
 
 # Keeps what a run left: what it remembers of the person, and its session, noted as its project's
@@ -250,16 +352,11 @@ def started(record: Path, sid: str) -> None:
 #   scratch).
 # Returns: The session's id, "" when it left none.
 def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
-    memory = gemini_dir / "GEMINI.md"
-    if memory.is_file() and not memory.is_symlink():
-        given, left = own_sessions.text(gemini_dir, GIVEN), own_sessions.text(gemini_dir, "GEMINI.md")
-        if left != given:
-            with own_sessions.alone(at):
-                own_sessions.put(at.home, MEMORY, _merged(given, left, own_sessions.text(at.home, MEMORY)))
+    _take_over(at, gemini_dir)
     try:
-        sid = json.loads(record.read_text(encoding="utf-8")).get("session")
-        since = record.stat().st_mtime
-    except (OSError, ValueError):
+        sid = json.loads(own_sessions.text(record.parent, record.name, 4096)).get("session")
+        since = record.lstat().st_mtime
+    except (OSError, ValueError, AttributeError):
         return ""
     here = kept(at, "tmp") / name_of(at.name)
     anchored.folder(here, "chats")

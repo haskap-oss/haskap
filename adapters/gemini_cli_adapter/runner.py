@@ -82,7 +82,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import grant_env, model_env, own_sessions, passed_on
 from adapters._shared import terminal as terminal_mod
 from adapters.gemini_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -518,6 +518,10 @@ class _Runner:
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
 
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
+
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
@@ -530,7 +534,8 @@ class _Runner:
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         tools = sum(1 for e in seen if e.get("type") == "tool_use")
-        stats = result.get("stats") or {}
+        # (What a run wrote may have any shape.)
+        stats, why = (x if isinstance(x, dict) else {"message": x} for x in (result.get("stats"), result.get("error")))
         detail = (f" ({tools} tool calls, {stats.get('total_tokens')} tokens)"
                   if stats.get("total_tokens") else "")
         if returncode == 0 and not problems and result.get("status") == "success":
@@ -539,7 +544,7 @@ class _Runner:
                                   + kept,
                            said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
                                e.get("content") if e.get("role") == "assistant" else "")))
-        why = str((result.get("error") or {}).get("message") or next(
+        why = str(why.get("message") or next(
             (e.get("message") for e in reversed(seen) if e.get("type") == "error"
              and e.get("severity") == "error"), "") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,

@@ -154,13 +154,14 @@ def _copied(entry, at: Path, over: bool = True) -> tuple[list[str], int]:
         pack_kept.FOLDER, pack_kept.LOCK, *entry.manifest.sandbox.shared_home, *pack_kept.apart(entry)))
 
 
-# Returns: The folders of project ``name`` that began with nothing of what entry ``entry`` had kept for every project, and
-#   wait for the person's word on it: [(the folder, whether it is that of its pack's)].
+# Returns: The folders of project ``name`` that began with nothing of what entry ``entry``, one of the catalog's own or the
+#   person's, had kept for every project, and wait for the person's word on it: [(the folder, whether it is that of the
+#   folders harness.entries.pack_kept has for it)].
 def _waiting(entry, name: str) -> list[tuple[Path, bool]]:
     home = homes.home(entry.id)
-    if not apart(entry) or not pack_kept.NAME.fullmatch(name):
+    if not pack_kept.NAME.fullmatch(name):
         return []
-    found = [(homes.programs(home) / FOLDER / name, False)] if _earlier(entry, home) else []
+    found = [(homes.programs(home) / FOLDER / name, False)] if apart(entry) and _earlier(entry, home) else []
     found += [(home / pack_kept.FOLDER / name, True)] if pack_kept.apart(entry) else []
     return [(at, its) for at, its in found if pack_kept.waits(at)]
 

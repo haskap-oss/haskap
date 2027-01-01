@@ -156,7 +156,8 @@ account_use:
   exa: {why: "Its agents search the web, and read pages, with Exa's API."}
 sandbox:
   workspace: rw
-  # Its runs (its ./strix_runs/), kept across runs so a later one resumes one (--resume).
+  # Its runs (its ./strix_runs/), kept across runs, each project's own, so a later
+  # one resumes one (--resume).
   home: true
   needs: [container-engine]
   # Its viewer (the view entry point), opened from the run's page.
