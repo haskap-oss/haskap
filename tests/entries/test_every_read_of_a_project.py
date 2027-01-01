@@ -184,7 +184,6 @@ KNOWN = {
             kimi_cli_adapter/own_runs.py ended
             kimi_cli_adapter/own_runs.py moved
             kimi_cli_adapter/own_runs.py session_of
-            osv_scanner_adapter/runner.py _old_db
             pi_adapter/own_runs.py _file_of 4
             pi_adapter/own_runs.py session_of
             qwen_code_adapter/own_runs.py all_moved
