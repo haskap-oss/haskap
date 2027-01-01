@@ -378,7 +378,7 @@ def test_its_red_team_on_the_runs_model_and_an_evals_options(tmp_path, monkeypat
     assert code == 0
     gen, ev = ran[0], ran[1]
     assert gen[2:4] == ["redteam", "generate"] and gen[gen.index("--provider") + 1] == "run-x"
-    assert ev[2] == "eval" and ev[ev.index("-c") + 1] == str(tmp_path / "w" / "redteam.yaml")
+    assert ev[2] == "eval" and ev[ev.index("-c") + 1] == str(tmp_path / "w" / "redteam" / "redteam.yaml")
     assert ev[ev.index("--grader") + 1] == "run-x" and "--repeat" in ev
     # Its -o takes several paths: its results, then the other formats.
     at = ev.index("-o")
