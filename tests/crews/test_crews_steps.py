@@ -277,6 +277,25 @@ def test_a_crew_step_runs_on_its_owners_haskap_and_its_change_comes_back(
     assert not (sam.node.runs._offer_dir(off["step"]) / "base.tar").exists()
 
 
+# A step whose words hold a key goes without it, and the crew's conversation says so; numbers in a task about signing in stay.
+def test_a_step_with_a_secret_goes_without_it_and_the_crew_is_told(haskaps, monkeypatch, tmp_path):
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    token, work = "ghp_" + "aB3d" * 9, "Add a login page. Look at it at 1440 and 390 wide"
+    for n, (task, told) in enumerate([(f"{work}, with {token}.", True), (f"{work}.", False)]):
+        run = Step(tmp_path / str(n), monkeypatch, ray, cid, crew_id, sam, check=False, task=task)
+        until(lambda n=n: (ray.node.deliver(), len(sam.node.runs.offers(crew_id)) > n)[-1])
+        off = next(o for o in sam.node.runs.offers(crew_id) if o["step"] == run.step)
+        assert work in off["task"] and "aB3d" not in json.dumps(off) and ("[redacted" in off["task"]) is told
+
+        def lines():
+            return [m["text"] for m in ray.conv(cid)["messages"] if m.get("crew_notice")]
+        until(lambda n=n, lines=lines: lines().count("The step “Fix greet” went to Sam's Haskap.") > n)
+        sam.node.runs.decline(run.step, "")
+        run.done(ray.node, sam.node)
+        # (Said for the first of them alone.)
+        assert lines().count("Something in the step “Fix greet” looked like a secret, so Sam got the step without it.") == 1
+
+
 def test_checks_pass_mode_starts_a_step_for_you_and_a_decline_ends_it(
         haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED

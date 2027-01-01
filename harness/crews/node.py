@@ -1042,7 +1042,10 @@ class Node:
             if not doc.get("fingerprints"):
                 doc["fingerprints"], doc["conv_fingerprint"] = prints, cfp
                 self.place.write_crew(doc)
-        return {"t": "crew.events", "ok": True, "crew": cid, "events": [crew_mod.fit(crew_mod.as_sent(ev))]}
+        from harness.record import redaction
+
+        ev = crew_mod.as_sent(ev, redaction.cleaning())
+        return {"t": "crew.events", "ok": True, "crew": cid, "events": [crew_mod.fit(ev)]}
 
     def _h_say(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1723,7 +1726,10 @@ class Node:
             pub = crew_mod.public(doc)
         # (In batches each under the frame's limit; a snapshot or an event too large for one
         # message is cut to fit: crew_mod.fit.)
-        for batch in crew_mod.batches([crew_mod.as_sent(e) for e in missing]):
+        from harness.record import redaction
+
+        clean = redaction.cleaning()
+        for batch in crew_mod.batches([crew_mod.as_sent(e, clean) for e in missing]):
             try:
                 if first_time:
                     # Someone who never acknowledged anything may not have the crew yet.

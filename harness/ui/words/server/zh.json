@@ -1120,6 +1120,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "{name} 的 Haskap 需要安装 {entry} 才能运行步骤“{step}”：最多等待对方 {wait}。",
  "{name} is installing {entry} for the step “{step}”.": "{name} 正在为步骤“{step}”安装 {entry}。",
  "The step “{step}” went to {name}'s Haskap.": "步骤“{step}”已交给 {name} 的 Haskap。",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "步骤“{step}”中有内容看起来像机密信息，因此 {name} 收到的步骤不含该内容。",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "{name} 的 Haskap 没有步骤“{step}”所需的 {entry}",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name} 在步骤“{step}”上用量耗尽：它将转到 {to} 的 Haskap。",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "{name} 的 Haskap 未在 {wait} 内开始步骤“{step}”",

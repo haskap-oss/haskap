@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "चरण “{step}” चलाने के लिए {name} के Haskap पर {entry} इंस्टॉल होना चाहिए: यह {wait} तक उनका इंतज़ार करता है।",
  "{name} is installing {entry} for the step “{step}”.": "{name} चरण “{step}” के लिए {entry} इंस्टॉल कर रहे हैं।",
  "The step “{step}” went to {name}'s Haskap.": "चरण “{step}” {name} के Haskap को गया।",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "चरण “{step}” में कुछ गोपनीय जानकारी जैसा दिखा, इसलिए {name} को चरण उसके बिना मिला।",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "{name} के Haskap में चरण “{step}” के लिए {entry} नहीं है",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "चरण “{step}” पर {name} का उपयोग खत्म हो गया: यह {to} के Haskap पर जाता है।",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "{name} के Haskap ने चरण “{step}” {wait} के भीतर शुरू नहीं किया",

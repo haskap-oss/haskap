@@ -181,6 +181,7 @@
  "{name} is installing {entry} for the step “{step}”.": "{name}, “{step}” adımı için {entry} öğesini yüklüyor.",
  "The step “{step}” waits for {name} (up to {wait}): {why}": "“{step}” adımı {name} kişisini bekliyor (en fazla {wait}): {why}",
  "The step “{step}” went to {name}'s Haskap.": "“{step}” adımı {name} kullanıcısının Haskap'ına geçti.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "“{step}” adımındaki bir şey gizli bilgiye benziyordu, bu yüzden {name} adımı o olmadan aldı.",
  "that step is not yours": "o adım sizin değil",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "{name} kullanıcısının Haskap'ında “{step}” adımı için {entry} öğesi yok",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name} kullanıcısının “{step}” adımında kullanım hakkı bitti: adım {to} kullanıcısının Haskap'ına geçiyor.",

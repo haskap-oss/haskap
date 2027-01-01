@@ -303,13 +303,19 @@ class Runs:
         if not self.node._due(to):
             # (Not reached lately: tried again once its wait is over.)
             return
+        from harness.record import redaction
+
+        # (Cleaned before they are cut: _cut.)
+        clean = redaction.cleaning()
+        words = {k: str(req.get(k) or "") for k in ("label", "task", "goal")}
+        told = {k: clean(v) for k, v in words.items()}
         msg = {"t": "step.offer", "crew": doc["id"], "step": req["step"],
-               "node": str(req.get("node") or ""), "label": _cut(req.get("label"), 300),
+               "node": str(req.get("node") or ""), "label": told["label"][:300],
                "entry": capabilities.said_as(req.get("entry")),
                "entry_point": str(req.get("entry_point") or ""),
                "agent": str(req.get("agent") or ""), "type": str(req.get("type") or "entry"),
-               "task": _cut(req.get("task"), 60_000),
-               "goal": _cut(req.get("goal"), 500),
+               "task": told["task"][:60_000],
+               "goal": told["goal"][:500],
                "shared": req.get("shared") is True}
         # (Written before it is sent: their Haskap may answer for it before send returns.)
         _write(folder / "sent.json", {"to": to, "name": name, "at": time.time(),
@@ -331,6 +337,9 @@ class Runs:
             return
         self._line(doc, saying("The step “{step}” went to {name}'s Haskap.", step=_step(req),
                                name=name))
+        if told != words:
+            self._line(doc, saying("Something in the step “{step}” looked like a secret, so {name} got the step without it.",
+                                   step=_step(req), name=name))
 
     def _cancel(self, doc: dict, folder: Path, req: dict, sent: dict, why: dict) -> None:
         from harness.host import crew_step

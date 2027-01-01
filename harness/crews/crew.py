@@ -39,6 +39,7 @@ import re
 import secrets
 import time
 import unicodedata
+from collections.abc import Callable
 
 from harness.crews import rules as crew_rules
 from harness.crews import store, wire
@@ -172,10 +173,9 @@ def outgoing_message(msg: dict, host: dict) -> dict:
 
 # Returns: Event ``ev`` as it goes to a teammate's Haskap: without the secrets it holds, whoever said them and when, and only
 #   then (half a secret is not known) with each message's text cut at MESSAGE_CHARS.
-def as_sent(ev: dict) -> dict:
-    from harness.record import redaction
-
-    out = redaction.for_others(ev)
+# Inputs: clean: harness.record.redaction.cleaning(), made once for all events that go together.
+def as_sent(ev: dict, clean: Callable) -> dict:
+    out = clean(ev)
     for m in [out.get("msg"), *(out.get("messages") or [])]:
         if isinstance(m, dict) and isinstance(m.get("text"), str) and len(m["text"]) > MESSAGE_CHARS:
             m["text"] = m["text"][:MESSAGE_CHARS] + " …"

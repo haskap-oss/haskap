@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "O Haskap de {name} precisa de {entry} instalado para executar a etapa “{step}”: ela espera até {wait} pela pessoa.",
  "{name} is installing {entry} for the step “{step}”.": "{name} está instalando {entry} para a etapa “{step}”.",
  "The step “{step}” went to {name}'s Haskap.": "A etapa “{step}” foi para o Haskap de {name}.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "Algo na etapa “{step}” parecia um segredo, por isso {name} recebeu a etapa sem isso.",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "O Haskap de {name} não tem {entry} para a etapa “{step}”",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "O uso de {name} acabou na etapa “{step}”: ela vai para o Haskap de {to}.",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "O Haskap de {name} não começou a etapa “{step}” em {wait}",

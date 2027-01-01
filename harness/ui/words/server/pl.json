@@ -206,6 +206,7 @@
  "{name} is installing {entry} for the step “{step}”.": "{name} instaluje {entry} dla kroku „{step}”.",
  "The step “{step}” waits for {name} (up to {wait}): {why}": "Krok „{step}” czeka na: {name} (najdłużej {wait}): {why}",
  "The step “{step}” went to {name}'s Haskap.": "Krok „{step}” trafił do Haskapa osoby {name}.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "Coś w kroku „{step}” wyglądało na tajne dane, więc {name} ma ten krok bez tego.",
  "that step is not yours": "to nie jest twój krok",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "Haskap osoby {name} nie ma {entry} dla kroku „{step}”",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name}: limit użycia wyczerpany w kroku „{step}”: krok przechodzi do Haskapa osoby {to}.",

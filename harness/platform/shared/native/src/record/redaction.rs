@@ -585,7 +585,11 @@ struct Cleaner {
     rules: Arc<Rules>,
     // Sign-in codes only on a line about signing in (harness.context.project_sources: records full of numbers).
     lines: bool,
+    // Whether sign-in codes are taken out at all: the rules by their name below, and the digits they may be.
+    codes: bool,
 }
+
+const CODES: &str = "verification_code";
 
 impl Cleaner {
     // Returns: What ``text`` gives, a text that held nothing before not read again.
@@ -634,7 +638,7 @@ impl Cleaner {
                 let of = std::cell::OnceCell::new();
                 let of = || of.get_or_init(|| Subject::new(now));
                 let may = *may.get_or_insert_with(|| self.rules.words.may(of()));
-                if may >> i & 1 == 0 {
+                if may >> i & 1 == 0 || !self.codes && rule.name == CODES {
                     continue;
                 }
                 rule.on(of(), counts)
@@ -643,7 +647,9 @@ impl Cleaner {
                 (out, may) = (new, None);
             }
         }
-        if let Some(new) = self.sign_in_codes(text, out.as_deref().unwrap_or(text), counts) {
+        if self.codes
+            && let Some(new) = self.sign_in_codes(text, out.as_deref().unwrap_or(text), counts)
+        {
             out = Some(new);
         }
         out
@@ -687,7 +693,7 @@ impl Cleaner {
             n += 1;
             Some(b"[redacted code]".into())
         });
-        count(counts, "verification_code", n);
+        count(counts, CODES, n);
         new
     }
 }
@@ -983,8 +989,12 @@ impl Redactor {
         }
         // A sign-in code under a key that says so ("code": "482913"): only the digits a code is, so an exit code
         // or an error code of a few digits under another key stays.
-        if is_text && CODE_WORD.begins(name.as_ref()) && SIX.is_all(chars::strip(value)) {
-            self.note(text.py(), "verification_code");
+        if self.cleaner.codes
+            && is_text
+            && CODE_WORD.begins(name.as_ref())
+            && SIX.is_all(chars::strip(value))
+        {
+            self.note(text.py(), CODES);
             return Ok(Some(b"[redacted code]".into()));
         }
         Ok(None)
@@ -994,10 +1004,15 @@ impl Redactor {
 #[pymethods]
 impl Redactor {
     // Inputs: known are exact secret values to remove (shorter than MIN_KNOWN are ignored); sign_in_lines: digit
-    //   groups count as sign-in codes only on a line about signing in.
+    //   groups count as sign-in codes only on a line about signing in; codes=False: none do.
     #[new]
-    #[pyo3(signature = (known=None, *, sign_in_lines=false))]
-    fn new(py: Python<'_>, known: Option<&Any<'_>>, sign_in_lines: bool) -> PyResult<Self> {
+    #[pyo3(signature = (known=None, *, sign_in_lines=false, codes=true))]
+    fn new(
+        py: Python<'_>,
+        known: Option<&Any<'_>>,
+        sign_in_lines: bool,
+        codes: bool,
+    ) -> PyResult<Self> {
         let mut values: Vec<Text> = Vec::new();
         if let Some(known) = known {
             for v in known.try_iter()? {
@@ -1026,12 +1041,17 @@ impl Redactor {
                 (all ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
             });
         Ok(Redactor {
-            rules: format!("{}{scan:016x}", env!("HASKAP_RULES")),
+            rules: format!(
+                "{}{scan:016x}{}",
+                env!("HASKAP_RULES"),
+                if codes { "" } else { "-" }
+            ),
             cleaner: Cleaner {
-                mark: READ.marks.of((known, &shapes, sign_in_lines)),
+                mark: READ.marks.of((known, &shapes, sign_in_lines, codes)),
                 known: (!values.is_empty()).then_some(made),
                 rules: Rules::of(py, shapes)?,
                 lines: sign_in_lines,
+                codes,
             },
             counts: Mutex::default(),
         })

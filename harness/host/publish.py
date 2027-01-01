@@ -70,6 +70,7 @@ import re
 import stat
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -366,8 +367,8 @@ PR_TEXT = "pull-request.md"
 #   outputs (host/nodes/<node>-<visit>/outputs/), a plain file read without following a link:
 #   its first heading line (or, with none, its first line) as the title, without its #
 #   marks, on one line; every line after it as the body. None when no step wrote one, or it
-#   has no title.
-def run_pr_text(run_dir: Path) -> tuple[str, str] | None:
+#   has no title. ``clean`` takes what is secret out of it.
+def run_pr_text(run_dir: Path, clean: Callable = redaction.for_others) -> tuple[str, str] | None:
     nodes = Path(run_dir) / HOST_DIR / "nodes"
     found = []
     for p in nodes.glob(f"*/outputs/{PR_TEXT}") if nodes.is_dir() else ():
@@ -385,7 +386,7 @@ def run_pr_text(run_dir: Path) -> tuple[str, str] | None:
             text = fh.read(MAX_BODY * 2).decode("utf-8", errors="replace")
     except OSError:
         return None
-    lines = redaction.for_others(text).splitlines()
+    lines = clean(text).splitlines()
     at = next((i for i, ln in enumerate(lines) if ln.lstrip().startswith("#")), None)
     if at is None:
         at = next((i for i, ln in enumerate(lines) if ln.strip()), None)
@@ -410,7 +411,8 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
         goal = next((str(n.get("task") or "") for n in nodes or []
                      if isinstance(n, dict) and n.get("task")), "")
     # (Others read all of this: what is secret is taken out first, while it is whole.)
-    goal = redaction.for_others(goal)
+    clean = redaction.cleaning()
+    goal = clean(goal)
     first = next((ln.strip() for ln in goal.splitlines() if ln.strip()), "")
     first = re.sub(r"^[#>*\-\s]+", "", first)
     title = _plain(first, one_line=True)[:72].rstrip() or f"Changes from Haskap run {f['run_id']}"
@@ -460,20 +462,20 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
     parts.append(f"<sub>Haskap run `{f['run_id']}`. Every entry ran under the same controls: "
                  "a sandbox, a check before every command, the run's spending limit and the "
                  "person's approval.</sub>")
-    written = run_pr_text(run_dir)
+    written = run_pr_text(run_dir, clean)
     if written is not None:
         # The run's own pull request text first, then Haskap's record of the run (what was
         # asked stays in the commit; the entries, checks and cost stay with the pull request).
         title = written[0]
         parts = [*([_plain(written[1])] if written[1] else []), "---",
                  *parts[parts.index("## Who did the work"):]]
-    body = redaction.for_others("\n\n".join(parts))[:MAX_BODY]
+    body = clean("\n\n".join(parts))[:MAX_BODY]
     # The commit's message is about the change alone (harness.host.change_message): the one
     # drafted for the approved commit, else the plain one.
     kept = change_message.stored(run_dir, str(f["applied"].get("commit") or ""))
     message = change_message.text(kept or change_message.plain(
         {"asked": goal, "files": [{"path": str(p)}
-                                  for p in f["checks"].get("files_changed") or []]}))
+                                  for p in f["checks"].get("files_changed") or []]}, clean), clean)
     return {"title": title[:MAX_TITLE], "body": body, "commit_message": message,
             "taken_out": redaction.taken_out(title, body, message)}
 

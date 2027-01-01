@@ -181,6 +181,7 @@
  "{name} is installing {entry} for the step “{step}”.": "{name} đang cài {entry} cho bước “{step}”.",
  "The step “{step}” waits for {name} (up to {wait}): {why}": "Bước “{step}” chờ {name} (tối đa {wait}): {why}",
  "The step “{step}” went to {name}'s Haskap.": "Bước “{step}” đã được giao cho Haskap của {name}.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "Có gì đó trong bước “{step}” trông giống bí mật, nên {name} nhận bước này mà không có nó.",
  "that step is not yours": "bước đó không phải của bạn",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "Haskap của {name} không có {entry} cho bước “{step}”",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name} đã hết hạn mức ở bước “{step}”: bước được chuyển sang Haskap của {to}.",

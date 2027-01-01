@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "{name} の Haskap でステップ「{step}」を実行するには {entry} のインストールが必要です。最大 {wait} 待ちます。",
  "{name} is installing {entry} for the step “{step}”.": "{name} がステップ「{step}」のために {entry} をインストールしています。",
  "The step “{step}” went to {name}'s Haskap.": "ステップ「{step}」は {name} の Haskap に移りました。",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "ステップ「{step}」に秘密情報のように見えるものがあったため、{name} にはそれを除いたステップが届きました。",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "{name} の Haskap にはステップ「{step}」に必要な {entry} がありません",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name} はステップ「{step}」で使用量が尽きました。{to} の Haskap に移ります。",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "{name} の Haskap が {wait} 以内にステップ「{step}」を開始しませんでした",

@@ -45,7 +45,7 @@ MIN_KNOWN = 8
 
 # Replaces secrets in text and in nested records: Redactor(known) with the exact secret values
 #   to remove (shorter than MIN_KNOWN are ignored); with sign_in_lines=True digit groups count as
-#   sign-in codes only on a line about signing in. text(s), value(obj) (names decide too) and
+#   sign-in codes only on a line about signing in, with codes=False never. text(s), value(obj) (names decide too) and
 #   free_text(obj) (they do not) give what was passed without its secrets; `counts` maps each
 #   rule's name to how many values it replaced (never the values), summary() says the same.
 Redactor = _native.Redactor
@@ -179,8 +179,8 @@ def _written(v: str) -> set[str]:
 #   program's last ones, a page of a file), what a line begins or ends with goes as well where it is the rest or the start of
 #   a value (LEAST_PIECE characters of it or more).
 #   (A person's key for runs is never too short to be known: harness.runtime.run_keys.LEAST_CHARS is MIN_KNOWN.)
-def hiding(*, ends: bool = False) -> Callable[[str], str]:
-    values = known_secrets()
+def hiding(*, ends: bool = False, values: tuple[str, ...] | None = None) -> Callable[[str], str]:
+    values = known_secrets() if values is None else values
     if not values:
         return lambda text: text
     pieces, weak = [], set()
@@ -481,10 +481,24 @@ def redact(text: str, *, known: Iterable[str] = ()) -> str:
 # Returns: What takes out of a text, or a record of them, what looks like a secret and every one Haskap holds, in each way hiding
 #   knows: for what goes to someone else (a teammate, a pull request, a file that is passed on), and for what is
 #   kept or found of earlier talk (a summary, the memory search). Not for what the same conversation tells its model: a key the
-#   person gave it is there to be used.
+#   person gave it is there to be used. Sign-in codes stay: one is worth nothing after a few minutes, and what may be one in a task
+#   about signing in (4 to 8 digits) is nearly always part of the work (a width, a number of users, a test account).
+#   For many texts make it once: it reads every place a secret is kept.
 def cleaning() -> Callable:
-    hide, shapes = hiding(), Redactor(known_secrets())
-    return lambda obj: shapes.free_text(hidden_in(obj, hide))
+    values = known_secrets()
+    hide, shapes = hiding(values=values), Redactor(values, codes=False)
+
+    # (Also a piece of one in what says where a thing is or which one (AS_IT_IS), and in a name: a whole one goes there too.)
+    def hidden(row):
+        if isinstance(row, str):
+            return hide(row) if len(row) >= MIN_KNOWN else row
+        if isinstance(row, dict):
+            return {hidden(k): hidden(v) for k, v in row.items()}
+        if isinstance(row, (list, tuple)):
+            return type(row)([hidden(v) for v in row])
+        return row
+
+    return lambda obj: shapes.free_text(hidden(obj))
 
 
 # Returns: ``obj`` cleaned so, once.

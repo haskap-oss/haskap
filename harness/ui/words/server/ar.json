@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "يحتاج Haskap لدى {name} إلى تثبيت {entry} لتشغيل الخطوة “{step}”: ينتظره حتى {wait}.",
  "{name} is installing {entry} for the step “{step}”.": "يثبّت {name} {entry} من أجل الخطوة “{step}”.",
  "The step “{step}” went to {name}'s Haskap.": "ذهبت الخطوة “{step}” إلى Haskap لدى {name}.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "شيء في الخطوة “{step}” بدا كسرّ، لذلك حصل {name} على الخطوة بدونه.",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "ليس لدى Haskap الخاص بـ {name} العنصر {entry} من أجل الخطوة “{step}”",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "نفد استخدام {name} في الخطوة “{step}”: تنتقل إلى Haskap لدى {to}.",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "لم يبدأ Haskap لدى {name} الخطوة “{step}” خلال {wait}",

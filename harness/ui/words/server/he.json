@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "ה-Haskap של {name} צריך ש-{entry} יהיה מותקן כדי להריץ את השלב “{step}”: הוא ממתין לו עד {wait}.",
  "{name} is installing {entry} for the step “{step}”.": "{name} מתקין את {entry} עבור השלב “{step}”.",
  "The step “{step}” went to {name}'s Haskap.": "השלב “{step}” עבר ל-Haskap של {name}.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "משהו בשלב “{step}” נראה כמו סוד, ולכן השלב הגיע אל {name} בלעדיו.",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "ב-Haskap של {name} אין את {entry} עבור השלב “{step}”",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "ל-{name} נגמר השימוש בשלב “{step}”: הוא עובר ל-Haskap של {to}.",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "ה-Haskap של {name} לא התחיל את השלב “{step}” בתוך {wait}",

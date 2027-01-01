@@ -1069,6 +1069,7 @@
  "{name}'s Haskap needs {entry} installed to run the step “{step}”: it waits up to {wait} for them.": "{name}의 Haskap에서 “{step}” 단계를 실행하려면 {entry}을(를) 설치해야 합니다. 최대 {wait} 동안 기다립니다.",
  "{name} is installing {entry} for the step “{step}”.": "{name}이(가) “{step}” 단계를 위해 {entry}을(를) 설치하는 중입니다.",
  "The step “{step}” went to {name}'s Haskap.": "“{step}” 단계가 {name}의 Haskap으로 넘어갔습니다.",
+ "Something in the step “{step}” looked like a secret, so {name} got the step without it.": "“{step}” 단계에 비밀 정보처럼 보이는 것이 있어서, {name}에게는 그것을 뺀 단계가 전달되었습니다.",
  "{name}'s Haskap doesn't have {entry} for the step “{step}”": "{name}의 Haskap에 “{step}” 단계에 필요한 {entry}이(가) 없습니다",
  "{name} ran out of usage on the step “{step}”: it moves to {to}'s Haskap.": "{name}이(가) “{step}” 단계에서 사용량이 바닥났습니다. {to}의 Haskap으로 넘어갑니다.",
  "{name}'s Haskap did not start the step “{step}” within {wait}": "{name}의 Haskap이 {wait} 안에 “{step}” 단계를 시작하지 않았습니다",

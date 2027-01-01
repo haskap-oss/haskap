@@ -94,15 +94,15 @@ def finished_run(runs, root: Path, off: dict, change: dict, *, outcome="complete
 class Step:
     # A host run of one crew step owned by ``owner`` (an offline World: tests/host), started
     # in a thread; the host's Haskap (``ray``) finds it through its conversation's runs. Its entry
-    # and entry point are ``does``.
+    # and entry point are ``does``, and it is asked ``task``.
     def __init__(self, tmp_path, monkeypatch, ray, cid, crew_id, owner, *, check=True,
-                 does=("coder", "solve")):
+                 does=("coder", "solve"), task="Make greet say hello, world."):
         from tests.host.host_world import REVIEWER, TEST_COMMAND, TEST_ID, World
 
         monkeypatch.setattr(crew_step, "POLL_SECONDS", 0.05)
         self.world = World(tmp_path / "host", monkeypatch, git=True)
         node = {"id": "fix", "type": "entry", "entry": does[0], "entry_point": does[1],
-                "label": "Fix greet", "task": "Make greet say hello, world.",
+                "label": "Fix greet", "task": task,
                 "crew": {"crew": crew_id, "owner": owner.id, "name": owner.name}}
         nodes = [node, {"id": "stuck", "type": "end", "outcome": "external_blocker"}]
         edges = [{"from": "fix", "to": "check" if check else "end", "when": ["completed"]},

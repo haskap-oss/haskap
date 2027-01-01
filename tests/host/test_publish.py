@@ -247,7 +247,11 @@ def test_no_secret_is_in_a_pull_request_or_a_commits_message(tmp_path, monkeypat
     own = w.run_dir / "host" / "nodes" / "ship-1" / "outputs" / publish.PR_TEXT
     own.parent.mkdir(parents=True)
     own.write_text(f"# Upload with {token}\n\nIt says {token}.\n")
+    looked, real = [], publish.redaction.known_secrets
+    monkeypatch.setattr(publish.redaction, "known_secrets", lambda *a: looked.append(1) or real(*a))
     d = publish.draft(w.run_dir)
+    # (The places that keep a secret are read once for all of it.)
+    assert len(looked) == 1
     assert d["title"].startswith("Upload with [redacted") and "aB3d" not in json.dumps(d)
     assert "aB3d" not in change_message.text({"subject": f"Use {token}", "body": token})
     # (A step's own commit keeps its words: the check of the commits stops the change for a key there, harness.host.commits.)
