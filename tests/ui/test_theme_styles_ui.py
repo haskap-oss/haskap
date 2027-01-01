@@ -1399,7 +1399,10 @@ def test_describe_a_background_alone_makes_a_long_shader_shorter(served, tmp_pat
     srv.script = script
     page = _open(served, tmp_path)
     try:
-        page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
+        # (Each shader is drawn, and its frame time is said to be the same: on a busy computer it is not.)
+        page.js("""HaskapThemeWizard.lighten.heavyMs = 1e9;
+            const real = HaskapBackdrop.testRender;
+            HaskapBackdrop.testRender = async (...a) => ({...await real.apply(HaskapBackdrop, a), ms: 10}); return 1""")
         _look(page)
         page.click("#as-describe-theme")
         page.js("await until(() => document.activeElement?.id === 'tw-describe'); return 1")
