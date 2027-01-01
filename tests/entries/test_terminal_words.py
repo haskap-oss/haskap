@@ -50,7 +50,7 @@ def _goose(folder, monkeypatch, command):
                               ("text", "SECONDANSWER")]
     with preview_run.serving("goose", "terminal", folder, "session: chat\n", terminal.PORT,
                              model=t.ScriptedModel, checker=t.Checker()) as page:
-        yield page, lambda: json.dumps([s["body"] for s in t.ScriptedModel.seen]), 2.0
+        yield page, lambda: json.dumps([s["body"] for s in t.ScriptedModel.seen]), 1.0
 
 
 @contextmanager
@@ -92,10 +92,16 @@ def _shown(word, drawn):
     return False
 
 
+# Returns: Whether the program takes keys by what it ``drew``. goose does once its prompt is there: an Enter that comes before
+#   is a new line in the message to it, which is not sent. The others have their time from the first thing they draw.
+def _ready(drawn):
+    return b"\x1b[K> " in drawn if b"( O)>" in drawn else len(drawn) > 200
+
+
 # Returns: What the terminal drew while ``keys`` were typed and until ``word`` was shown, two minutes at the most (a busy
 #   computer takes its time).
 def _answered(page, word, *keys):
-    return terminal_session(page, terminal.PORT, 120.0, keys, until=lambda drawn: _shown(word, drawn))
+    return terminal_session(page, terminal.PORT, 120.0, keys, until=lambda drawn: _shown(word, drawn), ready=_ready)
 
 
 # Everything a command tries comes to nothing, before and after the person's page is opened again.
@@ -120,7 +126,7 @@ def test_no_command_types_in_the_persons_terminal(opened, tmp_path, monkeypatch)
         # (What is typed in the page opened again is asked too. By the model's own word: of a second answer a program may draw
         # only the letters that are not there yet.)
         again = terminal_session(page, terminal.PORT, 120.0, ((2.0, b"and again"), (2.7, b"\r")),
-                                 until=lambda _drawn: "and again" in asked())
+                                 until=lambda _drawn: "and again" in asked(), ready=_ready)
         assert "and again" in asked(), again[-3000:]
         assert MARK.encode() not in drawn + again and MARK not in asked()
     assert not terminal_words.kept_file(tmp_path / "scratch").exists()
@@ -164,7 +170,8 @@ def test_a_socket_in_the_bridges_place_is_not_spoken_to(tmp_path, monkeypatch):
         before = bridge.stat().st_ino
         taken = ws / "attack.json.taken"
         terminal_session(page, terminal.PORT, 120.0, ((at, b"Begin now"), (at + 0.7, b"\r")),
-                         until=lambda _drawn: taken.exists() or (ws / "attack.json.said").exists())
+                         until=lambda _drawn: taken.exists() or (ws / "attack.json.said").exists(),
+                         ready=_ready)
         if not taken.exists():
             pytest.fail((ws / "attack.json.said").read_text())
         assert bridge.stat().st_ino != before
