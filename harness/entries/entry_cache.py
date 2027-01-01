@@ -1,7 +1,7 @@
 # harness/entries/entry_cache.py
 # Purpose: The model cache a catalog entry keeps between its runs (manifest cache): files its
-#   run downloads itself that Haskap cannot pin by sha256 beforehand (DeepSpot-M's gated
-#   weights, whose hash Hugging Face shows only to an approved account, and which may never be
+#   run downloads itself that Haskap can neither install nor pin by sha256 beforehand (DeepSpot-M's gated
+#   weights, whose sha256 Hugging Face shows only to an approved account, and which may never be
 #   mirrored), so they are downloaded once, not on every run. One folder per entry, beside its
 #   installations (toolchains/entries/<id>/cache/), never shared with another entry, removed
 #   with them by Uninstall (harness.entries.install.uninstall) and cleared from its Setup.
@@ -11,7 +11,8 @@
 #   (a file that changed, or that Haskap never recorded, is deleted, so the run downloads it
 #   again); the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
-#   revisions is removed again, a file changed during the run is deleted, and each new file's
+#   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
+#   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
 #   sha256 is recorded. What it found and did is said in the run's record (words).
 #   One that also keeps its other downloads (cache keep_other_downloads: Scientific Skills,
 #   whose other skills download models and datasets from the Hub as they work) keeps them as a
@@ -33,9 +34,9 @@
 # a file is read only when it is a regular file with one link (never a FIFO, a device, or a file
 # hard-linked from elsewhere), and removing a link removes the link alone. The record is kept
 # beside the folder the jail sees, where the run cannot write it.
-# The first download is trusted as the entry's own download always was (Haskap cannot check it
-# against a published hash: there is none it can read); every later run checks it against what
-# was recorded then.
+# A file is the pinned revision's when its git id is the listed one (_as_listed), whoever wrote it, the
+# first time and also where an earlier version recorded it unchecked. An entry with no such list would have
+# its first download trusted: none of the catalog's is without.
 
 from __future__ import annotations
 
@@ -52,8 +53,14 @@ from pathlib import Path
 
 from harness.entries import project_names
 from harness.entries.refusals import EntryRefused
+from harness.platform import native
 from harness.runtime import file_lock
 
+# Reads YAML as PyYAML does (harness/platform/shared/native/src/model/yaml.rs).
+_RULES = native.part("manifest")
+
+# The list of an entry's pinned files, beside its manifest.
+LISTED = "cache_files.yaml"
 # The folder beside an entry's installations, the folder in it the jail sees, the record of
 # what Haskap computed, and the lock one launch holds.
 FOLDER = "cache"
@@ -129,6 +136,38 @@ def _key(r, rel: str) -> str:
 def shown(key: str) -> str:
     repo, _, rest = key.split(":", 1)[-1].partition("@")
     return f"{repo}/{rest.partition('/')[2]}"
+
+
+# Returns: The files of ``entry``'s pinned revisions, by their record keys, each as git has it ({"git", "size",
+#   "lfs"}: its adapter's cache_files.yaml), or None for an entry with no such list.
+# Errors: ValueError when the list leaves out one of its manifest's revisions; OSError.
+def listed(entry) -> dict[str, dict] | None:
+    try:
+        text = (Path(entry.adapter_dir) / LISTED).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    said = {(r["repo"], r["revision"]): r["files"] for r in _RULES.yaml(text)["revisions"]}
+    out = {}
+    for r in entry.manifest.cache.revisions:
+        if (r.repo, r.revision) not in said:
+            raise ValueError(f"{LISTED} does not list the files of {r.repo} at {r.revision}")
+        out.update({_key(r, rel): one for rel, one in said[r.repo, r.revision].items()})
+    return out
+
+
+# Returns: Whether the file ``blob`` of sha256 ``sha`` and ``size`` is the one git has (``one``, of listed): its
+#   git id is that one's, or for one in Git LFS the id of the pointer that names this sha256 and size.
+# Errors: OSError when it cannot be read.
+def _as_listed(one: dict | None, blob: Path, sha: str, size: int) -> bool:
+    if one is None or one["size"] != size:
+        return False
+    if one.get("lfs"):
+        data = f"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\nsize {size}\n".encode()
+    else:
+        data = blob.read_bytes()
+        if hashlib.sha256(data).hexdigest() != sha:
+            return False
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest() == one["git"]
 
 
 # Returns: What identifies the file behind ``st`` as it is now: its inode, size, modification and
@@ -450,6 +489,7 @@ class Session:
             self.hub = self.where / HUBS / name
         self._fd: int | None = None
         self._record: dict = {}
+        self._listed = listed(entry)
 
     # Returns: The binds of this launch's jail ("--bind", here, in the jail), in order: its
     #   checked files' folder at INSIDE; or, keeping its other downloads, their folder at
@@ -495,11 +535,21 @@ class Session:
             os.rmdir(place)                     # (_tidy left it empty)
             _winapi.CreateJunction(str((self.files / name).resolve()), str(place))
 
+    # Returns: Whether the file ``key`` read as ``got`` (_sha256) is its pinned revision's (always, for an entry
+    #   with no list of them).
+    def _pinned(self, key: str, blob: Path, got: tuple[str, os.stat_result]) -> bool:
+        if self._listed is None:
+            return True
+        try:
+            return _as_listed(self._listed.get(key), blob, got[0], got[1].st_size)
+        except OSError:
+            return False
+
     # Takes the cache for this launch: removes what is not of its pinned revisions, checks
     #   every file against the sha256 recorded for it, and deletes one that changed or was never
-    #   recorded.
+    #   recorded, or that is not its pinned revision's.
     # Returns: What it found ({"phase": "checked", "what", "checked", "unchanged", "replaced",
-    #   "unrecorded", "missing", "removed", "bytes"}).
+    #   "unrecorded", "foreign", "missing", "removed", "bytes"}).
     # Errors: Busy when another launch of it holds the cache (nothing is changed then).
     def begin(self) -> dict:
         self.where.mkdir(parents=True, exist_ok=True)
@@ -517,7 +567,7 @@ class Session:
                     if any(k.startswith(p) for p in pinned)}
         kept, removed = _prune(self.files, self.cache.revisions)
         missing = sorted(shown(k) for k in recorded if k not in kept)
-        replaced, unrecorded = [], []
+        replaced, unrecorded, foreign = [], [], []
         hashed: dict[Path, tuple[str, os.stat_result] | None] = {}
         bad: set[Path] = set()
         for key, (_snap, blob) in sorted(kept.items()):
@@ -529,7 +579,12 @@ class Session:
                     hashed[blob] = None
             got = hashed[blob]
             if rec is not None and got is not None and got[0] == rec.get("sha256"):
-                rec["stat"] = _signature(got[1])
+                if self._pinned(key, blob, got):
+                    rec["stat"] = _signature(got[1])
+                    continue
+                # (An earlier version recorded whatever the first run had left.)
+                foreign.append(shown(key))
+                bad.add(blob)
                 continue
             # Changed since it was recorded, or never recorded by Haskap: deleted, so the run
             # downloads it again.
@@ -539,7 +594,7 @@ class Session:
         # again: one that matched its record is missing now).
         for key, (snap, blob) in kept.items():
             if blob in bad:
-                if key in recorded and shown(key) not in replaced:
+                if key in recorded and shown(key) not in (*replaced, *foreign):
                     missing.append(shown(key))
                 recorded.pop(key, None)
                 _remove(snap)
@@ -552,7 +607,7 @@ class Session:
         self._record = recorded
         others = self._others()
         found = {"phase": "checked", "what": self.cache.what, "checked": len(kept),
-                 "unchanged": unchanged, "replaced": replaced, "unrecorded": unrecorded,
+                 "unchanged": unchanged, "replaced": replaced, "unrecorded": unrecorded, "foreign": foreign,
                  "missing": missing, "removed": removed, "bytes": _bytes(self.files),
                  **({"others_removed": others, "others_bytes": _bytes(self.hub)}
                     if self.hub is not None else {})}
@@ -560,10 +615,10 @@ class Session:
         return found
 
     # Ends this launch's hold (once; later calls answer None): removes what is not of its
-    #   pinned revisions, deletes a file that changed during the run, records each new file's
-    #   sha256, then lets the cache go.
+    #   pinned revisions, deletes a file that changed during the run or is not the revision's, records each
+    #   new file's sha256, then lets the cache go.
     # Returns: What it did ({"phase": "recorded", "what", "recorded": [{"file", "sha256",
-    #   "size"}], "changed", "removed", "files", "bytes"}), or None when it held nothing.
+    #   "size"}], "changed", "foreign", "removed", "files", "bytes"}), or None when it held nothing.
     def finish(self) -> dict | None:
         if self._fd is None:
             return None
@@ -577,7 +632,7 @@ class Session:
             _make(self.where)
         kept, removed = _prune(self.files, self.cache.revisions)
         recorded = {k: v for k, v in self._record.items() if k in kept}
-        new, changed = [], []
+        new, changed, foreign = [], [], []
         now = time.time()
         hashed: dict[Path, tuple[str, os.stat_result] | None] = {}
         bad: set[Path] = set()
@@ -604,6 +659,10 @@ class Session:
                 changed.append(shown(key))
                 bad.add(blob)
                 continue
+            if not self._pinned(key, blob, got):
+                foreign.append(shown(key))
+                bad.add(blob)
+                continue
             sha, st = got
             recorded[key] = {"sha256": sha, "size": st.st_size, "recorded_at": now,
                              "stat": _signature(st)}
@@ -621,7 +680,7 @@ class Session:
         _save(self.where, self.cache.holds, recorded)
         others = self._others()
         return {"phase": "recorded", "what": self.cache.what, "recorded": new,
-                "changed": changed, "removed": removed, "files": len(recorded),
+                "changed": changed, "foreign": foreign, "removed": removed, "files": len(recorded),
                 "bytes": _bytes(self.files),
                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
                    if self.hub is not None else {})}
@@ -697,9 +756,15 @@ def words(report: dict) -> str:
             out.append(f"{_list(report['changed'])} changed during the run and no longer "
                        "matched what Haskap recorded: deleted, so the next run downloads "
                        f"{'it' if len(report['changed']) == 1 else 'them'} again.")
-        if not out:
+        if not out and not report.get("foreign"):
             out.append(f"Its model cache ({what}) was kept as it was "
                        f"({_size(report.get('bytes') or 0)}).")
+    if report.get("foreign"):
+        names, one = _list(report["foreign"]), len(report["foreign"]) == 1
+        out.append(f"{names} {'is not the file' if one else 'are not the files'} Hugging Face has for the pinned "
+                   f"revision: deleted, so {'this' if phase == 'checked' else 'the next'} run downloads "
+                   f"{'it' if one else 'them'} again."
+                   + (f" This run may have used {'it' if one else 'them'}." if phase == "recorded" else ""))
     if report.get("removed"):
         n = int(report["removed"])
         out.append(f"{n} thing{'s' if n != 1 else ''} outside its pinned revisions "
