@@ -64,12 +64,13 @@ _native = native.part("activity")
 _SAID = native.part("actions")
 
 
-# Returns: What takes the secrets out of what was done.
+# Returns: What takes the secrets out of what was done. ``codes``: also what may be a code to sign in with, as a mail a tool read
+#   holds it; not for a title or a line of Haskap's own, where such digits are part of the work ("Login page at 1440 wide").
 @functools.cache
-def cleaner():
+def cleaner(codes: bool = True):
     from harness.record import redaction
 
-    return redaction.Redactor()
+    return redaction.Redactor(codes=codes)
 
 
 # Returns: What says it, with every secret taken out.

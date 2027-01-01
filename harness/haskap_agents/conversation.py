@@ -489,7 +489,7 @@ class Conversation:
             out["stop"]["error"] = saying_text(out["stop"]["say"])
         # (Haskap's own lines ("Wrote ...") and the task's title, as they were recorded before a rule for secrets was there,
         # are shown by the rules of now.)
-        clean = activity.cleaner().text
+        clean = activity.cleaner(codes=False).text
         for m in out.get("messages") or []:
             if isinstance(m, dict) and m.get("who") in ("system", "haskap") and isinstance(m.get("text"), str):
                 m["text"] = clean(m["text"])
@@ -587,8 +587,9 @@ class Conversation:
     def holding(self) -> str:
         return ""
 
-    # Returns: The conversation so far, for a new session (the most recent part). A key the person gave it to use stays in it:
-    #   they do not see that a new session starts, and the work would fail without a word.
+    # Returns: The conversation so far, for a new session (the most recent part). A key the person gave it to use stays in it
+    #   until that part is folded into the summary: they do not see that a new session starts, and the work would fail without
+    #   a word.
     def transcript(self) -> str:
         lines = []
         for m in self.doc["messages"][-HANDOFF_MESSAGES:]:

@@ -90,7 +90,7 @@ def test_the_older_messages_fold_into_a_summary_kept_and_extended_with_only_new_
 
 # What is kept of earlier talk, or found in it, holds no secret: the messages to sum up, a summary kept since before, what the memory
 #   search finds. The conversation itself is told its own words as they were said, in a new session too: a key the person gave it in
-#   an earlier message is there to be used. The record stays as it is.
+#   an earlier message is there to be used until that part is folded into the summary. The record stays as it is.
 def test_a_summary_and_a_search_hold_no_secret_and_the_conversation_keeps_its_key(tmp_path):
     from tests.record.test_private_keys import key
 

@@ -498,10 +498,13 @@ def test_old_quiet_lines_and_a_title_are_shown_without_a_secret(tmp_path):
     conv = planner.create(f"Use {SECRET}", CLAUDE, root=tmp_path)
     conv.add("system", f"Wrote notes/{SECRET}.md", workspace={"tool": "write_file", "ok": True})
     conv.add("planner", f"I used {SECRET}.")
-    conv.doc["task"] = {"title": f"Sign in with {SECRET}", "version": 1}
+    conv.add("system", "Wrote the login page at 1440 and 390 wide.")
+    conv.doc["task"] = {"title": f"Login page at 1440 and 390 wide, sign in with {SECRET}", "version": 1}
     conv.save()
     got = conv.view()
     texts = [m["text"] for m in got["messages"]]
-    assert texts == [f"Use {SECRET}", "Wrote notes/[redacted github_token].md", f"I used {SECRET}."]
-    assert got["task"]["title"] == "Sign in with [redacted github_token]"
+    assert texts == [f"Use {SECRET}", "Wrote notes/[redacted github_token].md", f"I used {SECRET}.",
+                     "Wrote the login page at 1440 and 390 wide."]
+    # (The widths are no code to sign in with.)
+    assert got["task"]["title"] == "Login page at 1440 and 390 wide, sign in with [redacted github_token]"
     assert (tmp_path / f"{conv.id}.json").read_text(encoding="utf-8").count(SECRET) == 5

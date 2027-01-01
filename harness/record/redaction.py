@@ -125,6 +125,10 @@ _SERVICE, SAID = re.compile(r"(?:[a-z][a-z0-9]{1,7}[-_]){1,3}"), 4
 MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # An address without its scheme: a name, its password (the group) and the host.
 _SIGNED_IN = re.compile(r"[^\s:/@]+:(\S+)@[\w-]+(?:\.[\w-]+)*(?::\d+)?(?:/\S*)?")
+# How the place of a file begins, and one that is surely no key which begins with a "/" by chance: in a folder that computers have.
+_PLACE = re.compile(r"(?:~|\.{1,2}|[A-Za-z]:)?[\\/]")
+_FOLDERS = re.compile(_PLACE.pattern + r"""(?:home|Users|root|etc|var|opt|usr|mnt|media|srv|tmp|run|private|Volumes|Library|workspaces?
+    |app|data|secrets|keys|certs|config|\.(?:aws|azure|cache|config|docker|gcloud|kube|local|secrets|ssh))[\\/]""", re.VERBOSE)
 # The parts of a name in code (getUserById: get, User, By, Id; x509, oauth2callback), and which of one or two letters, or of
 #   capitals alone beside others, are words there.
 _PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
@@ -258,11 +262,12 @@ def stands_for_a_value(text: str) -> bool:
 # Returns: The parts of value ``v`` that are the secret, each with where alone it is known when it is too ordinary to be known
 #   by itself (_places; "": everywhere): all of ``v``, but of an address its password, its name to sign in with and what it
 #   calls a key or a token; of one that has none, each part of its path that is made of no words, as is a long one of any.
-#   Nothing for one that is known only as a whole (a mail address, an address without any). Of a line of settings
+#   Nothing for one that is known only as a whole (a mail address, an address without any, the place of a key file: what it
+#   begins with is the folder of much else). Of a line of settings
 #   (AccountName=a;AccountKey=x) it is what is called a key or a password there.
 #   Of a JSON object it is the same, by the names of its fields; of a private key, each line of it.
 def _secrets_of(v: str) -> list[tuple[str, str]]:
-    if MAIL.fullmatch(v):
+    if MAIL.fullmatch(v) or _is_place(v):
         return []
     within = _of_json(v) or [(line, "") for line in _key_lines(v)]
     if within:
@@ -294,6 +299,14 @@ def _secrets_of(v: str) -> list[tuple[str, str]]:
         else:
             places.append(value if equals else part)
     return out + [(p, "") for p in places if _odd(p) and (not out or len(p) >= PREFIX)]
+
+
+# Returns: Whether ``v`` is the place of a file on a computer (/home/maria/keys/account.json), not a key with a "/" in it: it is
+#   in a folder that computers have, or made of words alone.
+def _is_place(v: str) -> bool:
+    if not _PLACE.match(v) or len(re.findall(r"[\\/]", v)) < 2 or re.search(r"[\n?=&;]", v):
+        return False
+    return bool(_FOLDERS.match(v)) or all(_word(w) for w in re.split(r"[\\/:_.+~ -]+", v) if w)
 
 
 # Returns: What _secrets_of says of JSON object ``v`` (a cloud's key file); [] for what is none, or names no secret.
@@ -481,7 +494,7 @@ def redact(text: str, *, known: Iterable[str] = ()) -> str:
 # Returns: What takes out of a text, or a record of them, what looks like a secret and every one Haskap holds, in each way hiding
 #   knows: for what goes to someone else (a teammate, a pull request, a file that is passed on), and for what is
 #   kept or found of earlier talk (a summary, the memory search). Not for what the same conversation tells its model: a key the
-#   person gave it is there to be used. Sign-in codes stay: one is worth nothing after a few minutes, and what may be one in a task
+#   person gave it is there to be used until that part is folded into the summary. Sign-in codes stay: one is worth nothing after a few minutes, and what may be one in a task
 #   about signing in (4 to 8 digits) is nearly always part of the work (a width, a number of users, a test account).
 #   For many texts make it once: it reads every place a secret is kept.
 def cleaning() -> Callable:
