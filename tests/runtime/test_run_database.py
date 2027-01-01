@@ -851,6 +851,120 @@ def test_rows_are_added_beside_the_agents(agent, home, tmp_path):
     assert sys.platform == "win32" or _tidy(home)
 
 
+# An agent that closes it and opens it anew just after Haskap linked its log took that log away, and writes in another: what
+# Haskap's program then opens and closes is the old one, which must not be written into the database again, also where
+# there is a clash and nothing is to be changed. Each step has its place, and nothing is left to chance. ``unseen``: that
+# it was replaced is seen only once Haskap's rows were written, in a log nobody reads: they are not taken for done then.
+@posix
+@pytest.mark.parametrize("unseen", [False, True])
+@pytest.mark.parametrize("then", ["open", "closed"])
+@pytest.mark.parametrize("what", ["join", "clash", "add"])
+def test_a_log_that_was_done_with_is_not_written_again(what, then, unseen, home, tmp_path, monkeypatch):
+    def made(at: Path, *rows) -> Path:
+        with closing(sqlite3.connect(at, isolation_level=None)) as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.executescript("CREATE TABLE s(id TEXT PRIMARY KEY, x); CREATE TABLE mine(x); CREATE INDEX i ON mine(x);")
+            con.executemany("INSERT INTO s VALUES(?, ?)", rows)
+        return at
+
+    def opened() -> sqlite3.Connection:
+        con = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
+        con.execute("PRAGMA synchronous=OFF")
+        return con
+
+    (home / "data").mkdir()
+    db = made(home / "data" / "s.db", ("a", 1))
+    was, there = made(tmp_path / "was.db", ("a", 1)), made(tmp_path / "there.db", ("a", 1), ("from there", 2))
+    if what == "clash":
+        with closing(opened()) as con:
+            con.execute("CREATE TABLE newer(x)")
+    agents, told, looked = [opened()], run_database_change._told, []
+    agents[0].execute("INSERT INTO mine VALUES(-1)")
+
+    def late(at, ask, wait, same):
+        if len(agents) > 1:
+            return told(at, ask, wait, same)
+        agents[0].close()
+        agents.append(opened())
+        for x in range(300):
+            agents[1].execute("INSERT INTO mine VALUES(?)", (x,))
+        if then == "closed":
+            agents[1].close()
+
+        def seen() -> bool:
+            looked.append(1)
+            return unseen and len(looked) == 1 or same()
+        return told(at, ask, wait, seen)
+
+    monkeypatch.setattr(run_database_change, "_told", late)
+    if what == "add":
+        run_database_change.add(there, db)
+    elif what == "join":
+        assert run_database_change.join(there, was, db, {"s": "id", "mine": "x"})
+    elif not unseen:
+        with pytest.raises(run_database_change.Clash):
+            run_database_change.join(there, was, db, {"s": "id", "mine": "x"})
+    else:
+        # (Taken for one, as nobody saw that it was of the old log.)
+        with suppress(run_database_change.Clash):
+            run_database_change.join(there, was, db, {"s": "id", "mine": "x"})
+    agents[1].close()
+    with closing(opened()) as con:
+        assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert [x for x, in con.execute("SELECT x FROM mine NOT INDEXED ORDER BY x")] == list(range(-1, 300))
+        assert [x for x, in con.execute("SELECT id FROM s ORDER BY id")] == ["a", *([] if what == "clash" else ["from there"])]
+    assert _tidy(home)
+
+
+# So many rows that SQLite would take the log into the database by itself as they are written.
+@posix
+def test_many_rows_in_a_log_that_was_done_with_change_nothing(home, tmp_path, monkeypatch):
+    agent, told, looked = _made(home / "data", *range(50)), run_database_change._told, []
+    extra = _extra(tmp_path, *(f"{n:05}{'x' * 4000}" for n in range(3000)))
+
+    def late(at, what, wait, same):
+        if not looked:
+            agent.close()
+            _made(home / "data", *range(50, 400)).close()
+        return told(at, what, wait, lambda: looked.append(1) or len(looked) == 1 or same())
+
+    monkeypatch.setattr(run_database_change, "_told", late)
+    run_database_change.add(extra, home / "data" / "s.db")
+    with closing(_made(home / "data")) as con:
+        assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert con.execute("SELECT count(*) FROM t WHERE typeof(x) = 'integer'").fetchone() == (400,)
+        assert con.execute("SELECT count(*) FROM t WHERE typeof(x) = 'text'").fetchone() == (3000,)
+
+
+# One whose agent gives it a log as it is looked at: what is added is not written in a log only Haskap has.
+@posix
+def test_a_database_given_a_log_meanwhile(home, tmp_path, monkeypatch):
+    data, told, agents = home / "data", run_database_change._told, []
+    _made(data, 1, mode="DELETE").close()
+
+    def late(at, what, wait, same):
+        if not agents:
+            agents.append(_made(data, 2))
+        return told(at, what, wait, same)
+
+    monkeypatch.setattr(run_database_change, "_told", late)
+    run_database_change.add(_extra(tmp_path, 7), data / "s.db")
+    agents[0].execute("INSERT INTO t VALUES(3)")
+    assert agents[0].execute(SQL).fetchall() == [(1,), (2,), (3,), (7,)]
+    agents[0].close()
+    assert _read(data) == [1, 2, 3, 7]
+
+
+# What is added is in the database itself, not only in its log, when no agent is at work in it.
+def test_what_is_added_is_in_the_database_itself(home, tmp_path):
+    _made(home / "data", 1).close()
+    run_database_change.add(_extra(tmp_path, 7), home / "data" / "s.db")
+    (tmp_path / "alone").mkdir()
+    shutil.copy(home / "data" / "s.db", tmp_path / "alone" / "s.db")
+    with closing(_made(tmp_path / "alone")) as con:
+        assert con.execute(SQL).fetchall() == [(1,), (7,)]
+
+
 # An agent halfway through a change is waited for; one that goes on so is left alone, and that is said.
 def test_an_agent_in_the_middle_of_a_change_is_waited_for(home, tmp_path):
     data = home / "data"

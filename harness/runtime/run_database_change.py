@@ -206,6 +206,9 @@ def _told_beside(d: int, name: str, what: dict, wait: float, base: Path) -> str:
             run_database.plain(anchored.lstat_at(r, _TO + more), name + more)
 
         def same() -> bool:
+            if len(parts) == 1 and f"{_TO}-wal" in anchored.names_at(r):
+                # (An agent gave it a log since: what stands beside it here is none of the agent's.)
+                return False
             for more in parts:
                 here, held = anchored.lstat_at(d, name + more), anchored.lstat_at(r, _TO + more)
                 if (here.st_dev, here.st_ino) != (held.st_dev, held.st_ino):
@@ -216,7 +219,7 @@ def _told_beside(d: int, name: str, what: dict, wait: float, base: Path) -> str:
 
 
 # Has the program do it to the database ``at``. ``same``: whether what it has open and locked is still what an agent
-#   would open; asked before anything is written.
+#   would open; asked before anything is written, again once it is, and before a clash is taken for one.
 # Returns: One of _DONE, or why it was not done.
 # Errors: harness.runtime.run_database.Never when to try again does not help.
 def _told(at: Path, what: dict, wait: float, same: Callable[[], bool]) -> str:
@@ -248,11 +251,13 @@ def _told(at: Path, what: dict, wait: float, same: Callable[[], bool]) -> str:
             got = said(json.dumps(request))
             if got == "ready":
                 if not same():
-                    return "it was replaced meanwhile"
+                    return run_database_change_worker.GONE
                 # (Until it says that it writes, ending it changes nothing; to write takes as long as the disk needs.)
                 got = said("go")
                 if got == "writing":
                     got = said("")
+            if got in ("looked", "written"):
+                got = said("there" if same() else "gone")
             if got in _DONE:
                 return got
             if got == run_database_change_worker.CLASH:
