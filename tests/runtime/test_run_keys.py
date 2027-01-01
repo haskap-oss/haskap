@@ -235,7 +235,8 @@ def test_haskap_asks_once_what_a_key_is_for_and_keeps_the_answer(tmp_path, answe
 # A value that also stands in the person's own words and code is hidden there, so Settings says so.
 @pytest.mark.parametrize("value, common", [
     ("customer", True), ("Customer2024", True), ("customer data", True), ("CustomerData2024", True), ("internationalization", True),
-    ("ann.lee@example.com", True), ("db-password", True), ("sk-ant-api03-Zk3vWq8LmT0x", False), ("qz7/Vw+93kLmR0pT", False),
+    ("ann.lee@example.com", True), ("db-password", True), ("customer_data_2024", True), ("2024-customer", True),
+     ("sk-ant-api03-Zk3vWq8LmT0x", False), ("qz7/Vw+93kLmR0pT", False),
     ("xKqLmZrTbNwPsVdG", False), ("sk-test-qzvwkxmlrtpnbyhdjcgfsaue", False),
     ("correct horse battery staple", False), ("postgres://app:qz7Vw93k@localhost/app", False)])
 def test_a_key_that_is_an_ordinary_word_is_said(value, common):

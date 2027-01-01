@@ -566,6 +566,8 @@ class _Allow:
 # name and address (the suite's gate admits only loopback; claude-seo's own check sees a public
 # address).
 NAME, ADDR = "farm.haskap-stand-in.org", "93.184.215.14"
+# Another one's, on the same server.
+THEIRS = "other.haskap-stand-in.org"
 # How a POSIX command runs one of claude-seo's scripts: with no proxy variables set (brief.md).
 NO_PROXY = "env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python3"
 
@@ -576,7 +578,8 @@ NO_PROXY = "env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python
 #   done.
 # Returns: (the working copy, the outputs folder, what the command printed). Asserts the run
 #   completed.
-def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd):
+def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd, project: str = "",
+                      posted=None, entry_id: str = "claude-seo"):
     import http.server
     import shutil
     import socket
@@ -597,6 +600,12 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd)
             self.end_headers()
             self.wfile.write(body)
 
+        def do_POST(self):
+            sent = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            if posted is not None:
+                posted.append((self.headers["Host"], sent))
+            self.do_GET()
+
         def log_message(self, *_a):
             pass
 
@@ -605,12 +614,16 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd)
     real = browser_gate.vetted
 
     def vetted(host, port, *, local):
-        if host == NAME:
+        if host in (NAME, THEIRS):
             return ((socket.AF_INET, (ADDR, port)),), ""
         if host == ADDR:
             return ((socket.AF_INET, ("127.0.0.1", server.server_address[1])),), ""
         return real(host, port, local=False)
 
+    # (An address of an account's own is connected to by its number: harness.entries.way_out.)
+    connect = socket.create_connection
+    monkeypatch.setattr(socket, "create_connection", lambda at, *a, **k: connect(
+        server.server_address if at[0] == ADDR else at, *a, **k))
     monkeypatch.setattr(browser_gate, "vetted", vetted)
     out, ws = tmp_path / "out", tmp_path / "ws"
     ws.mkdir(parents=True)
@@ -625,10 +638,10 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd)
                       writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            "claude-seo", entry_point, proxy_state=proxy.ProxyState({}, generations={}),
+            entry_id, entry_point, proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=out,
             scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
-            model="openai/gpt-5.4", checker=_Allow(tmp_path),
+            model="openai/gpt-5.4", checker=_Allow(tmp_path), project=project,
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
     finally:
         b.stop()
@@ -637,7 +650,7 @@ def _on_a_public_site(tmp_path, monkeypatch, entry_point: str, pages: dict, cmd)
         shutil.rmtree(ptmp, ignore_errors=True)
     results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
-    said = " | ".join(str(r.get("output"))[-3000:] for r in results)
+    said = " | ".join(str(r.get("output"))[-3000:] for r in results) + f" | {outcome.detail}"
     assert outcome.status == "completed", (outcome, said)
     return ws, out, said
 

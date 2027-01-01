@@ -5362,5 +5362,6 @@
  "You are asked first": "Önce size sorulur",
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap her commit'te parola ve anahtar arar, sonra size depoyu, dalı, başlığı, metni ve değişikliğin tamamını gösterir. Evet derseniz dalı oluşturur ve Haskap'e bağladığınız GitHub hesabıyla pull request'i açar; hayır derseniz hiçbir şey gönderilmez ve iş çalışma kopyanızda kalır.",
  "When you ask for it with \"options: --auto-pr\".": "\"options: --auto-pr\" ile istediğinizde.",
- "If you asked for a pull request": "Pull request istediyseniz"
+ "If you asked for a pull request": "Pull request istediyseniz",
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself)": "Tüm projeleriniz için toplam günlük claude-seo sınırı, ABD doları olarak (boş: claude-seo'nun kendi belirlediği)"
 }

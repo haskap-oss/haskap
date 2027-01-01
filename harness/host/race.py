@@ -337,7 +337,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
             said("protected", False, "it changed " + ", ".join(dict.fromkeys(hits)))
         elif protected:
             said("protected", True, "no file it may not change was changed")
-        found = secrets.scan_secrets(diff.patch)
+        found = secrets.scan_change(diff)
         said("secrets", not found, "; ".join(f"{f.file}: {f.kind}" for f in found[:10])
              or "no password or key in the change")
         command = next((c.tests for c in rules if c.tests), "") or run.tests or checks.tests_of_change(tree)
@@ -488,8 +488,8 @@ def compare(run, node, visit: int, folder: Path, held, tries) -> dict:
     for letter, row in zip("AB", rows, strict=True):
         patch = hide(_patch(folder, row["id"]))
         left_out = {f for f, _ in gate.denylisted_paths(row["files"], deny)}
-        patch = deliverables.visible("".join(
-            text for path, text in blind.split_patch_by_file(patch) if path not in left_out))
+        patch = deliverables.visible(blind.told("".join(
+            text for path, text in blind.split_patch_by_file(patch) if path not in left_out)))
         shown = [f"# Attempt [{letter}]"]
         if row["checks"]:
             shown.append("What Haskap's checks say of it:\n" + "\n".join(

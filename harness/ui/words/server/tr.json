@@ -3228,5 +3228,6 @@
  "{agent} in your project asks for the coding agent {called}, which Haskap has no adapter for.": "Projenizdeki {agent}, Haskap'ın bağdaştırıcısı olmayan {called} kodlama ajanını istiyor.",
  "Install {name} first: {agent} in your project works with it.": "Önce {name} yükleyin: projenizdeki {agent} onunla çalışır.",
  "Agents of your project with a coding agent of their own: {agents}.": "Projenizin kendi kodlama ajanı olan ajanları: {agents}.",
- "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} öğesinin sakladıkları {folder} içinde, ama orası şu anda yok: önce diskini bağlayın."
+ "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} öğesinin sakladıkları {folder} içinde, ama orası şu anda yok: önce diskini bağlayın.",
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 veya 2.50 gibi bir sayı girin ya da boş bırakın."
 }

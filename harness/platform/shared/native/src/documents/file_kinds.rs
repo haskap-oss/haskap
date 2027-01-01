@@ -29,6 +29,12 @@ const TEXT_NAMES: &[&str] = &[
     "changelog",
     "cmakelists.txt",
 ];
+// Returns: Whether a file named ``name`` is plain text, by its name alone.
+pub fn named_text(name: &str) -> bool {
+    let low = name.rsplit('/').next().unwrap_or(name).to_lowercase();
+    TEXT.iter().any(|end| low.ends_with(end)) || TEXT_NAMES.contains(&low.as_str())
+}
+
 // Office files (ZIP containers).
 const DOCUMENTS: &[&str] = &[".docx", ".odt", ".xlsx", ".xlsm", ".ods"];
 const ZIP: &[u8] = b"PK\x03\x04";

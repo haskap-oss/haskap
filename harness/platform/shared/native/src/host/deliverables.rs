@@ -80,8 +80,9 @@ fn unquoted(text: &[u8]) -> Vec<u8> {
 }
 
 // Returns: The path a patch names as ``text``, without the ``prefix`` git gives it.
-fn path_of<'a>(text: &'a [u8], prefix: &str) -> Cow<'a, [u8]> {
-    let text = strip(text);
+pub fn path_of<'a>(text: &'a [u8], prefix: &str) -> Cow<'a, [u8]> {
+    // (Git puts a tab behind a name with a space in it; a space at its end is the name's own.)
+    let text = text.strip_suffix(b"\t").unwrap_or(text);
     let prefix = prefix.as_bytes();
     if text.len() > 1 && text.starts_with(b"\"") && text.ends_with(b"\"") {
         let within = &text[1..text.len() - 1];
@@ -97,7 +98,7 @@ fn path_of<'a>(text: &'a [u8], prefix: &str) -> Cow<'a, [u8]> {
 
 // Returns: The two paths of a file's first line, ``rest`` of it after "diff --git ". (They are one path but for a file
 //   that was renamed, so one half of the line each, whatever is in the path.)
-fn both(rest: &[u8]) -> (Cow<'_, [u8]>, Cow<'_, [u8]>) {
+pub fn both(rest: &[u8]) -> (Cow<'_, [u8]>, Cow<'_, [u8]>) {
     let half = rest.len() / 2;
     if rest.get(half) == Some(&b' ') {
         let (a, b) = (
@@ -147,28 +148,11 @@ fn starts(line: &[u8]) -> PyResult<(i128, i128)> {
     Ok(number(old, b'-')?.zip(number(new, b'+')?).unwrap_or((0, 0)))
 }
 
-// Returns: How many bytes the character ``at`` begins with is long and which one it is, where it is one nobody sees, that
-//   ends a line for some programs, or that turns what stands around it; None for any other.
-fn unseen(at: &[u8]) -> Option<(usize, u32)> {
-    Some(match *at {
-        [b'\t', ..] => return None,
-        [c @ (0..=0x1f | 0x7f), ..] => (1, c.into()),
-        [0xc2, c @ 0x80..=0x9f, ..] => (2, c.into()),
-        // (Zero width, but for the two that letters and emoji are joined with; line ends; the way text runs.)
-        [0xe2, 0x80, c @ (0x8b | 0x8e | 0x8f | 0xa8..=0xae), ..] => {
-            (3, 0x2000 + u32::from(c - 0x80))
-        }
-        [0xe2, 0x81, c @ 0xa0..=0xa9, ..] => (3, 0x2040 + u32::from(c - 0x80)),
-        [0xef, 0xbb, 0xbf, ..] => (3, 0xfeff),
-        _ => return None,
-    })
-}
-
-// Returns: Line ``text`` of a file with each such character written out ("<U+000D>").
+// Returns: Line ``text`` of a file with each character nobody sees (chars::unseen) written out ("<U+000D>").
 fn seen(text: &[u8]) -> Cow<'_, [u8]> {
     let (mut out, mut from, mut at) = (Vec::new(), 0, 0);
     while at < text.len() {
-        let Some((long, which)) = unseen(&text[at..]) else {
+        let Some((long, which)) = chars::unseen(text, at) else {
             at += 1;
             continue;
         };
@@ -413,6 +397,8 @@ mod tests {
         let same = |t: &str| (t.to_string(), t.to_string());
         assert_eq!(of("a/x.py b/x.py"), same("x.py"));
         assert_eq!(of("a/an b/in it b/an b/in it"), same("an b/in it"));
+        assert_eq!(of("a/x  b/x "), same("x "));
+        assert_eq!(path_of(b"b/x \t", "b/").as_ref(), b"x ");
         assert_eq!(of("\"a/\\303\\251\" \"b/\\303\\251\""), same("é"));
         assert_eq!(of("\"a/q\\\"\\\\\\t\" \"b/q\\\"\\\\\\t\""), same("q\"\\\t"));
         assert_eq!(of("a/one b/two"), ("one".into(), "two".into()));
@@ -434,6 +420,20 @@ mod tests {
             "a<U+000D>b<U+0085><U+2028>c<U+202E>"
         );
         assert_eq!(of("\u{feff}\u{2066}\u{200b}"), "<U+FEFF><U+2066><U+200B>");
+        assert_eq!(
+            of("a\u{ad}\u{3164}\u{e0041}\u{61c}x\u{fe0f}\0"),
+            "a<U+00AD><U+3164><U+E0041><U+061C>x<U+FE0F><U+0000>"
+        );
+        // (An emoji's own is left; a second one after it, or a digit's that makes no key of it, is not.)
+        assert_eq!(
+            of("❤\u{fe0f} 1\u{fe0f}\u{20e3}"),
+            "❤\u{fe0f} 1\u{fe0f}\u{20e3}"
+        );
+        assert_eq!(
+            of("❤\u{fe0f}\u{fe0f}1\u{fe0f}"),
+            "❤\u{fe0f}<U+FE0F>1<U+FE0F>"
+        );
+        assert_eq!(of("می\u{200c}خ id\u{200d}x"), "می\u{200c}خ id<U+200D>x");
         assert_eq!(visible(b"+a\rb\r\n+c\n"), b"+a<U+000D>b\r\n+c\n");
         assert_eq!(visible(b""), b"");
     }

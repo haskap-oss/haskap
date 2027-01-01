@@ -222,6 +222,23 @@ def _copy_all(root: Path, rel: str, to: Path) -> None:
             raise NotWhole(at, "it changed meanwhile")
         if came.get(at, ())[:2] != there[at][:2]:
             raise NotWhole(at, "its copy is not whole")
+    # (What is in a folder before the folder.)
+    _on_disk(to, *(at for at, (kind, *_) in reversed(came.items()) if stat.S_ISREG(kind) or stat.S_ISDIR(kind)))
+
+
+# Has the disk hold the files and folders ``places`` of ``root``, in this order, so that they are still there after a
+#   power cut. (Those alone: os.sync waits for every disk of the computer, one that hardly answers among them.)
+# Errors: NotWhole when it cannot.
+def _on_disk(root: Path, *places: str) -> None:
+    for at in places if os.name == "posix" else ():
+        try:
+            fd = os.open(root / at, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            raise NotWhole(at, exc) from exc
 
 
 # Returns: The files below folder ``rel`` of ``root``, by their names there: plain files alone, no link
@@ -292,7 +309,7 @@ def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
                 moved = not _open_still(old) and _move(k, old, state)
             except NotWhole as exc:
                 said.append(f"what an earlier version left for DuckDB's page stays in {_said(str(old.resolve()), 300)}, "
-                            f"and no run sees it: {_said(exc.rel, 200)} could not be copied from that disk "
+                            f"and no run sees it: {_said(exc.rel, 200)} could not be moved from there "
                             f"({_said(exc.why, 100)})")
                 if "take" not in state:
                     # (What is wanted of it comes along all the same, as far as it can be read; with no room for
@@ -303,7 +320,8 @@ def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
                     except OSError as full:
                         if needed and full.errno in (errno.ENOSPC, errno.EDQUOT):
                             raise
-                anchored.folder(k.apart, f"{PAGE}/{OWN}")
+                with contextlib.suppress(*(() if needed else (OSError,))):
+                    anchored.folder(k.apart, f"{PAGE}/{OWN}")
                 return said + (_waiting(k) if needed else []), unseen
             if not moved and needed:
                 raise ValueError("the page an earlier version of Haskap opened is still open: stop it "
@@ -312,18 +330,18 @@ def settle(k: Kept, needed: bool) -> tuple[list[str], tuple[Path, ...]]:
                 return said, unseen
             said.append("what runs of an earlier version could have left for DuckDB's page is put aside: "
                         "Settings > Memory shows it")
-        if "take" not in state:
-            state["take"] = "1" if (k.apart / BEFORE / "1").is_dir() else ""
-            _write(k, STATE, state)
-        if state["take"]:
-            try:
+        try:
+            if "take" not in state:
+                state["take"] = "1" if (k.apart / BEFORE / "1").is_dir() else ""
+                _write(k, STATE, state)
+            if state["take"]:
                 whole = _take(k, k.apart / BEFORE / state["take"] / OLD)
-            except OSError:
-                if needed:
-                    raise
-            else:
                 _write(k, STATE, {**state, "take": "", "copied": state["take"] if whole else ""})
-        anchored.folder(k.apart, f"{PAGE}/{OWN}")
+            anchored.folder(k.apart, f"{PAGE}/{OWN}")
+        except OSError:
+            # (A run that is given none of it goes on: as on a full disk. The next one has it come along.)
+            if needed:
+                raise
     return said + (_waiting(k) if needed else []), ()
 
 
@@ -341,15 +359,18 @@ def _state(k: Kept) -> dict:
 
 # Moves ``old`` to the next number in BEFORE, in one step (from another disk, where the person moved the home, it
 #   is copied, then deleted there). Returns: Whether it could be.
-# Errors: NotWhole when any of it could not be copied from another disk: all of it is where it was then.
+# Errors: NotWhole when it could not be moved, or any of it not be copied from another disk: all of it is where it was then.
 def _move(k: Kept, old: Path, state: dict) -> bool:
     was, n = state["last"], state["last"] + 1
     while os.path.lexists(k.apart / BEFORE / str(n) / OLD):
         n += 1
+    try:
+        if "take" in state:
+            _write(k, STATE, {**state, "last": n})
+        to = anchored.folder(k.apart, f"{BEFORE}/{n}")
+    except OSError as exc:
+        raise NotWhole(OLD, exc) from exc
     state["last"] = n
-    if "take" in state:
-        _write(k, STATE, state)
-    to = anchored.folder(k.apart, f"{BEFORE}/{n}")
     # (A folder whose mode is shut can be neither moved nor read.)
     with contextlib.suppress(OSError):
         anchored.own_mode(k.home.resolve(), OLD)
@@ -361,7 +382,7 @@ def _move(k: Kept, old: Path, state: dict) -> bool:
         return isinstance(exc, FileNotFoundError)     # (A run of an earlier version took it away.)
     except OSError as exc:
         if exc.errno != errno.EXDEV:
-            raise
+            raise NotWhole(OLD, exc) from exc
         home, copying = k.home.resolve(), k.apart / COPYING
         with contextlib.suppress(FileNotFoundError):
             anchored.delete_tree(copying)
@@ -369,16 +390,16 @@ def _move(k: Kept, old: Path, state: dict) -> bool:
         try:
             _copy_all(home, OLD, copying)
         except OSError as why:
-            anchored.delete_tree(copying)
-            to.rmdir()
+            # (On a full disk tidying up may fail as well: what failed first is what is said.)
             state["last"] = was
-            if "take" in state:
-                _write(k, STATE, state)
+            for tidy in (lambda: anchored.delete_tree(copying), to.rmdir, lambda: "take" in state and _write(k, STATE, state)):
+                with contextlib.suppress(OSError):
+                    tidy()
             raise why if isinstance(why, NotWhole) else NotWhole(OLD, why) from why
         os.rename(copying / OLD, to / OLD)
         copying.rmdir()
-        if hasattr(os, "sync"):
-            os.sync()                 # (The copy is on its disk before the only other one goes.)
+        # (The copy is on its disk, in its place, before the only other one goes.)
+        _on_disk(k.apart, f"{BEFORE}/{n}", BEFORE, ".")
         if stat.S_ISDIR(old.lstat().st_mode):
             anchored.delete_tree(home / OLD)
         else:

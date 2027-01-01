@@ -22,7 +22,7 @@ from pathlib import Path
 
 from harness.models import Diff
 from harness.runtime import file_lock, host_git
-from harness.runtime.host_git import DIFF_FLAGS, GitError
+from harness.runtime.host_git import EMPTY_TREE, GitError
 
 __all__ = ["GitError"]
 
@@ -252,10 +252,6 @@ def head(repo: Path) -> str:
 # Freezing a candidate
 # --------------------------------------------------------------------------
 
-# `git hash-object -t tree /dev/null`: attributes read from here are none.
-EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-
-
 # Makes the frozen candidate: a bare repository at dest holding branch from repo, which must
 # be at expect. From here on the candidate is this repository.
 # Returns: dest.
@@ -377,25 +373,35 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
     return dest
 
 
+# Returns: The path of every file in commit ``sha``. ``confined``, ``readable`` and errors as diff_between's.
+def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = ()) -> list[str]:
+    asked = ("ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", sha)
+    ran = (host_git.run_confined(git_dir, *asked, readable=readable) if confined else host_git.run(git_dir, *asked))
+    if ran.returncode != 0:
+        raise GitError(f"the files of {sha} could not be read: {(ran.stderr or '').strip()[:300]}")
+    return [p for p in ran.stdout.split("\0") if p]
+
+
 # Returns the change from base to sha as a Diff (patch, files, lines_changed; its sha256 is
 # the diff hash every approval compares). The one way Haskap reads a committed change.
-# Inputs: git(*args) -> CompletedProcess runs git (publish passes its clean room's);
-#   default host_git.run in git_dir.
-# Errors: GitError when any of the three diffs fails, never an empty change in its place.
-# All three use DIFF_FLAGS (no external diff, no textconv, no renames), and names are as they
-# are: none is written in git's own way for one that holds an é, which no rule about paths knows.
-def diff_between(git_dir: Path, base: str, sha: str, *, git=None) -> Diff:
-    run = git or (lambda *args: host_git.run(git_dir, *args))
+# Inputs: confined: git_dir is one an agent can write, so git runs confined there, given readable too to read
+#   (host_git.run_confined); without it Haskap's own git, for a repository Haskap made.
+# Errors: GitError when git or the reading of a file fails, never an empty change in its place.
+# A file git calls binary is read by its content (harness.runtime.changed): what is text is shown as any other,
+# its lines counted, and the keys in what is none are in the Diff's keys.
+def diff_between(git_dir: Path, base: str, sha: str, *, confined: bool = False, readable: Sequence[Path] = ()) -> Diff:
+    from harness.runtime import changed
 
-    # Returns stdout of run(*args); GitError on a non-zero exit.
-    def out(*args: str) -> str:
-        proc = run(*args)
-        if proc.returncode != 0:
-            raise GitError(f"git {' '.join(args)} failed: {(proc.stderr or '').strip()[:300]}")
-        return proc.stdout
     span = ("--end-of-options", base, sha, "--")
-    patch = out("-c", "core.quotePath=false", "diff", *DIFF_FLAGS, *span)
-    names = out("diff", "--name-only", "-z", *DIFF_FLAGS, *span)
-    numstat = out("diff", "--numstat", *DIFF_FLAGS, *span)
-    return Diff(patch=patch, files=tuple(f for f in names.split("\0") if f),
-                lines_changed=_lines_changed(numstat))
+    asked = [(*host_git.AS_IT_IS, "diff", *host_git.DIFF_FLAGS, *how, *span)
+             for how in ((), ("--raw", "--no-abbrev", "-z"), ("--numstat",))]
+    ran = (host_git.run_confined_each(git_dir, *asked, readable=readable) if confined
+           else [host_git.run(git_dir, *a) for a in asked])
+    if bad := next((p for p in ran if p.returncode != 0), None):
+        raise GitError(f"the change from {base} to {sha} could not be read: {(bad.stderr or '').strip()[:300]}")
+    patch, raw, numstat = (p.stdout for p in ran)
+    # (":<mode> <mode> <id before> <id after> <what>", then the path.)
+    parts = raw.split("\0")
+    ids = {path: tuple(said.split(" ")[2:4]) for said, path in zip(parts[::2], parts[1::2], strict=False)}
+    whole = changed.read(patch, changed.Contents(git_dir, confined=confined, readable=readable), ids)
+    return Diff(patch=whole.patch, files=tuple(ids), lines_changed=_lines_changed(numstat) + whole.lines, keys=whole.keys)

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from harness import paths
 from harness.runtime import anchored, file_lock
+from harness.ui.words import Said
 
 # The folder under Haskap's data root that holds every entry's home.
 FOLDER = anchored.KEPT_HOMES
@@ -39,6 +40,18 @@ WAITING = "waiting"
 WHOLE = frozenset({"hermes-agent"})
 
 
+# The disk the person moved a home to, with a link in its place, is not there now.
+class HomeAway(Said, OSError, ValueError):
+    pass
+
+
+# Errors: HomeAway when home ``home``, which entry ``name`` keeps, is on a disk that is not there now.
+def there(home: Path, name: str) -> None:
+    if home.is_symlink() and not home.is_dir():
+        raise HomeAway("What {name} keeps is in {folder}, which is not there now: connect its disk first.",
+                       name=name, folder=os.path.realpath(home))
+
+
 # Makes folder ``p`` when missing, private to the person; one made before is made private too.
 def _private(p: Path) -> None:
     file_lock.mkdir_private(p, parents=True, exist_ok=True)
@@ -46,13 +59,27 @@ def _private(p: Path) -> None:
         p.chmod(0o700)
 
 
+# Returns: The name of entry ``entry_id`` as the catalog has it.
+def _name(entry_id: str) -> str:
+    from harness.entries import registry
+
+    try:
+        entry = registry.get(entry_id)
+    except ValueError:
+        entry = None
+    return entry.manifest.name if entry is not None else entry_id
+
+
 # Returns: Entry ``entry_id``'s home (<data root>/entry-homes/<id>), made when missing.
+# Errors: HomeAway (there).
 def home(entry_id: str) -> Path:
     # (An id that ends as the name of another home's programs does would be given them to write.)
     if not entry_id or "/" in entry_id or entry_id.startswith(".") or entry_id.lower().endswith(PROGRAMS):
         raise ValueError(f"not an entry id: {entry_id!r}")
     p = paths.data_dir() / FOLDER / entry_id
     _private(p.parent)
+    if p.is_symlink():
+        there(p, _name(entry_id))
     _private(p)
     return p
 

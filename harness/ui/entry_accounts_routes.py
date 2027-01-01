@@ -48,7 +48,7 @@ from __future__ import annotations
 import re
 import struct
 
-from harness.ui.words import tr
+from harness.ui.words import catalog_text, tr
 
 # (A custom entry's own account is custom-<its folder>.<its name>.)
 _ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40}|custom-[a-z0-9.-]{3,110})"
@@ -177,6 +177,10 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     try:
         accounts.save(account_id, values)
+    except accounts.NotAnAmount as exc:
+        handler._json(400, {"error": tr("{field}: enter a number, like 10 or 2.50, or leave it empty.",
+                                        field=catalog_text(exc.label))})
+        return True
     except ValueError as exc:
         handler._json(400, {"error": str(exc)})
         return True

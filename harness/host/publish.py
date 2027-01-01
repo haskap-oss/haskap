@@ -250,16 +250,20 @@ def _not_publishable(run_dir: Path, f: dict) -> str:
 #   frozen candidate ``cand``'s change from its base, or "" (also when there are no keys).
 #   A backstop beside the candidate's secrets scan, read again here before anything is pushed.
 def _run_key_in(cand: dict) -> str:
-    from harness.checks.secrets import _run_key_values
+    from harness.checks.secrets import _run_key_values, scan_change
+    from harness.runtime import git_ops
 
     known = _run_key_values()
     if not known or not cand.get("base"):
         return ""
-    got = host_git.run(cand.get("frozen") or "/nonexistent", "diff", "--no-color",
-                       "--no-ext-diff", str(cand["base"]), str(cand["commit"]))
-    if got.returncode != 0:
+    try:
+        diff = git_ops.diff_between(cand.get("frozen") or "/nonexistent", str(cand["base"]), str(cand["commit"]))
+    except (OSError, git_ops.GitError):
         return next(iter(known.values()))
-    return next((name for value, name in known.items() if value and value in got.stdout), "")
+    # (On any line of the change; and, as the scan finds one, split by what nobody sees, or in a file that is no text.)
+    held = [f.excerpt for f in scan_change(diff, known=known) if f.kind == "run_key"]
+    return next((name for value, name in known.items() if value and value in diff.patch or any(
+        said.endswith(f" {name}") for said in held)), "")
 
 
 # Returns: The "owner/name" of the GitHub repository the run's repository comes from (its

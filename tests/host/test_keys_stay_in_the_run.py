@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import base64
 import json
+import random
 import re
+import string
 import subprocess
+import time
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -337,6 +340,174 @@ def test_an_address_as_a_key_takes_no_other_address_with_it():
     run_keys.save("AI_KEY", "sk-ant-api03-Zk3vWq8LmT0xR5yB7nHd", "api.example.org")
     code = "if key.startswith('sk-ant-'):  # as in sk-ant-api03-\n    return 'sk-ant-api03-'"
     assert redaction.hiding(ends=True)(code) == code
+
+
+# An address written a little differently still shows no password, however ordinary: with its two signs it is that one.
+def test_an_ordinary_password_is_known_in_every_address():
+    run_keys.save("DB_URL", "postgres://app:letmein@db.example.com/main", "db.example.com")
+    mark = redaction.KNOWN
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for said in ("postgresql://app:letmein@db.example.com/main", "postgres://app:letmein@db.example.com/other",
+                     "x mysql://root:letmein@127.0.0.1 y", "app:letmein@db"):
+            assert "letmein" not in hide(said) and hide(said).replace(mark, "letmein") == said
+        assert hide("Authorization: Basic " + base64.b64encode(b"app:letmein").decode()) == f"Authorization: Basic {mark}"
+        words = "say letmein to app:letmeout@db.example.com"
+        assert hide(words) == words
+    run_keys.save("DB_URL", "app:let/me@db.example.com", "db.example.com")
+    assert redaction.hiding()("x://app:let%2Fme@db2") == f"x://app:{mark}@db2"
+
+
+# Every part of an address that is a secret is known, and no name in it.
+def test_each_secret_part_of_an_address_is_known_and_no_name():
+    mark = redaction.KNOWN
+
+    def hides(url, secrets, words):
+        run_keys.save("HOOK", url, "hub.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            for s in secrets:
+                assert hide(f"it is {s} there") == f"it is {mark} there", (url, s)
+            for w in words:
+                assert hide(f"it is {w} there") == f"it is {w} there", (url, w)
+
+    hides("https://hub.example.com/my-long-project-name-here/k9Xz82LmQ1", ["k9Xz82LmQ1"],
+          ["my-long-project-name-here", "https://hub.example.com/my-long-project-name-here/docs"])
+    hides("https://hub.example.com/app_2024/v1?key=a1B2c3D4e5&secret=Zx9Yw8Vu7Ts6Rq5&page=customers", ["a1B2c3D4e5", "Zx9Yw8Vu7Ts6Rq5"],
+          ["app_2024", "customers", "page=customers"])
+    hides("https://hub.example.com?token=qzvwkxmlrtpnbyhd", ["qzvwkxmlrtpnbyhd"], ["hub.example.com?token="])
+    hides("https://hub.example.com/x?api_key=customer&n=1", [], ["customer", "api_key=customers"])
+    assert redaction.hiding()("GET /y?api_key=customer&n=2") == f"GET /y?api_key={mark}&n=2"
+    hides("https://hub.example.com/3f2a9c1e-77b0-4d1c-9e55-0a1b2c3d4e5f/AbCdEfGhIj", ["3f2a9c1e-77b0-4d1c-9e55-0a1b2c3d4e5f", "AbCdEfGhIj"], [])
+    hides("https://ghtok3n9Zx8Yw7Vu6T@hub.example.com/team/project", ["ghtok3n9Zx8Yw7Vu6T"], ["team/project"])
+
+
+# What a database or a cloud takes as one line of settings: the password or key in it is known by itself, its other words are not.
+def test_the_secret_of_a_line_of_settings_is_known():
+    mark = redaction.KNOWN
+    for line, secret, others in (
+            ("host=localhost password=Xk92mLqP77v user=app dbname=main", "Xk92mLqP77v", "host=localhost password="),
+            ("AccountName=shop;AccountKey=qz7Vw93kLmR0pTx8Yb4c==;Endpoint=https://shop.example.com/", "qz7Vw93kLmR0pTx8Yb4c==", "AccountName=shop;"),
+            ("Server=tcp:db.example.com;User Id=app;Password=Xk92mLqP77v;", "Xk92mLqP77v", "Server=tcp:db.example.com;")):
+        run_keys.save("DB_LINE", line, "db.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            assert hide(f"it is {secret} there") == f"it is {mark} there" and hide(f"it is {others} there") == f"it is {others} there"
+            assert secret not in hide(line)
+    run_keys.save("DB_LINE", "host=localhost password=letmein user=app", "db.example.com")
+    assert redaction.hiding()("user=app password=letmein, letmein") == f"user=app password={mark}, letmein"
+
+
+# What stands in a person's code, and keys made by chance (from a fixed seed), in the places of an address.
+NAMES = ["customerData", "tenantOne", "getUserById", "created_at", "oauth2callback", "sort_key_asc", "my-long-project-name", "userProfileId", "MyProject", "app_2024", "CustomerDataArchive", "x509Certificate", "base64Encode", "utf8mb4_general_ci", "sha256sum", "http2server", "listAllOrders", "updatedAtDesc", "order-items", "production_replica", "tenant42", "PaymentProvider", "STAGING_DATABASE", "webhookHandler", "v1beta1", "getHTTPResponse", "parseJSONBody", "userID", "clientSecretName", "invoice-2024-12-31", "searchResults", "session_storage", "readOnlyUser", "eu-west-1-cluster", "notifications", "internationalization", "api_gateway_v2", "monthlyReports2024", "isActiveMember", "newsletter"]
+
+
+def _by_chance() -> list[str]:
+    letters, digits = string.ascii_letters, string.digits
+    made, kinds = random.Random(41), (letters + digits, letters, "0123456789abcdef", letters + digits + "-_")
+    return ["xKdPqRtLmNbVcZ", *("".join(made.choices(kinds[i % 4], k=10 + i * 30 // 38)) for i in range(39))]
+
+
+# A name that stands in an address or a key file, where it may well be a secret's place, is no key: code that holds it is
+# read as it is. What came by chance is known by itself.
+def test_names_in_an_address_stay_and_keys_by_chance_do_not():
+    mark = redaction.KNOWN
+    assert len(NAMES) == 40 == len(_by_chance())
+
+    def saved(value):
+        run_keys.save("HOOK", value, "api.example.com")
+        return redaction.hiding(), redaction.hiding(ends=True)
+
+    for name in NAMES:
+        code = f"class {name}:\n    def {name}(x): return '/{name}'  # ORDER BY {name}\n{name}"
+        for value in (f"https://api.example.com/v1/{name}", f"https://api.example.com/{name}/x?sort_key={name}&code={name}",
+                      f"postgres://app:Xk92mLqP77v@db.example.com/{name}?currentSchema={name}", f"https://{name}@api.example.com/x",
+                      json.dumps({"sort_key": name, "token": "Xk92mLqP77v", "table": name})):
+            for hide in saved(value):
+                assert hide(code) == code, (value, name)
+                assert "?sort_key=" not in value or hide(f"?sort_key={name}&x=1") == f"?sort_key={mark}&x=1"
+    for key in _by_chance():
+        for value in (f"https://api.example.com/v1/{key}", f"https://api.example.com/x?token={key}", f"https://{key}@api.example.com/x",
+                      json.dumps({"token": key}), f"Server=db;AccountKey={key}"):
+            for hide in saved(value):
+                assert hide(f"it is {key} there") == f"it is {mark} there", (value, key)
+    # (A part of a path is one only where nothing else in the address is the secret, or when it is long.)
+    for hide in saved("https://api.example.com/m4Rt71QpZ8/Pd6hJs2Wf9KtX4cV8bNq?token=Xk92mLqP77v"):
+        assert hide("m4Rt71QpZ8") == "m4Rt71QpZ8" and hide("a Pd6hJs2Wf9KtX4cV8bNq b Xk92mLqP77v") == f"a {mark} b {mark}"
+
+
+# An ordinary password is known behind any name of a password, however that is written.
+def test_an_ordinary_password_is_known_behind_its_name():
+    mark = redaction.KNOWN
+    for value in ("Server=db;Password=letmein", "postgres://app:letmein@db.example.com/main", '{"db_password": "letmein"}'):
+        run_keys.save("DB", value, "db.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            for said in ("password=letmein", "Password = letmein", "PASSWORD: letmein", "PGPASSWORD=letmein", 'db_password: "letmein"',
+                         r'{\"pwd\":\"letmein\"}', "x?password=letmein&a=1", "//x:letmein@y" if "//" in value else "pass=letmein"):
+                assert hide(said) == said.replace("letmein", mark), (value, said)
+            for said in ("letmein", "password=letmeinside", "password=Letmein", "def letmein(password):"):
+                assert hide(said) == said, (value, said)
+
+
+# However long a value or a text is, the time it takes grows with it and not with its square.
+def test_long_values_and_texts_take_no_time(monkeypatch):
+    long = ("a " * 20_000).strip()
+    monkeypatch.setattr(redaction, "known_secrets", lambda: (long, *(f"k{i:03}Zk3vWq8LmT0xR5yB7nHd" for i in range(200))))
+    text = f"def handle(self): return a a a a\n{long}\na a a a a a\n" + "what it returns is made of a list\n" * 20_000
+    began = time.process_time()
+    for ends in (False, True):
+        said = redaction.hiding(ends=ends)(text + "k007Zk3vWq8LmT0xR5yB7nHd")
+        assert said.count(redaction.KNOWN) == 2 and said.startswith("def handle(self): return a a a a\n")
+    assert time.process_time() - began < 10
+
+
+# The body of a made-up private key, in lines as a file has them: the first begins as that of every such key does.
+BODY = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" + "x9Qz3Lm0Tb2V", "kT8vR2nQ5wY7zL3mB9cX1dF6gH4jK0pS8uW2eA5rT7yU3iO6lZ9xC1vB4nM8qD2f",
+        "G7hJ5kL0aS3dF9gH2jK6lQ8wE1rT4yU7iO3pZ5xC0vB8nM2qW6eR9tY1uI4oP7aS", "Vb8Nm3Qw7Er2Ty=="]
+
+
+# A cloud's key is a whole JSON file, and a program shows or rewrites a part of it: each secret in it is known by itself.
+def test_each_secret_in_a_key_file_is_known_and_its_names_are_not():
+    mark = redaction.KNOWN
+    pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(BODY) + "\n-----END PRIVATE KEY-----\n"
+    doc = {"type": "service_account", "project_id": "shop-prod-4711", "private_key_id": "3f2a9c1e77b04d1c9e550a1b2c3d4e5f60718293",
+           "private_key": pem, "client_email": "robot@shop-prod-4711.iam.example.com", "client_id": "104857600104857600104",
+           "auth_uri": "https://accounts.example.com/o/oauth2/auth", "token_uri": "https://oauth2.example.com/token",
+           "more": [{"client_secret": "GX-Zk3vWq8LmT0xR5yB7nHd", "refresh_token": "1//0gZk3vWq8LmT0xR5yB7nHd", "password": "letmein"}],
+           "db": "postgres://app:Xk92mLqP77v@db.example.com/main"}
+    secrets = [doc["private_key_id"], *BODY, "GX-Zk3vWq8LmT0xR5yB7nHd", "1//0gZk3vWq8LmT0xR5yB7nHd", "Xk92mLqP77v"]
+    names = [doc[k] for k in ("project_id", "client_email", "client_id", "auth_uri", "token_uri", "type")]
+    for said in (json.dumps(doc), json.dumps(doc, indent=2).replace("\n", "")):
+        run_keys.save("CLOUD_KEY", said, "cloud.example.com")
+        for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+            for s in secrets:
+                assert hide(f"it is {s} there") == f"it is {mark} there", s
+            for text in (pem, json.dumps(doc, indent=4), json.dumps({"key": pem}), json.dumps(json.dumps(doc)), "\n".join("  " + x for x in BODY)):
+                assert not [s for s in secrets if s in hide(text)], text
+            for n in names:
+                assert hide(f"it is {n} there") == f"it is {n} there", n
+            assert hide('{"password": "letmein"}') == '{"password": "' + mark + '"}' and hide("letmein") == "letmein"
+            assert hide("a MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----BEGIN PRIVATE KEY-----") == "a MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----BEGIN PRIVATE KEY-----"
+            # (A line that was cut is known by its larger part.)
+            assert BODY[1][:40] not in hide(f"k: {BODY[1][:44]}") and BODY[2][-30:] not in hide(f"k: {BODY[2][-34:]}")
+    for odd in ("{" * 5000, '{"a":' * 1200 + "1" + "}" * 1200, '{"password": 12345678, "token": null, "x": {}}'):
+        run_keys.save("CLOUD_KEY", odd, "cloud.example.com")
+        assert redaction.hiding()(f"a {odd} b") == f"a {mark} b"
+
+
+# A private key by itself, saved with its line ends written out or lost: each line of the file is known.
+@pytest.mark.parametrize("ends", ["\\n", "", " "])
+def test_each_line_of_a_private_key_is_known(ends):
+    run_keys.save("SIGN_KEY", f"-----BEGIN RSA PRIVATE KEY-----{ends}{ends.join(BODY)}{ends}-----END RSA PRIVATE KEY-----", "ci.example.com")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for text in ("\n".join(BODY), "\\n".join(BODY), f"it is {BODY[2]}"):
+            assert not [s for s in BODY[:3] if s in hide(text)], text
+        assert hide("-----BEGIN RSA PRIVATE KEY-----") == "-----BEGIN RSA PRIVATE KEY-----"
+
+
+# A password that an address writes with %40 is the same one without.
+def test_a_password_written_for_an_address_is_known_as_it_is():
+    run_keys.save("DB_URL", "postgres://app:Ab%40cD12xy9@db.example.com/main", "db.example.com")
+    for hide in (redaction.hiding(), redaction.hiding(ends=True)):
+        for said in ("Ab@cD12xy9", "Ab%40cD12xy9", "mysql://app:Ab%40cD12xy9@other"):
+            assert "cD12" not in hide(f"it is {said} there"), said
 
 
 # ---------------------------------------------- the places a text goes to a model from

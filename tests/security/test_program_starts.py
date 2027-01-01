@@ -119,7 +119,7 @@ WHY = {
     "git: test_unconfined_git.py says why": {
         "harness/custom_entries/making.py": "_fetch", "harness/entries/upstream.py": "git",
         "harness/github/person.py": "_configured", "harness/host/cli.py": "working_copy", "harness/install.py": "_commit",
-        "harness/runtime/host_git.py": "run", "harness/runtime/sandbox.py": "_git_identity",
+        "harness/runtime/host_git.py": "run reading", "harness/runtime/sandbox.py": "_git_identity",
         "adapters/copilot_cli_adapter/plugins.py": "_git", "adapters/gascity_adapter/runner.py": "rig_files",
         "adapters/godot_ai_adapter/upgrade.py": "latest", "adapters/gstack_adapter/upgrade.py": "latest",
     },

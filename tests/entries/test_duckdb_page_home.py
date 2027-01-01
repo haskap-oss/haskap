@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import stat
 import sys
 import time
 from pathlib import Path
@@ -632,6 +633,83 @@ def test_everything_comes_over_from_another_disk(kept, tmp_path, monkeypatch):
     assert (before / "2/ui-home").read_text() == "a file" and (before / "3/ui-home").is_fifo()
     assert (before / "4/ui-home").is_symlink() and list(disk.iterdir()) == [] and (tmp_path / "share").is_dir()
     assert page_home.settle(kept, True) == ([], ())
+
+
+# Before the only other copy is deleted, the disk holds every file and folder of the new one: those alone, as another disk
+# of the computer may hardly answer. Where the disk cannot say so, nothing is deleted.
+@LINKS
+@pytest.mark.skipif(os.name != "posix", reason="Windows moves it within one disk")
+def test_a_copy_is_on_its_disk_before_the_other_goes(kept, tmp_path, monkeypatch):
+    disk, held, fsync, fails = _moved(kept, tmp_path, monkeypatch), [], os.fsync, [True]
+    old = _left(kept, {"n/work.db": "work"})
+
+    def asked(fd):
+        if fails and stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(5, "Input/output error")
+        held.append(os.fstat(fd).st_ino)
+        assert (old / "n/work.db").exists()
+        fsync(fd)
+
+    monkeypatch.setattr(os, "sync", lambda: pytest.fail("every disk of the computer was waited for"))
+    monkeypatch.setattr(os, "fsync", asked)
+    said, unseen = page_home.settle(kept, False)
+    assert "Input/output error" in said[0] and unseen and (old / "n/work.db").read_text() == "work"
+    fails.clear()
+    held.clear()
+    assert "put aside" in page_home.settle(kept, False)[0][0] and list(disk.iterdir()) == []
+    there = kept.apart / "before/1"
+    want = [there / "ui-home/n/work.db", there / "ui-home/n", there / "ui-home", there, there.parent]
+    assert [held.index(p.stat().st_ino) for p in want] == sorted(held.index(p.stat().st_ino) for p in want)
+
+
+# On a disk that is full a run that is given none of it goes on; what failed first is what is said, not what failed while
+# that was tidied up. What was not taken along then is with the next one that needs it.
+@LINKS
+@pytest.mark.parametrize("moved", [True, False])
+def test_a_full_disk_stops_no_query(kept, tmp_path, monkeypatch, moved):
+    if moved:
+        _moved(kept, tmp_path, monkeypatch)
+    old = _left(kept, {".duckdb/extension_data/ui/ui.db": "notebooks"})
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    def broken(*_a):
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as m:
+        m.setattr(page_home, "_write", full)
+        m.setattr(page_home, "_copy_all", broken)
+        (said,), unseen = page_home.settle(kept, False)
+        assert ("no run sees it" in said and "Input/output" in said) if moved else "put aside" in said, said
+        assert unseen == ((kept.home / "ui-home",) if moved else ()) and old.exists() == moved
+        with pytest.raises(OSError, match="No space"):
+            page_home.settle(kept, True)
+    page_home.settle(kept, True)
+    assert not old.exists() and (kept.page / ".duckdb/extension_data/ui/ui.db").read_text() == "notebooks"
+    # Not even the folder for what a run may not write can be made.
+    with monkeypatch.context() as m:
+        m.setattr(page_home.anchored, "folder", full)
+        _left(kept, {"work.db": "work"})
+        (said,), unseen = page_home.settle(kept, False)
+        assert "No space" in said and unseen == (kept.home / "ui-home",) and (old / "work.db").is_file()
+
+
+# A run with a home whose disk is not there says which one to connect, and makes nothing in its place.
+@LINKS
+@pytest.mark.parametrize("entry", ["duckdb", "hermes-agent"])
+def test_a_run_says_which_disk_to_connect(tmp_path, monkeypatch, entry):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    e, home, disk = registry.get(entry), homes.home(entry), tmp_path / "disk"
+    home.rmdir()
+    home.symlink_to(disk)
+    with pytest.raises(homes.HomeAway) as said:
+        broker._homes(e)
+    assert str(said.value) == (f"What {e.manifest.name} keeps is in {disk}, which is not there now: connect its disk "
+                               "first.")
+    assert not disk.exists() and home.is_symlink()
+    disk.mkdir()
+    assert broker._homes(e) == [disk]
 
 
 # Settings with a moved home: its question names the folder that is emptied. While that disk is not there, no list of any
