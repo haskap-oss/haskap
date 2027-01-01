@@ -1,6 +1,7 @@
 # tests/host/test_run_files.py
 # Purpose: Checks that looking at a run needs no LangGraph: loading it takes most of a second and tens of megabytes on a
-#   weak computer, and only running a workflow uses it; and that what is held of a run is never older than its files.
+#   weak computer, and only running a workflow uses it; that what is held of a run is never older than its files; and that
+#   nothing waits for a named pipe that is in a file's place.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 import json
@@ -112,3 +113,36 @@ def test_a_change_right_after_a_look_shows(tmp_path):
         assert now != was, i
         assert i % 20 or run_files.mark(tmp_path) == now
         was = now
+
+
+# ``code`` run in a program of its own, on folder ``at``, which a named pipe it waits for would hold for ever.
+# Returns: What it printed.
+def _asked(code: str, at) -> str:
+    got = subprocess.run([sys.executable, "-c", "import json, sys\nfrom pathlib import Path\nat = Path(sys.argv[1])\n" + code,
+                          str(at)], capture_output=True, text=True, timeout=60, check=False)
+    assert got.returncode == 0, got.stderr
+    return got.stdout.strip()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes among the files here")
+@pytest.mark.parametrize("name", ["run.json", "status.json", "live.json", "workflow.json", "ledger.json", "applied.json"])
+def test_a_named_pipe_in_a_runs_folder_holds_no_list_up(tmp_path, name):
+    host = tmp_path / "host-1" / "host"
+    host.mkdir(parents=True)
+    for n, doc in (("run.json", {"goal": "Mend it"}), ("status.json", {"status": "ended"}), ("workflow.json", {"nodes": []})):
+        (host / n).write_text(json.dumps(doc), encoding="utf-8")
+    (host / name).unlink(missing_ok=True)
+    os.mkfifo(host / name)
+    said = _asked("from harness.host import needs_you, run_files, runs\n"
+                  "needs_you.card(at / 'host-1')\n"
+                  f"print(len(runs.list_runs(at)), run_files.read_json(at / 'host-1/host/{name}'))", tmp_path)
+    # (A run whose run.json cannot be read is listed by its workflow alone.)
+    assert said == "1 None"
+
+
+# What a step's agent writes in its jail: the record of its own tool calls.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes among the files here")
+def test_a_named_pipe_in_place_of_an_agents_record_holds_no_run_up(tmp_path):
+    os.mkfifo(tmp_path / "claude-stream.jsonl")
+    assert _asked("from harness.host import evidence\n"
+                  "print(evidence.tool_calls(at / 'claude-stream.jsonl', ['skill']))", tmp_path) == "(0, False, False)"

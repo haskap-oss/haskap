@@ -27,6 +27,7 @@ from pathlib import Path
 
 from harness.checks import packages
 from harness.checks.packages import GEMS, GO, NPM, PYPI, Held, Release, Scanned
+from harness.runtime import anchored
 from harness.ui.words import N_
 
 OSV_SCANNER, GUARDDOG = "osv-scanner", "guarddog"
@@ -83,7 +84,7 @@ def _vulnerabilities(releases: list[Release], run_entry: RunEntry, out: Scanned)
         why = "" if res.get("status") == "completed" else \
             f"OSV-Scanner did not finish: {str(res.get('detail') or 'no reason given')[:300]}"
         try:
-            doc = json.loads((folder / "reports" / "osv-scanner.json").read_text(encoding="utf-8"))
+            doc = _report(folder, "reports/osv-scanner.json")
             for p in (p for x in doc.get("results") or [] for p in x["packages"]):
                 k = p["package"]
                 found.setdefault((k["ecosystem"], k["name"], k["version"]), []).extend(
@@ -96,6 +97,16 @@ def _vulnerabilities(releases: list[Release], run_entry: RunEntry, out: Scanned)
             out.unscanned[r] = why or "OSV-Scanner's report leaves it out"
         else:
             out.advisories[r] = got
+
+
+# Returns: What a scanner's report ``rel`` in its outputs ``folder`` holds. (It wrote it in its jail, as it looked at packages
+#   nobody knows: no link is followed, and nothing else that is no file is waited for.)
+# Errors: OSError, ValueError.
+def _report(folder: Path, rel: str) -> dict:
+    data = anchored.read_bytes(folder, rel)
+    if data is None:
+        raise FileNotFoundError(rel)
+    return json.loads(data.decode("utf-8"))
 
 
 # Has GuardDog look at ``releases``, and puts what it found into ``out``.
@@ -119,7 +130,7 @@ def _malware(releases: list[Release], run_entry: RunEntry, out: Scanned) -> None
         why = "" if res.get("status") == "completed" else \
             f"GuardDog did not finish: {str(res.get('detail') or 'no reason given')[:300]}"
         try:
-            doc = json.loads((folder / "guarddog.json").read_text(encoding="utf-8"))
+            doc = _report(folder, "guarddog.json")
             rated = {p["uri"]: p.get("result") or {} for p in doc["packages"]}
         except (OSError, ValueError, KeyError, TypeError):
             why = why or "GuardDog's report could not be read"

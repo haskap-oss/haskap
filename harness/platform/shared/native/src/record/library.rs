@@ -6,7 +6,6 @@
 // Used by: lib.rs (harness/record/library.py, whose header says which files are the Library's).
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -125,7 +124,7 @@ struct Given {
 // Returns: What file ``path``, called ``name``, is. Errors: The file's.
 fn known(py: Python<'_>, path: &Path, name: &Text, sha: bool) -> PyResult<Known> {
     let mut head = Vec::new();
-    File::open(path)
+    files::regular(path)
         .and_then(|f| f.take(HEAD).read_to_end(&mut head))
         .map_err(|e| files::raised(py, &e, path))?;
     let sha = if sha {
@@ -278,7 +277,7 @@ impl Left {
         static TELLING: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
             AhoCorasick::new([r#""adapter_finished""#, r#""host_ended""#, r#""host_race""#]).ok()
         });
-        let Ok(file) = File::open(path) else {
+        let Ok(file) = files::regular(path) else {
             return Ok(None);
         };
         let (mut left, mut line) = (Left::default(), Vec::new());

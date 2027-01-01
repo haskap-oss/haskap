@@ -35,7 +35,7 @@ pub fn lines(
     let wanted: Vec<_> = { events.iter() }
         .map(|e| memchr::memmem::Finder::new(e.as_ref()))
         .collect();
-    let Ok(mut file) = File::open(path) else {
+    let Ok(mut file) = files::regular(path) else {
         return Ok(false);
     };
     let Ok(start) = u64::try_from(start) else {
