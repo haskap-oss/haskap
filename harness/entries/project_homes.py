@@ -9,10 +9,12 @@
 #   The projects' folders are beside the home (harness.entries.homes.programs), where no run of any version could write:
 #     projects/<the project's name>/home    what its runs see as the home ("no-project": the runs on no project, as the
 #                                            entry's Setup and its services are)
-#     projects/<the project's name>/haskap-kept.json   Haskap's note of the first copy
-#   The first time, what was kept while the home was every project's is copied there (harness.entries.pack_kept.copied),
-#   and the run's end says so once; the old folder stays as it was, and only the entry's Setup looks at it.
-# Used by: harness.entries.broker (given), harness.entries.run (before), harness.entries.setup and .schedules (views),
+#     projects/<the project's name>/haskap-kept.json   Haskap's note of the first copy, or that it waits for the person
+#   What was kept while the home was every project's stays where it was, and only the entry's Setup looks at it. Any
+#   project's run may have written it, so it is copied to a project (harness.entries.pack_kept.copied) only when Haskap's
+#   records name no run of the entry on another one (pack_kept.only_on). Else the project begins with nothing, and the
+#   person says in the entry's Setup whether it may be used there (waits, use, stays). The first run's end says which.
+# Used by: harness.entries.broker (given), harness.entries.run (before), harness.entries.setup and .schedules (views, use),
 #   harness.custom_entries.confined (Setup's hooks), tests/custom_entries/test_project_homes.py.
 
 from __future__ import annotations
@@ -121,7 +123,7 @@ def given(entry, project: str) -> Given | None:
 
 
 # Returns: The folder project ``name``'s runs of entry ``entry`` see as the home, made; the first time with a copy of what
-#   was kept for every project.
+#   was kept for every project, where that can be this project's alone.
 def _mine(entry, name: str) -> Path:
     if not pack_kept.NAME.fullmatch(name):
         raise ValueError(f"{name!r} is not a project's name")
@@ -137,11 +139,50 @@ def _mine(entry, name: str) -> Path:
                 anchored.remove(beside, f"{FOLDER}/{name}")
                 at = anchored.folder(beside, making, mode=0o700)
                 anchored.folder(at, HOME, mode=0o700)
-                left, had = pack_kept.copied(home, "", at, HOME, whole=True, skip=(
-                    pack_kept.FOLDER, pack_kept.LOCK, *entry.manifest.sandbox.shared_home, *pack_kept.apart(entry)))
-                pack_kept.noted(at, left, had)
+                if _earlier(entry, home) and not pack_kept.only_on(entry, name):
+                    pack_kept.waiting(at, True)
+                else:
+                    pack_kept.noted(at, *_copied(entry, at))
                 file_lock.replace(at, mine)
     return mine / HOME
+
+
+# Copies what was kept for every project to folder ``at`` of a project. Returns: as pack_kept.copied.
+def _copied(entry, at: Path, over: bool = True) -> tuple[list[str], int]:
+    return pack_kept.copied(homes.home(entry.id), "", at, HOME, whole=True, over=over, skip=(
+        pack_kept.FOLDER, pack_kept.LOCK, *entry.manifest.sandbox.shared_home, *pack_kept.apart(entry)))
+
+
+# Returns: The folders of project ``name`` that began with nothing of what entry ``entry`` had kept for every project, and
+#   wait for the person's word on it: [(the folder, whether it is that of its pack's)].
+def _waiting(entry, name: str) -> list[tuple[Path, bool]]:
+    home = homes.home(entry.id)
+    if not apart(entry) or not pack_kept.NAME.fullmatch(name):
+        return []
+    found = [(homes.programs(home) / FOLDER / name, False)] if _earlier(entry, home) else []
+    found += [(home / pack_kept.FOLDER / name, True)] if pack_kept.apart(entry) else []
+    return [(at, its) for at, its in found if pack_kept.waits(at)]
+
+
+# Returns: Whether project ``name`` waits for the person's word so.
+def waits(entry, name: str) -> bool:
+    return bool(_waiting(entry, name))
+
+
+# The person's yes: project ``name`` is given what entry ``entry`` had kept for every project. What it has by now stays.
+def use(entry, name: str) -> None:
+    for at, its_pack in _waiting(entry, name):
+        if its_pack:
+            pack_kept.use(entry, name)
+            continue
+        with pack_kept.alone(at.parents[1]):
+            pack_kept.noted(at, _copied(entry, at, over=False)[0], 0)
+
+
+# The person's no: project ``name`` goes on without it, and is asked no more.
+def stays(entry, name: str) -> None:
+    for at, _its in _waiting(entry, name):
+        pack_kept.waiting(at, False)
 
 
 # Makes ready what a run of entry ``entry`` on project ``project`` sees as its home, before anything of it starts.
@@ -152,7 +193,12 @@ def before(entry, project: str) -> list[str]:
         return []
     mine = given(entry, project).mine.parent
     with pack_kept.alone(mine.parents[1]):
-        return pack_kept.told(entry, mine)
+        said = pack_kept.told(entry, mine)
+    if pack_kept.apart(entry):
+        of_pack, home = pack_kept.folder(entry, project), homes.home(entry.id)
+        with pack_kept.alone(home):
+            said += pack_kept.told(entry, of_pack)
+    return list(dict.fromkeys(said))
 
 
 # Returns: [(the project's name, its folder)] of what entry ``entry`` keeps by project, "" the name of the home of one

@@ -3241,5 +3241,11 @@
  "Each project has its own of what it keeps": "לכל פרויקט יש משלו ממה שהוא שומר",
  "Kept before each project had its own": "נשמר לפני שלכל פרויקט היה משלו",
  "Runs on no project": "הרצות ללא פרויקט",
- "Project {name}": "פרויקט {name}"
+ "Project {name}": "פרויקט {name}",
+ "What it kept before each project had its own": "מה שנשמר לפני שלכל פרויקט היה משלו",
+ "Use it here": "להשתמש בזה כאן",
+ "And more.": "ועוד.",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "ייתכן שהרצה על כל אחד מהפרויקטים שלך כתבה את זה. זה יכול לקבוע לאן {name} שולח את המפתחות שלך ומה הוא מפעיל. כדאי להשתמש בזה כאן רק אם כל הפרויקטים ש-{name} עבד עליהם אמינים בעיניך. זה נמצא ב-{folder}.",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "המשימה הוגדרה לפני שלכל פרויקט היה משלו ממה ש-{name} שומר, ולכן היא ממתינה לך. הפעלתה נותנת להרצות של {name} ללא פרויקט את כל מה שנשמר עד אז, כולל המשימות האחרות מאז. ייתכן שהרצה על כל אחד מהפרויקטים שלך כתבה את זה.",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "המשימות המתוזמנות של {name} ממתינות לך: הן הוגדרו לפני שלכל פרויקט היה משלו ממה שהוא שומר, וייתכן שהרצה על כל אחד מהפרויקטים שלך שינתה אותן. אפשר להפעיל אותן בהגדרות שלו."
 }

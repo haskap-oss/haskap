@@ -93,6 +93,8 @@ def due(now: float | None = None) -> list[tuple]:
         s = setup.setup_of(e)
         if s is None or not s.get("installed"):
             continue
+        if any(j.get("before") for j in s["schedules"]):
+            _say_held(e, point, now)
         jobs = []
         for j in s["schedules"]:
             next_at = _when(j.get("next"))
@@ -112,6 +114,22 @@ def _ready(entry) -> None:
     names = [n for n, _at in project_homes.views(entry, home)] if home is not None else []
     if project_homes.EARLIER in names and project_names.NONE not in names and setup._installed(entry):
         project_homes.given(entry, "")
+
+
+# Says once that jobs of ``entry``'s, started by its entry point ``point``, wait with what it kept before each project had its
+#   own (setup._jobs_once).
+def _say_held(entry, point: str, now: float) -> None:
+    from harness.entries import services
+
+    with services._LOCK:
+        doc = services._load(entry.id, point)
+        if not doc.get("before_said"):
+            doc["before_said"] = True
+            services._event(doc, "skipped", saying(
+                "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a "
+                "run on any of your projects may have changed them. Turn them on in its Setup.",
+                name=services.short_name(entry)), "", now)
+            services._save(entry.id, point, doc)
 
 
 # Returns: The connection reference an unattended run of ``entry_id`` starts on: the first one
@@ -358,7 +376,7 @@ def jobs_view(state, entry) -> dict:
         out.append({"id": jid, "name": str(j.get("name") or j.get("prompt") or jid)[:120],
                     "when": _schedule_words(j), "on": on,
                     "next": plain_time(_when(j.get("next_run_at"))) if on else "",
-                    "added": added + ".",
+                    "added": added + "." + _with_before(j, name),
                     "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
                              + (f": {last}" if last else "") + ".") if j.get("last_run_at")
                     else ""})
@@ -373,6 +391,15 @@ def jobs_view(state, entry) -> dict:
     return {"jobs": out, "limit": limit}
 
 
+# Returns: What is said of job ``j`` of ``name`` when it waits with what was kept before each project had its own, "" else.
+def _with_before(j: dict, name: str) -> str:
+    from harness.ui.words import tr
+
+    return " " + tr("It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on "
+                    "gives {name}\u2019s runs on no project all it had kept until then, its other jobs from then too. A run "
+                    "on any of your projects may have written that.", name=name) if "before" in j else ""
+
+
 # Returns: Entry ``entry``'s jobs in its home ``home``, those of each project it keeps apart together, by the ids
 #   setup.listing gives them.
 def _every_job(entry, home) -> list[dict]:
@@ -383,7 +410,7 @@ def _every_job(entry, home) -> list[dict]:
         return _jobs(entry, home)
     got = setup._for_each(entry, views, "jobs", lambda at: {"schedules": _jobs(entry, at)})
     return [{**j, "id": f"{name}:{j.get('id') or ''}"}
-            for name, one in setup._jobs_once(views, got) for j in one["schedules"]]
+            for name, one in setup._jobs_once(entry, views, got) for j in one["schedules"]]
 
 
 # Returns: Entry ``entry``'s jobs in its home: its adapter's own list (home_jobs), else the jobs file
@@ -437,12 +464,15 @@ def _entry_runs(state, entry_id: str) -> list[dict]:
 
 # Turns job ``job_id`` of entry ``entry``'s scheduled jobs off or on, through its adapter
 # (its runner's home_turn_job: in its own jobs file under its own lock, as its own pause and
-# resume do). Returns: Its name.  Errors: ValueError for a job it does not have.
+# resume do). Turning on one that waits with what was kept before each project had its own (setup._jobs_once) is the
+# person's yes to that. Returns: Its name.  Errors: ValueError for a job it does not have.
 def turn_job(entry, job_id: str, on: bool) -> str:
-    from harness.entries import setup
+    from harness.entries import project_homes, setup
 
     home = setup.home_path(entry)
     fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
     if fn is None:
         raise EntryRefused("it keeps no scheduled jobs here")
+    if on and any(j["id"] == job_id and "before" in j for j in _every_job(entry, home)):
+        project_homes.use(entry, project_names.NONE)
     return str(fn(*setup._place_of(entry, str(job_id or "")), bool(on)))

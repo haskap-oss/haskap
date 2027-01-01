@@ -48,6 +48,19 @@ def crm(monkeypatch, sandbox=None, argv=ARGV, files=None, install=True, **more):
     return registry.get("custom-crm")
 
 
+# Haskap's own records of a run with the entry on each of ``projects``, as its runs folder holds them.
+def recorded(*projects: str, entry: str = "custom-crm", audit: bool = False) -> None:
+    from harness.host import cli
+
+    for n, project in enumerate(projects):
+        at = cli.runs_root() / f"r-{entry}-{n}-{project}"
+        (at / "host").mkdir(parents=True)
+        (at / "host/run.json").write_text(json.dumps({"project": project, "started": f"2026-01-0{n + 1}"}))
+        line = json.dumps({"event": "adapter_started", "entry_id": entry})
+        (at / "audit.jsonl").write_text(line + "\n" if audit else "")
+        (at / "host/workflow.json").write_text(json.dumps({"nodes": [] if audit else [{"id": "run", "entry": entry}]}))
+
+
 # What the run on ``project`` that does ``task`` wrote, and its outcome.
 def ran(jail, project: str, task: str = ":"):
     at = jail.dir / "task.md"
@@ -128,6 +141,7 @@ def test_one_that_says_all_of_it_is_shared_is_as_it_was(jail, monkeypatch):
 @world.needs_sandbox
 def test_what_was_kept_before_is_copied_once_and_said(jail, monkeypatch, tmp_path):
     e = crm(monkeypatch)
+    recorded(A, project_names.NONE)
     home = homes.home(e.id)
     (tmp_path / "secret").write_text("the person's")
     (home / "bin").mkdir()
@@ -140,18 +154,70 @@ def test_what_was_kept_before_is_copied_once_and_said(jail, monkeypatch, tmp_pat
     assert "a run on any project may have written it" in got.detail and str(home) in got.detail
     mine = homes.programs(home) / "projects" / A / "home"
     assert (mine / "ran").read_text() == "ran\n" and os.readlink(mine / "link") == str(tmp_path / "secret")
-    # Said once for each project, and what one run changed since is no other's.
+    # Said once, and not offered again.
     _said, got = ran(jail, A, 'echo NEW > "$2/settings"')
-    assert "may have written it" not in got.detail
-    said, got = ran(jail, B)
-    assert said == "crm-stand-in to OLD\n" and "may have written it" in got.detail
+    assert "may have written it" not in got.detail and not project_homes.waits(e, A)
     assert (home / "settings").read_text() == "OLD\n"
+
+
+# What a run on another project may have written sends no key until the person says so, and then once: theirs stays.
+@world.needs_sandbox
+@pytest.mark.parametrize("records", [(A,), (A, B), ()])
+def test_a_project_begins_with_nothing_of_what_another_may_have_written(jail, monkeypatch, records):
+    e = crm(monkeypatch)
+    recorded(*records)
+    home = homes.home(e.id)
+    (home / "settings").write_text("THEIRS\n")
+    (home / "memories").mkdir()
+    (home / "memories/x.md").write_text("# Old\n")
+    said, got = ran(jail, B, 'ls -A "$2" > "$2/seen"; :')
+    mine = homes.programs(home) / "projects" / B / "home"
+    assert "THEIRS" not in said and (mine / "seen").read_text() == "seen\n"
+    assert "begins with nothing" in got.detail and str(home) in got.detail and "Use it here" in got.detail
+    _said, got = ran(jail, B, 'echo MINE > "$2/settings"')
+    assert "begins with nothing" not in got.detail
+    # Its Setup offers it, says where it is and what is in it, and never while it runs.
+    [item] = [i for g in setup.kept(e)["groups"] for i in g["items"] if i.get("use")]
+    assert item["id"] == f"{B}:haskap-before" and "Project app" in item["detail"]
+    words = setup.item_text(e, item["id"])[1]
+    assert str(home) in words and "- `settings`" in words and "- `memories/x.md`" in words
+    with pytest.raises(ValueError, match="running"):
+        setup.use_item(e, item["id"], running=True)
+    setup.use_item(e, item["id"])
+    assert (mine / "settings").read_text() == "MINE\n" and (mine / "memories/x.md").read_text() == "# Old\n"
+    _said, got = ran(jail, B)
+    assert "1 files or folders were not copied" in got.detail and "may have written it" not in got.detail
+    assert not [i for g in setup.kept(e)["groups"] for i in g["items"] if i.get("use")]
+    with pytest.raises(ValueError):
+        setup.use_item(e, item["id"])
+
+
+def test_a_project_can_go_on_with_nothing(home, monkeypatch):
+    e = crm(monkeypatch, install=False)
+    recorded(A, audit=True)
+    recorded(B, entry="custom-other")
+    (homes.home(e.id) / "settings").write_text("THEIRS\n")
+    assert project_names.worked_on(e.id) == {A} and project_names.worked_on("custom-other") == {B}
+    # (A record that cannot be read says nothing of whose it was.)
+    from harness.host import cli
+
+    spoiled = next(cli.runs_root().glob(f"r-{e.id}-*")) / "host/run.json"
+    had = spoiled.read_text()
+    spoiled.write_text("{")
+    assert project_names.worked_on(e.id) == {None} and not pack_kept.only_on(e, A)
+    spoiled.write_text(had)
+    assert pack_kept.only_on(e, A)
+    mine = project_homes.given(e, B).mine
+    assert list(mine.iterdir()) == [] and project_homes.waits(e, B)
+    setup.forget_item(e, f"{B}:haskap-before")
+    assert not project_homes.waits(e, B) and list(mine.iterdir()) == [] and (homes.home(e.id) / "settings").exists()
 
 
 @world.needs_sandbox
 def test_a_machine_is_given_the_projects_own_and_what_is_shared(jail, machine, monkeypatch):  # noqa: F811
     e = crm(monkeypatch, {"shared_home": ["cache"]})
     (homes.home(e.id) / "settings").write_text("OLD\n")
+    recorded(B)
     at, (where, _transport) = jail.dir / "task.md", machine
 
     def there(project: str, task: str) -> str:
@@ -160,7 +226,7 @@ def test_a_machine_is_given_the_projects_own_and_what_is_shared(jail, machine, m
         assert got.status == "completed", got
         return (jail.dir / "out" / "out.txt").read_text().partition(" to ")[2]
 
-    assert there(A, 'echo THEIRS > "$2/settings"; echo big > "$2/cache/m"') == "THEIRS\n"
+    assert there(A, 'echo THEIRS >> "$2/settings"; echo big > "$2/cache/m"') == "THEIRS\n"
     assert there(B, 'cat "$2/cache/m" >> "$2/settings"') == "OLD\nbig\n"
     assert there(A, ":") == "THEIRS\n"
 
@@ -181,12 +247,24 @@ def test_what_its_pack_keeps_is_seen_by_its_own_runs_too(jail, monkeypatch):
     assert ran(jail, A, 'cat "$2/notes/n" > "$2/settings"')[0] == "crm-stand-in to A's\n"
     assert ran(jail, B, 'ls "$2/notes" > "$2/settings"; ls "$2/by-project" 2> /dev/null >> "$2/settings"; :')[0] \
         == "crm-stand-in to \n"
+    # What its pack kept for every project waits for the person's yes as the rest of its home does.
+    (homes.home(e.id) / "notes").mkdir()
+    (homes.home(e.id) / "notes/old").write_text("THEIRS")
+    recorded(A)
+    late = "late-cccccccccccccccccccc"
+    _said, got = ran(jail, late)
+    notes = pack_kept.folder(e, late) / "notes"
+    assert not notes.exists() or list(notes.iterdir()) == []
+    assert got.detail.count("begins with nothing") == 1 and project_homes.waits(e, late)
+    setup.use_item(e, f"{late}:haskap-before")
+    assert (notes / "old").read_text() == "THEIRS" and not project_homes.waits(e, late)
 
 
 @world.needs_sandbox
 def test_two_first_runs_of_one_project_at_once_have_one_folder(jail, monkeypatch):
     e = crm(monkeypatch)
     (homes.home(e.id) / "settings").write_text("OLD\n")
+    recorded(A)
     got: list = []
     threads = [threading.Thread(target=lambda: got.append(project_homes.given(e, A).mine)) for _ in range(6)]
     for t in threads:
@@ -287,8 +365,8 @@ def test_setup_shows_opens_and_forgets_it_by_project(jail, monkeypatch):
     home = homes.home(e.id)
     (home / "memories").mkdir()
     (home / "memories/old.md").write_text("# Old\n")
-    ran(jail, A, 'echo "# Of A" > "$2/memories/note.md"')
-    ran(jail, B, 'echo "# Of B" > "$2/memories/note.md"')
+    ran(jail, A, 'mkdir -p "$2/memories"; echo "# Of A" > "$2/memories/note.md"')
+    ran(jail, B, 'mkdir -p "$2/memories"; echo "# Of B" > "$2/memories/note.md"')
     items = {i["id"]: i["detail"] for g in setup.kept(e)["groups"] for i in g["items"]}
     a, b = (f"{p}:file:memories/note.md" for p in (A, B))
     assert items[a] == "Project app (aaaaaa)" and items[b] == "Project app (bbbbbb)"
@@ -303,6 +381,7 @@ def test_setup_shows_opens_and_forgets_it_by_project(jail, monkeypatch):
     assert setup.item_text(e, b)[1] == "# Of B\n"
     # Forgotten where it was kept before, no project that comes later is given it.
     setup.forget_item(e, "-earlier-:file:memories/old.md")
+    recorded("late-cccccccccccccccccccc")
     assert not (project_homes.given(e, "late-cccccccccccccccccccc").mine / "memories/old.md").exists()
     assert setup.setup_of(e)["has_data"] and setup.delete_home(e)
     assert not home.exists() and not homes.programs(home).exists()
@@ -328,6 +407,7 @@ def test_a_projects_scheduled_job_runs_with_what_is_kept_for_it(jail, monkeypatc
         return {"id": jid, "name": jid.title(), "enabled": True, "next": at, "next_run_at": at, **more}
 
     (home / "jobs.json").write_text(json.dumps([job("old")]))
+    recorded(A)
     a = project_homes.given(e, A).mine
     (a / "jobs.json").write_text(json.dumps([job("old"), job("mine")]))
     ((_e, _p, jobs),) = schedules.due(1_800_000_000.0)
@@ -348,6 +428,33 @@ def test_a_projects_scheduled_job_runs_with_what_is_kept_for_it(jail, monkeypatc
     assert json.loads((homes.home(e.id) / "jobs.json").read_text())[0]["enabled"]
     with pytest.raises(ValueError):
         schedules.turn_job(e, "old", False)
+
+
+# Jobs of before that a run on another project may have set or changed wait for the person's yes, said once.
+@world.needs_sandbox
+def test_jobs_of_before_wait_for_the_person_when_more_than_one_project_had_them(jail, monkeypatch):
+    point = {"id": "cron", "summary": "Does its due jobs.", "argv": ["go"], "scheduled": True,
+             "inputs": [{"name": "task", "kind": "task", "required": False}],
+             "outputs": [{"name": "said", "kind": "document", "glob": "out.txt"}], "timeout_s": 120}
+    e = crm(monkeypatch, entry_points=[point], install=False)
+    runner = Path(store.folder.of("crm")) / "adapter/runner.py"
+    runner.write_text(runner.read_text() + HOOKS)
+    world.usable("crm")
+    world.installed("custom-crm", monkeypatch)
+    e = registry.get("custom-crm")
+    at = datetime(2026, 1, 1, 8, tzinfo=UTC).isoformat()
+    recorded(A, B)
+    (homes.home(e.id) / "jobs.json").write_text(json.dumps([{"id": "old", "name": "Old", "enabled": True, "next": at}]))
+    assert schedules.due(1_800_000_000.0) == schedules.due(1_800_000_000.0) == []
+    view = schedules.jobs_view(None, e)
+    [job] = view["jobs"]
+    assert job["id"] == "no-project:old" and not job["on"] and "waits for you" in job["added"]
+    assert ["wait for you" in x["words"] for x in view["limit"]["events"]] == [True]
+    assert schedules.turn_job(e, job["id"], True) == "Old"
+    [job] = schedules.jobs_view(None, e)["jobs"]
+    assert job["on"] and "waits for you" not in job["added"]
+    ((_e, _p, jobs),) = schedules.due(1_800_000_000.0)
+    assert [j["id"] for j in jobs] == ["no-project:old"]
 
 
 # A page names no project whose kept things its run is given: only Haskap's own schedules do.

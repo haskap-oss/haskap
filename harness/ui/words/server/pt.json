@@ -3241,5 +3241,11 @@
  "Each project has its own of what it keeps": "Cada projeto tem o seu do que ela guarda",
  "Kept before each project had its own": "Guardado antes de cada projeto ter o seu",
  "Runs on no project": "Execuções sem projeto",
- "Project {name}": "Projeto {name}"
+ "Project {name}": "Projeto {name}",
+ "What it kept before each project had its own": "O que guardava antes de cada projeto ter o seu",
+ "Use it here": "Usar aqui",
+ "And more.": "E mais.",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "Uma execução em qualquer um dos seus projetos pode ter gravado isto. Pode dizer para onde {name} envia suas chaves e o que inicia. Use aqui somente se você confia em todos os projetos em que {name} trabalhou. Está em {folder}.",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "Foi definida antes de cada projeto ter o seu do que {name} guarda, então espera por você. Ao ativá-la, as execuções de {name} sem projeto recebem tudo o que tinha guardado até então, também as outras tarefas daquela época. Uma execução em qualquer um dos seus projetos pode ter gravado isso.",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "As tarefas agendadas de {name} esperam por você: foram definidas antes de cada projeto ter o seu do que é guardado, e uma execução em qualquer um dos seus projetos pode tê-las alterado. Ative-as na configuração."
 }

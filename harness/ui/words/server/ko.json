@@ -3235,5 +3235,11 @@
  "Each project has its own of what it keeps": "보관하는 것은 프로젝트마다 따로 있습니다",
  "Kept before each project had its own": "프로젝트마다 따로 두기 전에 보관된 것",
  "Runs on no project": "프로젝트 없는 실행",
- "Project {name}": "프로젝트 {name}"
+ "Project {name}": "프로젝트 {name}",
+ "What it kept before each project had its own": "프로젝트마다 따로 갖기 전에 보관하던 것",
+ "Use it here": "여기서 사용",
+ "And more.": "그 밖에 더 있습니다.",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "당신의 어느 프로젝트에서 실행된 것이든 이것을 썼을 수 있습니다. {name}이(가) 당신의 키를 어디로 보내고 무엇을 시작할지 정할 수 있습니다. {name}이(가) 작업한 모든 프로젝트를 신뢰할 때만 여기서 사용하세요. 위치는 {folder}입니다.",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "{name}이(가) 보관하는 것을 프로젝트마다 따로 갖기 전에 설정된 작업이라 당신을 기다립니다. 켜면 프로젝트 없는 {name} 실행에 그때까지 보관하던 것이 모두 주어지고, 그때의 다른 작업도 포함됩니다. 당신의 어느 프로젝트에서 실행된 것이든 그것을 썼을 수 있습니다.",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name}의 예약된 작업이 당신을 기다립니다. 보관하는 것을 프로젝트마다 따로 갖기 전에 설정되었고, 당신의 어느 프로젝트에서 실행된 것이든 바꿨을 수 있습니다. 설정에서 켜세요."
 }

@@ -3238,5 +3238,11 @@
  "Each project has its own of what it keeps": "यह जो रखता है, वह हर प्रोजेक्ट का अपना अलग होता है",
  "Kept before each project had its own": "हर प्रोजेक्ट का अपना होने से पहले रखा गया",
  "Runs on no project": "बिना प्रोजेक्ट वाले रन",
- "Project {name}": "प्रोजेक्ट {name}"
+ "Project {name}": "प्रोजेक्ट {name}",
+ "What it kept before each project had its own": "हर प्रोजेक्ट का अपना होने से पहले इसने जो रखा था",
+ "Use it here": "इसे यहाँ इस्तेमाल करें",
+ "And more.": "और भी।",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "आपके किसी भी प्रोजेक्ट पर हुए रन ने इसे लिखा हो सकता है। यह तय कर सकता है कि {name} आपकी कुंजियाँ कहाँ भेजता है और क्या शुरू करता है। इसे यहाँ तभी इस्तेमाल करें जब आपको उन सभी प्रोजेक्ट पर भरोसा हो जिन पर {name} ने काम किया। यह {folder} में है।",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "यह तब सेट किया गया था जब {name} जो रखता है वह हर प्रोजेक्ट का अपना नहीं था, इसलिए यह आपका इंतज़ार कर रहा है। इसे चालू करने पर {name} के बिना प्रोजेक्ट वाले रन को वह सब मिलता है जो तब तक रखा गया था, उस समय के दूसरे काम भी। आपके किसी भी प्रोजेक्ट पर हुए रन ने उसे लिखा हो सकता है।",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name} के शेड्यूल किए गए काम आपका इंतज़ार कर रहे हैं: वे तब सेट किए गए थे जब यह जो रखता है वह हर प्रोजेक्ट का अपना नहीं था, और आपके किसी भी प्रोजेक्ट पर हुए रन ने उन्हें बदला हो सकता है। उन्हें इसके सेटअप में चालू करें।"
 }

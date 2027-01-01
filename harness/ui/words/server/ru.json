@@ -3565,5 +3565,11 @@
  "Each project has its own of what it keeps": "То, что он хранит, у каждого проекта своё",
  "Kept before each project had its own": "Сохранено до того, как у каждого проекта появилось своё",
  "Runs on no project": "Запуски без проекта",
- "Project {name}": "Проект {name}"
+ "Project {name}": "Проект {name}",
+ "What it kept before each project had its own": "Что хранилось до того, как у каждого проекта появилось своё",
+ "Use it here": "Использовать здесь",
+ "And more.": "И другое.",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "Это мог записать запуск на любом из ваших проектов. Оно может определять, куда {name} отправляет ваши ключи и что запускает. Используйте это здесь, только если доверяете каждому проекту, над которым работал {name}. Оно лежит в {folder}.",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "Задание создано до того, как у каждого проекта появилось своё из того, что хранит {name}, поэтому оно ждёт вас. Если его включить, запуски {name} без проекта получат всё, что хранилось до тех пор, включая другие задания того времени. Это мог записать запуск на любом из ваших проектов.",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Запланированные задания {name} ждут вас: они созданы до того, как у каждого проекта появилось своё из того, что хранится, и их мог изменить запуск на любом из ваших проектов. Включите их в настройке."
 }

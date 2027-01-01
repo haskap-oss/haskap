@@ -585,6 +585,15 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
 
     (h.home(entry.id) / "notes").mkdir()
     (h.home(entry.id) / "notes" / "a").write_text("A")
+    from harness.host import cli
+
+    run = cli.runs_root() / "r-1"
+    (run / "host").mkdir(parents=True)
+    (run / "host/run.json").write_text(json.dumps({"project": "p-1"}))
+    (run / "host/workflow.json").write_text(json.dumps({"nodes": [{"entry": entry.id}]}))
+    # (Not to another project: a run on p-1 may have written it.)
+    other, said = _before("p-2", entry=entry)
+    assert not (other / "notes").exists() and "begins with nothing" in said and str(h.home(entry.id)) in said
     mine, said = _before("p-1", entry=entry)
     assert (mine / "notes" / "a").read_text() == "A"
     # (Said once: runs on any project may have written what was copied, and where it was.)

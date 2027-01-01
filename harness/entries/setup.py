@@ -59,6 +59,8 @@ from harness.ui.words import Said
 # The Markdown files of a home the page may show: only these folders, only .md, at most this big.
 SHOWN_FOLDERS = ("memories", "skills")
 MAX_FILE = 512 * 1024
+# How many names are shown of what an entry kept before each project had its own.
+SHOWN_NAMES = 300
 # The entry point that installs one Python extra into an entry's home (its task: the request).
 EXTRAS_POINT = "extras"
 
@@ -133,7 +135,9 @@ def _adapter_module(entry):
 # What a custom entry keeps apart for each project (harness.entries.project_homes) is listed together, each thing's id
 #   and path after its project's name and a colon; such an entry's hooks are called for each project by itself, a few at
 #   once, and again for one only when something in its folder changed (or, for its jobs' times, a minute went by).
-_AT_ONCE, _LISTING_S = 4, 50.0
+#   A project that began with nothing of what was kept before (project_homes.waits) has an item of Haskap's own, BEFORE,
+#   whose Use is the person's yes to it, and whose Forget is their no.
+_AT_ONCE, _LISTING_S, BEFORE = 4, 50.0, "haskap-before"
 _LISTED: dict[tuple, tuple] = {}
 
 
@@ -203,7 +207,7 @@ def listing(entry, home: Path | None) -> dict:
     if len(views) == 1 and not views[0][0]:
         return _listing_of(entry, home)
     out, extras = _listing_of(entry, None), []
-    for name, got in _jobs_once(views, _for_each(entry, views, "listing", lambda at: _listing_of(entry, at))):
+    for name, got in _jobs_once(entry, views, _for_each(entry, views, "listing", lambda at: _listing_of(entry, at))):
         out["memory"] += [f"{name}:{rel}" for rel in got["memory"]]
         out["skills"] += [f"{name}:{rel}" for rel in got["skills"]]
         out["schedules"] += [{**j, "id": f"{name}:{j.get('id') or ''}", "kept_for": name} for j in got["schedules"]]
@@ -219,9 +223,11 @@ def listing(entry, home: Path | None) -> dict:
     return out
 
 
-# Returns: [(a view's name, its listing)] of ``views`` with their ``listings``. A job that was there before the projects
-#   were apart was copied to each of them: it goes on once, where the runs on no project are, as it did then.
-def _jobs_once(views: list, listings: list) -> list[tuple[str, dict]]:
+# Returns: [(a view's name, its listing)] of entry ``entry``'s ``views`` with their ``listings``. A job that was there
+#   before the projects were apart was copied to each of them: it goes on once, where the runs on no project are, as it did
+#   then. While those wait for the person's yes to what was kept before, it is listed there, off ("before": whether it was
+#   on).
+def _jobs_once(entry, views: list, listings: list) -> list[tuple[str, dict]]:
     from harness.entries import project_homes, project_names
 
     rows = [(name, got) for (name, _at), got in zip(views, listings, strict=True)]
@@ -236,7 +242,14 @@ def _jobs_once(views: list, listings: list) -> list[tuple[str, dict]]:
         # ("as_before": what it goes on from is still what it was then, a run on whatever project.)
         return [{**j, "as_before": j.get("run") == before[jid]}] if name == project_names.NONE else []
 
-    return [(name, {**got, "schedules": [x for j in got["schedules"] for x in of(name, j)]}) for name, got in rows]
+    out = [(name, {**got, "schedules": [x for j in got["schedules"] for x in of(name, j)]}) for name, got in rows]
+    if before and project_homes.waits(entry, project_names.NONE):
+        there = {str(j.get("id") or "") for name, got in out if name == project_names.NONE for j in got["schedules"]}
+        late = [{**j, "enabled": False, "before": j.get("enabled", True) is not False}
+                for name, got in rows if name == project_homes.EARLIER for j in got["schedules"]
+                if isinstance(j, dict) and str(j.get("id") or "") not in there]
+        out.append((project_names.NONE, {"memory": [], "skills": [], "packages": [], "extras": {}, "schedules": late}))
+    return out
 
 
 # Returns: The listing (as above) of one folder, ``home``.
@@ -516,6 +529,9 @@ def _plain_items(entry, home: Path) -> list[dict]:
 #   (home_items(home)), with home_item_text(home, id) and home_forget(home, id); without them,
 #   its listing's files.
 def kept(entry) -> dict:
+    from harness.entries import project_homes
+    from harness.ui.words import tr
+
     home = home_path(entry)
     out = {"id": entry.id, "name": entry.manifest.name, "size": 0, "changed": 0.0,
            "summary": "", "groups": []}
@@ -532,7 +548,12 @@ def kept(entry) -> dict:
         whose = _view_words(name, [n for n, _a in views])
         items += [{**i, "id": f"{name}:{i['id']}" if i.get("id") else "",
                    "detail": " · ".join(x for x in (whose, str(i.get("detail") or "")) if x)}
-                  for i in found if isinstance(i, dict)]
+                  for i in found if isinstance(i, dict) and i.get("id") != BEFORE]
+        if project_homes.waits(entry, name):
+            size, at = _tree_size(home)
+            items.append({"kind": "other", "id": f"{name}:{BEFORE}", "detail": whose, "size": size, "changed": at,
+                          "name": tr("What it kept before each project had its own"), "use": tr("Use it here"),
+                          "needs_idle": True})
     # (With what Haskap put beside it: harness.entries.homes.programs.)
     sizes = [_tree_size(p) for p in (home, _beside(entry)) if p is not None and p.is_dir()] or [(0, 0.0)]
     out["size"], out["changed"] = sum(s for s, _ in sizes), max(at for _, at in sizes)
@@ -571,6 +592,8 @@ def item_text(entry, item: str) -> tuple[str, str]:
     if found is None:
         raise SetupRefused("It keeps no such thing now.")
     home, own = _place_of(entry, item)
+    if own == BEFORE:
+        return found["name"], _before_words(entry)
     if own.startswith("file:"):
         return found["name"], _file_in(home, own[5:])
     fn = getattr(_adapter_module(entry), "home_item_text", None)
@@ -590,7 +613,11 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
     home, own = _place_of(entry, item)
-    if own.startswith("file:"):
+    if own == BEFORE:
+        from harness.entries import project_homes
+
+        project_homes.stays(entry, item.partition(":")[0])
+    elif own.startswith("file:"):
         rel = own[5:]
         _file_in(home, rel)          # (checks it is one of its shown Markdown files)
         # (Its memory folder may be a link into the home: the file is deleted where it is, through no other link.)
@@ -607,14 +634,43 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
     return found["name"]
 
 
-# Lets entry ``entry`` use what it keeps as ``item``, which waited for the person's yes (its "use").
+# Lets entry ``entry`` use what it keeps as ``item``, which waited for the person's yes (its "use"); ``running``: as
+#   forget_item's.
 # Returns: Its readable name.  Errors: ValueError saying why it cannot be used.
-def use_item(entry, item: str) -> str:
+def use_item(entry, item: str, *, running: bool = False) -> str:
     found = _item(entry, item)
     if found is None or not found.get("use"):
         raise SetupRefused("It keeps no such thing now.")
-    _adapter_module(entry).home_use(*_place_of(entry, item))
+    home, own = _place_of(entry, item)
+    if own == BEFORE:
+        from harness.entries import project_homes
+
+        if running:
+            raise SetupRefused("{name} is running now: turn off its services and let its runs end "
+                               "first.", name=entry.manifest.name)
+        project_homes.use(entry, item.partition(":")[0])
+    else:
+        _adapter_module(entry).home_use(home, own)
     return found["name"]
+
+
+# Returns: What the page says, as Markdown, of what entry ``entry`` kept before each project had its own: where it is, whose
+#   it may be, and the names of its files.
+def _before_words(entry) -> str:
+    from harness.entries import homes
+    from harness.ui.words import tr
+
+    home, found = homes.home(entry.id), []
+    for at, folders, files in os.walk(home):
+        folders.sort()
+        found += [Path(at, f).relative_to(home).as_posix() for f in sorted(files)]
+        if len(found) > SHOWN_NAMES:
+            break
+    names = "".join("- `" + "".join(c if c.isprintable() and c != "`" else "?" for c in f) + "`\n" for f in found[:SHOWN_NAMES])
+    more = "\n" + tr("And more.") + "\n" if len(found) > SHOWN_NAMES else ""
+    return tr("A run on any of your projects may have written this. It can say where {name} sends your keys and what it "
+              "starts. Use it here only if you trust every project {name} worked on. It is in {folder}.",
+              name=entry.manifest.name, folder=str(home)) + "\n\n" + names + more
 
 
 # Returns: Where adding a Python extra stands, from its setup step ``job`` (a run Haskap

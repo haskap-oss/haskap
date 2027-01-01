@@ -1475,7 +1475,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # What was done with what its scripts keep, before it started, and what is still asked of it.
             from dataclasses import replace as _replace_kept
 
-            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *kept_said]))
+            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *dict.fromkeys(kept_said)]))
         if asking.reported:
             from dataclasses import replace as _replace_cannot
 

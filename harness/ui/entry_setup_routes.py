@@ -255,7 +255,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"licence": got})
         return True
-    running = part in ("home/delete", "kept/forget", "cache/clear") \
+    running = part in ("home/delete", "kept/forget", "kept/use", "cache/clear") \
         and _any_running(handler.state, e.id)
     if part == "cache/clear":
         # Its model cache emptied (harness.entries.entry_cache), never while a run of it uses it.
@@ -286,7 +286,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if part == "kept/use":
         try:
-            name = setup.use_item(e, str(body.get("item") or ""))
+            name = setup.use_item(e, str(body.get("item") or ""), running=running)
         except (ValueError, OSError) as exc:
             handler._json(409, {"error": _sentence(exc)})
             return True

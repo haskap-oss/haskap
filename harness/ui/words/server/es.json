@@ -3241,5 +3241,11 @@
  "Each project has its own of what it keeps": "Cada proyecto tiene lo suyo de lo que conserva",
  "Kept before each project had its own": "Guardado antes de que cada proyecto tuviera lo suyo",
  "Runs on no project": "Ejecuciones sin proyecto",
- "Project {name}": "Proyecto {name}"
+ "Project {name}": "Proyecto {name}",
+ "What it kept before each project had its own": "Lo que guardaba antes de que cada proyecto tuviera lo suyo",
+ "Use it here": "Usarlo aquí",
+ "And more.": "Y más.",
+ "A run on any of your projects may have written this. It can say where {name} sends your keys and what it starts. Use it here only if you trust every project {name} worked on. It is in {folder}.": "Una ejecución en cualquiera de tus proyectos puede haber escrito esto. Puede decir adónde envía {name} tus claves y qué inicia. Úsalo aquí solo si confías en todos los proyectos en los que trabajó {name}. Está en {folder}.",
+ "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on no project all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "Se configuró antes de que cada proyecto tuviera lo suyo de lo que guarda {name}, así que te espera. Al activarla, las ejecuciones de {name} sin proyecto reciben todo lo que había guardado hasta entonces, también sus otras tareas de entonces. Una ejecución en cualquiera de tus proyectos puede haber escrito eso.",
+ "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Las tareas programadas de {name} te esperan: se configuraron antes de que cada proyecto tuviera lo suyo de lo que guarda, y una ejecución en cualquiera de tus proyectos puede haberlas cambiado. Actívalas en su configuración."
 }
