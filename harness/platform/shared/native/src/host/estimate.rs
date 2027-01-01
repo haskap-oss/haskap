@@ -5,7 +5,6 @@
 // Used by: lib.rs (harness/host/estimate.py, harness/runtime/images.py), host/step_time.rs (the lines of a record).
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -35,7 +34,7 @@ pub fn lines(
     let wanted: Vec<_> = { events.iter() }
         .map(|e| memchr::memmem::Finder::new(e.as_ref()))
         .collect();
-    let Ok(mut file) = File::open(path) else {
+    let Ok(mut file) = files::regular(path) else {
         return Ok(false);
     };
     let Ok(start) = u64::try_from(start) else {
@@ -417,7 +416,7 @@ pub mod part {
         path: PathBuf,
         events: Vec<String>,
     ) -> PyResult<Vec<(u64, Bound<'py, PyAny>)>> {
-        File::open(&path).map_err(|e| files::raised(py, &e, &path))?;
+        files::regular(&path).map_err(|e| files::raised(py, &e, &path))?;
         let mut rows = Vec::new();
         py.detach(|| {
             lines(&path, 0, &events, |at, row| {

@@ -84,7 +84,7 @@ pub fn rstrip(text: &Text, ends: &[u8]) -> Text {
 // Returns: The JSON in the file at ``path``, or None where there is none to read. Errors: Python's own, for
 //   one nested too deep.
 pub fn read<'py>(py: Python<'py>, path: &Path) -> PyResult<Option<Any<'py>>> {
-    let Some(text) = std::fs::read(path)
+    let Some(text) = crate::files::bytes(path)
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
     else {

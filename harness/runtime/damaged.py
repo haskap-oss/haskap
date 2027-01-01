@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import json
 import logging
+import os
+import stat
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 _log = logging.getLogger(__name__)
 # What was left out since counting() began here, None while nobody counts.
@@ -28,6 +32,45 @@ def left_out(why: BaseException) -> None:
 # Returns: Whether what is left out is counted now.
 def is_counted() -> bool:
     return _LEFT.get() is not None
+
+
+# Returns: The bytes of file ``path`` of a run; None when there is none, or when it cannot be read, which is counted: it is not
+#   to be opened, or a named pipe or a device is in its place (never waited for).
+def read_file(path: Path) -> bytes | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+    except FileNotFoundError:
+        return None
+    except OSError as why:
+        left_out(why)
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("no regular file")
+        with open(fd, "rb", closefd=False) as file:
+            return file.read()
+    except OSError as why:
+        left_out(why)
+        return None
+    finally:
+        os.close(fd)
+
+
+# Returns: The JSON object that file ``path`` of a run holds; None when there is none (read_file), or when it holds
+#   something else, which is counted.
+def read_object(path: Path) -> dict | None:
+    data = read_file(path)
+    if data is None:
+        return None
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError) as why:
+        left_out(why)
+        return None
+    if isinstance(doc, dict):
+        return doc
+    left_out(ValueError("no object"))
+    return None
 
 
 # Yields: A list that has something in it once a part of a run was left out in here.
@@ -50,4 +93,4 @@ def part(read: Callable, other):
         return other
 
 
-__all__ = ("counting", "is_counted", "left_out", "part")
+__all__ = ("counting", "is_counted", "left_out", "part", "read_file", "read_object")

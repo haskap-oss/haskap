@@ -161,8 +161,7 @@ impl Run {
     // Returns: Whether its host/run.json or host/status.json is there and is none of Haskap's.
     pub fn is_damaged(&self) -> bool {
         let lost = |which: &usize| {
-            *self.read[*which] == Val::None
-                && self.folder.join("host").join(FILES[*which]).is_file()
+            *self.read[*which] == Val::None && self.folder.join("host").join(FILES[*which]).exists()
         };
         [RUN, STATUS].iter().any(lost)
     }

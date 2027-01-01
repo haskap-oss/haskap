@@ -72,17 +72,7 @@ def _write(path: Path, doc: dict) -> None:
 
 
 def _read(path: Path) -> dict | None:
-    try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except OSError:
-        return None
-    except (ValueError, RecursionError) as why:
-        damaged.left_out(why)
-        return None
-    if not isinstance(doc, dict):
-        damaged.left_out(ValueError("no object"))
-        return None
-    return doc
+    return damaged.read_object(path)
 
 
 # A note that cannot be posted: str() its English (what Haskap's model is told), and in the

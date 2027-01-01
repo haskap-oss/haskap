@@ -32,7 +32,7 @@ pub fn rows(py: Python<'_>, path: &Path, key: &str, wanted: &[&str]) -> PyResult
     {
         return py.detach(|| lines.iter().filter_map(|l| read(l)).collect());
     }
-    let Ok(data) = py.detach(|| std::fs::read(path)) else {
+    let Ok(data) = py.detach(|| files::bytes(path)) else {
         return Ok(Vec::new());
     };
     match std::str::from_utf8(&data) {

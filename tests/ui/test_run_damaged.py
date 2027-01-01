@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 import types
 
@@ -22,12 +24,12 @@ from tests.ui.test_run_questions_ui import _page, _running, _two_steps
 LINE = "Part of this run’s record cannot be read."
 
 
-# Returns: (the run's page, its graph, its row in the list) in folder ``d``.
-def _shown(d):
+# Returns: (the run's page, its graph, its row in the list) in folder ``d``; ``has_graph``: whether there is one to draw.
+def _shown(d, has_graph=True):
     state = types.SimpleNamespace(host_runs_root=d.parent)
     code, page = host_runs.view(state, d.name)
     drawn, graph = host_runs.run_graph(state, d.name)
-    assert code == drawn == 200, (page, graph)
+    assert (code, drawn) == (200, 200 if has_graph else 404), (page, graph)
     return page, graph, next(r for r in host_runs.listing(state)["runs"] if r["run_id"] == d.name)
 
 
@@ -71,6 +73,40 @@ def test_what_waits_on_you_and_what_is_held_say_when_they_cannot_be_read(run):  
     assert _said(d) == (False, False, False), "a file that holds nothing is whole"
 
 
+# A file nobody may read, or a named pipe in its place (which waits for whoever opens it), takes only its own part too, and
+# that is said.
+@pytest.mark.skipif(not hasattr(os, "mkfifo") or os.geteuid() == 0, reason="no named pipes here, or root, who may read all")
+def test_a_file_that_cannot_be_opened_is_said_and_never_waited_for(run):  # noqa: F811
+    d, _graph = run
+    asked = ask_person.ask(d, "Which folders?", ["Only src"], entry_id="gitleaks", step="s3-gitleaks")
+    steering.hold(d, "s6-superpowers", True)
+    live_driving.log(d, {"at": "s1-superpowers", "kind": "note", "to": "s2-superpowers", "note": "Mind it."})
+    assert _said(d) == (False, False, False)
+    held = next((d / steering.HOLDS).glob("*.json"))
+    host = ("run.json", "status.json", "workflow.json")
+    files = [d / "host" / n for n in host] + [d / "questions" / "pending" / f"{asked['id']}.json", held,
+                                                d / "host" / "driving" / "log.jsonl", d / "audit.jsonl"]
+    for path in files:
+        kept = path.read_bytes()
+        for how in ("closed", "pipe"):
+            if how == "pipe":
+                path.unlink()
+                os.mkfifo(path)
+            else:
+                path.chmod(0)
+            got = []
+            look = threading.Thread(target=lambda got=got, path=path: got.append(_shown(d, path.name != "workflow.json")), daemon=True)
+            look.start()
+            look.join(60)
+            assert got, (path, how)
+            # (The graph and the row say it of what they show.)
+            assert got[0][0]["damaged"], (path, how)
+            assert got[0][2].get("damaged") or path.parent.name == "driving" or path.name in ("audit.jsonl", "workflow.json"), (path, how)
+            path.unlink()
+            path.write_bytes(kept)
+    assert _said(d) == (False, False, False)
+
+
 # 300 lines of what Haskap said, one of them with a time that is none: only that line is missing.
 @pytest.mark.parametrize("at", ["soon", [1], {"a": 1}, 10 ** 400, "9" * 5000 + "x"])
 def test_one_impossible_time_takes_only_its_own_line(run, at):  # noqa: F811
@@ -110,6 +146,9 @@ def test_a_damaged_file_never_takes_the_whole_page(run):  # noqa: F811
         for bad in (b"\xff\xfe{", b"", b"{", b"[]", b"[" * 100000):
             path.write_bytes(bad)
             there(path, bad[:9])
+        path.chmod(0)
+        there(path, "what nobody may read")
+        path.chmod(0o600)
         line = kept.decode().splitlines()[0] if path.suffix == ".jsonl" else kept.decode()
         for other in ODD[:4]:
             for one in _with(json.loads(line), other):

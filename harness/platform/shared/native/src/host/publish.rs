@@ -16,7 +16,7 @@ use crate::val::{self, Val, text_of, word};
 // Returns: The text of file ``path``, none for one that cannot be read. Errors: Python's UnicodeDecodeError for one that is
 //   not UTF-8.
 fn text(path: &Path) -> PyResult<Vec<u8>> {
-    let data = std::fs::read(path).unwrap_or_default();
+    let data = crate::files::bytes(path).unwrap_or_default();
     if std::str::from_utf8(&data).is_err() {
         Python::attach(|py| {
             PyBytes::new(py, &data)

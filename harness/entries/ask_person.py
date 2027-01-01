@@ -123,19 +123,7 @@ def _write(path: Path, doc: dict) -> None:
 
 # Returns: The JSON object at ``path``, or None when it is missing, a link or unreadable.
 def _read(path: Path) -> dict | None:
-    if path.is_symlink():
-        return None
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except OSError:
-        return None
-    except (ValueError, RecursionError) as why:
-        damaged.left_out(why)
-        return None
-    if not isinstance(doc, dict):
-        damaged.left_out(ValueError("no object"))
-        return None
-    return doc
+    return None if path.is_symlink() else damaged.read_object(path)
 
 
 def _qid_ok(qid: str) -> bool:

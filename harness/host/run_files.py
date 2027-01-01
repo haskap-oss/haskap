@@ -102,10 +102,11 @@ def copy_folder(src: Path, dest: Path) -> None:
 #   harness.runtime.damaged).
 def read_json(path: Path) -> Any:
     got = _native.read_json(path)
-    if got is None and damaged.is_counted() and Path(path).is_file():
+    if got is None and damaged.is_counted() and Path(path).exists():
         # (Read again: it may have been written since. And a file may hold null.)
         got = _native.read_json(path)
-        if got is None and Path(path).read_bytes().strip() != b"null":
+        held = damaged.read_file(path) if got is None else None
+        if held is not None and held.strip() != b"null":
             damaged.left_out(ValueError("no JSON"))
     return got
 

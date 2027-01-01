@@ -204,11 +204,7 @@ def log(run_dir: Path, row: dict) -> None:
 
 # Returns: What Haskap decided in run ``run_dir``, oldest first ([] when it drove nothing).
 def rows(run_dir: Path) -> list[dict]:
-    try:
-        lines = (_dir(run_dir) / "log.jsonl").read_bytes().split(b"\n")
-    except OSError:
-        return []
-    out = []
+    out, lines = [], (damaged.read_file(_dir(run_dir) / "log.jsonl") or b"").split(b"\n")
     for k, ln in enumerate(lines, 1):
         if not ln.strip():
             continue

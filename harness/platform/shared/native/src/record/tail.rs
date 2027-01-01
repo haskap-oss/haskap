@@ -78,7 +78,7 @@ impl Tail {
     //   goes on while there is ``more``, not until a look finds the Same: a program that may not write a
     //   record can still change its time, over and over.) One that cannot be read is an empty one.
     pub fn look(&mut self, path: &Path) -> Look {
-        let read = File::open(path).and_then(|mut file| self.read(&mut file));
+        let read = crate::files::regular(path).and_then(|mut file| self.read(&mut file));
         read.unwrap_or_else(|_| {
             let was = self.file.is_some();
             *self = Tail::default();
