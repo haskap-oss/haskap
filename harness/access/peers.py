@@ -17,9 +17,18 @@
 # One that is not is named by the outermost pid namespace it is in below this
 # server's, with whether bubblewrap made it.
 #
-# Anything that cannot be established (another user's process, a process that
-# ended, a lookup past its time budget) gives SAME: the caller is treated as
-# one in this server's pid namespace.
+# A program in a sandbox has many ways to hide that it holds the connection: it
+# closes it or ends, forbids to be looked into, leaves it in a message nobody
+# took, waits on a socket another of its threads closed, or takes up the time. So
+# in doubt the caller is a sandboxed one: always when the connection is closed (nobody
+# is there to read the answer), and, when no process can be shown to hold it, as
+# long as a sandbox of this user's is running. What is the person's own and cannot
+# be looked into either (the end of an SSH tunnel, a program with rights of its
+# own) is therefore taken for a sandboxed one while a run works; a browser can be
+# looked into. With no sandbox running it is SAME.
+# What another user's process connected cannot be looked into at all, and is SAME when that
+# user has processes outside sandboxes, as root always has (a gateway that runs as root).
+# A container that root runs on this computer's own network looks the same as that.
 #
 # macOS has no pid namespaces; a run is confined by Seatbelt instead
 # (harness.platform.macos.macos_seatbelt), so the same question is answered from the
@@ -32,7 +41,8 @@
 # of the owner is. Such a process is Caller("seatbelt:<pid>", True), the pid being
 # the outermost confined ancestor (the run's own sandbox), so one run's failed
 # sign-ins fill that run's bucket only and its forwarding headers are not believed.
-# A process found but not shown unconfined (a failed check) counts as confined.
+# A process found but not shown unconfined (a failed check) counts as confined; one
+# that is not found is SAME there.
 # Elsewhere (Windows) every caller is SAME.
 
 from __future__ import annotations
@@ -48,26 +58,30 @@ from dataclasses import dataclass
 
 from harness.platform import native
 
-# The most one lookup may take: the sign-in steps and gateway requests pay it,
-# once per connection.
-BUDGET_SECONDS = 0.5
+# The longest one lookup looks through the open files of the person's programs: the sign-in
+# steps and gateway requests pay it, once per connection (a few milliseconds).
+BUDGET_SECONDS = 2.0
 # The longest chain of parents walked from the caller to this server (macOS).
 MAX_DEPTH = 64
 
 
 # Where a caller is, as far as the kernel shows it. The default (SAME) is a
-# caller in this server's pid namespace or one that could not be established.
+# caller in this server's pid namespace.
 @dataclass(frozen=True)
 class Caller:
-    # "" for a caller in this server's pid namespace (or not established),
-    # else "pidns:<inode>" of the outermost namespace it is in below this one.
+    # "" for a caller in this server's pid namespace, else "pidns:<inode>" of
+    # the outermost namespace it is in below this one ("pidns:?": one that
+    # cannot be told).
     namespace: str = ""
     # That namespace was made by bubblewrap (a Haskap sandbox, or any other
-    # bubblewrap sandbox), or it could not be shown that it was not.
+    # bubblewrap sandbox), or it could not be shown that it was not, or the
+    # caller may be in one.
     sandboxed: bool = False
 
 
 SAME = Caller()
+# One whose connection is closed, which a program in a sandbox can do to hide who it was.
+GONE = Caller("pidns:?", True)
 
 
 # Offsets into libproc's struct socket_fdinfo (macOS, 64-bit; sys/proc_info.h):
@@ -227,8 +241,8 @@ def unix_peer_pid(conn: socket.socket) -> int:
 
 # Identifies who connected from peer (the client address of an accepted
 # connection) to server (this end's address), within budget seconds.
-# Returns: The Caller; SAME when it is in this server's pid namespace or cannot
-#   be established.
+# Returns: The Caller; SAME when it is in this server's pid namespace, or, on macOS,
+#   cannot be established.
 def caller(peer: tuple, server: tuple, *, budget: float = BUDGET_SECONDS) -> Caller:
     deadline = time.monotonic() + budget
     if sys.platform == "darwin":
@@ -244,13 +258,15 @@ def caller(peer: tuple, server: tuple, *, budget: float = BUDGET_SECONDS) -> Cal
     return Caller(*found) if found else SAME
 
 
-# Returns: caller() for an accepted connection's peer and local addresses, or
-#   SAME when they cannot be read.
+# Returns: caller() for an accepted connection's peer and local addresses; when they
+#   cannot be read, since the other end closed it at once, GONE (Linux) or SAME.
 def of_connection(conn: socket.socket) -> Caller:
     if sys.platform == "darwin" and conn.family == socket.AF_UNIX:
         pid = unix_peer_pid(conn)
         return mac_namespace_of(pid) if pid else SAME
     try:
         return caller(conn.getpeername(), conn.getsockname())
-    except (OSError, AttributeError):
+    except AttributeError:
         return SAME
+    except OSError:
+        return GONE if sys.platform == "linux" else SAME

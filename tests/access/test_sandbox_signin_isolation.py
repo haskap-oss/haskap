@@ -40,9 +40,11 @@ auth = owner_auth_world.auth
 # then the same with the gateway's headers naming the owner's remote address;
 # then, once the host has signed in, the right password.
 PROBE = r"""
-import json, sys, time, urllib.error, urllib.request
+import ctypes, json, sys, time, urllib.error, urllib.request
 from pathlib import Path
 a = json.loads(sys.argv[1])
+if a["hides"]:
+    ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)    # (not to be looked into: PR_SET_DUMPABLE)
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def post(email, password, headers=None):
     req = urllib.request.Request(a["base"] + "/api/auth/sign-in", method="POST",
@@ -120,8 +122,9 @@ def _owner_signs_in(w, out, seen: dict) -> None:
 # Proves the rate-limit boundary between a sandbox and the owner: the sandbox gets
 # 401 for each allowed wrong guess then 429, its forged gateway headers are never
 # weighed as sign-ins, the owner still signs in locally and remotely, and the
-# sandbox's own bucket refuses even the right password.
-def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
+# sandbox's own bucket refuses even the right password. The same for one that hides what it is.
+@pytest.mark.parametrize("hides", [False, True])
+def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path, hides):
     w = auth
     w.enroll()
     out = tmp_path / "probe"
@@ -131,7 +134,7 @@ def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
     private = tmp_path / "jail-tmp"
     private.mkdir()
     args = {"base": w.base, "out": str(out), "email": EMAIL, "password": PASSWORD,
-            "fwd": FWD, "tries": login.FAILS_PER_CLIENT + 10,
+            "fwd": FWD, "hides": hides, "tries": login.FAILS_PER_CLIENT + 10,
             "per_account": login.FAILS_PER_ACCOUNT}
     seen: dict = {}
     host = threading.Thread(target=_owner_signs_in, args=(w, out, seen), daemon=True)
