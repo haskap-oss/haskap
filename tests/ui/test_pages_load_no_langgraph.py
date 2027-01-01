@@ -2,7 +2,8 @@
 # Purpose: Checks that the window's server starts and answers what is looked at (the lists of chats and runs, a finished
 #   run, its graph and what going back in it would do, the Catalog) without loading LangGraph, that takes most of a second
 #   and tens of megabytes on a weak computer and that only running a workflow or asking Haskap to recall something uses,
-#   nor pydantic, that is used only to say what is wrong with a document, nor Pillow, that only an agent's picture needs;
+#   nor pydantic, that is used only to say what is wrong with a document, nor Pillow, that only an agent's picture needs,
+#   nor asyncio, that only a run's own services need;
 #   and that a command loads what it needs itself, not the other commands' modules.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -27,7 +28,7 @@ srv.RequestHandlerClass.state.host_runs_root = home / "host-runs"
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 session = signin.owner_session(base)
-LARGE = ("langgraph", "langchain_core", "pydantic", "pydantic_core", "PIL")
+LARGE = ("langgraph", "langchain_core", "pydantic", "pydantic_core", "PIL", "asyncio")
 print("at rest", [m for m in (*LARGE, "yaml") if m in sys.modules])
 for path in sys.argv[3:]:
     status, got, _ = signin.call(base, path, session=session)
@@ -42,7 +43,8 @@ def test_looking_at_things_loads_neither_langgraph_nor_pydantic(tmp_path):
     host_records.planner(CID, (RUN,))
     # (That run kept no copies to go back with, which is said once its records are read.)
     paths = ["/", "/favicon.ico", "/api/conversations", "/api/entry-runs", f"/api/entry-runs/{RUN}", f"/api/entry-runs/{RUN}/graph",
-             f"/api/entry-runs/{RUN}/back?step=report", "/api/catalog"]
+             f"/api/entry-runs/{RUN}/back?step=report", "/api/catalog", "/api/catalog/codex",
+             "/api/entry-setup?entry=codex"]
     root = Path(__file__).resolve().parents[2]
     out = subprocess.run([sys.executable, "-c", LOOK, str(root / "config/pipeline.yaml"), str(tmp_path), *paths],
                          capture_output=True, text=True, timeout=120, check=False, cwd=root)
