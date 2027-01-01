@@ -22,6 +22,7 @@ use serde_json::{Map, Number, Value};
 use super::steps::{Asked, Graph, Place, Seen};
 use crate::py::{self, Moment, cut, int, string, text, truthy, words};
 use crate::record::kept::Kept;
+use crate::record::private_key;
 use crate::record::redaction::Redactor;
 use crate::record::tail::{Look, Tail, lines};
 
@@ -1575,21 +1576,31 @@ impl Records {
         // (Other work of Haskap's goes on while they are written.)
         let me = &mut *self;
         let text = py.detach(|| -> serde_json::Result<_> {
-            let mut out = Vec::with_capacity(told.len() * 512);
-            put_list(&mut out, &told, |out, (n, told)| {
-                let (src, ev, run, own) = me.nth(*n);
-                let mut next = b'{';
-                ev.each(src, run, own, told, |k, v| {
-                    out.push(next);
-                    next = b',';
-                    serde_json::to_writer(&mut *out, k)?;
-                    out.push(b':');
-                    v.json(out, clean)
+            let written = |clean| -> serde_json::Result<_> {
+                let mut out = Vec::with_capacity(told.len() * 512);
+                put_list(&mut out, &told, |out, (n, told)| {
+                    let (src, ev, run, own) = me.nth(*n);
+                    let mut next = b'{';
+                    ev.each(src, run, own, told, |k, v| {
+                        out.push(next);
+                        next = b',';
+                        serde_json::to_writer(&mut *out, k)?;
+                        out.push(b':');
+                        v.json(out, clean)
+                    })?;
+                    out.push(b'}');
+                    Ok(())
                 })?;
-                out.push(b'}');
-                Ok(())
-            })?;
-            Ok(out)
+                Ok(out)
+            };
+            let out = written(clean)?;
+            if clean.is_none() || !private_key::is_named(&out) {
+                return Ok(out);
+            }
+            // (A private key that a step said in pieces: most of its lines do not say alone what they are.)
+            let mut all = serde_json::from_slice(&out)?;
+            private_key::tie(&mut all, &serde_json::from_slice(&written(None)?)?);
+            serde_json::to_vec(&all)
         });
         let text = text.map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok((text, given))

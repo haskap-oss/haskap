@@ -30,6 +30,9 @@ _STR = {"type": "string"}
 LIST_SHOWN = 200
 # How much of a long command output the answer carries: its start and its end.
 HEAD_CHARS, TAIL_CHARS = 3500, 1500
+# How much of a kept output's end is read for its last lines: as much as a private key may be long before them, or what is
+# left of one there would not be known for it.
+SAVED_END = 320 * 1024
 
 LIST_SCHEMA = _obj({"path": {**_STR, "description": "Empty for all of it"}})
 READ_SCHEMA = _obj({"path": {**_STR, "description": "Such as notes/totals.md"},
@@ -360,10 +363,10 @@ def _ran(space, r: dict) -> None:
             _rel, p = space.file(r["saved"])
             size = p.stat().st_size
             with space._open(p) as f:
-                if size > 65536:
-                    f.seek(size - 65536)
+                if size > SAVED_END:
+                    f.seek(size - SAVED_END)
                 saved_text = f.read().decode("utf-8", "replace")
-            if size > 65536 and "\n" in saved_text:
+            if size > SAVED_END and "\n" in saved_text:
                 saved_text = saved_text.split("\n", 1)[1]
             total = _count_lines(space, p)
     out = activity.tail(r.get("stdout") or "", r.get("stderr") or "", saved_text, total)

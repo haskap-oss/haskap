@@ -93,3 +93,17 @@ test('the page may leave far messages undrawn only when surely no screen reader 
   assert.equal(told(false,[]),true);
   for(const [on,features] of [[true,[]],[false,['nativeAPIs']],[true,['screenReader']],[undefined,[]],[false,null],[false,undefined]])assert.equal(told(on,features),false,JSON.stringify([on,features]));
 });
+test('a private key that comes in pieces is shown in none of them',()=>{
+  const name='PRIVATE'+' KEY',body=Array.from({length:12},(_,i)=>`Zx${i}Qw`+'aB3/'.repeat(14)),
+    text=['before',`-----BEGIN RSA ${name}-----`,...body,`-----END RSA ${name}-----`,'after'].join('\n');
+  for(const size of [40,64,200,5000]){
+    const show=p.redactor();let out='';
+    // (A piece may end anywhere but within its first line: that one is written at once.)
+    const first=text.indexOf('\n',10)+1;
+    for(let i=0;i<text.length;i=i?i+size:first)out+=show(text.slice(i,i?i+size:first));
+    assert.doesNotMatch(out,/Qw/);assert.match(out,/^before\n\[private\]/);
+  }
+  const show=p.redactor();
+  assert.equal(show(text+'\nsk').slice(-9),'\nafter\nsk');
+  assert.equal(show('the next line'),'the next line');
+});

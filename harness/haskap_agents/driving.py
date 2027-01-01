@@ -164,7 +164,8 @@ def digest(folder: Path, ask: dict) -> str:
     from harness.host import deliverables
     from harness.record import redaction
 
-    hide, shaped = redaction.hiding(), redaction.Redactor(redaction.known_secrets()).text
+    hide, cleaner = redaction.hiding(), redaction.Redactor(redaction.known_secrets())
+    shaped = cleaner.text
 
     def clean(text: str) -> str:
         return shaped(hide(text))
@@ -284,10 +285,12 @@ def digest(folder: Path, ask: dict) -> str:
                 f"  {f['path']} +{f['added']} -{f['removed']}" for f in files[:40])
                 + (f"\n  and {len(files) - 40} more files" if len(files) > 40 else "")
                 + ("\n  (and more than Haskap reads of a change)" if c.get("truncated") else ""))
-            # (A line: [kind, its number before, its number now, its text].)
+            # (A line: [kind, its number before, its number now, its text]. A file's lines are cleaned together: most of a
+            # private key's do not say what they are.)
             lines = [f"{f['path']}\n" + "\n".join(
-                {"add": "+", "del": "-"}.get(x[0], " ") + clean(str(x[3]))[:LINE_CHARS]
-                for h in f["hunks"] for x in h["lines"]) for f in files[:12]]
+                {"add": "+", "del": "-"}.get(x[0], " ") + str(x[3])[:LINE_CHARS]
+                for h in cleaner.free_text({"hunks": redaction.hidden_in(f["hunks"], hide)})["hunks"] for x in h["lines"])
+                for f in files[:12]]
             shown = "\n".join(lines).split("\n")
             more = len(shown) - DIFF_LINES
             out.append("<<<\n" + cut("\n".join(shown[:DIFF_LINES]), DIFF_CHARS)

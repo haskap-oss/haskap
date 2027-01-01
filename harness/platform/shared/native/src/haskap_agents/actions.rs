@@ -18,6 +18,7 @@ use crate::data::{
     Any, Dict, as_dict, call, is_bool, items, items_at, some, string, text, text_at,
 };
 use crate::py::{self, Text, joined};
+use crate::record::private_key;
 use crate::record::redaction::{self, Redactor};
 use crate::{chars, files, host, text_diff, url};
 
@@ -549,6 +550,30 @@ impl Actions {
     }
 }
 
+// Returns: ``text`` without its private keys: gone over as one text, since none of a key's lines but the first and the last says
+//   what it is.
+fn without_keys(text: &[u8]) -> Cow<'_, [u8]> {
+    private_key::without(text).map_or(Cow::Borrowed(text), |(new, _)| Cow::Owned(new))
+}
+
+// Returns: The end of a running command's output ``path`` (at most ``most`` bytes) without its private keys, also without one that
+//   begins before it, and whether there is more before it.
+fn end_without_keys(path: &Path, most: u64) -> (Vec<u8>, bool) {
+    let (text, size) = end_of(path, most);
+    let more = size > text.len() as u64;
+    if !(more && private_key::may_be_amid(&text)) {
+        return (without_keys(&text).into_owned(), more);
+    }
+    let (text, _) = end_of(path, most + private_key::MOST as u64);
+    let text = without_keys(&text);
+    let cut = text.len().saturating_sub(most as usize);
+    let cut = cut
+        + memchr::memchr(b'\n', &text[cut..])
+            .filter(|_| cut > 0)
+            .map_or(0, |i| i + 1);
+    (text[cut..].to_vec(), more)
+}
+
 // Returns: The end of file ``path`` (at most ``most`` bytes; never through a link, only a plain file) as text, and its size;
 //   nothing of one that cannot be read.
 fn end_of(path: &Path, most: u64) -> (Vec<u8>, u64) {
@@ -593,7 +618,8 @@ impl Actions {
     // Returns: The first line of an answer, cut as ``safe`` cuts.
     fn first_line(&self, text: &Any<'_>, limit: usize) -> PyResult<Text> {
         let said = self::text(text)?;
-        let line = chars::lines(chars::strip(said.as_ref())).next();
+        let said = without_keys(said.as_ref());
+        let line = chars::lines(chars::strip(&said)).next();
         Ok(self.safe(text.py(), line.unwrap_or_default(), limit, true))
     }
 
@@ -661,17 +687,28 @@ impl Actions {
         let py = stdout.py();
         let (stdout, stderr, saved) = (text(stdout)?, text(stderr)?, text(saved)?);
         let body = if saved.is_empty() { &stdout } else { &saved };
-        let mut lines: Vec<_> = chars::lines(body.as_ref()).map(|x| (false, x)).collect();
         // (The kept file holds its errors, after a line that says so.)
-        if !saved.contains(ERRORS_AFTER) {
-            lines.extend(chars::lines(stderr.as_ref()).map(|x| (true, x)));
+        let errors = if saved.contains(ERRORS_AFTER) {
+            &[]
+        } else {
+            stderr.as_ref()
+        };
+        let said = [body.as_ref(), errors].map(without_keys);
+        let mut lines: Vec<_> = chars::lines(&said[0]).map(|x| (false, x)).collect();
+        lines.extend(chars::lines(&said[1]).map(|x| (true, x)));
+        // (How many lines were a key's, which is one now.)
+        let mut hidden = 0;
+        for (was, is) in [body.as_ref(), errors].into_iter().zip(&said) {
+            if private_key::is_named(was) {
+                hidden += chars::lines(was).count() - chars::lines(is).count();
+            }
         }
         let mut shown = self.last(py, &lines);
         let total = match total {
             Some(total) => total,
-            None => lines.len().into_pyobject(py)?.into_any(),
+            None => (lines.len() + hidden).into_pyobject(py)?.into_any(),
         };
-        let mut more = total.gt(shown.len())?;
+        let mut more = total.gt(shown.len() + hidden)?;
         let mut long: usize = shown.iter().map(|x| chars::len(x.as_ref()) + 1).sum();
         let mut gone = 0;
         while gone < shown.len() && long > TAIL_CHARS {
@@ -698,12 +735,12 @@ impl Actions {
     ) -> PyResult<Dict<'py>> {
         let ends = py.detach(|| {
             ["stdout.txt", "stderr.txt"]
-                .map(|name| end_of(&scratch.join(name), 2 * TAIL_CHARS as u64))
+                .map(|name| end_without_keys(&scratch.join(name), 2 * TAIL_CHARS as u64))
         });
         let mut lines = Vec::new();
         let mut more = false;
-        for (i, (text, size)) in ends.iter().enumerate() {
-            more |= *size > text.len() as u64;
+        for (i, (text, before)) in ends.iter().enumerate() {
+            more |= before;
             lines.extend(chars::lines(text).map(|x| (i == 1, x)));
         }
         let out = PyDict::new(py);
@@ -742,7 +779,11 @@ impl Actions {
         };
         let (from, to) = (name("a/", old.is_some()), name("b/", new.is_some()));
         let (old, new) = (old.unwrap_or_default(), new.unwrap_or_default());
-        for line in py.detach(|| text_diff::unified(old.as_ref(), new.as_ref(), &from, &to, 3)) {
+        // (A change inside a private key shows neither its first line nor its last: both files say which lines are one's.)
+        let keys = [&old, &new].map(|text| private_key::lines(text.as_ref()));
+        for line in
+            py.detach(|| text_diff::unified(old.as_ref(), new.as_ref(), &from, &to, 3, &keys))
+        {
             whole.push("\n");
             whole.push(line);
         }

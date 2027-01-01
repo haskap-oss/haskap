@@ -785,6 +785,24 @@ def test_the_older_part_says_the_same_and_no_secret(tmp_path, monkeypatch):
     assert json.loads(signals.older(tmp_path, f"{upto}~0"))["events"] == events
 
 
+# A private key a step printed line by line: none of its lines but the first and the last says what it is.
+def test_a_key_printed_line_by_line_is_in_no_event(tmp_path):
+    from harness.record import redaction
+
+    lines = [f"Zx{i:02d}Qw" + "aB3/" * 14 + "==" for i in range(20)]
+    name = "PRIVATE" + " KEY"
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    for line in ("before", f"-----BEGIN {name}-----", *lines, f"-----END {name}-----", "after"):
+        r.log("solve", "mini-swe-agent", line)
+    events, upto = signals.collect(tmp_path)["events"], ",".join(f"{s}.99" for s in signals.SOURCES)
+    assert "Zx19Qw" in repr(events)
+    cleaner = redaction.Redactor()
+    got = json.loads(signals.older(tmp_path, f"{upto}~0", cleaner))
+    assert got["events"] == cleaner.free_text(events) and len(got["events"]) == len(events)
+    assert "Qw" not in json.dumps(got) and "before" in repr(got) and "after" in repr(got)
+
+
 # However many programs a run started, the next one is shown.
 def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],

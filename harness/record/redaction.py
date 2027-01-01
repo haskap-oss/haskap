@@ -54,6 +54,10 @@ Redactor = _native.Redactor
 #   compared lowercase with "-" and spaces as "_", and not a digest, id or token count.
 secret_key = _native.secret_key
 
+# without_keys(text) -> text without any private key or part of one (its first or last lines may have been cut off), for
+#   whoever goes over a text line by line afterwards: of a key's lines only the first and the last say what they are.
+without_keys = _native.without_keys
+
 
 # Collects every secret value this process can name, to be removed by exact match: the
 #   secrets harness.runtime.credentials holds and has withdrawn, credential environment

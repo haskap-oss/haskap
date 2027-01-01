@@ -83,6 +83,24 @@ function redact(text){
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g,'[private]')
     .replace(/\bglpat-[A-Za-z0-9_-]{20,}/g,'[private]');
 }
+// redact for a log that comes piece by piece. Returns: A function (the next piece) -> what may be shown of it. A private key
+// whose end has not come yet goes on in the pieces after it, which do not say what they are (256 KiB at most: then it is a
+// line about keys, not one).
+function redactor(){
+  let left=0;
+  return piece=>{
+    let text=String(piece),before='';
+    if(left>0){
+      const end=/-----END (?:[A-Z]+ )*PRIVATE KEY-----/.exec(text);
+      left=end?0:left-text.length;
+      before='[private]';
+      text=end?text.slice(end.index+end[0].length):'';
+    }
+    const begun=text.lastIndexOf('-----BEGIN ');
+    if(begun>=0&&/^-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?![\s\S]*-----END )/.test(text.slice(begun)))left=262144;
+    return before+redact(text);
+  };
+}
 function bootLink(text){const candidates=String(text).match(/http:\/\/127\.0\.0\.1:\d+(?:\/[^\s<>"']*)?/g)||[];for(const raw of candidates.reverse()){const value=/^http:\/\/127\.0\.0\.1:\d+$/.test(raw)?raw+'/':raw;const url=backendURL(value);if(url&&url.pathname==='/'&&!url.search)return url.href;}return null;}
 // Fixed scripts use existing UI controls, never a renderer bridge or backend command.
 function clickWorkspaceControl(selector){
@@ -140,4 +158,4 @@ function spellLanguages(code,available){
 // messages far from the screen undrawn, since those are missing for such a program (page/new_planner.js npLong).
 // features: Electron's app.getAccessibilitySupportFeatures(). Anything but a clear no counts as one in use.
 function readerScript(supported,features){const none=supported===false&&Array.isArray(features)&&features.length===0;return "document.documentElement.toggleAttribute('data-no-reader',"+none+')';}
-module.exports={readerScript,spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};
+module.exports={readerScript,spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,redactor,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};

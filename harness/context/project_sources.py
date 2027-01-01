@@ -150,13 +150,16 @@ def reset_redactor() -> None:
 
 
 # Returns: text with secrets removed: known secret values and secret shapes (line by line,
-#   harness.record.redaction), credential assignments and the user part of every URL.
+#   harness.record.redaction; a private key as a whole), credential assignments and the user part of every URL.
 def redact(text: str) -> str:
     text = str(text or "")
     if not text:
         return ""
+    from harness.record import redaction
+
     r = _redactor()
-    out = "\n".join(r.text(line) for line in text.split("\n"))
+    # (A private key goes first, from the whole text: its middle lines do not say what they are.)
+    out = "\n".join(r.text(line) for line in redaction.without_keys(text).split("\n"))
     out = _URL_USER.sub(r"\1", out)
     return _BARE_SECRET.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted credential]", out)
 

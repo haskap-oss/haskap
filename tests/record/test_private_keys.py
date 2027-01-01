@@ -1,0 +1,209 @@
+# tests/record/test_private_keys.py
+# Purpose: No line of a private key is shown, also where only a part of the key is: its first or last lines cut off, its
+#   lines cleaned one by one, or said in pieces. (harness/platform/shared/native/src/record/private_key.rs)
+# Used by: pytest.
+
+from __future__ import annotations
+
+import base64
+import json
+import random
+
+import pytest
+
+from harness.context import project_sources
+from harness.haskap_agents import activity
+from harness.record import redaction
+
+MARK = "[redacted private_key_block]"
+RANDOM = random.Random(20270101)
+
+
+# Returns: The lines of a made-up key of kind ``kind`` with ``n`` lines of ``width`` characters and a shorter last one.
+def key(n: int = 24, kind: str = "RSA ", width: int = 64) -> list[str]:
+    data = base64.b64encode(RANDOM.randbytes(n * width)).decode()
+    name = kind + "PRIVATE" + " KEY"
+    return [f"-----BEGIN {name}-----", *(data[i * width:(i + 1) * width] for i in range(n)),
+            data[-width:][:width - 21] + "w==", f"-----END {name}-----"]
+
+
+# Returns: Which lines of key ``lines`` can be read in ``said``, any 12 characters of one in a row.
+def read_in(lines: list[str], said) -> list[str]:
+    said = said if isinstance(said, str) else json.dumps(said)
+    return [x for x in lines[1:-1] if any(x[i:i + 12] in said for i in range(0, len(x) - 11, 4))]
+
+
+@pytest.mark.parametrize("kind,width", [("RSA ", 64), ("", 64), ("OPENSSH ", 70), ("EC ", 64), ("ENCRYPTED ", 76)])
+def test_a_key_is_taken_out_wherever_it_was_cut(kind, width):
+    k = key(20, kind, width)
+    for first in range(len(k)):
+        for before in ("", "  ", "+", "-", "> ", " 12 | "):
+            cut = "\n".join(before + x for x in k[first:]) + "\ndone: 3 files\n"
+            # (Cut in the middle of a line, too.)
+            for text in (cut, cut[9:] if 0 < first < len(k) - 2 else cut):
+                out = redaction.redact(text)
+                assert not read_in(k, out), (first, before, out)
+                assert out.endswith("done: 3 files\n")
+    # One whose last lines are missing goes on to the end of its text.
+    for last in range(2, len(k)):
+        assert not read_in(k, redaction.redact("made it\n" + "\n".join(k[:last])))
+    # As JSON has it, as one line, and as a list a program printed.
+    for text in (json.dumps("\n".join(k[3:])), " ".join(k[3:]), str(k[3:]), json.dumps(json.dumps("\n".join(k[3:])))):
+        assert not read_in(k, redaction.redact(text)), text
+
+
+def test_what_an_encrypted_or_a_pgp_key_says_first_hides_nothing_of_it():
+    k = key(12)
+    k[1:1] = ["Proc-Type: 4,ENCRYPTED", "DEK-Info: AES-256-CBC," + "0A1B2C3D" * 4, ""]
+    assert redaction.redact("\n".join(["x", *k, "y"])) == f"x\n{MARK}\ny"
+    assert not read_in(k[3:], redaction.Redactor().free_text(k))
+    pgp = [x.replace(" KEY-", " KEY BLOCK-") for x in key(12, "PGP ")]
+    assert redaction.redact("\n".join(["x", *pgp, "y"])) == f"x\n{MARK}\ny"
+
+
+# What only speaks of a key, or looks like a part of one, stays as it is.
+def test_other_text_stays():
+    k = key(6)
+    certificate = [x.replace("RSA PRIVATE KEY", "CERTIFICATE") for x in key(6)]
+    for text in ("\n".join(certificate), "\n".join(k[1:-1]), "the line " + k[-1] + " ends it", 'at = text.split("' + k[-1] + '")',
+                 "a PRIVATE KEY is never shown", "sha " + "0a1b2c3d" * 8, "-----END CERTIFICATE-----\n" + k[-1],
+                 "/usr/share/dictionaries/words\n/home/someone/work/thing.txt\n" + k[-1]):
+        assert redaction.redact(text) == text, text
+    assert redaction.Redactor().free_text(["ctx", 7, "done", k[-1]]) == ["ctx", 7, "done", k[-1]]
+    both = "\n".join([*k, *certificate])
+    assert redaction.redact(both) == "\n".join([MARK, *certificate])
+    assert redaction.Redactor().free_text(both.split("\n"))[-len(certificate):] == certificate
+
+
+# A text as long as a log, with many first and last lines in it, is gone over once.
+def test_many_signs_take_no_longer_than_their_length():
+    import time
+
+    begin, end = key()[0], key()[-1]
+    for text in (begin * 20000, end * 20000, (begin + "\n" + "x" * 300_000) * 20, ("A1b2" * 8 + "\n") * 40000 + end, (MARK + "\n") * 30000,
+                 "a token " + "x" * 300_000, "TOKEN " + "X_" * 150_000):
+        began = time.perf_counter()
+        redaction.redact(text)
+        redaction.Redactor().free_text(text.split("\n"))
+        assert time.perf_counter() - began < 5
+
+
+# ---- what a tool call says (harness.haskap_agents.activity)
+
+@pytest.mark.parametrize("n", [24, 38, 60, 400])
+def test_a_commands_last_lines_hold_no_part_of_a_key(n):
+    k = key(n)
+    for after in ([], ["ok"], [f"row {i}" for i in range(30)]):
+        said = ["$ cat key.pem", *k, *after]
+        text = "\n".join(said) + "\n"
+        out = activity.tail(text, "")
+        assert not read_in(k, out) and out["total"] == len(said)
+        assert out["lines"] == ["$ cat key.pem", MARK, *after][-activity.TAIL_LINES:]
+        assert "more" not in out
+        # Printed as errors; and of the end of a kept file, without what is before it.
+        assert not read_in(k, activity.tail("", text))
+        assert not read_in(k, activity.tail("x", "", "\n".join(said[3:]), 9999))
+    assert not read_in(k, activity.tail("\n".join(k[:-1]), ""))
+
+
+def test_a_running_command_shows_no_part_of_a_key_however_far_it_is(tmp_path):
+    k = key(380)
+    text = ("row\n" * 50 + "\n".join(k) + "\nok\n").encode()
+    # (Its output comes in pieces that end anywhere.)
+    for upto in [*range(150, len(text), 977), len(text)]:
+        for name, other in (("stdout.txt", "stderr.txt"), ("stderr.txt", "stdout.txt")):
+            (tmp_path / name).write_bytes(text[:upto])
+            (tmp_path / other).write_bytes(b"")
+            out = activity._actions().running_tail(str(tmp_path))
+            assert not read_in(k, out), (upto, out)
+    assert out["lines"][-1].lstrip("!") == "ok" and out["more"] is True
+
+
+def test_the_reason_of_a_failure_and_a_commands_own_words_hold_none():
+    k = key()
+    assert not read_in(k, activity._actions().first_line("\n".join(k[4:]), 300))
+    command = "cat > key.pem <<'E'\n" + "\n".join(k) + "\nE"
+    assert not read_in(k, activity.summarize_args("workspace_run", {"command": command}))
+
+
+# A change inside a key shows neither its first line nor its last.
+@pytest.mark.parametrize("at", [2, 9, 15, 24])
+def test_the_diff_of_a_key_holds_no_part_of_it(at):
+    k = key(24)
+    new = list(k)
+    new[at] = key(1)[1]
+    was, now = ("\n".join(["a = 1", *x, "b = 2", ""]) for x in (k, new))
+    shown, whole = activity.diff("key.pem", was, now)
+    for said in (shown, whole):
+        assert not read_in(k, said) and not read_in([k[0], new[at], k[-1]], said)
+    assert (shown["added"], shown["removed"]) == (1, 1)
+    lines = [x for h in shown["hunks"] for x in h["lines"]]
+    assert ["del", at + 2, None, MARK] in lines and ["add", None, at + 2, MARK] in lines
+    for old in (None, was):
+        for text in (was, None):
+            if old != text:
+                assert not read_in(k, activity.diff("key.pem", old, text))
+
+
+# ---- what a page is given (harness.ui.server.UIState.page_cleaned)
+
+def test_a_page_shows_no_part_of_a_key_that_came_line_by_line():
+    k = key()
+    free = redaction.Redactor().free_text
+    assert free(["before it", *k, "after it"])[0::len(k) + 1] == ["before it", "after it"]
+    for part in (k, k[:9], k[7:], [k[0] + "\n" + k[1], *k[2:]], ["\n".join(k[:5]), "\n".join(k[5:9]), "\n".join(k[9:])]):
+        assert not read_in(k, free({"lines": ["a", *part, "b"]})), part
+        rows = [{"at": i, "step": "build", "text": x, "n": i} for i, x in enumerate(part)]
+        other = [{"at": i, "step": "test", "text": f"case {i}"} for i in range(len(part))]
+        mixed = [x for both in zip(rows, other, strict=True) for x in both]
+        got = free({"events": mixed})
+        assert not read_in(k, got), part
+        assert [x for x in got["events"] if x["step"] == "test"] == other
+        assert [x["n"] for x in got["events"] if x["step"] == "build"] == list(range(len(part)))
+        assert not read_in(k, redaction.Redactor().value(mixed))
+
+
+@pytest.mark.parametrize("at", [1, 2, 9, 22, 25])
+def test_a_projects_change_shows_no_part_of_a_key(at):
+    import difflib
+
+    from harness.host import deliverables
+
+    k = key(24)
+    new = list(k)
+    new[at] = key(1)[1]
+    was, now = (["a = 1", *x, "b = 2"] for x in (k, new))
+    patch = "diff --git a/k.pem b/k.pem\n" + "\n".join(
+        x.rstrip("\n") for x in difflib.unified_diff(was, now, "a/k.pem", "b/k.pem", lineterm="")) + "\n"
+    files = deliverables.parse_patch(patch)
+    got = redaction.Redactor().free_text({"change": {"files": files}})
+    assert not read_in(k, got) and not read_in(new, got)
+    # (Nothing but the text of a line is another.)
+    assert {x[0] for h in got["change"]["files"][0]["hunks"] for x in h["lines"]} <= {"ctx", "add", "del"}
+    assert [len(h["lines"]) for h in got["change"]["files"][0]["hunks"]] == [len(h["lines"]) for h in files[0]["hunks"]]
+
+
+# ---- what other models are told
+
+def test_a_projects_context_holds_no_part_of_a_key():
+    k = key()
+    for part in (k, k[5:], k[:9]):
+        assert not read_in(k, project_sources.redact("\n".join(["asked", *part])))
+
+
+# Haskap's look at a step: its change, its words and its commands, each cleaned for itself and then cut.
+@pytest.mark.parametrize("first", [0, 1, 6])
+def test_haskap_is_told_no_part_of_a_key_a_step_changed(tmp_path, first):
+    from harness.haskap_agents import driving
+    from harness.host import run_files
+
+    k = key(24)
+    lines = k[first:first + 12]
+    patch = ("diff --git a/k.pem b/k.pem\n--- a/k.pem\n+++ b/k.pem\n"
+             f"@@ -{first + 1},{len(lines)} +{first + 1},{len(lines) + 1} @@\n"
+             + "".join(f" {x}\n" for x in lines[:6]) + "+" + key(1)[1] + "\n" + "".join(f" {x}\n" for x in lines[6:]))
+    (tmp_path / "host").mkdir()
+    run_files.write_json(tmp_path / "host" / "workflow.json", {"nodes": []})
+    told = driving.digest(tmp_path, {"at": "s", "type": "agent", "route": "One", "path": ["r", "one"], "trail": [],
+                                     "detail": "It said:\n" + "\n".join(k[first:]) + "\nand ended", "patch": patch})
+    assert "k.pem +1 -0" in told and "and ended" in told and not read_in(k, told), told

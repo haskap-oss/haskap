@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 
 use crate::chars;
 use crate::py::Text;
+use crate::record::private_key;
 
 // Where a run of lines that both have begins in each, and how long it is.
 pub type Block = (usize, usize, usize);
@@ -149,8 +150,16 @@ fn named(range: Range<usize>) -> String {
 }
 
 // Returns: The lines of the unified diff of ``a`` and ``b``, called ``from`` and ``to``, with ``around`` lines around each
-//   change (difflib.unified_diff with no line ends); none when both are the same.
-pub fn unified(a: &[u8], b: &[u8], from: &Text, to: &Text, around: usize) -> Vec<Text> {
+//   change (difflib.unified_diff with no line ends); none when both are the same. ``hidden``: which lines of ``a`` and of ``b``
+//   are a private key's, whose place alone is shown.
+pub fn unified(
+    a: &[u8],
+    b: &[u8],
+    from: &Text,
+    to: &Text,
+    around: usize,
+    hidden: &[Vec<bool>; 2],
+) -> Vec<Text> {
     let (a, b): (Vec<_>, Vec<_>) = (chars::lines(a).collect(), chars::lines(b).collect());
     let mut numbers: HashMap<&[u8], u64> = HashMap::new();
     for line in a.iter().chain(&b) {
@@ -207,9 +216,15 @@ pub fn unified(a: &[u8], b: &[u8], from: &Text, to: &Text, around: usize) -> Vec
         out.push(format!("@@ -{was} +{is} @@").into());
         for p in hunk {
             let mark = if p.is_same { " " } else { "-" };
-            out.extend(a[p.a].iter().map(|l| line(mark, l)));
+            let mut put = |mark, of: &[&[u8]], lines: Range<usize>, hidden: &[bool]| {
+                out.extend(lines.map(|i| match hidden.get(i) {
+                    Some(true) => line(mark, private_key::MARK.as_bytes()),
+                    _ => line(mark, of[i]),
+                }));
+            };
+            put(mark, &a, p.a, &hidden[0]);
             if !p.is_same {
-                out.extend(b[p.b].iter().map(|l| line("+", l)));
+                put("+", &b, p.b, &hidden[1]);
             }
         }
     }
@@ -224,7 +239,16 @@ pub mod part {
     //   around each change; [] when their lines are the same.
     #[pyfunction]
     fn unified(py: Python<'_>, a: Text, b: Text, from: Text, to: Text, around: usize) -> Vec<Text> {
-        py.detach(|| super::unified(a.as_ref(), b.as_ref(), &from, &to, around))
+        py.detach(|| {
+            super::unified(
+                a.as_ref(),
+                b.as_ref(),
+                &from,
+                &to,
+                around,
+                &Default::default(),
+            )
+        })
     }
 
     // Returns: blocks', of two lists of lines, a number for each.
