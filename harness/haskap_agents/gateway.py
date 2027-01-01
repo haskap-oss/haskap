@@ -86,9 +86,9 @@ def planning_usd() -> float:
 #   bytes: read once (an open chat on a key asks every few seconds).
 @functools.lru_cache(maxsize=2)
 def _planning_usd(path: Path, _at: int, _size: int) -> float:
-    import yaml
+    from harness.platform import native
 
-    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    doc = native.yaml(path.read_text(encoding="utf-8"))
     usd = float(((doc.get("budget") or {}).get("stage_usd") or {}).get("spec") or 0)
     return usd if usd > 0 else DEFAULT_USD
 
