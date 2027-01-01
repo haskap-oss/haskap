@@ -320,11 +320,13 @@ class Launch:
     env: dict[str, str]
     writable: list[Path]
     # What its entry keeps between runs, which other runs may write in meanwhile: its home (the first) and the folders
-    # beside it; and what its plan says of the databases in it (contract.KeptDatabase).
+    # beside it, and the home of its skill pack; and what its plan says of the databases in it (contract.KeptDatabase).
     shared: list[Path] = field(default_factory=list)
     # Whether those are its project's own, some with what is every project's among them (harness.entries.project_homes):
     # what comes back to one of them is put in place under its own lock, and not the first one's.
     apart: bool = False
+    # Those of them with a lock of their own all the same.
+    locked: tuple[Path, ...] = ()
     databases: list = field(default_factory=list)
     proxy: Path | None = None          # the way out here (relay or gate), or None
     risk: Path | None = None           # the risk service here, or None
@@ -795,8 +797,8 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
 def _send_kept(m: Machine, launch: Launch, home: Path, src: Path, there: str, old: Path) -> brought_home.Sent:
     try:
         return brought_home.send(home, src, launch.databases, _pack, lambda fh, digest: m._send(fh, digest, there),
-                                 lambda p: _without_keys(p, launch.keys), home if launch.apart else launch.shared[0], old,
-                                 spool_dir())
+                                 lambda p: _without_keys(p, launch.keys),
+                                 home if launch.apart or home in launch.locked else launch.shared[0], old, spool_dir())
     except (OSError, tarfile.TarError) as exc:
         raise RemoteRefused(f"what {launch.entry_name} keeps could not be sent to the machine: {exc}") from None
 

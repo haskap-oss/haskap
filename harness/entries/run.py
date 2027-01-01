@@ -498,7 +498,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 packs.prepare_checkout(pack)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
-            # What its scripts keep, apart for each project, as this run is given it.
+        if _vm is None:
+            # What its scripts keep, apart for each project, as this run is given it, also on a machine.
             try:
                 kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
@@ -1522,7 +1523,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
-        if pack is not None and not machine and _vm is None:
+        if pack is not None and _vm is None:
             try:
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:

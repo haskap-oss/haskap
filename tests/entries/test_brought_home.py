@@ -20,8 +20,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
-from harness.entries import broker, brought_home, homes, remote, remote_agent
+from harness.entries import broker, brought_home, homes, pack_kept, remote, remote_agent
+from harness.entries import run as entry_run
 from harness.entries.contract import KeptDatabase
 from harness.platform import native
 from harness.runtime import plain_copy
@@ -131,6 +133,56 @@ def test_a_run_on_a_machine_leaves_what_others_kept_here_meanwhile(tmp_path, mon
     [beside] = home.glob("from-machines/*/settings.txt")
     assert beside.read_text() == "set there"
     assert any("another run changed settings.txt" in p for p in outcome.problems), outcome
+
+
+# What a skill pack's scripts keep for the project is there on a machine too, and what they did there is here for its next
+# run, whatever another run kept here meanwhile; its adapter looks at it before the run and once it ended.
+def test_what_a_packs_scripts_keep_is_kept_from_a_run_on_a_machine(tmp_path, monkeypatch):
+    script = ("import os, pathlib\nkept = pathlib.Path(os.environ['HOME'], '.cache/kp')\n"
+              "pathlib.Path(os.environ['OUT'], 'report.md').write_text('had ' + (kept / 'list.jsonl').read_text())\n"
+              "with open(kept / 'list.jsonl', 'a') as f:\n    f.write('there\\n')\n(kept / 'new').write_text('made there')\n")
+    monkeypatch.setattr(entry, "KEY_CHECK", script)
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    looked = []
+
+    def look(when, mine, run_dir):
+        looked.append((when, sorted(p.name for p in (mine / ".cache/kp").glob("*")), run_dir))
+        return [f"Its adapter looked {when}."]
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=(".cache/kp",), first=lambda _home, _making: None,
+        before=lambda mine, run_dir, *_a: look("before", mine, run_dir),
+        after=lambda mine, run_dir, *_a: look("after", mine, run_dir)),))
+    w, close = entry._world(tmp_path, monkeypatch)
+    entry._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
+    at.write_text(yaml.safe_dump(m))
+    mine = homes.home("key-pack") / "by-project/app-1/.cache/kp"
+    mine.mkdir(parents=True)
+    (mine / "list.jsonl").write_text("here\n")
+    fetch = remote.Machine.fetch
+
+    def fetched(*a, **k):
+        with open(mine / "list.jsonl", "a") as out:
+            out.write("meanwhile\n")
+        return fetch(*a, **k)
+    monkeypatch.setattr(remote.Machine, "fetch", fetched)
+    try:
+        outcome = entry_run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
+            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=entry._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], machine="m1", project="app-1")
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert (w["run"] / "out/report.md").read_text() == "had here\n"
+    assert _files(mine) == {"list.jsonl": "here\nmeanwhile\nthere\n", "new": "made there"}
+    assert [(when, names) for when, names, _d in looked] == [("before", ["list.jsonl"]), ("after", ["list.jsonl", "new"])]
+    assert "Its adapter looked before." in outcome.detail and "Its adapter looked after." in outcome.detail
 
 
 # A machine that goes away before all of it came back.
