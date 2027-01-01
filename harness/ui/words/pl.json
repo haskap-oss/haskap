@@ -7135,5 +7135,6 @@
  "What it starts itself:": "Co samo uruchamia:",
  "What it says now:": "Co teraz zawiera:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "Czy to ten projekt? Jeśli odpowiesz tak, dostanie rozmowy tego projektu.",
- "Yes, it is that project": "Tak, to ten projekt"
+ "Yes, it is that project": "Tak, to ten projekt",
+ "No, it is another project": "Nie, to inny projekt"
 }

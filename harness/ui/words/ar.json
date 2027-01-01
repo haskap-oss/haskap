@@ -5806,5 +5806,6 @@
  "What it starts itself:": "ما تشغّله بنفسها:",
  "What it says now:": "نصها الآن:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "هل هو ذلك المشروع؟ إذا أجبت بنعم، فسيحصل على محادثات ذلك المشروع.",
- "Yes, it is that project": "نعم، إنه ذلك المشروع"
+ "Yes, it is that project": "نعم، إنه ذلك المشروع",
+ "No, it is another project": "لا، إنه مشروع آخر"
 }

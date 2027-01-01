@@ -432,6 +432,8 @@ function rcFailure(v, fl, ctx){
   const moved = fl.moved ? el('p', 'rc-text', fl.moved.words + ' ' + T('Is it that project? If you say yes, it gets that project’s conversations.')) : null;
   if (moved) row.append(rcButton(T('Yes, it is that project'), 'ghost small', b => { b.disabled = true;
     rcFinish(v, {action: 'moved', from: fl.moved.place, node: fl.node || ''}, ctx).then(rcFollow); }, {part: 'rc-moved'}));
+  if (moved && fl.moved.here) row.append(rcButton(T('No, it is another project'), 'ghost small', b => { b.disabled = true;
+    rcFinish(v, {action: 'apart', from: fl.moved.place}, ctx); }, {part: 'rc-apart'}));
   // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
   if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;

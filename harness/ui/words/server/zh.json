@@ -3297,5 +3297,7 @@
  "Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. This is the same folder, at another place.": "Haskap 以前在 {place} 的一个项目上运行过。那里现在什么都没有，或者它所在的磁盘没有连接。这是同一个文件夹，只是换了位置。",
  "Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. Haskap cannot tell whether this is the same folder: it may be a copy, or another one with the same name.": "Haskap 以前在 {place} 的一个项目上运行过。那里现在什么都没有，或者它所在的磁盘没有连接。Haskap 无法判断这是不是同一个文件夹：它可能是副本，也可能是另一个同名的文件夹。",
  "Haskap cannot read {file}. That file says which project is in which folder. No run on a project starts without it, as it could be given another project's conversations. Put back a good copy of the file, or delete it: projects you moved are new ones to Haskap then.": "Haskap 无法读取 {file}。这个文件记录了哪个项目在哪个文件夹里。没有它，任何项目上的运行都不会开始，因为它可能会得到另一个项目的对话。请放回一份完好的副本，或者删除这个文件：这样一来，您移动过的项目对 Haskap 来说就是新项目。",
- "{name} cannot run this: {error}. {found} If this folder is that project, this gives it that project's conversations: {command}": "{name} 不能运行这个：{error}。{found}如果这个文件夹就是那个项目，下面的命令会把那个项目的对话交给它：{command}"
+ "{name} cannot run this: {error}. {found} If this folder is that project, this gives it that project's conversations: {command}": "{name} 不能运行这个：{error}。{found}如果这个文件夹就是那个项目，下面的命令会把那个项目的对话交给它：{command}",
+ "Haskap has earlier runs on a project in {place}, but the folder there now is another one. It may be a fresh clone or a copy of that project, or another project.": "Haskap 以前在 {place} 的一个项目上运行过，但那里现在是另一个文件夹。它可能是那个项目的新克隆或副本，也可能是另一个项目。",
+ "It is a project of its own. What the earlier one had stays kept.": "它是一个独立的项目。之前那个项目的内容会继续保留。"
 }

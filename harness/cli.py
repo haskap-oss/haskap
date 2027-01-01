@@ -352,8 +352,8 @@ def build_parser(argv: Sequence[str] | None = None) -> argparse.ArgumentParser:
     en.add_argument("entry", nargs="?", default="",
                     help="install: the entry to install; remove: the leftover installation "
                          "of an entry the catalog no longer has; moved: where the project's "
-                         "folder was; apart: the folder of a project said to have moved that is "
-                         "one of its own after all")
+                         "folder was (none: what this folder may be); apart: the folder of a "
+                         "project that is one of its own after all")
     en.add_argument("folder", nargs="?", default=".",
                     help="moved: where the project's folder is now (default: this one)")
     en.set_defaults(func=cmd_entries)
@@ -369,7 +369,8 @@ def build_parser(argv: Sequence[str] | None = None) -> argparse.ArgumentParser:
 # remove removes one of those (harness.entries.leftovers); share keeps each file that
 # installations hold byte for byte on disk once (harness.entries.shared_files: what was installed
 # before it was on, or by a Haskap without it); moved says that the project that was in one folder is in another
-# now, and apart that it is not (harness.entries.project_names: whose kept sessions a run is given).
+# now (with no folder it asks which project this one is), and apart that it is not (harness.entries.project_names:
+# whose kept sessions a run is given).
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
     from harness.entries import areas, install, registry, support, upstream
@@ -379,9 +380,26 @@ def cmd_entries(args: argparse.Namespace) -> int:
     if args.action in ("moved", "apart"):
         from harness.entries import project_names
 
-        if not args.entry:
+        if not args.entry and args.action == "apart":
             print("say which folder", file=sys.stderr)
             return 2
+        if not args.entry:
+            from harness.ui.words import saying_text
+
+            here = os.path.realpath(args.folder)
+            try:
+                places = project_names.gone(here)
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            for place, same in places.items():
+                print(saying_text(project_names.found(place, same, here), english=True))
+                print(f"  if it is that project: {project_names.command(place, here)}")
+                if place == here:
+                    print(f"  if it is another project: harness entries apart {shlex.quote(here)}")
+            if not places:
+                print(f"nothing to ask: Haskap knows no other project that {here} may be")
+            return 0
         if args.action == "apart":
             try:
                 said = project_names.apart(args.entry)

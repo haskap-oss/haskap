@@ -5800,5 +5800,6 @@
  "What it starts itself:": "Ce qu’elle lance elle-même :",
  "What it says now:": "Ce qu’elle dit maintenant :",
  "Is it that project? If you say yes, it gets that project’s conversations.": "Est-ce ce projet ? Si vous dites oui, il reçoit les conversations de ce projet.",
- "Yes, it is that project": "Oui, c’est ce projet"
+ "Yes, it is that project": "Oui, c’est ce projet",
+ "No, it is another project": "Non, c’est un autre projet"
 }

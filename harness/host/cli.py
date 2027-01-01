@@ -638,7 +638,7 @@ def _run(args) -> int:
         return 2
     try:
         # (A scheduled job a run on a project set, on no folder itself, is given what is kept for that one.)
-        project = (str(getattr(args, "kept_for", "") or "") if not args.repo else "") or project_names.named(args.repo)
+        project = (str(getattr(args, "kept_for", "") or "") if not args.repo else "") or project_names.begins(args.repo)
     except project_names.NoteUnread as exc:
         print(f"not running: {exc}", file=sys.stderr)
         return 2

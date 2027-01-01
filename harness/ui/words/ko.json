@@ -5785,5 +5785,6 @@
  "What it starts itself:": "이 작업이 직접 시작하는 것:",
  "What it says now:": "현재 내용:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다.",
- "Yes, it is that project": "예, 그 프로젝트입니다"
+ "Yes, it is that project": "예, 그 프로젝트입니다",
+ "No, it is another project": "아니요, 다른 프로젝트입니다"
 }
