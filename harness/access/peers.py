@@ -32,15 +32,20 @@
 # answer for which that was not enough is not to be kept (Caller.hurried).
 # Before any of that the kernel is asked in which control group the caller's socket was made,
 # which it tells of every program. Where all in that group are in this server's pid namespace
-# and one of them cannot be looked into, it is that one, and SAME. Where none is, whoever hides
-# made the connection in a sandbox that ended, and handed it on (in a message that nobody has
-# read yet): in doubt again, also with no sandbox running. What this leaves open: a run started
-# from a terminal shares that terminal's group, and when something that cannot be looked into is
-# there too (an ssh-agent), a connection handed on so, by a sandbox that is gone, passes for its.
-# Haskap's own sockets take no such message, from Linux 6.16 on (harness.runtime.sock_compat.no_files).
+# and one of them cannot be looked into, it is that one, and SAME (what this server started itself, as
+# what watches over a run is, does not count). Where none is, whoever hides made the connection in a
+# sandbox that ended, and handed it on (in a message that nobody has read yet): in doubt again,
+# also with no sandbox running. And a program outside that is seen to hold the connection is the
+# caller only when it is in the group the connection was made in: to another, such as a display
+# server, which takes open files, one in a sandbox may have lent it, hiding its own.
+# What this leaves open: a run started from a terminal shares that terminal's group. What takes
+# open files there passes for the caller so; and when something of the person's that cannot be looked
+# into is there (an ssh-agent), so does a connection handed on by a sandbox that is gone.
+# Haskap's own sockets take no open file, from Linux 6.16 on (harness.runtime.sock_compat.no_files).
 # A program of the person's that cannot be looked into and shares its group with a sandbox that
 # runs is in doubt, as above. Where the group is not told (before Linux 5.9, more than one tree
-# of groups) and no sandbox runs, it is SAME.
+# of groups), whoever outside holds the connection is the caller, and when none is seen to and no
+# sandbox runs, it is SAME.
 # What another user's process connected cannot be looked into at all, and is SAME when that
 # user has processes outside sandboxes, as root always has (a gateway that runs as root).
 # A container on this computer's own network counts as elsewhere when it can be seen that it holds

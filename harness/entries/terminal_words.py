@@ -29,7 +29,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.runtime import file_lock, sock_compat
 
 # The header a page's connection brings its word in, and how long a word is.
 HEADER, LENGTH = "X-Haskap-Terminal", 28
@@ -221,6 +221,7 @@ def bridge(where: Path, port: int) -> socket.socket | None:
         if _identity(os.fstat(fd)) != got[1]["bridge"]:
             raise ConnectionRefusedError("it is not the run's own bridge")
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock_compat.no_files(s)
         try:
             s.connect(f"/proc/self/fd/{fd}")
         except OSError:

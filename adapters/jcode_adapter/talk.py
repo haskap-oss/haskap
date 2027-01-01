@@ -122,6 +122,8 @@ def dictating() -> bool:
 
 # Returns: A listening socket at ``at`` that this person alone can reach, however long its path is.
 def listening(at: Path, waiting: int = 4) -> socket.socket:
+    from harness.runtime import sock_compat
+
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     # (By its folder's descriptor: a Unix socket's path is capped at 108 bytes.)
     folder = os.open(at.parent, os.O_PATH | os.O_DIRECTORY)
@@ -130,6 +132,7 @@ def listening(at: Path, waiting: int = 4) -> socket.socket:
     finally:
         os.close(folder)
     at.chmod(0o600)
+    sock_compat.no_files(s)
     s.listen(waiting)
     return s
 

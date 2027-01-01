@@ -1748,6 +1748,8 @@ def hold(ctx) -> dict:
 def _door(relay: Relay, folder: Path):
     from websockets.sync.server import unix_serve
 
+    from harness.runtime import sock_compat
+
     (folder / SOCKET).unlink(missing_ok=True)
     # (By its folder's descriptor: a Unix socket's path is capped at 108 bytes. No pings: the run is
     # stopped, and answers none, while the person is asked.)
@@ -1757,6 +1759,7 @@ def _door(relay: Relay, folder: Path):
                             compression=None, ping_interval=None)
     finally:
         os.close(fd)
+    sock_compat.no_files(server.socket)
     (folder / SOCKET).chmod(0o600)
     threading.Thread(target=server.serve_forever, daemon=True, name="own-chrome-door").start()
     return server

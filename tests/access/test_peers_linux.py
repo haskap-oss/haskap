@@ -160,8 +160,11 @@ def test_a_program_that_cannot_be_looked_into_is_told_by_its_control_group(monke
         monkeypatch.setenv(name, value)
     way = "is not to be looked into"
     with subprocess.Popen([*SANDBOX, "--die-with-parent", "cat"], stdin=subprocess.PIPE) as other:
+        # (Started by something else: what Haskap started itself, as what watches over a run is, may not be told so.)
         group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
-        assert _who(group, "127.0.0.1", socket.AF_INET, way) == peers.SAME
+        assert _who([*group, "sh", "-c", '"$@" &', "sh"], "127.0.0.1", socket.AF_INET, way) == peers.SAME
+        group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
+        assert _who(group, "127.0.0.1", socket.AF_INET, way) == peers.GONE
         group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
         assert _who([*group, *SANDBOX], "127.0.0.1", socket.AF_INET, way) == peers.GONE
         other.stdin.close()
@@ -200,6 +203,46 @@ def test_a_sandbox_that_ends_cannot_hand_its_connection_on(monkeypatch, after, a
                     client.kill()
 
 
+# A sandbox that lends its connection to a program outside that takes open files (a display server does; here a stand-in), and hides its
+# own in a message to itself until the answer is there, is not taken for that program. A connection that a program outside was given by
+# another that is still there, or makes itself, is the person's.
+@pytest.mark.parametrize("boxed", [True, False])
+def test_a_sandbox_cannot_lend_its_connection_to_a_program_outside(monkeypatch, boxed):
+    if memory_limit.problem() or not _sandboxes():
+        pytest.skip(memory_limit.problem() or "bubblewrap cannot start a sandbox here")
+    for name, value in memory_limit.bus_env().items():
+        monkeypatch.setenv(name, value)
+    takes = ("import socket, sys; l = socket.socket(socket.AF_UNIX); l.bind(chr(0) + sys.argv[1]); l.listen(); print(flush=True)\n"
+             "c, _ = l.accept(); got = socket.recv_fds(c, 9, 9); print(flush=True); sys.stdin.read()")
+    lends = HIDES + ("u = socket.socket(socket.AF_UNIX); u.connect(chr(0) + sys.argv[3]); a, b = socket.socketpair()\n"
+                     "for to in (a, u): socket.send_fds(to, [b'q'], [s.fileno()])\n"
+                     "s.close(); sys.stdin.readline(); s = socket.socket(fileno=socket.recv_fds(b, 9, 1)[1][0])\n"
+                     "print(s.recv(9).decode(), flush=True)")
+    group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE}
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(20)
+        port = str(server.getsockname()[1])
+        name = f"haskap-peers-{os.getpid()}-{port}"
+        with subprocess.Popen([sys.executable, "-c", takes, name], **pipes) as outside:
+            outside.stdout.readline()
+            # (Each twice: the program found last is asked first.)
+            for _ in range(2 if boxed else 0):
+                assert _who([], "127.0.0.1", socket.AF_INET) == peers.SAME
+            inside = [*group, *SANDBOX] if boxed else []
+            with subprocess.Popen([*inside, sys.executable, "-c", lends, "127.0.0.1", port, name], **pipes) as client:
+                conn, _ = server.accept()
+                with conn:
+                    assert conn.recv(1) == b"x" and outside.stdout.readline() == b"\n"
+                    who = [peers.of_connection(conn) for _ in range(2)]
+                    conn.sendall(b"answer")
+                    client.stdin.write(b"\n")
+                    client.stdin.flush()
+                    assert client.stdout.readline() == b"answer\n"
+            outside.stdin.close()
+    assert who == [peers.GONE if boxed else peers.SAME] * 2
+
+
 # Haskap's own sockets, which programs in a sandbox call, take no open file: left unread in one, a connection would outlive the
 # sandbox that made it. The same for a connection Haskap makes to a socket of a sandbox.
 def test_no_socket_of_haskap_takes_an_open_file(tmp_path):
@@ -225,20 +268,20 @@ def test_no_socket_of_haskap_takes_an_open_file(tmp_path):
                 socket.send_fds(back, [b"q"], [0])
     shutil.rmtree(folder)
     # Every other one that is made in Haskap itself does the same.
-    root, left = Path(sock_compat.__file__).parents[1], []
-    for file in root.rglob("*.py"):
+    root, left = Path(sock_compat.__file__).parents[2], []
+    for file in (*root.glob("harness/**/*.py"), *root.glob("adapters/**/*.py")):
         text = file.read_text(encoding="utf-8")
         if re.search(r"socket\(\s*(?:\w+\.)?AF_UNIX|unix_serve\(", text) and re.search(r"\.listen\(|unix_serve\(", text) \
                 and not re.search(r"no_files\(|SOL_SOCKET, 83, 0", text):
             left.append(file.relative_to(root).as_posix())
-    assert set(left) <= NOT_CALLED, left
+    assert {f for f in left if not f.startswith("adapters/_shared/injail/") and "/shim/" not in f} <= NOT_CALLED, left
 
 
 # Those no program of a sandbox outside them calls: what runs in the sandbox or on another machine itself, the link to a machine, and
-# what is for macOS alone.
-NOT_CALLED = {"entries/remote_agent.py", "runtime/podman_sandbox.py", "machines/vm_link.py", "subscription/claude_forward.py",
-              "platform/macos/macos_jail.py", "platform/macos/macos_seatbelt.py", "platform/linux/netjail_forward.py",
-              "platform/shared/sandbox-helpers/bench.py"}
+# what is for macOS alone. (So do the folders of adapters that run in the sandbox.)
+NOT_CALLED = {"harness/entries/remote_agent.py", "harness/machines/vm_link.py", "harness/subscription/claude_forward.py",
+              "harness/platform/macos/macos_jail.py", "harness/platform/macos/macos_seatbelt.py", "harness/platform/linux/netjail_forward.py",
+              "harness/platform/shared/sandbox-helpers/bench.py"}
 
 
 # What runs in one of Haskap's own sandboxes cannot leave its control group: the folders of this computer's groups are not there

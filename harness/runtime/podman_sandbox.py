@@ -35,6 +35,7 @@
 #   those places (op "tmpfs", "remount-ro", or "bind" or "ro-bind" of ``path``), "same": {path: its
 #   "device:inode"} or absent: the files and folders that were checked, no other being bound}.
 
+import contextlib
 import ctypes
 import ctypes.util
 import fcntl
@@ -358,6 +359,9 @@ def _serve_ports(path: str) -> None:
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(path)
     os.chmod(path, 0o600)
+    # (As harness.runtime.sock_compat.no_files, which says why. 83: SO_PASSRIGHTS.)
+    with contextlib.suppress(OSError):
+        srv.setsockopt(socket.SOL_SOCKET, 83, 0)
     srv.listen(128)
 
     def one(conn: socket.socket) -> None:
