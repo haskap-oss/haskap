@@ -11,11 +11,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePath
 
-from harness.runtime import anchored, plain_copy
+from harness.runtime import anchored, file_lock, plain_copy
 
 # Not copied: environments, caches and earlier runs' mutants.
 SKIPPED = (".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", ".tox",
@@ -27,7 +26,7 @@ MAX_BYTES = 256 * 1024 * 1024
 # Errors: ValueError past MAX_BYTES.
 def copy_project(workspace: Path, dest: Path) -> Path:
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     if not plain_copy.copy_tree(Path(workspace).resolve(), dest, links=False, leave_out=SKIPPED, most=MAX_BYTES):
         raise ValueError(f"the working copy is over {MAX_BYTES >> 20} MB")
     return dest
@@ -85,7 +84,7 @@ def copy_plugin(folder: Path, workspace: Path, dest: Path, *, follow: bool = Fal
     folder, dest = Path(folder), Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     copy = dest.with_name(f".{dest.name}.haskap-copy")
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     copy_folder(folder, workspace, copy, leave_out)
     # (Nobody else writes in the copy, so what is in it stays what it is looked at as.)
     top, left = Path(os.path.realpath(copy)), []
@@ -103,7 +102,7 @@ def copy_plugin(folder: Path, workspace: Path, dest: Path, *, follow: bool = Fal
         (top / rel).unlink()
     if follow:
         left += anchored.put_tree(top, dest.parent, dest.name)
-        shutil.rmtree(copy)
+        file_lock.rmtree(copy)
     else:
         copy.rename(dest)
     return sorted(left)

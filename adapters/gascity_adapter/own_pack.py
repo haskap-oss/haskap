@@ -30,14 +30,13 @@ import os
 import re
 import shlex
 import shutil
-import tempfile
 import tomllib
 from pathlib import Path
 
 from adapters._shared import project_copy
 from adapters._shared.injail import plain_file
 from adapters.gascity_adapter import pack_imports
-from harness.runtime import plain_copy
+from harness.runtime import file_lock, plain_copy
 
 # The name the city imports it by: its agents are own.<name>.
 BINDING = "own"
@@ -349,7 +348,7 @@ def _services(services: list, home: Path, shell: Path, scripts: Path) -> list[di
 # Errors: ValueError naming everything of it that cannot be taken.
 def take(src: Path, dest: Path, shell: Path, scripts: Path, root: Path | None = None,
          host: str = "claude-code") -> list[str]:
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     notes: list[str] = []
     services: list[dict] = []
     # (Every pack taken, by where it is from: one two packs import is taken once.)
@@ -362,7 +361,7 @@ def take(src: Path, dest: Path, shell: Path, scripts: Path, root: Path | None = 
                                                  host, said, notes, services, places, dest):
                 todo.append((path, its_top, name))
     except ValueError:
-        shutil.rmtree(dest, ignore_errors=True)
+        file_lock.rmtree(dest, ignore_errors=True)
         raise
     if services:
         (dest / SERVICES).mkdir()
@@ -497,7 +496,7 @@ def _take_one(src: Path, dest: Path, shell: Path, scripts: Path, root: Path, hos
               notes: list[str], services: list[dict], places: dict[Path, Path],
               main: Path) -> list[tuple[Path, Path, str]]:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".pack-") as held:
+    with file_lock.temporary_folder(dir=dest.parent, prefix=".pack-") as held:
         _hold(src, root, Path(held))
         return _take_held(Path(held), src, dest, shell, scripts, root, host, said, notes, services,
                           places, main)

@@ -45,7 +45,7 @@ from pathlib import Path
 
 from adapters._shared import said, scanner
 from adapters.osv_scanner_adapter import registries
-from harness.runtime import anchored, plain_copy
+from harness.runtime import anchored, file_lock, plain_copy
 
 CONFIG = Path(__file__).resolve().parent / "osv-scanner.toml"
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_osv_reports.py"
@@ -228,10 +228,9 @@ def _holds(root: Path, name: str) -> bool:
 # Returns: A copy of ``root`` at ``dest`` (links kept as links) for its Rust call analysis to
 #   build in, without the build folder (target/) beside each Cargo.toml, which it makes anew.
 def _build_copy(root: Path, dest: Path) -> Path:
-    import shutil
 
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     plain_copy.copy_tree(Path(root).resolve(), dest, beside=[("Cargo.toml", "target")])
     return dest
 

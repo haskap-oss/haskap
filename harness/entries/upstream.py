@@ -572,7 +572,7 @@ def _recover(root: Path) -> None:
     for kind in ("restoring", "replaced"):
         for left in _leftovers(root, kind):
             if left.is_dir() and not left.is_symlink():
-                shutil.rmtree(left, ignore_errors=True)
+                file_lock.rmtree(left, ignore_errors=True)
             else:
                 left.unlink(missing_ok=True)
 
@@ -583,7 +583,7 @@ def _restore_locked(root: Path) -> tuple[str, str]:
     pin = record["commit"][:12] or f"its terms of {record.get('tag') or '?'}"
     if refusal(root, record["commit"]) == "":
         return f"{root.name}: unchanged at {pin}", ""
-    with tempfile.TemporaryDirectory(prefix="upstream-restore-") as tmp:
+    with file_lock.temporary_folder(prefix="upstream-restore-") as tmp:
         work = Path(tmp) / "src"
         work.mkdir()
         if record.get("kind") == VENDOR_TERMS:

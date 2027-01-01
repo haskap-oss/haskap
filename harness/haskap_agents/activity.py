@@ -55,6 +55,7 @@ import time
 from pathlib import Path
 
 from harness.platform import native
+from harness.runtime import file_lock
 from harness.runtime.data_copy import deepcopy
 
 # The record read for the view (harness/platform/shared/native/src/haskap_agents/activity.rs).
@@ -530,12 +531,11 @@ def _shown(t: dict, brief: bool) -> dict:
 # Deletes conversation ``cid``'s record of what was done (a permanent deletion, with the
 #   conversation).
 def remove(cid: str, root: Path | None = None) -> None:
-    import shutil
 
     with contextlib.suppress(Exception):
         record_path(cid, root).unlink()
     with contextlib.suppress(Exception):
-        shutil.rmtree(_folder(cid, root) / DIFFS, ignore_errors=True)
+        file_lock.rmtree(_folder(cid, root) / DIFFS, ignore_errors=True)
 
 
 __all__ = ("Recorder", "answered", "begin_turn", "diff", "diff_of", "end_turn",

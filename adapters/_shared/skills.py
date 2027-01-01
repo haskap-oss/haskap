@@ -22,6 +22,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 
 # Makes ``place`` lead to ``target``: a symbolic link; on Windows, where a symbolic link needs
 # an administrator or Developer Mode, a directory junction for a folder (which needs neither)
@@ -173,7 +175,7 @@ def checked_hooks_folder(hooks: Path, place: Path, shared: Path,
 # README.md); everything else as it is.
 def commands_on_the_runs_model(commands: Path, place: Path) -> None:
     if place.exists():
-        shutil.rmtree(place)
+        file_lock.rmtree(place)
     shutil.copytree(commands, place, symlinks=False,
                     ignore=shutil.ignore_patterns("README.md"))
     for f in place.rglob("*.md"):

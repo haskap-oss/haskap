@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -27,6 +26,7 @@ from pathlib import Path
 
 from harness.custom_entries import checking, folder, kit, registry, store
 from harness.custom_entries.refusals import CustomRefused
+from harness.runtime import file_lock
 from harness.ui.words import said_error_text, tr
 
 REPAIRS = 3
@@ -275,7 +275,7 @@ def _fetch(full: str, dest: Path) -> None:
         raise CustomRefused("{repo} could not be fetched. Check that it is a public "
                             "repository on GitHub.", repo=full) from exc
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        file_lock.rmtree(work, ignore_errors=True)
 
 
 # ------------------------------------------------------------------ who makes it
@@ -465,10 +465,10 @@ def _start(state, body: dict) -> tuple[int, dict]:
         return _launch(state, run_id, workflow(slug, name, who, was), agent, slug, name,
                        model=model, usd=usd, repo=str(docs), body=body)
     except CustomRefused as exc:
-        shutil.rmtree(ui, ignore_errors=True)
+        file_lock.rmtree(ui, ignore_errors=True)
         return 409, {"error": said_error_text(exc)}
     except OSError as exc:
-        shutil.rmtree(ui, ignore_errors=True)
+        file_lock.rmtree(ui, ignore_errors=True)
         return 500, {"error": tr("The run could not be prepared: {error}.",
                                  error=type(exc).__name__)}
 

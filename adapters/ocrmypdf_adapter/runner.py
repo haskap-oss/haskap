@@ -31,6 +31,7 @@ import sys
 from pathlib import Path
 
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 OUTPUT, SIDECAR = "searchable.pdf", "text.txt"
 # What it takes as its input: a PDF, or an image it makes a PDF of first (img2pdf's formats,
@@ -262,7 +263,7 @@ def _link(link: Path, target: Path) -> None:
         import shutil
 
         if link.is_dir() and not link.is_junction():
-            shutil.rmtree(link)
+            file_lock.rmtree(link)
         elif link.is_junction():
             link.rmdir()
         elif link.exists():

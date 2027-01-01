@@ -15,10 +15,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-from harness.runtime import archive_inspect, confine
+from harness.runtime import archive_inspect, confine, file_lock
 from harness.runtime.run_env import subprocess_env
 
 WORKER = Path(archive_inspect.__file__).resolve()
@@ -41,7 +40,7 @@ def inspect(archive: Path, *, command: str, entry: str = "", max_bytes: int = 16
         confine_check.require_confined("archive")
     except confine_check.ConfinementRefused as exc:
         return {"refused": str(exc)}
-    with tempfile.TemporaryDirectory(prefix="haskap-archive-") as scratch:
+    with file_lock.temporary_folder(prefix="haskap-archive-") as scratch:
         # (The archive and the worker named readable: Windows' sandbox reads nothing it is not
         # given.)
         argv = confine.command([sys.executable, *confine.PYTHON_FLAGS, str(WORKER), request],

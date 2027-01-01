@@ -42,7 +42,6 @@ import hashlib
 import importlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -346,7 +345,7 @@ def forget(entry_id: str) -> None:
     if _locked(entry_id):
         raise ValueError("its upgrade is being installed")
     record_path(entry_id).unlink(missing_ok=True)
-    shutil.rmtree(root() / entry_id, ignore_errors=True)
+    file_lock.rmtree(root() / entry_id, ignore_errors=True)
 
 
 # Returns: What entry ``entry`` shows of its version: {"shipped": {"tag", "commit"}, "local":

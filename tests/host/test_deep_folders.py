@@ -49,6 +49,9 @@ def deep(tmp_path):
         at = below
     os.close(at)
     yield top
+    for shut in (top, top / ("d" * 250), top / ("d" * 250) / ("d" * 250)):
+        if shut.exists():
+            shut.chmod(0o700)
     subprocess.run(["rm", "-rf", str(top)], check=True)
 
 
@@ -61,6 +64,86 @@ def test_folders_in_one_another_for_ever_do_not_take_all_memory(deep):
         assert top == "True", what
         assert int(longest) < 4200, (what, longest)
     assert len(got.stdout.splitlines()) == 3
+
+
+# Each way Haskap removes what a program it does not trust may have filled, folders nobody may open among it.
+REMOVERS = {
+    "a temporary folder": "file_lock.temporary_folder(dir=at.parent)",
+    "a run's cache": "from harness.entries import entry_cache; entry_cache._RULES.remove(at)",
+    "an installation": "from harness.entries import install; install._remove_tree(at)",
+    "an image": "from harness.runtime import container; container._rmtree(at)",
+    "a run's folder on another machine": "from harness.entries import remote_agent; remote_agent._remove(str(at))",
+}
+REMOVES = """
+import os, resource, sys
+from pathlib import Path
+from harness.runtime import file_lock
+at = Path(sys.argv[1])
+what = sys.argv[2]
+if "temporary_folder" in what:
+    kept = eval(what)
+    os.rename(at, Path(kept.name) / "deep")
+    os.chmod(kept.name, 0)
+    at, what = Path(kept.name), "kept.cleanup()"
+else:
+    exec(what.split(";")[0])                          # (What it imports is not measured.)
+resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+exec(what)
+assert not os.path.lexists(at)
+"""
+
+
+@pytest.mark.parametrize("what", REMOVERS)
+def test_each_way_removes_them_in_little_memory_with_what_nobody_may_open(deep, what):
+    if what == "a run's folder on another machine" and sys.platform != "linux":
+        pytest.skip("entries run on Linux machines alone")
+    (deep / ("d" * 250) / ("d" * 250)).chmod(0)
+    (deep / ("d" * 250)).chmod(0o400)
+    if what != "a temporary folder":
+        deep.chmod(0)                                 # (Only one's own folder that one may write in can be moved.)
+    got = subprocess.run([sys.executable, "-c", REMOVES, str(deep), REMOVERS[what]], check=False, capture_output=True,
+                         text=True, cwd=Path(__file__).resolve().parents[2], timeout=300)
+    assert got.returncode == 0, got.stderr[-2000:]
+    assert not deep.exists()
+
+
+def test_a_temporary_folder_is_removed_when_it_ends_and_says_what_it_could_not_remove(tree, monkeypatch):
+    with file_lock.temporary_folder(prefix="hx-", dir=tree) as made:
+        assert Path(made).parent == tree and Path(made).name.startswith("hx-")
+        (Path(made) / "link").symlink_to(tree / "e")
+    assert not os.path.lexists(made) and (tree / "e" / "file").is_file()
+    with file_lock.temporary_folder(dir=tree) as made:        # (Removed by what was in it: no error, as Python's own.)
+        os.rmdir(made)
+
+    def refused(*_a, **_k):
+        raise PermissionError(13, "no")
+
+    for quiet in (False, True):
+        kept = file_lock.temporary_folder(dir=tree, ignore_cleanup_errors=quiet)
+        (Path(kept.name) / "file").write_text("x", encoding="utf-8")
+        with monkeypatch.context() as m:
+            m.setattr(os, "unlink", refused)
+            if quiet:
+                kept.cleanup()
+            else:
+                with pytest.raises(PermissionError):
+                    kept.cleanup()
+        assert (Path(kept.name) / "file").is_file()
+
+
+def test_folders_nobody_may_open_go_only_where_that_is_asked(tree):
+    if os.geteuid() == 0:
+        pytest.skip("root may do everything")
+    (tree / "a" / "b").chmod(0)
+    (tree / "a").chmod(0o500)
+    with pytest.raises(PermissionError):
+        file_lock.rmtree(tree)
+    beside = tree.parent / "beside"
+    beside.chmod(0o500)
+    file_lock.rmtree(tree, unlock=True)
+    assert not tree.exists()
+    assert beside.stat().st_mode & 0o777 == 0o500 and (beside / "stays").is_file()
+    beside.chmod(0o700)
 
 
 @pytest.fixture

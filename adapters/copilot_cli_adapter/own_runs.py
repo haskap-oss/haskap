@@ -23,13 +23,13 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-import shutil
 import sys
 import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
 from adapters._shared.project_copy import copy_folder
+from harness.runtime import file_lock
 
 # The name of the entry's terminal entry point.
 TERMINAL = "terminal"
@@ -332,7 +332,7 @@ def own_plugins(given: own_sessions.Given, workspace: Path, folder: Path, shell:
     from adapters.copilot_cli_adapter import plugins
 
     out, said = [], []
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
     for i, name in enumerate(given.values("--plugin-dir")):
         source = in_project(workspace, name)
         copy = folder / str(i) / source.name

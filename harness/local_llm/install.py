@@ -32,7 +32,6 @@ import os
 import subprocess
 import sys
 import tarfile
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -99,7 +98,7 @@ def run_confined(argv: list[str], readable: list[Path], timeout: float = CHECK_S
     except confine_check.ConfinementRefused as exc:
         raise InstallError(f"refused: the self-check cannot be confined here: {exc}") from None
     hidden = confined_driver.scope()
-    with tempfile.TemporaryDirectory(prefix="haskap-local-llm-check-") as tmp:
+    with file_lock.temporary_folder(prefix="haskap-local-llm-check-") as tmp:
         scratch = Path(tmp)
         shown = [*readable, scratch, confine.CONFINE_PY.parent, Path(sys.prefix),
                  Path(sys.base_prefix)]
@@ -234,7 +233,7 @@ def install_runtime(r, progress=None) -> str:
     dest = catalogue.runtime_home(r)
     dest.parent.mkdir(parents=True, exist_ok=True)
     digest = catalogue.runtime_digest(r)
-    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".local-llm-") as tmp:
+    with file_lock.temporary_folder(dir=dest.parent, prefix=".local-llm-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
         info: dict = {"format": 1, "digest": digest, "id": r.id, "version": r.version,
@@ -323,7 +322,7 @@ def install_model(r, m, progress=None, check=True) -> str:
     dest.parent.mkdir(parents=True, exist_ok=True)
     files, manifest = model_files(r, m)
     done = 0
-    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".local-llm-model-") as tmp:
+    with file_lock.temporary_folder(dir=dest.parent, prefix=".local-llm-model-") as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
         for rel, url, size, sha in files:

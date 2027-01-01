@@ -69,6 +69,7 @@ from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import plain_file
 from adapters.pi_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 EXTENSION = HERE / "extension" / "haskap.js"
@@ -266,7 +267,7 @@ def with_packages(ctx, node: Path, argv: list, specs: list[str], gits=()
         return argv, {}, ()
     # (A copy in the run's scratch, sealed read-only: the jail reads only what is the run's.)
     tool = ctx.scratch / "pi-npm-tool"
-    shutil.rmtree(tool, ignore_errors=True)
+    file_lock.rmtree(tool, ignore_errors=True)
     shutil.copytree(found.parents[1], tool / "npm", symlinks=True)
     cli = tool / "npm" / "bin" / "npm-cli.js"
     prefix, cache = ctx.scratch / NPM_DIR, ctx.scratch / "pi-npm-cache"

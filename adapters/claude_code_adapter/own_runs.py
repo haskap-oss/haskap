@@ -26,7 +26,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import sys
 from pathlib import Path
 
@@ -620,7 +619,7 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
     from adapters._shared.injail import project_config
 
     source, copy = Path(source), ctx.scratch / PLUGINS / ".next"
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     if left := copy_plugin(source, ctx.workspace, copy, follow=True):
         raise ValueError(f"the plugin {source.name} links to {left[0]}, outside its folder")
     at = Path(".claude-plugin") / "plugin.json"
@@ -631,10 +630,10 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
     name = re.sub(r"[^A-Za-z0-9_-]", "-", str(doc.get("name") or source.name))
     root = ctx.scratch / PLUGINS / name
     if root in out.folders:
-        shutil.rmtree(copy)
+        file_lock.rmtree(copy)
         said.append(f"a second plugin named {name}")
         return
-    shutil.rmtree(root, ignore_errors=True)
+    file_lock.rmtree(root, ignore_errors=True)
     copy.rename(root)
     data = plugin_data(own_sessions.place(ctx), name, said)
 

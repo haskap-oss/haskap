@@ -107,7 +107,7 @@ from adapters.gascity_adapter.shim.haskap_gascity_collaborate import (
     apart_provider,
 )
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import request_limit
+from harness.runtime import file_lock, request_limit
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_gascity_collaborate.py"
@@ -281,15 +281,14 @@ RIG_FILES_S = 120
 # Errors: ValueError when git cannot list them in time.
 def rig_files(workspace: Path, rels, dest: Path) -> Path:
     import subprocess
-    import tempfile
 
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     present = [r for r in rels if (Path(workspace) / r).exists()
                and not (Path(workspace) / r).is_symlink()]
     if not present:
         return dest
-    with tempfile.TemporaryDirectory() as tmp:
+    with file_lock.temporary_folder() as tmp:
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "XDG_CONFIG_HOME": tmp,
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_DIR": str(Path(tmp) / "git"),
                "GIT_WORK_TREE": str(workspace)}

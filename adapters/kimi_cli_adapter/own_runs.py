@@ -30,7 +30,6 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import shutil
 import sys
 import time
 from hashlib import md5
@@ -39,6 +38,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
+from harness.runtime import file_lock
 
 TERMINAL = "terminal"
 POINTS = ("change", TERMINAL, "web", "vis")
@@ -299,7 +299,7 @@ def agent_of(path: Path, package: Path, root: Path) -> dict:
 # Errors: ValueError for a folder that is no plugin, or a tool it could not start.
 def plugin(source: Path, plugins: Path, server: Path, workspace: Path) -> None:
     copy = plugins / ".haskap-next"
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     try:
         copy_plugin(source, workspace, copy, leave_out=())
         spec = json.loads((copy / "plugin.json").read_text(encoding="utf-8"))

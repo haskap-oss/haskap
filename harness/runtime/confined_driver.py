@@ -37,6 +37,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 
 # The bounds of one run (DEFAULT_LIMITS when none are given).
 @dataclass(frozen=True)
@@ -184,8 +186,8 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
         raise Unavailable(str(exc)) from exc
     token = secrets.token_hex(12)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix=f"haskap-{driver.name}-",
-                                     ignore_cleanup_errors=True) as tmp:
+    with file_lock.temporary_folder(prefix=f"haskap-{driver.name}-",
+                                    ignore_cleanup_errors=True) as tmp:
         scratch = Path(tmp)
         for src, name in driver.files:
             shutil.copyfile(src, scratch / name)

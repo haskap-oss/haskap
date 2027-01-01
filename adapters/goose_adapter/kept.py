@@ -31,7 +31,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import time
 import uuid
 from datetime import UTC, datetime
@@ -209,7 +208,7 @@ def linked(home: Path, scratch: Path, writes: bool
     if writes:
         return config, (), (config, agents)
     copy = Path(scratch) / "config"
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     anchored.put_tree(home, scratch, copy.name, CONFIG)
     return copy, (agents,), ()
 

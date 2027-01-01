@@ -24,6 +24,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 HERE = Path(__file__).resolve().parent
 MARK = "HASKAP_SPEECH "
 # The longest a worker lives (a call longer than this starts a new one).
@@ -78,8 +80,8 @@ class Worker:
         except confine_check.ConfinementRefused as exc:
             raise WorkerError(f"the speech engine cannot be confined here, so it does not run: "
                               f"{exc}") from None
-        self.tmp = tempfile.TemporaryDirectory(prefix=f"haskap-{self.name}-",
-                                               ignore_cleanup_errors=True)
+        self.tmp = file_lock.temporary_folder(prefix=f"haskap-{self.name}-",
+                                              ignore_cleanup_errors=True)
         scratch = Path(self.tmp.name)
         shutil.copyfile(HERE / self.driver, scratch / self.script)
         for src, dst in self.aux:

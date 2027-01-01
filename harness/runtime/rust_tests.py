@@ -47,7 +47,7 @@ from pathlib import Path
 from harness.checks.efficacy import Suite, is_test_file
 from harness.checks.runner_end import bounded
 from harness.models import SuiteResults
-from harness.runtime import anchored, testing, untrusted
+from harness.runtime import anchored, file_lock, testing, untrusted
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.text_words import named
 from harness.ui.words import N_
@@ -373,7 +373,7 @@ class Tests(Suite):
         fetching = kind == untrusted.CRATES
         if command == "test":
             args = ("--frozen", "--target-dir", str(target), *args)
-        with tempfile.TemporaryDirectory(prefix="haskap-cargo-", dir=_clear_of_config()) as empty:
+        with file_lock.temporary_folder(prefix="haskap-cargo-", dir=_clear_of_config()) as empty:
             return untrusted.run(
                 ["/usr/bin/env", *(f"{k}={v}" for k, v in env.items()), str(home / "rust" / "bin" / "cargo"),
                  *INDEX_ARGS, command, "--manifest-path", manifest, *args],

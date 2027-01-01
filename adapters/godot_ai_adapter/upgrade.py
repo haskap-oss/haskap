@@ -17,8 +17,9 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
-import tempfile
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 REPO = "https://github.com/hi-godot/godot-ai"
 # uv's names of the platforms Godot AI is offered on, by Haskap's.
@@ -110,7 +111,7 @@ def lock(source: Path, python: str) -> str:
     uv = install._pinned_uv()
     if uv is None:
         raise ValueError("the pinned uv is not installed (./setup.sh installs it)")
-    with tempfile.TemporaryDirectory(prefix="haskap-godot-ai-lock-") as tmp:
+    with file_lock.temporary_folder(prefix="haskap-godot-ai-lock-") as tmp:
         out = Path(tmp) / "requirements.lock"
         got = subprocess.run(
             [str(uv), "pip", "compile", str(Path(source) / "pyproject.toml"),

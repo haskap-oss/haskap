@@ -14,10 +14,10 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import shutil
 from pathlib import Path
 
 from adapters._shared.project_copy import copy_plugin
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 SHELL = HERE / "injail" / "gemini_shell.py"
@@ -81,9 +81,9 @@ def extension(source: Path, folder: Path, manifest: str, server: Path, risk_sock
     from adapters._shared.injail import project_config
 
     source, copy = Path(source), folder / ".haskap-next"
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     if left := copy_plugin(source, workspace, copy, follow=True):
-        shutil.rmtree(copy)
+        file_lock.rmtree(copy)
         raise ValueError(f"the extension {source.name} links to {left[0]}, outside its folder")
     try:
         doc = json.loads((copy / manifest).read_text(encoding="utf-8"))
@@ -95,7 +95,7 @@ def extension(source: Path, folder: Path, manifest: str, server: Path, risk_sock
     # (The agent fills in $NAME of its own environment, its grant's too, as it reads this.)
     doc = project_config.without_names(doc, (grant,))
     root = folder / name
-    shutil.rmtree(root, ignore_errors=True)
+    file_lock.rmtree(root, ignore_errors=True)
     copy.rename(root)
 
     # Returns: ``servers`` ({name: configuration}), each through the checked server.

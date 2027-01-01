@@ -21,7 +21,6 @@ import binascii
 import hashlib
 import json
 import re
-import shutil
 import tempfile
 import threading
 import time
@@ -31,6 +30,7 @@ import urllib.request
 from pathlib import Path, PurePosixPath
 
 from harness import paths
+from harness.runtime import file_lock
 
 API = "https://api.vercel.com"
 ACCOUNT = "vercel"
@@ -121,7 +121,7 @@ def _take(req: dict) -> dict:
             base.mkdir(parents=True, exist_ok=True, mode=0o700)
             folder = Path(tempfile.mkdtemp(prefix="vercel-", dir=base))
             _DECKS[deck] = folder
-            atexit.register(shutil.rmtree, folder, ignore_errors=True)
+            atexit.register(file_lock.rmtree, folder, ignore_errors=True)
         try:
             to = _DECKS[deck] / _place(req.get("path"))
             data = base64.b64decode(str(req.get("data") or ""), validate=True)
@@ -251,7 +251,7 @@ def vercel(req: dict, ctx) -> dict:
         try:
             return _share(folder, str(req.get("name") or ""), ctx, account)
         finally:
-            shutil.rmtree(folder, ignore_errors=True)
+            file_lock.rmtree(folder, ignore_errors=True)
     return {"sent": False, "text": "Haskap does not do that with Vercel: nothing was sent."}
 
 
