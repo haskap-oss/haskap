@@ -579,6 +579,91 @@ def test_mutmuts_records_are_read_for_their_form(tmp_path, home):
         "calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": None}
 
 
+# What a run leaves of them is read in Haskap's own process: no more than some, each once, and no lock is held meanwhile.
+def test_what_is_read_of_mutmuts_records_is_bounded(tmp_path, monkeypatch):
+    from adapters.mutmut_adapter import kept_by_project as kept_of
+    from harness.runtime import file_lock
+
+    def meta(pad: int = 0) -> str:
+        return json.dumps({"exit_code_by_key": {"a.x_f__mutmut_1": 1}, "hash_by_function_name": {"x_f": "1" * (pad + 1)},
+                           "type_check_error_by_key": {}, "durations_by_key": {}, "estimated_durations_by_key": {}})
+
+    kept, left = tmp_path / "kept" / "mutants", tmp_path / "scratch" / "project" / "mutants"
+    kept.mkdir(parents=True)
+    left.mkdir(parents=True)
+
+    def names() -> list[str]:
+        kept_of.brought(tmp_path / "scratch", "project", kept)
+        return sorted(p.name for p in kept.glob("*.meta"))
+
+    for name, text in (("a", meta()), ("large", meta(kept_of.MOST)), ("one", meta())):
+        (left / f"{name}.meta").write_text(text, encoding="utf-8")
+    for i in range(3):
+        os.link(left / "one.meta", left / f"two{i}.meta")
+    loads, held = json.loads, []
+    monkeypatch.setattr(kept_of.json, "loads", lambda *a, **k: (held.append(_held(kept / kept_of.LOCK, file_lock)),
+                                                                loads(*a, **k))[1])
+    assert names() == ["a.meta"]
+    assert names() == ["a.meta"] and len(held) >= 3 and not any(held)
+    monkeypatch.undo()
+    # (Of all of them together, too.)
+    for i in range(5):
+        (left / f"b{i}.meta").write_text(meta(), encoding="utf-8")
+    monkeypatch.setattr(kept_of, "ALL", 3 * len(meta()))
+    assert names() == ["a.meta", "b0.meta", "b1.meta"]
+    # One that is kept and may not be read any more, or would be too large to be read again, stays as it is.
+    before = (kept / "a.meta").read_bytes()
+    (left / "a.meta").write_text(meta(7), encoding="utf-8")
+    for most in ("ALL", "MOST"):
+        with monkeypatch.context() as m:
+            m.setattr(kept_of, most, len(meta(7)) if most == "ALL" else len(meta(7)) - 1)
+            if most == "ALL":
+                (kept / "a.meta").write_text(meta(40), encoding="utf-8")
+            kept_of.brought(tmp_path / "scratch", "project", kept)
+            assert (kept / "a.meta").read_bytes() == (meta(40).encode() if most == "ALL" else before)
+        (kept / "a.meta").write_bytes(before)
+
+
+# Returns: Whether somebody holds the lock ``path`` now.
+def _held(path: Path, file_lock) -> bool:
+    if not path.exists():
+        return False
+    fd = os.open(path, os.O_RDWR)
+    try:
+        file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+# Two runs that end at once: what the other kept meanwhile is there after both.
+def test_a_record_another_run_kept_meanwhile_is_not_lost(tmp_path, monkeypatch):
+    from adapters.mutmut_adapter import kept_by_project as kept_of
+
+    def meta(**codes) -> dict:
+        return {"exit_code_by_key": {"a.x_f__mutmut_1": None, "a.x_f__mutmut_2": None, **codes}, "hash_by_function_name":
+                {"x_f": "1"}, "type_check_error_by_key": {}, "durations_by_key": {}, "estimated_durations_by_key": {}}
+
+    kept, also = tmp_path / "kept" / "mutants", kept_of._also
+    kept.mkdir(parents=True)
+    for name, doc in (("one", meta(**{"a.x_f__mutmut_1": 1})), ("two", meta(**{"a.x_f__mutmut_2": 0}))):
+        (tmp_path / name / "project" / "mutants").mkdir(parents=True)
+        (tmp_path / name / "project" / "mutants" / "a.py.meta").write_text(json.dumps(doc), encoding="utf-8")
+    (kept / "a.py.meta").write_text(json.dumps(meta()), encoding="utf-8")
+
+    def meanwhile(doc: dict, had: dict) -> dict:
+        monkeypatch.setattr(kept_of, "_also", also)
+        kept_of.brought(tmp_path / "two", "project", kept)
+        return also(doc, had)
+
+    monkeypatch.setattr(kept_of, "_also", meanwhile)
+    kept_of.brought(tmp_path / "one", "project", kept)
+    assert json.loads((kept / "a.py.meta").read_text(encoding="utf-8"))["exit_code_by_key"] == {
+        "a.x_f__mutmut_1": 1, "a.x_f__mutmut_2": 0}
+
+
 # What of the record of its models names anything but numbers is taken away, never loaded.
 def test_shinkas_record_of_its_models_is_numbers(tmp_path, capsys):
     from adapters.shinka_evolve_adapter.shim import haskap_shinka_run as shim

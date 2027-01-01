@@ -6,7 +6,8 @@
 #   an earlier run could have changed it, and the code may be another by now; mutmut makes it anew from the source
 #   (shim/haskap_mutmut.py). The records are read for their form, both ways, as the tests can write there.
 #   Two runs at once each work with their own; as one ends its records take the place of those kept, which still say what
-#   came of a mutant this run did not test, where the function is the same.
+#   came of a mutant this run did not test, where the function is the same. They are read in Haskap's own process, so what
+#   is read of them is bounded, one and all, and no lock is held meanwhile.
 # Used by: harness.entries.pack_kept, adapters/mutmut_adapter/runner.py, tests/entries/test_kept_by_name.py.
 
 from __future__ import annotations
@@ -20,9 +21,13 @@ from harness.runtime import anchored, file_lock
 ENTRY, RESULTS = "mutmut", "mutants"
 BY_PROJECT = (RESULTS,)
 META, STATS, LOCK = ".meta", "mutmut-stats.json", "results.lock"
-# The longest record that is read, in bytes, how many there may be, and how deep in folders.
-MOST, FILES, DEEP = 64 << 20, 50_000, 40
-CODES = "exit_code_by_key"
+# The longest record that is read, in bytes (read, one is some 20 times as large at most), and the one of all tests; how
+# much is read of all of them; how many there may be, how many names are looked at for them, and how deep in folders.
+MOST, MOST_STATS, ALL = 4 << 20, 16 << 20, 256 << 20
+FILES, NAMES, DEEP = 50_000, 500_000, 40
+# How often a record is put together again when another run wrote the kept one meanwhile.
+TRIES = 20
+CODES, TIMES = "exit_code_by_key", ("durations_by_key", "estimated_durations_by_key", "type_check_error_by_key")
 
 
 def _number(x) -> bool:
@@ -52,11 +57,25 @@ _STATS = {"tests_by_mangled_function_name": _named(_texts), "duration_by_test": 
           "git_commit": _maybe(str)}
 
 
-# Returns: The record ``rel`` of those in folder ``at`` of ``root``, None for one that is missing or not as mutmut writes it.
-def _record(root: Path, at: str, rel: str) -> dict | None:
+# What may still be read of a run's records, or of those kept, in bytes.
+class _Left:
+
+    def __init__(self) -> None:
+        self.bytes = ALL
+
+
+# Returns: The record ``rel`` of those in folder ``at`` of ``root``, None for one that is missing, not as mutmut writes it,
+#   too large, one file with another name too, or past what ``left`` allows.
+def _record(root: Path, at: str, rel: str, left: _Left) -> dict | None:
+    most = MOST_STATS if rel == STATS else MOST
     try:
-        data = anchored.read_bytes(root, f"{at}/{rel}", MOST + 1)
-        doc = json.loads(data) if data is not None and len(data) <= MOST else None
+        with anchored.opened(root, f"{at}/{rel}") as f:
+            st = os.fstat(f.fileno())
+            if st.st_nlink != 1 or st.st_size > min(most, left.bytes):
+                return None
+            left.bytes -= st.st_size
+            data = f.read(st.st_size + 1)
+        doc = json.loads(data) if len(data) <= st.st_size else None
     except (OSError, ValueError, RecursionError):
         return None
     form = _STATS if rel == STATS else _META
@@ -67,26 +86,27 @@ def _record(root: Path, at: str, rel: str) -> dict | None:
 def records(root: Path, at: str) -> list[str]:
     from harness.entries import pack_kept
 
-    out, todo = [], [("", 0)]
-    while todo and len(out) < FILES:
+    out, todo, seen = [], [("", 0)], 0
+    while todo and len(out) < FILES and seen < NAMES:
         rel, deep = todo.pop()
         for name in sorted(pack_kept.names(root, f"{at}/{rel}".rstrip("/"))):
+            seen += 1
             one = f"{rel}/{name}" if rel else name
             if one == STATS or name.endswith(META):
                 out.append(one)
             elif deep < DEEP:       # (A file has no names in it.)
                 todo.append((one, deep + 1))
-    return out
+    return out[:FILES]
 
 
 # Puts the records in ``kept``, the project's folder, in the mutants folder of ``project``, a run's own copy of the project,
 #   for each source file that is there. Returns: how many files' there were.
 def given(kept: Path, project: Path) -> int:
-    n = 0
+    n, left = 0, _Left()
     for rel in records(kept.parent, kept.name):
         if rel != STATS and not (project / rel.removesuffix(META)).is_file():
             continue
-        doc = _record(kept.parent, kept.name, rel)
+        doc = _record(kept.parent, kept.name, rel, left)
         if doc is not None:
             anchored.put_bytes(project, f"{RESULTS}/{rel}", json.dumps(doc).encode())
             n += rel != STATS
@@ -96,30 +116,56 @@ def given(kept: Path, project: Path) -> int:
 # Keeps the records of the run that worked in ``project``, a folder in ``scratch``, in ``kept``, in place of those there.
 # Errors: OSError when they cannot be written.
 def brought(scratch: Path, project: str, kept: Path) -> None:
-    fd = anchored.lock_file(kept, LOCK)
+    left, before = _Left(), _Left()
+    for rel in records(scratch, f"{project}/{RESULTS}"):
+        doc = _record(scratch, f"{project}/{RESULTS}", rel, left)
+        if doc is not None:
+            _keep(kept, rel, doc, before)
+
+
+# Keeps record ``doc`` as ``rel`` in ``kept``, with what the one there says of the mutants it has no result of. Where that
+#   one is past what ``left`` allows, or the two together are more than is read of one, it stays as it is.
+def _keep(kept: Path, rel: str, doc: dict, left: _Left) -> None:
+    for _ in range(TRIES):
+        # (Read and put together with no lock held; it is written only while the one read is still there.)
+        was = _mark(kept, rel)
+        if was and rel != STATS and was[1] > left.bytes:
+            return
+        had = _record(kept.parent, kept.name, rel, left) if was and rel != STATS else None
+        data = json.dumps(_also(doc, had) if had is not None else doc).encode()
+        if len(data) > (MOST_STATS if rel == STATS else MOST):
+            return
+        fd = anchored.lock_file(kept, LOCK)
+        try:
+            file_lock.flock(fd, file_lock.LOCK_EX)
+            if _mark(kept, rel) == was:
+                anchored.put_bytes(kept, rel, data, mode=0o600)
+                return
+        finally:
+            os.close(fd)
+
+
+# Returns: Which file is at ``rel`` in ``kept`` now (each one written is a new one), None for none.
+def _mark(kept: Path, rel: str) -> tuple | None:
     try:
-        file_lock.flock(fd, file_lock.LOCK_EX)
-        for rel in records(scratch, f"{project}/{RESULTS}"):
-            doc = _record(scratch, f"{project}/{RESULTS}", rel)
-            if doc is None:
-                continue
-            had = _record(kept.parent, kept.name, rel) if rel != STATS else None
-            if had is not None:
-                _also(doc, had)
-            anchored.put_bytes(kept, rel, json.dumps(doc).encode(), mode=0o600)
-    finally:
-        os.close(fd)
+        with anchored.parent_of(kept, rel) as (d, name):
+            st = anchored.lstat_at(d, name)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
 
 
-# Has record ``doc`` say what ``had``, an earlier one of the same source file, says of each mutant it has no result of, where
-#   its function is the same in both.
-def _also(doc: dict, had: dict) -> None:
+# Returns: Record ``doc`` with what ``had``, an earlier one of the same source file, says of each mutant it has no result of,
+#   where its function is the same in both.
+def _also(doc: dict, had: dict) -> dict:
+    out = {**doc, **{part: dict(doc[part]) for part in (CODES, *TIMES)}}
     names, before = doc["hash_by_function_name"], had["hash_by_function_name"]
     for key, code in doc[CODES].items():
         # (src.calc.x_add__mutmut_1: a mutant of function x_add.)
         function = key.partition("__mutmut_")[0].rpartition(".")[2]
         if code is None and had[CODES].get(key) is not None and names.get(function, "") == before.get(function):
-            doc[CODES][key] = had[CODES][key]
-            for part in ("durations_by_key", "estimated_durations_by_key", "type_check_error_by_key"):
+            out[CODES][key] = had[CODES][key]
+            for part in TIMES:
                 if key in had[part]:
-                    doc[part][key] = had[part][key]
+                    out[part][key] = had[part][key]
+    return out
