@@ -156,6 +156,8 @@ class HostRun:
     base: str = ""
     # The name of that repository in what entries keep between runs (harness.entries.project_names).
     project: str = ""
+    # {step: its task as it stood in the plan the person started} (harness.host.asked).
+    asked: dict = field(default_factory=dict)
     # Run-wide settings of Haskap's candidate checks (harness.host.checks), beside each
     # check node's own: the test command, the fail-to-pass test ids, the protected paths
     # and the independent reviewers' "route/model".
@@ -405,7 +407,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                _moved: dict | None = None, team=None, aside=None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
-    from harness.host import evidence, subcycle
+    from harness.host import asked, evidence, subcycle
     from harness.host import journal as journal_mod
     from harness.record.budget import BudgetExceeded
     from harness.runtime import proxy as proxy_mod
@@ -651,7 +653,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     entry_point=point.id, workspace=workspace, task_text=words,
                     route=route, model=model, config=run.config, ticket_id=run.run_id,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
-                    project=run.project,
+                    project=run.project, asked=asked.in_task(run.asked, node.id, node.task),
                     stage="build", controls=controls, machine=where,
                     # The run's own approval mode, where it was given one (its modifier).
                     **({"approval": mode} if (mode := mods.approval_mode(run, "")) else {}),

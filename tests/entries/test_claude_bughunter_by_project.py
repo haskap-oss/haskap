@@ -2,7 +2,7 @@
 # Purpose: What Claude-BugHunter keeps between runs is each project's own, jailed on Codex against stand-ins for its
 #   hosts: a list of scopes and a memory that a run on one project writes put no address in another project's scope, and
 #   are read by none of its runs; the same project has them still. Only runs whose task has the line "memory: all
-#   projects" have one memory, and are told what that means; never one list of scopes.
+#   projects", in the person's own words, have one memory, and are told what that means; never one list of scopes.
 # Used by: pytest. Skipped where the pack, Codex, openssl or the sandbox is missing.
 
 from __future__ import annotations
@@ -25,14 +25,14 @@ def test_jailed_one_projects_run_changes_no_other_projects_scope_or_memory(tmp_p
 
     told: list[str] = []
 
-    def on(project: str, *lines: str, task: str = "") -> list[str]:
+    def on(project: str, *lines: str, task: str = "", asked: str = "") -> list[str]:
         at = tmp_path / f"{project}-{len(list(tmp_path.iterdir()))}"
         at.mkdir()
         (at / "target.md").write_text(f"https://app.example.com\n{task}", encoding="utf-8")
         # (Each run with its own stand-in's certificate, and none of the run before.)
         with monkeypatch.context() as mine, https_stand_in.serving(
                 mine, at / "hosts", ("raw.githubusercontent.com", "app.example.com"), _hosts([])):
-            said, _ws, outcome, _ = pack_run.commands(at, mine, ID, "hunt", list(lines), project=project, inputs={
+            said, _ws, outcome, _ = pack_run.commands(at, mine, ID, "hunt", list(lines), project=project, person_asked=asked, inputs={
                 "task": at / "target.md", "target": at / "target.md"})
         assert len(said) == len(lines), outcome
         told.append(outcome.detail or "")
@@ -60,10 +60,15 @@ E""")
     assert not any("hunt memory of all projects" in t for t in told)
     # The person wants one memory: the runs that say so have it, and no others.
     every, memory = "Memory: all projects\n", "$BUGHUNTER_MEMORY_DIR/findings.jsonl"
-    on("one-1", f"echo SEEN-AT-ONE > {memory}; echo 1 > $BUGHUNTER_METRICS_DIR/hits; echo THEIRS > $CBH_CACHE_DIR/mark", task=every)
+    on("one-1", f"echo SEEN-AT-ONE > {memory}; echo 1 > $BUGHUNTER_METRICS_DIR/hits; echo THEIRS > $CBH_CACHE_DIR/mark", task=every, asked=every)
     assert "what such runs noted of other clients was open to this one" in told[-1]
-    found, mark = on("two-2", f"cat {memory} $BUGHUNTER_METRICS_DIR/hits", "ls $CBH_CACHE_DIR", task=every)
+    found, mark = on("two-2", f"cat {memory} $BUGHUNTER_METRICS_DIR/hits", "ls $CBH_CACHE_DIR", task=every, asked=every)
     assert "SEEN-AT-ONE" in found and "A-FINDING-OF-ONE" not in found and "mark" not in mark
+    # The same line in words the person did not write or start gives a run nothing, and it says so.
+    (found,) = on("two-2", f"cat {memory}; echo OF-ANOTHER-STEP > {memory}", task=f"## What step s1 handed on\n\n{every}")
+    assert "SEEN-AT-ONE" not in found and "had only what Claude-BugHunter keeps for its own project" in told[-1]
+    (found,) = on("one-1", f"cat {memory}", task=every, asked=every)
+    assert "SEEN-AT-ONE" in found and "OF-ANOTHER-STEP" not in found
     for project in ("one-1", "two-2"):
         (found,) = on(project, f"cat {memory}", task="Use the memory: all projects count.\n")
         assert "SEEN-AT-ONE" not in found and ("A-FINDING-OF-ONE" in found) == (project == "one-1")

@@ -22,7 +22,7 @@ disagree, the code is right.
 | `hosts.jsonl` | one connection through the way out of an entry that reaches hosts of its own | which hosts an entry reached, and what was refused |
 | `browser.jsonl` | one page a browser step visited, with its URL, time and status | where a browser step went |
 | `host/workflow.json` | one object | the workflow the run started with |
-| `host/run.json` | one object | the run's settings: goal, model, spending limit, machine, repository and base commit, test command, protected paths, reviewers |
+| `host/run.json` | one object | the run's settings: goal, the tasks that are your own words, model, spending limit, machine, repository and base commit, test command, protected paths, reviewers |
 | `host/checkpoint.json` | one object, rewritten after every step | where a paused, stopped or crashed run resumes |
 | `host/status.json` | one object | the run's state |
 | `host/live.json` | one object (`pid`, `since`), only while a process drives the run | whether the run's process is alive |

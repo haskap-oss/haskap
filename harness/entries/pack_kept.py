@@ -95,8 +95,8 @@ def apart(entry) -> tuple[str, ...]:
     return _of(entry)[1]
 
 
-# Returns: The folders pack ``entry`` keeps of which the run with task ``text`` asks for the one that every project's runs
-#   have; () for none.
+# Returns: The folders pack ``entry`` keeps of which ``text`` asks for the one that every project's runs have; () for none.
+#   Only the person's own words give them to a run (harness.host.asked).
 def in_common(entry, text: str) -> tuple[str, ...]:
     if getattr(entry, "custom", False):
         return ()
@@ -112,6 +112,12 @@ def means(entry) -> str:
 def not_in_common(entry) -> str:
     return (f"This run was on another machine, which is not given what {entry.manifest.name} keeps on this computer: it did "
             "not have what it keeps for all projects, as its task asks.")
+
+
+# Returns: What the person is told of one whose task has the line in words that are not known to be theirs.
+def not_asked(entry) -> str:
+    return (f"This run had only what {entry.manifest.name} keeps for its own project: its task asks for what is kept for all "
+            "projects, but not in words you wrote or started.")
 
 
 def _common(entry):

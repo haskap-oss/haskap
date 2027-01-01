@@ -419,6 +419,13 @@ only when Haskap's records show runs of the entry on no other project. Otherwise
 nothing, the run says so, and the entry's Setup offers "Use it here". Say yes only if you trust every project
 the entry worked on.
 
+Claude-BugHunter can also have one hunt memory for all projects: a run has it when its task has the line
+`memory: all projects`. The line counts only in your own words: the task of a run you start, or a step's task as
+it stands in the plan you started, also in a workflow you run at set times. It does not count in what another
+step handed on, in what the leader of a team asks of a member, in a plan Haskap changed while the run went on,
+in a teammate's step, or in a workflow that runs before a merge, whose steps are told the pull request's title
+and files. The run then keeps to its own project's memory, and its outcome says so.
+
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
 

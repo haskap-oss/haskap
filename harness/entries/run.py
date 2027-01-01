@@ -373,7 +373,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
               key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
-              approval: str = "", _vm=None) -> Outcome:
+              approval: str = "", person_asked: str = "", _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -474,7 +474,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             briefed = scratch / "pack-task.md"
             # (A task that starts one of its slash commands is what that command says.)
             asked = Path(inputs["task"]).read_text(encoding="utf-8")
-            if pack_kept.in_common(pack, asked):
+            if pack_kept.in_common(pack, asked) and not pack_kept.in_common(pack, person_asked):
+                # (Words of another step's, or of an agent's that leads this one, give it no more than its project's own.)
+                kept_said.append(pack_kept.not_asked(pack))
+            elif pack_kept.in_common(pack, asked):
                 kept_common = not machine and _vm is None
                 # (The other machine has the project's own alone.)
                 kept_said.append(pack_kept.means(pack) if kept_common else pack_kept.not_in_common(pack))

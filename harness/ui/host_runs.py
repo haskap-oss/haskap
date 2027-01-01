@@ -119,6 +119,8 @@ AGENT_PURPOSE = "agent"
 # The model given to the host for an entry that calls no model: the host admits every step
 # on the run's allowance by a priced model, and such an entry has no way out to use it.
 NO_MODEL = "anthropic/claude-haiku-4-5"
+# The file of a run's folder here that says which of its steps' tasks are the person's own words (launch).
+ASKED = "asked.json"
 # The rounds the person may ask for changes before the run ends.
 REVISIONS = 3
 # The events shown on a run's page, at most.
@@ -884,6 +886,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
             tools.take(files, Path(repo))
         if agents and isinstance(body.get("kept"), Path):
             tools.take(body["kept"], ui / "files")
+        from harness.host import asked
         from harness.host import workflow as hw
 
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
@@ -914,6 +917,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
                   second=second, machine=compute if where["kind"] == "machine" else "",
                   search=record["search"], test_command=tests,
+                  # (Another's task is no word of the person's: an agent's, a scheduled job's.)
+                  asked=asked.of(wf) if not purpose else None,
                   extra=(f"--kept-for={kept_for}",) if kept_for and not repo else ())
 
 
@@ -935,6 +940,7 @@ def new_run_id() -> str:
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new). test_command is the test command
 # Haskap's checks run on a code change (project_test_command of the project; "" for none);
+# asked are the steps' tasks that are the person's own words (harness.host.asked; None: no step's is known to be);
 # extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 # Returns: The models a run's modifiers give its steps ("route/model" refs; Mix).
@@ -972,12 +978,14 @@ def may_spend(models, bills: bool = False) -> bool:
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
            second: str = "", machine: str = "", search: bool = True,
            modifiers: list | None = None, test_command: str = "",
-           extra: tuple[str, ...] = ()) -> tuple[int, dict]:
+           asked: dict[str, str] | None = None, extra: tuple[str, ...] = ()) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
+    _write(ui / ASKED, asked or {})
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
                       # that looks like a flag ("--no-search") is the goal, never an option.
                       "--max-usd", f"{usd:g}", f"--goal={goal}", "--run-id", run_id,
+                      "--asked", str(ui / ASKED),
                       *(["--repo", repo] if repo else []),
                       # Bound to its flag, as the goal is: the command is never an option.
                       *([f"--test-command={test_command}"] if repo and test_command else []),

@@ -115,7 +115,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False,
            key_hosts: tuple[str, ...] = (), team=None, tools=None,
-           within: str = "", target: str = "", project: str = "", approval: str = "") -> dict:
+           within: str = "", target: str = "", project: str = "", approval: str = "", asked: str = "") -> dict:
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -190,7 +190,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             inputs={"task": task, **named, **notes_input},
             connection=support.connection_of(route), model=model,
             checker=checker, broker_path=broker_path, goal=goal, controls=controls,
-            project=project, **({"approval": approval} if approval else {}),
+            project=project, person_asked=asked, **({"approval": approval} if approval else {}),
             call_id=call_id, on_event=seen,
             **({"runner": runner} if runner is not None else {}),
             **({"machine": machine} if machine else {}),

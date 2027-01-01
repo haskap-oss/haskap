@@ -373,6 +373,7 @@ def _launch(state, setting: dict, follow: dict, *, path: str, start_ref: str, of
         goal=f"{rec['name']} before #{n} is merged"[:200], repo=path, second=can["second_model"],
         machine="" if can["compute"] in ("local", "this_pc") else can["compute"],
         test_command=tests,
+        # (No ``asked``: its steps are told the title and the files of the pull request, which others wrote.)
         extra=("--start-ref", start_ref, "--follow-up", json.dumps(follow)))
     if code != 202:
         return {"state": "blocked", "why": str(out.get("error") or tr("It did not start."))}
