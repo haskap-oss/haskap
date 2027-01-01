@@ -1130,17 +1130,21 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     say("The city is open")
     ended = threading.Event()
 
+    seen: dict[str, dict] = {}
+
+    def beads_now() -> None:
+        beads = task_beads(city, a.rig)
+        say_hands(seen, beads, record["agents"])
+        seen.update(beads)
+        record["beads"] = [b for k, b in seen.items() if k not in before or b["status"] != "closed"]
+
     def follow() -> None:
-        seen: dict[str, dict] = {}
         while not ended.wait(POLL):
             try:
                 record_panes(work / "panes.log")
                 if a.codex_home:
                     meter_codex(Path(a.codex_home), meter)
-                beads = task_beads(city, a.rig)
-                say_hands(seen, beads, record["agents"])
-                seen.update(beads)
-                record["beads"] = [b for k, b in seen.items() if k not in before or b["status"] != "closed"]
+                beads_now()
                 merges.bring()
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 say(f"looking at the city: {exc}")
@@ -1156,6 +1160,9 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     finally:
         ended.set()
         look.join(60)
+        # (What was done since the last look too.)
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            beads_now()
         _quiet_log.clear()
 
 
