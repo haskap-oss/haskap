@@ -30,6 +30,8 @@ explain-simply.
   kept by Haskap, which starts them at their times on this project; `nightwatch status`,
   `subscribe list`, `nightwatch uninstall` and `subscribe unsubscribe <skill>` work too. Set one
   only when the person asks for it, on a file of the project, in the working copy's own folder.
+  One that an earlier run set, or that the person turned on or off, waits for them in Setup when
+  you change it: say so when you do.
 - **Work it hands you.** `nightwatch --once` writes out the shift's standing orders for you: carry
   them out in order, in the working copy. When `subscribe run <skill> --input <file>` says a key
   is missing, do the cycle yourself: follow the skill on that file, begin with "## What changed
