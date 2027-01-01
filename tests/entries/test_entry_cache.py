@@ -26,6 +26,7 @@ import ctypes
 import dataclasses
 import errno
 import hashlib
+import itertools
 import json
 import os
 import platform
@@ -38,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -1048,7 +1050,8 @@ def test_what_a_run_calls_as_haskap_does_is_removed(tc, hub):
 
 # The person stops the run while its files are read: it ends, and what was found until then is said to the next run.
 @pytest.mark.parametrize("after", [0, 2, len(FILES) - 1])
-def test_a_start_can_be_stopped_while_the_files_are_read(tc, hub, after):
+def test_a_start_can_be_stopped_while_the_files_are_read(tc, hub, monkeypatch, after):
+    monkeypatch.setattr(entry_cache, "_LOOKS", 0)
     s = entry_cache.Session(_deepspot())
     s.begin()
     _run_client(s.files, hub)
@@ -1061,6 +1064,29 @@ def test_a_start_can_be_stopped_while_the_files_are_read(tc, hub, after):
     found = s.begin()
     assert (found["unchanged"], found["removed"], found["missing"]) == (len(FILES), 1, [])
     s.finish()
+
+
+# It looks for that ten times a second at most, however many files there are, and once at the end.
+def test_a_start_looks_seldom_for_whether_it_is_stopped(tc, hub, monkeypatch):
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    now, asked = [0.0], []
+    real = entry_cache._sha256
+
+    def read(path, step):
+        for _ in range(50):
+            now[0] += 0.01
+            step()
+        return real(path, step)
+
+    monkeypatch.setattr(entry_cache, "_sha256", read)
+    monkeypatch.setattr(entry_cache, "time", SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=time.sleep))
+    s.begin(stop=lambda: asked.append(now[0]) and False)
+    s.finish()
+    took = [b - a for a, b in itertools.pairwise(asked[:-1])]
+    assert 10 <= len(asked) <= 17 and min(took) > 0.09, asked
 
 
 # On a disk that is full (that has no more files to give), nothing is deleted for that.
@@ -1284,6 +1310,51 @@ def test_its_setup_shows_the_cache_and_clear_empties_it_never_while_a_run_uses_i
     monkeypatch.setattr(setup, "_installed", lambda x: True)
     assert r.post(h, "/api/entries/hermes-agent/cache/clear", {"confirm": True})
     assert h.out[0] == 409 and "keeps no model cache" in h.out[1]["error"]
+
+
+# Haskap ended, or the disk was full, just before the checked files' folder was in its place again: Setup counts what lies beside
+# it, and Clear frees that, with nothing left for the next start. What only looks like it stays, and no link is followed.
+@pytest.mark.skipif(os.name == "nt", reason="no folder is made anew there")
+def test_clear_frees_what_a_start_left_beside_the_checked_files(tc, hub, tmp_path):
+    e = _deepspot()
+    s = entry_cache.Session(e)
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    held = entry_cache.view(e)["bytes"]
+    whole = s.where / f"haskap-whole-{s.files.stat().st_ino}"
+    s.files.rename(whole)
+    s.files.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "mine").write_bytes(b"m" * 100_000)
+    (s.where / "haskap-whole-1").symlink_to(outside)
+    (s.where / "haskap-whole-mine").mkdir()
+    (s.where / "haskap-whole-mine" / "kept").write_bytes(b"k")
+    assert entry_cache.view(e)["bytes"] == entry_cache.view(e)["pinned_bytes"] == held > 0
+    taken = entry_cache.Session(e)
+    taken._fd = entry_cache._lock(s.where)
+    with pytest.raises(entry_cache.Busy):
+        entry_cache.clear(e)
+    assert whole.is_dir()
+    taken.release()
+    assert entry_cache.clear(e) == held
+    assert entry_cache.view(e)["bytes"] == 0 and not whole.exists() and list(s.files.iterdir()) == []
+    assert (outside / "mine").stat().st_size == 100_000 and (s.where / "haskap-whole-mine" / "kept").exists()
+    found = s.begin()
+    assert (found["checked"], found["unrecorded"], found["missing"]) == (0, [], []) and (outside / "mine").exists()
+    s.finish()
+
+
+# What cannot be removed is not said to be freed.
+def test_clear_says_what_it_freed(tc, hub, monkeypatch):
+    e = _deepspot()
+    s = entry_cache.Session(e)
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    monkeypatch.setattr(entry_cache, "_RULES", SimpleNamespace(remove=lambda p: None))
+    assert entry_cache.clear(e) == 0
 
 
 def test_its_busy_and_machine_reports_say_it_downloads_its_own_copy():

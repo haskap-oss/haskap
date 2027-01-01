@@ -79,6 +79,9 @@ FILES = "files"
 # in EARLIER, where no one can say which run wrote what: it is removed.
 HUBS, EARLIER = "hubs", "hub"
 _PROJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# What all that is in FILES lies in for a moment, beside it, while Haskap makes that folder anew, and until the next start where it
+# ended or the disk was full just then (entry_cache.rs, WHOLE).
+_WHOLE = re.compile(r"haskap-whole-[0-9]+")
 RECORD = "record.json"
 LOCK = ".lock"
 # Where the cache is bound in the jail, the same for every entry.
@@ -91,6 +94,8 @@ COPIED, COPYING, LARGE = "copied", ".copying", 64 << 20
 ENV = {"huggingface-hub": {"HF_HUB_CACHE": INSIDE, "HUGGINGFACE_HUB_CACHE": INSIDE}}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _CHUNK = 1 << 20
+# How many seconds go by between two looks for whether the person stopped the run, while files are read.
+_LOOKS = 0.1
 
 
 # (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
@@ -228,6 +233,15 @@ def _bytes(files: Path) -> int:
     if not _is_dir(files) or not any(names for _d, _dirs, names in os.walk(files)):
         return 0
     return sizes.usage([files])
+
+
+# Returns: The folders in ``where`` that hold its checked files: FILES, and what of it a start left beside it (_WHOLE).
+def _checked(where: Path) -> list[Path]:
+    try:
+        left = [p for p in where.iterdir() if _WHOLE.fullmatch(p.name) and _is_dir(p)]
+    except OSError:
+        left = []
+    return [where / FILES, *left]
 
 
 # Makes entry folder ``where`` and its cache folder, each private (0700); a cache folder that
@@ -415,6 +429,14 @@ class Session:
             if stop():
                 raise Stopped("stopped by the person")
 
+        looked = time.monotonic()
+
+        def seldom() -> None:
+            nonlocal looked
+            if time.monotonic() - looked >= _LOOKS:
+                step()
+                looked = time.monotonic()
+
         self._fd = _lock_after_copies(self.where, told, step)
         try:
             if size := self._to_copy():
@@ -426,7 +448,7 @@ class Session:
                     step()
                     copies.join(0.1)
                 self._fd = _lock_after_copies(self.where, step=step)
-            found = self._with(self._begin(step), _FOUND.pop(self.where, {}))
+            found = self._with(self._begin(seldom), _FOUND.pop(self.where, {}))
             try:
                 step()
             except Stopped:
@@ -683,7 +705,7 @@ def view(entry) -> dict | None:
 
     where = folder(entry.id)
     rec = _RULES.record(where / RECORD)
-    pinned, others = _bytes(where / FILES), _bytes(where / HUBS) + _bytes(where / EARLIER)
+    pinned, others = sum(map(_bytes, _checked(where))), _bytes(where / HUBS) + _bytes(where / EARLIER)
     held = pinned + others
     return {"what": c.what, "bytes": held, "size_words": sizes.words(held) if held else "",
             # Its checked files' share, and its other downloads' (keep_other_downloads).
@@ -725,10 +747,11 @@ def clear(entry) -> int:
         raise Busy("a run of it is using its model cache now: clear it once that run "
                    "ends") from None
     try:
-        held = [where / name for name in (FILES, HUBS, EARLIER)]
-        freed = sum(_bytes(d) for d in held)
+        held = [*_checked(where), where / HUBS, where / EARLIER]
+        freed = sum(map(_bytes, held))
         for d in held:
             _RULES.remove(d)
+        freed -= sum(map(_bytes, held))
         with contextlib.suppress(OSError):
             (where / RECORD).unlink()
         _FOUND.pop(where, None)
