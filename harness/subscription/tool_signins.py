@@ -30,8 +30,11 @@ from harness.runtime import anchored, file_lock
 from harness.subscription import claude_code, signin_home
 
 FOLDER, AT_WORK, LOCK = signin_home.TOOLS_APART, "at-work", "lock"
-# {id: {"kind", "name", "entry", "projects": those it may be of}}. (No project's file has this name.)
+# {id: {"kind", "name", "entry", "projects": those it may be of, "runs": the notes of their runs that were at work then}}.
+#   (No project's file has this name.)
 WHOSE = "whose.json"
+# In a run's note, as one that made a sign-in: nobody the person is to be asked of again, as they spoke of it.
+SPOKEN_OF = ""
 # Where those go of which nobody can say whose they are (signin_home.ASIDE).
 UNKNOWN = "tool-sign-ins.json"
 
@@ -46,6 +49,8 @@ WAIT = 2 * claude_code.CLAUDE_MARK_OLDEST + 5
 RENEWED_BEFORE = 600
 # What of a sign-in says which server it is to, and as which program: the same when it is renewed.
 OF_SERVER = ("serverName", "serverUrl", "clientId", "clientSecret")
+# What of it a renewal changes.
+OF_RENEWAL = ("accessToken", "refreshToken", "expiresAt")
 
 # What a run is told, by what was so.
 SAID = {
@@ -60,7 +65,8 @@ SAID = {
     "either": "A sign-in to {names} was made while runs of several projects were at work, and Haskap cannot tell in which. "
               "No project keeps it yet: whose it is you are asked on the page of this project's next run that has one.",
     "changed": "The sign-in to {names}, which no project keeps yet, was changed once more, and Haskap cannot tell that it is "
-               "the same one renewed: it goes on with the first, and kept the other aside.",
+               "the same one renewed: it goes on with the first, and kept the other aside. Some servers take the first no "
+               "more once it is renewed: if this one does not, sign in again.",
     "gone": "The sign-in to {names} was signed out of while a run of another project was at work too. If that was not "
             "you, sign in again in this project's next run.",
 }
@@ -188,14 +194,15 @@ def _is_of(folder: Path, key: str, project: str, its: bool) -> None:
         if its:
             mine = _read(folder, project)
             _keep(folder, project, {k: {**mine.get(k, {}), **found.get(k, {})} for k in {**mine, **found}})
-            # (The runs that were at work then may still be: its own goes on with it.)
+            # (The runs that were at work then may still be: its own goes on with it. A later one was not given it.)
             for file, doc, alive in _notes(folder, None):
-                if alive and doc.get("either", {}).get(one["kind"], {}).pop(one["name"], None):
-                    if doc["project"] == project:
+                if alive and doc.get("either", {}).get(one["kind"], {}).get(one["name"]) == key:
+                    doc["either"][one["kind"]].pop(one["name"])
+                    if doc["project"] == project and file.stem in one.get("runs", ()):
                         doc["given"].setdefault(one["kind"], []).append(one["name"])
                     else:
                         # (It may store it again: it is no new one of its project's then.)
-                        _saw(doc, one["kind"], one["name"], one["entry"])
+                        _saw(doc, one["kind"], one["name"], one["entry"], {project})
                     _write(file, doc)
         one["projects"].remove(project)
         if its or not one["projects"]:
@@ -251,7 +258,7 @@ def _changed(starting: str, ending: int | None = None) -> int | None:
                 notes = [(f, d, alive and f != note) for f, d, alive in _notes(folder, ending) if f != note]
                 if stored is not None:
                     _taken_over(folder, home, notes, stored, starting)
-                    left = _left(folder, notes, starting, note)
+                    left = _left(folder, notes, stored, starting, note)
                     if left != stored:
                         signin_home.set_tools(home, left)
                 for file, doc, alive in notes:
@@ -263,10 +270,11 @@ def _changed(starting: str, ending: int | None = None) -> int | None:
             if starting:
                 stored, own = signin_home.tools(home) or {}, _read(folder, starting)
                 doc = {"project": starting, "given": {}}
+                others = [row for row in _notes(folder, None) if row[0] != note]
                 for kind, entries in stored.items():
                     for name, entry in entries.items():
                         if _signed(entry):
-                            _saw(doc, kind, name, entry)
+                            _saw(doc, kind, name, entry, _made_by(others, kind, name, entry)[1])
                         if _signed(entry) and own.get(kind, {}).get(name) != entry:
                             _tell([doc], "others", kind, name)
                 _write(note, doc)
@@ -287,22 +295,26 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
     kept = {doc["project"]: _read(folder, doc["project"]) for _f, doc, _a in notes}
     unknown: Tools = {}
     whose = _whose(folder)
+    gone: set[str] = set()
     for kind, entries in stored.items():
         for name, entry in entries.items():
-            if _may_be_of_either(whose, notes, kept, kind, name, entry):
+            if _may_be_of_either(folder, whose, notes, kept, kind, name, entry):
                 continue
             holders = [doc for _f, doc, _a in notes if name in doc["given"].get(kind, ())
                        and _signed(kept[doc["project"]].get(kind, {}).get(name))]
-            new = [doc for _f, doc, _a in notes if _was_there(doc, kind, name, entry) is False]
-            if not _goes_on(home, notes, kept, holders or new, bool(holders), kind, name, entry):
+            new, makers, first = _made_by(notes, kind, name, entry)
+            if first and not holders:
+                entry = _renewal_of(first, entry)
+            if not _goes_on(home, notes, kept, holders or new, None if holders else makers, kind, name, entry):
                 continue
             for doc in holders or new:
                 kept[doc["project"]].setdefault(kind, {})[name] = entry
                 if name not in doc["given"].get(kind, ()):
                     doc["given"].setdefault(kind, []).append(name)
-            if not any(name in kept[doc["project"]].get(kind, {}) for _f, doc, _a in notes):
+            there = [e for doc in (d for _f, d, _a in notes) if (e := kept[doc["project"]].get(kind, {}).get(name)) is not None]
+            if not there or not new and not holders and _signed(entry) and not any(_same(e, entry) for e in there):
                 unknown.setdefault(kind, {})[name] = entry
-    for _f, doc, _a in notes:
+    for f, doc, _a in notes:
         for kind, names in doc["given"].items():
             for name in [n for n in names if n not in stored.get(kind, {})]:
                 others = _others(notes, kept, [doc], kind, name)
@@ -315,8 +327,12 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
                     _tell([doc], "gone", kind, name)
         for kind, ids in doc.get("either", {}).items():
             for name in [n for n in ids if n not in stored.get(kind, {})]:
-                whose.pop(ids.pop(name), None)
-                _tell([doc], "gone", kind, name)
+                # (From a run that is none of those it may be of, Haskap itself took it: _left.)
+                if f.stem in whose.get(ids[name], {}).get("runs", ()):
+                    gone.add(ids.pop(name))
+                    _tell([doc], "gone", kind, name)
+    for key in gone:
+        whose.pop(key)
     if whose != _whose(folder):
         _put_whose(folder, whose)
     if unknown:
@@ -329,40 +345,74 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
 
 
 # Returns: Whether ``entry``, stored now under ``name``, is a sign-in that nobody can say whose it is: one made while runs on
-#   several projects were at work of which none had one. It is noted in ``whose`` then, and the runs are told; those that
-#   were at work have it until they are over.
-def _may_be_of_either(whose: dict[str, dict], notes: list, kept: dict[str, Tools], kind: str, name: str, entry: dict) -> bool:
-    had = {doc["either"][kind][name] for _f, doc, _a in notes if name in doc.get("either", {}).get(kind, {})}
+#   several projects were at work of which none had one, or that was there when a run started and that no project it may be
+#   of has kept. It is noted in ``whose`` then, and the runs are told; those that were at work have it until they are over.
+def _may_be_of_either(folder: Path, whose: dict[str, dict], notes: list, kept: dict[str, Tools], kind: str, name: str,
+                      entry: dict) -> bool:
+    asked = [doc for _f, doc, _a in notes if name in doc.get("either", {}).get(kind, {})]
+    had = {doc["either"][kind][name] for doc in asked}
+    # (Also one that a run which was not given it stores again.)
+    had |= {k for k, w in whose.items() if (w["kind"], w["name"]) == (kind, name) and _same(w["entry"], entry)}
     for key in had & {*whose}:
         first = whose[key]["entry"]
         if entry == first:
             continue
         # (Only of a run that is over the person may say that it made it: whoever is at work now could have put another
-        # sign-in in its place.)
-        if _renewed(first, entry) and all(first.get(k) == entry.get(k) for k in OF_SERVER):
-            whose[key]["entry"] = entry
+        # sign-in in its place, or other words beside the same one.)
+        if _same(first, entry):
+            whose[key]["entry"] = _renewal_of(first, entry)
         else:
             _aside(claude_code.home(), {kind: {name: entry}})
-            _tell([doc for _f, doc, _a in notes if name in doc.get("either", {}).get(kind, {})], "changed", kind, name)
+            _tell(asked, "changed", kind, name)
     if had:
         return True
     if not _signed(entry) or any(_signed(kept[doc["project"]].get(kind, {}).get(name)) for _f, doc, _a in notes):
         return False
-    new = [doc for _f, doc, _a in notes if not _was_there(doc, kind, name, entry)]
-    projects = sorted({doc["project"] for doc in new})
-    if len(projects) < 2:
+    new, projects, first = _made_by(notes, kind, name, entry)
+    if len(projects) < 2 and (first is None or new):
         return False
+    projects.discard(SPOKEN_OF)
+    if first is not None and any(_same(_read(folder, p).get(kind, {}).get(name) or {}, entry) for p in projects):
+        # (The person said whose it is, and a run that saw it before stores it again.)
+        _aside(claude_code.home(), {kind: {name: entry}})
+        return True
+    if not projects:
+        return False
+    entry = _renewal_of(first or entry, entry)
     key = secrets.token_hex(8)
-    whose[key] = {"kind": kind, "name": name, "entry": entry, "projects": projects}
-    for doc in new:
+    may = [(f, doc) for f, doc, _a in notes if doc["project"] in projects]
+    whose[key] = {"kind": kind, "name": name, "entry": entry, "projects": sorted(projects), "runs": [f.stem for f, _d in may]}
+    for _f, doc, _a in notes:
         doc.setdefault("either", {}).setdefault(kind, {})[name] = key
-    _tell(new, "either", kind, name)
+    _tell([doc for _f, doc in may], "either", kind, name)
     return True
 
 
-# Notes in a run's note ``doc`` that the sign-in ``entry`` was stored when it started, and is not its project's.
-def _saw(doc: dict, kind: str, name: str, entry: dict) -> None:
+# Notes in a run's note ``doc`` that the sign-in ``entry`` was stored when it started, and is not its project's but may be
+#   of any of ``makers``.
+def _saw(doc: dict, kind: str, name: str, entry: dict, makers: set[str]) -> None:
     doc.setdefault("seen", {}).setdefault(kind, {})[name] = entry
+    doc.setdefault("makers", {}).setdefault(kind, {})[name] = sorted(makers)
+
+
+# Returns: Who can have made ``entry``, stored now under ``name``: the runs ``notes`` that did not find it there when they
+#   started; the projects of these and of whoever was at work when it was found by the others (a run that is over may have
+#   made it, and a later one of its project have stored it again); and it as it was found first, None when nobody did.
+def _made_by(notes: list, kind: str, name: str, entry: dict) -> tuple[list[dict], set[str], dict | None]:
+    new, projects, first = [], set(), None
+    for _f, doc, _a in notes:
+        there = _was_there(doc, kind, name, entry)
+        if there is not True:
+            new.append(doc)
+            projects.add(doc["project"])
+        if there is not False:
+            makers = (doc.get("makers") or {}).get(kind, {}).get(name)
+            # (The note of an older Haskap's run does not say it.)
+            projects |= {d["project"] for _f2, d, _a2 in notes} if makers is None else {*makers}
+        if there and first is None:
+            seen = doc["seen"][kind]
+            first = entry if isinstance(seen, list) else seen[name]
+    return new, projects, first
 
 
 # Returns: Whether ``entry``, stored now under ``name``, is one that the run of ``doc`` found there; None when it may be.
@@ -371,7 +421,19 @@ def _was_there(doc: dict, kind: str, name: str, entry: dict) -> bool | None:
     if name not in seen:
         return False
     # (The note of an older Haskap's run has the names alone.)
-    return isinstance(seen, list) or seen[name] == entry or _renewed(seen[name], entry)
+    if isinstance(seen, list) or _same(seen[name], entry):
+        return True
+    return None if _renewed(seen[name], entry) is None else False
+
+
+# Returns: Whether the entry ``now`` is the sign-in ``was``, maybe renewed, to the same server.
+def _same(was: dict, now: dict) -> bool:
+    return was == now or bool(_renewed(was, now)) and all(was.get(k) == now.get(k) for k in OF_SERVER)
+
+
+# Returns: The sign-in ``first`` with what its renewal ``now`` changes: whatever else a run put beside that is left out.
+def _renewal_of(first: dict, now: dict) -> dict:
+    return {**first, **{k: now[k] for k in OF_RENEWAL if k in now}} if first != now else first
 
 
 # Returns: Whether ``entry`` is a sign-in (or what a plugin keeps), not only what Claude Code found out of a server.
@@ -388,21 +450,21 @@ def _others(notes: list, kept: dict[str, Tools], docs: list[dict], kind: str, na
 
 
 # Returns: Whether ``entry``, stored now under ``name``, goes to the projects of the runs ``docs``: of those that were
-#   given the sign-in before it (``had``), else of all that were at work (_taken_over). When it does not, it is kept
-#   aside. The runs are told of it.
-def _goes_on(home: Path, notes: list, kept: dict[str, Tools], docs: list[dict], had: bool, kind: str, name: str,
+#   given the sign-in before it (``makers`` is None), else of the ones it may be of (``makers``: _made_by). When it does
+#   not, it is kept aside. The runs are told of it.
+def _goes_on(home: Path, notes: list, kept: dict[str, Tools], docs: list[dict], makers: set[str] | None, kind: str, name: str,
              entry: dict) -> bool:
     if not docs:
         return True
-    projects = {doc["project"] for doc in docs}
-    if not had:
+    if makers is not None:
         # (One of them may have its own, which an other project's run that is over now had the place of.)
         others = _others(notes, kept, [], kind, name)
-        if len(projects) < 2 or not others or not _signed(entry):
+        if len(makers) < 2 or not others or not _signed(entry):
             return True
         _aside(home, {kind: {name: entry}})
         _tell(docs, "kept", kind, name)
         return False
+    projects = {doc["project"] for doc in docs}
     was = kept[docs[0]["project"]][kind][name]
     rest = [doc for _f, doc, _a in notes if doc["project"] not in projects]
     others = _others(notes, kept, docs, kind, name)
@@ -483,24 +545,34 @@ def _aside(home: Path, found: Tools) -> None:
 
 
 # Returns: The entries of the runs that go on. Of two projects' entries of one name (a tool server with two accounts) the
-#   one a run is at work with stays; ``starting`` has none of that name meanwhile. Notes in ``note`` what it is given.
-def _left(folder: Path, notes: list, starting: str, note: Path) -> Tools:
+#   one a run is at work with stays; ``starting`` has none of that name meanwhile. Notes in ``note`` what it is given. One
+#   that is nobody's yet (``stored`` holds them) stays as long as a run goes on that it may be of.
+def _left(folder: Path, notes: list, stored: Tools, starting: str, note: Path) -> Tools:
     out: Tools = {}
     whose = _whose(folder)
-    for _f, doc, alive in notes:
+    for f, doc, alive in notes:
         if alive:
             tools = _read(folder, doc["project"])
             for kind, names in doc["given"].items():
                 out.setdefault(kind, {}).update({n: tools[kind][n] for n in names if n in tools.get(kind, {})})
-            for kind, ids in doc.get("either", {}).items():
-                out.setdefault(kind, {}).update({n: whose[i]["entry"] for n, i in ids.items() if i in whose})
+            unsaid = [(kind, n, i) for kind, ids in doc.get("either", {}).items() for n, i in ids.items()]
+            for kind, n, i in unsaid:
+                if f.stem in whose.get(i, {}).get("runs", ()):
+                    out.setdefault(kind, {})[n] = whose[i]["entry"]
+                    continue
+                doc["either"][kind].pop(n)
+                if i not in whose and n in stored.get(kind, {}):
+                    _saw(doc, kind, n, stored[kind][n], {SPOKEN_OF})
+                _write(f, doc)
     if starting:
         given: dict[str, list[str]] = {}
         doc = {"project": starting, "given": given}
         # (What is nobody's yet is there for this run too, and would be stored again by it.)
         for _f, other, alive in notes:
             for kind, ids in other.get("either", {}).items() if alive else ():
-                doc.setdefault("either", {}).setdefault(kind, {}).update({n: i for n, i in ids.items() if i in whose})
+                for n, i in ids.items():
+                    doc.setdefault("either", {}).setdefault(kind, {})[n] = i
+                    _saw(doc, kind, n, whose[i]["entry"], {*whose[i]["projects"]})
         for kind, entries in _read(folder, starting).items():
             here = out.setdefault(kind, {})
             for name, entry in entries.items():

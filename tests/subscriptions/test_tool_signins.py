@@ -371,6 +371,139 @@ def test_one_that_is_not_its_own_does_not_become_its_own(stored, tmp_path):
     assert found(stored, "two") == {} and found(stored, "one") == {"docs|1": "NEW"}
 
 
+# A run on ``project`` that starts while a renewal goes on, and so finds what is stored there then.
+def start_in_a_renewal(project: str) -> int:
+    mark = cc.signin_dir() / cc.CLAUDE_MARK
+    mark.mkdir()
+    made = tool_signins._changed(project)
+    mark.rmdir()
+    return made
+
+
+def end(run: int) -> None:
+    tool_signins._changed("", run)
+    os.close(run)
+
+
+# One of two runs of a project writes a sign-in and holds up the start of the other, which finds it there; it is taken out,
+# the first ends, and the second writes it again: the other project, whose run started before, does not get it unasked.
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.parametrize("again", [signed("THEIRS", "r9"), {**signed("THEIRS2", "r9"), "discoveryState": {"other": 1}}])
+def test_one_that_a_later_run_found_there_is_asked_of(stored, monkeypatch, tmp_path, again, own):
+    monkeypatch.setattr(cc, "CLAUDE_MARK_UNOWNED", 60.0)
+    if own:
+        with tool_signins.during("two"):
+            stored.set({"docs|1": signed("OWN", "r2")})
+    one, b1 = tool_signins._changed("one"), tool_signins._changed("two")
+    had = json.loads(stored.at.read_text()).get("mcpOAuth", {})
+    stored.set({"docs|1": signed("THEIRS", "r9")})
+    b2 = start_in_a_renewal("two")
+    stored.set(had)
+    end(b1)
+    stored.set({"docs|1": again})
+    end(b2)
+    end(one)
+    assert found(stored, "one") == {} and found(stored, "two") == ({"docs|1": "OWN"} if own else {})
+    if own:
+        aside = json.loads((cc.home() / signin_home.ASIDE / tool_signins.UNKNOWN).read_text())
+        assert aside["mcpOAuth"]["docs|1"]["refreshToken"] == "r9"
+        return
+    (one,) = _whose().values()
+    assert one["projects"] == ["one", "two"] and one["entry"]["accessToken"] == again["accessToken"]
+    assert "discoveryState" not in one["entry"]
+    with tool_signins.during("one", tmp_path):
+        assert "Did you make it for this project?" in ask_person.pending(tmp_path)[0]["question"]
+
+
+# The run that found it there is the only one left, and stores it again: nobody has it, so those are asked who may have
+# made it, and its own project is not one of them.
+def test_one_that_was_there_and_is_nobodys_is_asked_of(stored, monkeypatch):
+    monkeypatch.setattr(cc, "CLAUDE_MARK_UNOWNED", 60.0)
+    one = tool_signins._changed("one")
+    stored.set({"docs|1": signed("NEW", "r1")})
+    late = start_in_a_renewal("two")
+    stored.set({})
+    end(one)
+    stored.set({"docs|1": signed("NEW", "r1")})
+    with tool_signins.during("three"):
+        pass
+    assert [w["projects"] for w in _whose().values()] == [["one"]] and stored.names() == {}
+    # (Stored once more, it is the same one still.)
+    stored.set({"docs|1": signed("NEW2", "r1")})
+    end(late)
+    assert [(w["projects"], w["entry"]["accessToken"]) for w in _whose().values()] == [(["one"], "NEW2")]
+    assert found(stored, "one") == found(stored, "two") == found(stored, "three") == {}
+
+
+# While it is nobody's, a run that renews it changes the tokens and their time alone.
+def test_a_renewal_of_one_that_is_nobodys_changes_nothing_else(stored):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": {**signed("NEW", "r1"), "discoveryState": {"at": "first"}}})
+        with tool_signins.during("one"):
+            pass
+        later = {**signed("NEW2", "r1", 7200), "discoveryState": {"at": "other"}, "scope": "all"}
+        stored.set({"docs|1": later})
+    (one,) = _whose().values()
+    assert "scope" not in one["entry"]
+    assert one["entry"]["discoveryState"] == {"at": "first"} and one["entry"]["expiresAt"] == later["expiresAt"]
+    assert one["entry"]["accessToken"] == "NEW2"
+
+
+# A server that gives another token to renew it by each time: it goes on with the first, and the runs are told what to do.
+def test_it_is_said_that_the_first_may_be_taken_no_more(stored):
+    with tool_signins.during("one"), tool_signins.during("two") as told:
+        stored.set({"docs|1": signed("NEW", "r1")})
+        with tool_signins.during("one"):
+            pass
+        stored.set({"docs|1": signed("NEW2", "r2")})
+    assert [w["entry"]["accessToken"] for w in _whose().values()] == ["NEW"]
+    assert any("was changed once more" in t and "sign in again" in t for t in told)
+
+
+# It is there only as long as a run goes on that it may be of: a third project's that goes on is not given it any more, and
+# may sign in there itself.
+def test_a_run_it_cannot_be_of_does_not_keep_it_there(stored):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        late = tool_signins._changed("three")
+        assert stored.names() == {"docs|1": "NEW"}
+    assert stored.names() == {}
+    stored.set({"docs|1": signed("THREE", "r3")})
+    end(late)
+    assert found(stored, "three") == {"docs|1": "THREE"} and found(stored, "one") == {}
+    assert [w["entry"]["accessToken"] for w in _whose().values()] == ["NEW"]
+
+
+# The person says yes in a later run of the project, which was not given it: it is not taken for signed out of when that ends.
+def test_it_is_said_in_a_later_run(stored, tmp_path):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        with tool_signins.during("one"):
+            pass
+        late = tool_signins._changed("one")
+    with tool_signins.during("one", tmp_path):
+        ask_person.answer(tmp_path, ask_person.pending(tmp_path)[0]["id"], choice=0)
+        _wait_for(lambda: not ask_person.pending(tmp_path))
+    end(late)
+    assert found(stored, "one") == {"docs|1": "NEW"} and _whose() == {}
+
+
+# Both said it is not theirs while their runs go on, and one of these stores it again: no project has it, and nobody is
+# asked of it once more.
+def test_one_that_is_nobodys_stays_so(stored):
+    folder = cc.home() / tool_signins.FOLDER
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        with tool_signins.during("three"):
+            pass
+        for project in ("one", "two"):
+            tool_signins._is_of(folder, next(iter(_whose())), project, False)
+        with tool_signins.during("three"):
+            assert stored.names() == {}
+        stored.set({"docs|1": signed("NEW", "r1")})
+    assert _whose() == {} and found(stored, "one") == found(stored, "two") == found(stored, "three") == {}
+
+
 # However many a run planted, a few are asked of at once, each by what tells it apart; those left are said, and stay.
 def test_a_few_are_asked_of_at_a_time(stored, tmp_path):
     def one(n: int) -> dict:
