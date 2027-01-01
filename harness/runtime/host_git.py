@@ -27,6 +27,7 @@ import contextlib
 import os
 import re
 import secrets
+import select
 import shlex
 import shutil
 import stat
@@ -518,35 +519,52 @@ LOOK_AFTER_S = 2.0
 STILL_S = 1.0
 
 
+# Watches one confined git in ``repo`` that may read ``may`` for a named pipe the repository holds (_pipe_at) and git waits at.
+# ``wait`` is how long after the last look the next one is due.
+class _Watch:
+
+    def __init__(self, repo, may) -> None:
+        self.repo, self.may = repo, may
+        self.wait = self._look = LOOK_AFTER_S
+        self._at, self._was = "", None
+
+    # Returns: The words that say where the pipe is that ``git`` waits at; "" for a git at work, as far as is known. ``late``:
+    #   its time is over. ``told``: what it printed has not been read yet, so that it may wait for that.
+    def held_up(self, git: subprocess.Popen, late: bool, told: bool = False) -> str:
+        if self._at and not told and (late or _did(git) == self._was):
+            return f"{self._at} is a named pipe, and git would wait at it without an end. Delete it, then try again."
+        if not late:
+            # (A pipe alone says little: git may never come to it, or be at work elsewhere for long.)
+            self._at = "" if self._at else _pipe_at(self.repo, self.may)
+            if self._at:
+                self._was, self.wait = _did(git), STILL_S
+            else:
+                self._look *= 2
+                self.wait = self._look
+        return ""
+
+
 # Runs ``argv``, a confined git in ``repo`` that may read ``may``, in _confined_env as subprocess.run does, but ends one
-# that waits at a named pipe the repository holds (_pipe_at).
+# that waits at a named pipe the repository holds (_Watch).
 # Returns: Its CompletedProcess, its output as bytes; for one ended so, git's own code for a failure, and stderr says where the pipe is.
 # Errors: subprocess.TimeoutExpired after ``timeout`` seconds.
 def _run_past_pipes(argv, repo, may, extra_env=None, *, timeout: float, **how) -> subprocess.CompletedProcess:
-    ends, wait, look, at, was = time.monotonic() + timeout, LOOK_AFTER_S, LOOK_AFTER_S, "", None
+    ends, watch = time.monotonic() + timeout, _Watch(repo, may)
     with subprocess.Popen(argv, env=_confined_env(extra_env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, **how) as git:
         while True:
             try:
-                out, err = git.communicate(timeout=min(wait, max(ends - time.monotonic(), 0)))
+                out, err = git.communicate(timeout=min(watch.wait, max(ends - time.monotonic(), 0)))
                 return subprocess.CompletedProcess(argv, git.returncode, out, err)
             except subprocess.TimeoutExpired as exc:
                 late = time.monotonic() >= ends
-                if at and (late or _did(git) == was):
+                if why := watch.held_up(git, late):
                     _ended(git)
-                    why = f"\n{at} is a named pipe, and git would wait at it without an end. Delete it, then try again.\n"
-                    return subprocess.CompletedProcess(argv, 128, b"", why.encode())
+                    return subprocess.CompletedProcess(argv, 128, b"", f"\n{why}\n".encode())
                 if late:
                     # (With what it started: a git under a shell would go on after its shell is gone.)
                     _ended(git)
                     raise subprocess.TimeoutExpired(argv, timeout, exc.output, exc.stderr) from None
-                # (A pipe alone says little: git may never come to it, or be at work elsewhere for long.)
-                at = "" if at else _pipe_at(repo, may)
-                if at:
-                    was, wait = _did(git), STILL_S
-                else:
-                    look *= 2
-                    wait = look
             except BaseException:
                 _ended(git)
                 raise
@@ -612,14 +630,15 @@ def _confined_start(repo, args, writable, hidden, readable, persons) -> tuple[li
 #   size). ``asked`` is its standard input. By ``run`` (a repository whose settings Haskap wrote), or, ``confined``, by
 #   run_confined, ``readable`` as there.
 # Yields: Its standard output, bytes. What is left of it when the caller is done is not read.
-# Errors: GitError when git failed, or took longer than ``timeout`` seconds, though the caller read to the end; otherwise
-#   as run and run_confined.
+# Errors: GitError when git failed, or took longer than ``timeout`` seconds, though the caller read to the end, or when it
+#   waited at a named pipe (said in place of what the caller made of that); otherwise as run and run_confined.
 @contextlib.contextmanager
 def reading(repo: Path | str, *args: str, asked: bytes = b"", confined: bool = False,
             readable: Sequence[Path | str] = (), timeout: int = 600) -> Iterator[IO[bytes]]:
+    watch = None
     if confined:
-        argv, cwd, _may = _confined_start(repo, args, (), (), readable, False)
-        env = _confined_env(None)
+        argv, cwd, may = _confined_start(repo, args, (), (), readable, False)
+        env, watch = _confined_env(None), _Watch(repo, may)
     else:
         within_reach(repo)
         argv, cwd = [git_binary(), "-C", str(repo), *SAFE_CONFIG, *args], None
@@ -628,22 +647,54 @@ def reading(repo: Path | str, *args: str, asked: bytes = b"", confined: bool = F
         given.write(asked)
         given.seek(0)
         proc = subprocess.Popen(argv, stdin=given, stdout=subprocess.PIPE, stderr=said, cwd=cwd, env=env)
-        late = threading.Timer(timeout, proc.kill)
-        late.daemon = True
-        late.start()
+        ends, over, held = time.monotonic() + timeout, threading.Event(), []
+
+        # Ends git once it waits at a pipe (``held`` then says so) or its time is over, unless ``over`` comes first.
+        def look() -> None:
+            while not over.wait(min(watch.wait if watch else timeout, max(ends - time.monotonic(), 0))):
+                late = time.monotonic() >= ends
+                if proc.poll() is not None:
+                    return
+                if watch and (why := watch.held_up(proc, late, told=_has_more(proc.stdout))):
+                    held.append(why)
+                if held or late:
+                    _ended(proc)
+                    return
+
+        looks = threading.Thread(target=look, name="git-reading", daemon=True)
+        looks.start()
+        whole = False
         try:
             yield proc.stdout
             whole = not proc.stdout.read(1)
-        except BaseException:
+        except BaseException as exc:
             proc.kill()
+            over.set()
+            looks.join()
+            if held and isinstance(exc, Exception):
+                raise GitError(held[0]) from None
             raise
         finally:
-            late.cancel()
+            over.set()
+            looks.join()
             proc.stdout.close()
             code = proc.wait()
+        if held:
+            raise GitError(held[0])
         if whole and code:
             said.seek(0)
             raise GitError(f"git {' '.join(args)} failed in {repo}: {said.read(2000).decode('utf-8', 'replace').strip()}")
+
+
+# Returns: Whether ``out``, a program's output, holds something nobody has read yet. (Not known on Windows: no.)
+def _has_more(out: IO[bytes]) -> bool:
+    if sys.platform == "win32":
+        return False
+    with contextlib.suppress(OSError, ValueError):
+        look = select.poll()
+        look.register(out, select.POLLIN)
+        return any(how & select.POLLIN for _fd, how in look.poll(0))
+    return False
 
 
 # Returns: ``got`` with the reason added to its stderr when git failed for a folder it was not given.

@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, git_ops, host_git
+from harness.runtime import changed, confine, git_ops, host_git
 from tests.support.sources import needs_supported_git
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
@@ -103,6 +104,59 @@ def test_a_commit_of_such_a_copy_says_why(ws):
         git_ops._agent_git(ws, *STATUS)
     os.unlink(at)
     assert git_ops._agent_git(ws, *STATUS) == " M a.txt\n"
+
+
+# Git's output is read as it comes, in the copy itself (a file of any size): the same, whether the pipe was there before git
+# began or came between the last look at the copy and git's start. ``read``: the caller makes an error of its own of what
+# stops short, or takes what there is.
+@pytest.mark.parametrize("read", ["each", "all"])
+@pytest.mark.parametrize("when", ["before", "at the start"])
+@pytest.mark.parametrize("rel", [".git/config", ".git/HEAD", ".git/objects/info/alternates"])
+def test_a_pipe_ends_a_git_that_is_read_as_it_comes(ws, monkeypatch, rel, when, read):
+    blob = subprocess.run(["git", "-C", str(ws), "rev-parse", "HEAD:sub/b.txt"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    start, at = host_git._confined_start, str(ws / rel)
+    if when == "before":
+        _pipe(ws, rel)
+
+    def begun(*a):
+        got = start(*a)
+        if when != "before":
+            _pipe(ws, rel)
+        return got
+
+    monkeypatch.setattr(host_git, "_confined_start", begun)
+    began = time.monotonic()
+    with pytest.raises(host_git.GitError, match="is a named pipe") as said:
+        if read == "each":
+            list(changed.Contents(ws, confined=True).each([(blob, "sub/b.txt", False)]))
+        else:
+            with host_git.reading(ws, "cat-file", "--batch", asked=blob.encode(), confined=True, timeout=30) as out:
+                out.read()
+    assert at in str(said.value) and time.monotonic() - began < 20
+    for _ in range(50):
+        if not _left(ws):
+            break
+        time.sleep(0.1)
+    assert not _left(ws)
+
+
+# One whose output the caller takes its time with waits for the caller, not at the pipe that lies in the copy too.
+def test_a_git_that_waits_for_its_reader_is_not_ended(ws):
+    (ws / "long").write_bytes(os.urandom(3 << 20))
+    blob = subprocess.run(["git", "-C", str(ws), "hash-object", "-w", "long"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    _pipe(ws, ".gitignore")
+    with host_git.reading(ws, "cat-file", "blob", blob, confined=True) as out:
+        first = out.read(1000)
+        time.sleep(3)
+        assert first + out.read() == (ws / "long").read_bytes()
+    # (Left before its end: nothing is said of it, and nothing stays.)
+    with host_git.reading(ws, "cat-file", "blob", blob, confined=True) as out:
+        out.read(1)
+    with pytest.raises(KeyError), host_git.reading(ws, "cat-file", "blob", blob, confined=True):
+        raise KeyError
+    assert not [t for t in threading.enumerate() if t.name == "git-reading"]
 
 
 # git had made its lock when it came to the pipe: ended so that it takes that away, the same command works once the pipe is
