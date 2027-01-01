@@ -182,7 +182,7 @@ def test_a_pack_without_a_windows_build_runs_whole_in_the_vm(monkeypatch, tmp_pa
         def optional(self, pack, name=""):
             return frozenset(), ""
 
-        def pack(self, pack, point, *, outputs_dir, scratch, checkout, said=None, project="", kept=None):
+        def pack(self, pack, point, *, outputs_dir, scratch, checkout, said=None, project="", kept=None, here=None):
             did.append(("pack made", checkout))
             return "Port it.", None
 

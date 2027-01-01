@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import subprocess
 import sys
@@ -14,10 +15,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
-from harness.entries import run
+from harness.entries import broker, homes, pack_kept, run
 from harness.entries.contract import Outcome
 from harness.machines import vm_session
+from tests.entries import test_remote_entry as remote_world
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the guest is Linux")
 
@@ -197,3 +200,76 @@ def test_its_outcome_says_what_is_kept_there():
     assert run._as_there(here, {"status": "completed", "detail": "Something else"}) == here
     assert run._as_there(here, {}) == here
     assert run._as_there(here, {"problem": "why"}).problems == ("why",)
+
+
+# A skill pack's run there: of what its scripts keep, the file that Haskap itself reads goes there as it is here, what the
+# run made of it comes back, its adapter looks at it here before and after, and what was said there is in the outcome.
+def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, monkeypatch):
+    looked = []
+
+    def look(mine, *_a):
+        looked.append(json.loads((mine / ".cache/kp/table.json").read_text()))
+        return [f"Looked {len(looked)}."]
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=(".cache/kp",), HERE=(".cache/kp/table.json",), first=lambda _home, _making: None,
+        before=look, after=look),))
+    monkeypatch.setattr(remote_world, "KEY_CHECK",
+                        "import os, pathlib\npathlib.Path(os.environ['OUT'], 'report.md').write_text('done')\n")
+    w, close = remote_world._world(tmp_path, monkeypatch, stand_in=False)
+    remote_world._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
+    at.write_text(yaml.safe_dump(m))
+    table = homes.home("key-pack") / "by-project/app-1/.cache/kp/table.json"
+    table.parent.mkdir(parents=True)
+    table.write_text('{"old": 1, "gone": 1}')
+    given = []
+
+    # (The guest is this computer.)
+    class Guest:
+        backend = None
+        there = staticmethod(str)
+
+        def pack_installed(self, _pack, _said=None):
+            pass
+
+        def optional(self, _pack, _name=""):
+            return frozenset(), ""
+
+        def pack(self, _pack, _point, *, here, kept, project, **_more):
+            given.append((project, here))
+            kept.append("Said as it was made ready there.")
+            return "", None
+
+        def installed(self, _entry, _said):
+            return w["inst"]
+
+        def prepare(self, ctx, extra=(), kept=None):
+            return run.load_runner(ctx.entry).prepare(ctx)
+
+        def broker(self, _request, tmp):
+            return str(tmp / broker.SOCKET_NAME)
+
+        def finish(self):
+            table.write_text('{"old": 1, "gone": 1, "meanwhile": 1}')
+            return ""
+
+        def over(self, _returncode):
+            return {"kept": ["Said as it ended there."], "here": {".cache/kp/table.json": {"old": 1, "new": 1}}}
+
+    try:
+        outcome = run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
+            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=remote_world._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], project="app-1", _vm=Guest())
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert given == [("app-1", {".cache/kp/table.json": {"old": 1, "gone": 1}})]
+    assert looked == [{"old": 1, "gone": 1}, {"old": 1, "new": 1, "meanwhile": 1}]
+    for said in ("Looked 1.", "Said as it was made ready there.", "Said as it ended there.", "Looked 2."):
+        assert said in outcome.detail

@@ -114,6 +114,18 @@ def guest_data(data, backend=None):
     return m.guest_data(data) if m is not None else data
 
 
+# Returns: ``data`` with the guest's paths in it given as this computer's.
+def host_data(data, backend=None):
+    m = _mapping(backend)
+    if m is None:
+        return data
+    if isinstance(data, dict):
+        return {k: host_data(v, backend) for k, v in data.items()}
+    if isinstance(data, list):
+        return [host_data(v, backend) for v in data]
+    return m.host_path(data) if isinstance(data, str) else data
+
+
 # Returns: The guest's ``plan`` with the paths of its places (each a Path) given as this
 #   computer's (the same plan on a Mac); a path only the guest has keeps its guest form.
 def host_plan(plan, backend=None):
@@ -423,19 +435,21 @@ class Session:
 
     # Has the guest make what installed skill pack ``pack`` gives its host for this run's entry
     # point ``point`` (vm_guest's ``pack``): its working copy, in ``scratch`` (brought back here),
-    # and with ``checkout`` the checkout kept across its runs and what it keeps for
-    # ``project``: what the person is told of that is added to ``kept``.
+    # with ``checkout`` the checkout kept across its runs, and what it keeps for ``project``: what
+    # the person is told of that is added to ``kept``. ``here``: what the files of it say that
+    # Haskap itself reads (pack_kept.there); ``over`` says what they say once the run is over.
     # Returns: (the brief before the task, "" for none, naming the guest's folders; its working
     #   copy here, or None).
     # Errors: ValueError with why the pack cannot run there; VmRefused.
     def pack(self, pack, point, *, outputs_dir: Path, scratch: Path, checkout: bool,
-             said=None, project: str = "", kept: list | None = None) -> tuple[str, Path | None]:
+             said=None, project: str = "", kept: list | None = None, here: dict | None = None) -> tuple[str, Path | None]:
         self.push([scratch])
         store = {} if self._keys_dir is None else {
             "accounts_store": self.there(self._keys_dir / "entry-accounts.json")}
         got = self._guest("pack", input=json.dumps({
             **store, "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
-            "scratch": self.there(scratch), "checkout": checkout, "project": project}).encode() + b"\n",
+            "scratch": self.there(scratch), "checkout": checkout, "project": project,
+            "here": guest_data(here or {}, self.backend)}).encode() + b"\n",
             timeout=INSTALL_TIMEOUT)
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
@@ -651,8 +665,8 @@ class Session:
 
     # Has the entry's adapter there keep what the run left for the entry's next one, once ``finish`` brought the run's
     #   places back; ``returncode``: how its program ended, None when it was stopped.
-    # Returns: {"status", "detail", "passed_on"} as its adapter there says them (vm_guest._over), {} for an entry that
-    #   keeps nothing there; "problem": why what it left may not be kept.
+    # Returns: {"status", "detail", "passed_on", "kept", "here"} as they are said there (vm_guest._over), {} for an entry
+    #   that keeps nothing there; "problem": why what it left may not be kept.
     def over(self, returncode: int | None) -> dict:
         if self._keeps is None:
             return {}
@@ -661,7 +675,7 @@ class Session:
         except VmRefused as exc:
             return {"problem": f"what this run left for the next one may not be kept: {exc}"}
         self._let_go()
-        return got
+        return {**got, "here": host_data(got.get("here") or {}, self.backend)}
 
     # After the entry ended: brings its places (and the exec check's record) back here.
     # Returns: "" or what could not be brought back.

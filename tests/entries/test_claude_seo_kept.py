@@ -605,8 +605,9 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
     assert "Matomo" in _before("p-1", entry=entry)[1] and not _doc(mine, "matomo.json")
 
 
-# In Haskap's Linux VM on a Mac the guest looks at it, where nobody can be asked: what was stored is said to be there.
-def test_the_vm_on_a_mac_says_it(home, tmp_path, monkeypatch, capsys):
+# In Haskap's Linux VM, and on a saved machine from Windows (without a checkout), the guest looks at it, where nobody can be
+# asked: what was stored is said to be there.
+def test_the_guest_says_it(home, tmp_path, monkeypatch, capsys):
     import io
 
     from harness.entries import packs
@@ -618,11 +619,11 @@ def test_the_vm_on_a_mac_says_it(home, tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(packs, name, lambda *_a: None)
     monkeypatch.setattr(packs, "brief", lambda *_a: "")
     monkeypatch.setattr("harness.entries.run._pack_later_environments", lambda *_a: None)
-    for checkout, says in ((True, True), (False, False)):
+    for checkout in (True, False):
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({
             "pack": "claude-seo", "entry_point": "audit-page", "outputs_dir": "/x", "scratch": "/x",
             "checkout": checkout, "project": "p-1"})))
         assert vm_guest._pack() == 0
         kept_said = " ".join(json.loads(capsys.readouterr().out)["kept"])
-        assert ("still in" in kept_said and "Matomo" in kept_said) == says and "SECRET" not in kept_said
+        assert "still in" in kept_said and "Matomo" in kept_said and "SECRET" not in kept_said
     assert "matomo_token" not in _doc(pack_kept.folder(pack._entry(), "p-1"), "matomo.json")

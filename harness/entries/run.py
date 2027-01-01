@@ -428,6 +428,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     pack, skills, workdir = None, (), None
     kept_said: list[str] = []
     kept_common = False
+    kept_here: dict = {}
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -453,9 +454,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 _keys_to(_vm, entry.manifest, pack, emit)
                 _vm.pack_installed(pack, emit)
                 _pack_first_use(pack, checker, emit, machine, _vm)
+                # (What of it Haskap itself reads is here.)
+                kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None), ours=True)
+                kept_here = pack_kept.there(pack, project)
                 brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
                                           checkout=not machine, said=emit, project=project,
-                                          kept=kept_said)
+                                          kept=kept_said, here=kept_here)
             else:
                 skills = packs.skills(pack)
                 # A pack that gives its host an engine's programs: installed as pinned (the
@@ -465,7 +469,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # scratch (never written back to catalog_upstream/).
                 workdir = packs.prepare_workdir(pack, scratch)
                 brief = packs.brief(pack, outputs_dir, workdir, point)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             raise refused_as(exc) from exc
         if inputs.get("task") is not None:
             brief += _steps_brief(entry, pack, point)
@@ -1523,9 +1527,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
-        if pack is not None and _vm is None:
+        if pack is not None:
             try:
-                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
+                if _vm is not None:
+                    kept_said += [str(s) for s in (kept_there or {}).get("kept") or ()]
+                    pack_kept.brought(pack, project, kept_here, (kept_there or {}).get("here") or {})
+                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None), ours=_vm is not None)
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
         if kept_said or outcome.told:

@@ -16,7 +16,10 @@
 #   An entry that is no pack, whose own program keeps something there, has the same of its adapter, which names it
 #   (ENTRY): those folders are its alone. Where an adapter names its folders and no ``first``, what was kept in them for
 #   every project goes by that same rule; it may say how it is copied (``take``: promptfoo's database, row by row).
-# Used by: harness.entries.run (before, after), harness.machines.vm_guest (before), harness.entries.broker (folder,
+#   In the Linux VM, and on a saved machine from Windows, a pack keeps its folders there. Of a file in them that Haskap
+#   itself reads (the adapter's HERE, each of JSON: PM Claude Skills' schedules, which Haskap starts), each run there is
+#   given what it says here, and what the run changed in it comes back (given_there, there, back_there, brought).
+# Used by: harness.entries.run (before, after), harness.machines.vm_guest (before, after), harness.entries.broker (folder,
 #   apart), harness.entries.project_homes (the rest of a custom entry's home),
 #   adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
 
@@ -47,6 +50,9 @@ COMMON = f"{FOLDER}/-all-projects"
 NOTE = "haskap-kept.json"
 # Haskap's note beside an entry's home of the projects it had run on before they were apart (only_on).
 BY = "haskap-before.json"
+# In a project's folder in the guest: what the files of HERE said when they were last the same here and there. And the
+# longest such file, in bytes.
+SAME, MOST = "haskap-here.json", 8 << 20
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
@@ -244,29 +250,92 @@ def _noted(mine: Path) -> dict:
     return note if isinstance(note, dict) else {}
 
 
+# Returns: The files pack ``entry`` keeps for each project that Haskap itself reads.
+def here(entry) -> tuple[str, ...]:
+    return tuple(f for one in _rules(entry) for f in getattr(one, "HERE", ()))
+
+
+# Returns: {each of those files: what it says for ``project``}, where there is one that can be read. Errors: as ``folder``'s.
+def there(entry, project: str) -> dict:
+    out, mine = {}, folder(entry, project) if here(entry) else None
+    for rel in here(entry):
+        with contextlib.suppress(OSError, ValueError, RecursionError):
+            data = anchored.read_bytes(mine, rel, MOST + 1)
+            if data is not None and len(data) <= MOST:
+                out[rel] = json.loads(data)
+    return out
+
+
+# Puts in ``project``'s files what was changed in them since they said ``was`` and until they said ``now``; what was changed
+#   here meanwhile stays. Errors: as ``folder``'s.
+def brought(entry, project: str, was: dict, now: dict) -> None:
+    with alone(homes.home(entry.id)):
+        _merged(entry, project, was, now)
+
+
+def _merged(entry, project: str, was: dict, now: dict) -> None:
+    from adapters._shared import own_sessions
+
+    had = there(entry, project)
+    for rel in here(entry):
+        if rel in now and (new := own_sessions.merged(was.get(rel), now[rel], had.get(rel, now[rel]))) != had.get(rel):
+            anchored.put_bytes(folder(entry, project), rel, json.dumps(new, indent=1).encode(), mode=0o600)
+
+
+# In the guest, before a run on ``project``: the files there say what they say on the person's computer (``theirs``), with
+#   what a run there has changed since. Errors: as ``folder``'s.
+def given_there(entry, project: str, theirs: dict) -> None:
+    if not here(entry):
+        return
+    mine = folder(entry, project)
+    with alone(homes.home(entry.id)):
+        try:
+            was = json.loads(anchored.read_bytes(mine, SAME) or b"{}")
+        except (OSError, ValueError):
+            was = {}
+        # (One that is none any more on the person's computer says nothing.)
+        _merged(entry, project, was, {**{rel: {} for rel in was}, **theirs})
+        anchored.put_bytes(mine, SAME, json.dumps(theirs).encode(), mode=0o600)
+
+
+# In the guest, once such a run ended. Returns: as ``there``, for the person's computer (brought).
+def back_there(entry, project: str) -> dict:
+    if not here(entry):
+        return {}
+    with alone(homes.home(entry.id)):
+        now = there(entry, project)
+        anchored.put_bytes(folder(entry, project), SAME, json.dumps(now).encode(), mode=0o600)
+    return now
+
+
 # Looks at what the next run on ``project`` is given, before anything of it starts. ``run_dir``: the run's folder,
-#   where the person can be asked on its page (None for a run without one).
+#   where the person can be asked on its page (None for a run without one). ``ours``: only with the rules of what Haskap
+#   itself reads here, for a run in the guest.
 # Returns: What the person is told of it once the run ended, a sentence each.
 # Errors: as ``folder``'s.
-def before(entry, project: str, run_dir: Path | None) -> list[str]:
-    if not apart(entry):
+def before(entry, project: str, run_dir: Path | None, ours: bool = False) -> list[str]:
+    if not (here(entry) if ours else apart(entry)):
         return []
     mine, given, said = folder(entry, project), _given(entry), []
     with alone(homes.home(entry.id)):
-        for one in _rules(entry):
+        for one in _looking(entry, ours):
             said += one.before(mine, run_dir, entry, given)
         said += told(entry, mine)
     return said
 
 
 # Looks at what ``project`` keeps once a run on it, the one in ``run_dir``, ended. Returns: as before.
-def after(entry, project: str, run_dir: Path | None) -> list[str]:
-    rules = _rules(entry)
+def after(entry, project: str, run_dir: Path | None, ours: bool = False) -> list[str]:
+    rules = _looking(entry, ours)
     if not rules:
         return []
     mine = folder(entry, project)
     with alone(homes.home(entry.id)):
         return [x for one in rules for x in one.after(mine, run_dir, entry)]
+
+
+def _looking(entry, ours: bool) -> list:
+    return [r for r in _rules(entry) if not ours or getattr(r, "HERE", ())]
 
 
 # Notes in folder ``mine`` what its first copy left out (``left``) and how much it copied; ``given``: also when it is none.

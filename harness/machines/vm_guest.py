@@ -203,8 +203,8 @@ def _optional(pack_id: str, name: str = "") -> int:
 
 # Makes what a skill pack gives its host for one run (the request on standard input: {"pack",
 # "entry_point", "outputs_dir", "scratch", "checkout", "project", and
-# "accounts_store" when the run has accounts}), as harness.entries.run does on a Linux PC; its later
-# environments, its checkout and what it keeps for the run's project (pack_kept) only with
+# "here" (pack_kept.given_there), and "accounts_store" when the run has accounts}), as
+# harness.entries.run does on a Linux PC; its later environments and its checkout only with
 # "checkout" (none on a saved machine).
 def _pack() -> int:
     from harness.entries import pack_kept, packs
@@ -222,7 +222,9 @@ def _pack() -> int:
         if ask.get("checkout"):
             _pack_later_environments(pack, said.append)
             packs.prepare_checkout(pack)
-            kept = pack_kept.before(pack, str(ask.get("project") or ""), None)
+        project = str(ask.get("project") or "")
+        pack_kept.given_there(pack, project, ask.get("here") or {})
+        kept = pack_kept.before(pack, project, None)
     except (ValueError, OSError) as exc:
         print(json.dumps({"refused": str(exc)}))
         return 0
@@ -296,7 +298,8 @@ def _prepare() -> int:
             print(json.dumps({"refused": str(exc)}), flush=True)
             return 0
         # (It is what the run is once it is over that is kept: a run that never started ends here as well.)
-        stays = bool(ctx.entry.manifest.sandbox.home) or getattr(runner, "ends", callable(getattr(runner, "ended", None)))
+        stays = bool(ctx.entry.manifest.sandbox.home) or getattr(runner, "ends", callable(getattr(runner, "ended", None))) \
+            or bool(ctx.pack and _keeps(ctx.pack))
         try:
             print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir), "kept": kept, "stays": stays}),
                   flush=True)
@@ -313,7 +316,8 @@ def _prepare() -> int:
 # Has ``runner`` keep what ``ctx``'s run left here, as harness.entries.run does on a Linux PC; ``returncode``: how its
 #   program ended, None when it was stopped or never started.
 # Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "passed_on": what it left for the
-#   person's other projects.
+#   person's other projects; "kept" and "here": of what its skill pack keeps, what the person is told and what goes back
+#   to their computer (pack_kept.after, back_there).
 def _over(runner, ctx, returncode: int | None) -> dict:
     from adapters._shared import outputs
     from harness.entries import run_links
@@ -329,7 +333,23 @@ def _over(runner, ctx, returncode: int | None) -> dict:
             said = {"status": got.status, "detail": got.detail}
     finally:
         _runner_ended(runner, ctx)
-    return {**said, "passed_on": _passed_on(runner, ctx)}
+    return {**said, "passed_on": _passed_on(runner, ctx), **(_pack_over(ctx.pack, ctx.project) if ctx.pack else {})}
+
+
+def _keeps(pack_id: str) -> bool:
+    from harness.entries import pack_kept
+
+    return bool(pack_kept.apart(_entry(pack_id)))
+
+
+def _pack_over(pack_id: str, project: str) -> dict:
+    from harness.entries import pack_kept
+
+    pack = _entry(pack_id)
+    try:
+        return {"kept": pack_kept.after(pack, project, None), "here": pack_kept.back_there(pack, project)}
+    except (ValueError, OSError) as exc:
+        return {"kept": [f"what {pack.manifest.name} keeps cannot be looked at: {exc}"]}
 
 
 def _broker() -> int:
