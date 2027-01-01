@@ -589,7 +589,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
-#   Fix it and try again), "model", "hints" (harness.ui.fix_hints)}, or None.
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (it asked for the last session of a
+#   project that has none: where that project may have been before, or "")}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -597,8 +598,14 @@ def failure_of(folder: Path, v: dict) -> dict | None:
                           _language() == "en")
     if out is None:
         return None
+    from harness.entries import project_names
     from harness.ui import fix_hints
 
+    repo = str((_read(Path(folder) / "host" / "run.json") or {}).get("repo") or "")
+    out["moved"] = next(iter(project_names.gone(repo)), "") if repo and project_names.COMMAND in str(out["detail"]) else ""
+    if out["moved"]:
+        # (What follows its first sentence says the same.)
+        out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
     # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
     out["hints"] = fix_hints.hints(out)
     return out
@@ -1482,6 +1489,17 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         _set_intent(state, rid, left_at=_now())
         _unschedule(state, rid)
         return 200, {"ok": True, "words": tr("Left as it is.")}
+    if action == "moved":
+        # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on.
+        from harness.entries import project_names
+
+        folder = _folder(state, rid)
+        repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
+        if repo and str(body.get("from") or "") in project_names.gone(repo):
+            project_names.moved(str(body["from"]), repo)
+        elif not live_again(state, rid):   # (Pressed twice: the round that goes on.)
+            return 409, {"error": tr("Choose what to do.")}
+        action = "rerun"
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
         with _run_lock(rid):

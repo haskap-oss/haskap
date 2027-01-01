@@ -3,7 +3,8 @@
 #   folder of it (harness.entries.project_names): a working copy whose git a run made look like another
 #   project's is given nothing of that project and files nothing under it, and costs no wait; and
 #   that what earlier versions kept under a repository's first commit, or under a run's working copy,
-#   is found by every project folder they had a run on, once and whole, and by no later one.
+#   is found by every project folder they had a run on, once and whole, and by no later one; and that a project's
+#   folder that goes to another place keeps its name, with Haskap's own folder or when the person says so.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -168,8 +170,9 @@ def test_a_project_is_its_folder(tmp_path):
 def _ran(root: Path, run_id: str, repo: Path | None, started: str, **more) -> Path:
     host = root / run_id / "host"
     (host / "workspace").mkdir(parents=True)
+    base = _git(repo, "rev-parse", "HEAD") if repo and (repo / ".git").exists() else ""
     (host / "run.json").write_text(json.dumps({
-        "run_id": run_id, "repo": str(repo or ""), "started": started, **more}))
+        "run_id": run_id, "repo": str(repo or ""), "started": started, "base": base, **more}))
     return host / "workspace"
 
 
@@ -292,7 +295,7 @@ def test_what_the_versions_between_kept_is_found(earlier, monkeypatch):
     own_sessions.put(earlier.homes / "aider", own_sessions.LAST, json.dumps(dict.fromkeys(first.values(), SID)))
     gone.rename(earlier.tmp / "away")
     asked, really = [], project_names._first_commit
-    monkeypatch.setattr(project_names, "_first_commit", lambda folder: asked.append(folder.name) or really(folder))
+    monkeypatch.setattr(project_names, "_first_commit", lambda folder, *at: asked.append(folder.name) or really(folder, *at))
 
     def places(folder):
         name = project_names.of(folder)
@@ -407,3 +410,152 @@ def test_a_project_that_was_away_is_read_later(earlier):
     # (Once read, it is what was read: its repository is not asked again.)
     shutil.rmtree(one / ".git")
     assert _place(one).before[-1] == first
+
+
+# ---- A project's folder that goes to another place
+
+# Haskap's own folder moved (twice), with a project in it: its name, its session and what earlier versions kept of it
+# stay, by the records, which name the place it was at, and then without them.
+def test_a_project_in_haskaps_folder_moves_with_it(earlier, monkeypatch):
+    from harness import paths
+    from harness.runtime import root_move
+
+    where = SimpleNamespace(home=earlier.tmp / "a" / "data", pairs=[])
+    monkeypatch.setattr(paths, "layout", lambda: "default")
+    monkeypatch.setattr(paths, "haskap_home", lambda: where.home)
+    monkeypatch.setattr(root_move, "relocation_pairs", lambda: where.pairs)
+    monkeypatch.setattr(cli, "runs_root", lambda given="": where.home / "host-runs")
+
+    def go(to: str) -> None:
+        old, new = where.home, earlier.tmp / to / "data"
+        new.parent.mkdir()
+        old.rename(new)
+        where.home, where.pairs = new, [(str(p), str(new)) for p in (old, *(a for a, _n in where.pairs))]
+
+    one = _project(where.home / "projects" / "one", "first")
+    ws = _ran(where.home / "host-runs", "r1", one, "2026-12-01T10:00:00+00:00")
+    other = _project(earlier.tmp / "one", "another")
+    name = project_names.named(one)
+    assert name == project_names.of(one)
+    own_sessions.note_last(own_sessions.Place("qwen-code", ws, name), SID, ID)
+    go("b")
+    now = where.home / "projects" / "one"
+    assert project_names.of(now) != name == project_names.named(now)
+    # (A session kept with every project's together names the working copy as it was called then.)
+    at = own_sessions.Place("qwen-code", Path("/nowhere"), name, project_names.before(name))
+    assert own_sessions.last(at, ID) == SID and own_sessions.worked_in(at, str(ws / "sub"))
+    assert at.before[-1] == f"git-{_git(now, 'rev-parse', 'HEAD')}"
+    _ran(where.home / "host-runs", "r2", now, "2026-12-31T10:00:00+00:00", **{**_now(now), "project": name})
+    shutil.rmtree(where.home / "host-runs")
+    go("c")
+    assert project_names.named(where.home / "projects" / "one") == name
+    assert project_names.named(other) == project_names.of(other) != name
+    assert project_names.named(where.home / "projects" / "two") == project_names.of(where.home / "projects" / "two")
+
+
+# A folder the person moved or renamed is a project of its own until they say that it is the one that was elsewhere:
+# what holds the same is none, whatever its name. Then it has that project's name, and what comes to the earlier place
+# later has another one. They can take it back.
+def test_a_project_the_person_moved_goes_on_when_they_say_so(earlier):
+    one = _project(earlier.tmp / "one", "first")
+    fork = earlier.tmp / "forks" / "one"
+    _git(earlier.tmp, "clone", "-q", str(one), str(fork))
+    _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", repo_ident=project_names.ident(one), **_now(one))
+    name = project_names.of(one)
+    assert project_names.gone(fork) == [] and project_names.was_at(name) is None
+    with pytest.raises(ValueError, match="still there"):
+        project_names.moved(one, fork)
+    new = earlier.tmp / "elsewhere" / "renamed"
+    new.parent.mkdir()
+    one.rename(new)
+    # (That very folder, and one of the same name: both may be it. None is it unsaid.)
+    assert project_names.gone(new) == project_names.gone(fork) == [str(one)]
+    unlike = _project(earlier.tmp / "unlike", "first")
+    assert project_names.gone(unlike) == [] and project_names.named(new) == project_names.of(new) != name
+    _ran(earlier.runs, "r2", new, "2026-12-31T11:00:00+00:00", repo_ident=project_names.ident(new), **_now(new))
+    assert project_names.was_at(project_names.of(new)) == (str(one), str(new))
+    for bad, words in ((earlier.tmp / "never", "no run"), (one, "no folder")):
+        with pytest.raises(ValueError, match=words):
+            project_names.moved(bad, new if words == "no run" else earlier.tmp / "nothing")
+    project_names.moved(one, new)
+    assert project_names.named(new) == name and project_names.gone(new) == project_names.gone(fork) == []
+    with pytest.raises(ValueError, match="no run"):
+        project_names.moved(one, fork)
+    assert project_names.named(_project(one, "first")) not in (name, project_names.of(new))
+    shutil.rmtree(one)
+    # (It moves on, with no run since.)
+    last = earlier.tmp / "last" / "renamed"
+    last.parent.mkdir()
+    new.rename(last)
+    assert project_names.gone(last) == [str(new)]
+    project_names.moved(new, last)
+    assert project_names.named(last) == name
+    assert project_names.apart(last) and not project_names.apart(last)
+    assert project_names.named(last) == project_names.of(last) and str(one) in project_names.gone(fork)
+    project_names.moved(one, last)
+    assert project_names.named(last) == name
+    # (A note that cannot be read now is not one that says nothing.)
+    note = project_names._homes() / project_names.PLACES
+    note.rename(note.with_suffix(".away"))
+    note.mkdir()
+    for ask in (project_names.named, project_names.apart):
+        with pytest.raises(OSError):
+            ask(last)
+    note.rmdir()
+    note.with_suffix(".away").rename(note)
+    assert project_names.named(last) == name
+
+
+# What earlier versions kept under a repository's first commit is that project's whose runs began at a commit of it. A
+# run may have brought another project's history into the person's folder since: that gives it no name.
+def test_what_a_run_brought_since_names_no_project(earlier):
+    theirs, mine = _project(earlier.tmp / "theirs", "theirs"), _project(earlier.tmp / "mine", "mine")
+    firsts = {p: f"git-{_git(p, 'rev-parse', 'HEAD')}" for p in (theirs, mine)}
+    _ran(earlier.runs, "r1", theirs, "2026-12-01T10:00:00+00:00")
+    _ran(earlier.runs, "r2", mine, "2026-12-02T10:00:00+00:00")
+    _git(mine, "fetch", "-q", str(theirs), "main")
+    _git(mine, "reset", "-q", "--hard", "FETCH_HEAD")
+    _ran(earlier.runs, "r3", mine, "2026-12-03T10:00:00+00:00")
+    assert firsts[theirs] in _place(theirs).before and firsts[theirs] not in _place(mine).before
+    assert firsts[mine] in _place(mine).before
+    # (Nor where the commit it began at is no more.)
+    (earlier.homes / project_names.NOTE).unlink()
+    record = earlier.runs / "r2" / "host" / "run.json"
+    record.write_text(json.dumps({**json.loads(record.read_text()), "base": "f" * 40}))
+    assert firsts[theirs] in _place(theirs).before and firsts[theirs] not in _place(mine).before
+
+
+# A run asked to go on in a folder the person moved names the earlier place and the command; once said, it goes on.
+@qwen.jailed
+def test_a_run_in_a_moved_folder_says_where_it_was(kept, monkeypatch, capsys):
+    from harness import cli as harness_cli
+
+    runs = kept / "host-runs"
+    runs.mkdir()
+    monkeypatch.setattr(cli, "runs_root", lambda given="": runs)
+    monkeypatch.setattr(project_names, "_homes", lambda: kept / "homes")
+    one, new = _project(kept / "one", "first"), kept / "new place" / "one"
+
+    def go(folder: str, project: Path, task: str, done: str):
+        ws = kept / folder / "ws"
+        _git(kept, "clone", "-q", str(project), str(ws))
+        _ran(runs, folder, project, f"2026-12-31T10:00:0{len(list(runs.iterdir()))}+00:00",
+             **{**_now(project), "project": project_names.named(project)})
+        stand = agent_runs.Stand(done=done)
+        out, _ = agent_runs.run("qwen-code", "change", kept / folder, task, stand,
+                                project=project_names.named(project), **qwen.RUN)
+        assert out.status == "completed", out
+        return stand.said()
+
+    go("r1", one, "FIRST WORDS\n", "FIRST ANSWER")
+    new.parent.mkdir()
+    one.rename(new)
+    with pytest.raises(ValueError, match="no earlier session") as said:
+        go("r2", new, "qwen: --continue\nOn.\n", "")
+    command = project_names.command(str(one), str(new))
+    assert str(one) in str(said.value) and str(said.value).endswith(command)
+    assert harness_cli.main(shlex.split(command)[1:]) == 0 and "goes on there" in capsys.readouterr().out
+    assert "FIRST WORDS" in go("r3", new, "qwen: --continue\nOn.\n", "Fine.")
+    assert harness_cli.main(["entries", "moved", str(one), str(new)]) == 1 and "no run" in capsys.readouterr().err
+    assert harness_cli.main(["entries", "apart", str(new)]) == 0
+    assert project_names.named(new) == project_names.of(new)

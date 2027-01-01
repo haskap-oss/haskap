@@ -123,6 +123,11 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
 
 
+# An agent is asked to go on with the last session of a project that has none.
+class NoSession(ValueError):
+    pass
+
+
 # Where a run's agent keeps what is its project's: the project by the name Haskap made of the
 # person's own folder of it (harness.entries.project_names), never one read from the working copy,
 # which a run can write; the names it had in earlier versions; and this run's working copy.

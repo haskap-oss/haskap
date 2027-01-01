@@ -5796,5 +5796,7 @@
  "How a step is going": "איך שלב מתקדם",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "מה המשמעות של כל צבע בגרף. לתיבה של שלב ולקווים שמובילים אליו יש אותו צבע.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "זה נשמר ב-{folder}, לשם העברתם אותו: כל מה שבתיקייה הזו יימחק.",
- "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "הערך הזה קצר, מורכב ממילים רגילות או הוא כתובת דוא״ל. Haskap מסתיר את ערך המפתח בכל מה שהוא נותן לסוכנים ולבודקים, ולכן גם אותו טקסט בקוד ובתוצאות שלך מוסתר מהם. ערך ארוך ואקראי יותר מונע זאת."
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "הערך הזה קצר, מורכב ממילים רגילות או הוא כתובת דוא״ל. Haskap מסתיר את ערך המפתח בכל מה שהוא נותן לסוכנים ולבודקים, ולכן גם אותו טקסט בקוד ובתוצאות שלך מוסתר מהם. ערך ארוך ואקראי יותר מונע זאת.",
+ "Haskap has earlier runs on a project in {place}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations. Say no for a copy: Haskap asks about one with the same name too.": "ל-Haskap יש הרצות קודמות על פרויקט ב-{place}, ששם אין עכשיו כלום. האם התיקייה הזאת היא הפרויקט ההוא? אם התשובה היא כן, היא מקבלת את השיחות של הפרויקט ההוא. אם זה עותק, יש לענות לא: Haskap שואל גם על עותק באותו שם.",
+ "Yes, it is that project": "כן, זה הפרויקט ההוא"
 }

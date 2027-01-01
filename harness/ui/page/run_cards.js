@@ -422,16 +422,20 @@ function rcFailure(v, fl, ctx){
   const lead = el('p', 'rc-text'); lead.dataset.part = 'needs-you';
   lead.append(el('b', null, fl.title + '.'), (fl.reason ? ' ' + fl.reason : '') + ' ' + T('Nothing was kept.'));
   const row = el('div', 'rc-acts');
-  row.append(rcButton(T('Fix it and try again'), 'primary small', b => rcProposeFix(v, fl, ctx, b), {part: 'rc-try-again'}),
+  row.append(rcButton(T('Fix it and try again'), fl.moved ? 'ghost small' : 'primary small', b => rcProposeFix(v, fl, ctx, b), {part: 'rc-try-again'}),
     rcButton(T('Try again as it is'), 'ghost small', b => { b.disabled = true;
       rcFinish(v, {action: 'rerun', node: fl.node || '', note: 'The last round stopped: ' + (fl.reason || fl.title) + ' Fix that and finish the task.'}, ctx).then(rcFollow); }, {part: 'rc-rerun-as-is'}),
     rcButton(T('Show me what it printed'), 'ghost small', () => ctx.select('activity'), {part: 'rc-show-printed'}),
     rcButton(T('Stop here'), 'ghost small', () => rcFinish(v, {action: 'leave'}, ctx), {part: 'rc-stop-here'}));
+  // (Its folder may be a project the person moved: only they can say.)
+  const moved = fl.moved ? el('p', 'rc-text', T('Haskap has earlier runs on a project in {place}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations. Say no for a copy: Haskap asks about one with the same name too.', {place: fl.moved})) : null;
+  if (moved) row.prepend(rcButton(T('Yes, it is that project'), 'primary small', b => { b.disabled = true;
+    rcFinish(v, {action: 'moved', from: fl.moved, node: fl.node || ''}, ctx).then(rcFollow); }, {part: 'rc-moved'}));
   // (A round of the workflow before a merge: the merge can go ahead without it, this once.)
   if ((v.before || {}).of) row.append(bmSkip(v, ctx));
   const explain = (v.explain || {}).enabled && v.needs_you ? rcExplainRow(v, ctx) : null;
   if (explain) row.append(rcLink(T('Explain this'), '', () => explain.open(), 'rc-explain-open'));
-  return [lead, row, explain];
+  return [lead, moved, row, explain];
 }
 
 // What Haskap is asked when Fix it and try again is pressed: why the run failed (the card's

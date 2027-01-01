@@ -3241,5 +3241,6 @@
  "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
  "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "ما يحتفظ به {name} موجود في {folder}، وهو غير متاح الآن: صِل قرصه أولًا.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: أدخل رقمًا، مثل 10 أو 2.50، أو اتركه فارغًا."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: أدخل رقمًا، مثل 10 أو 2.50، أو اتركه فارغًا.",
+ "{name} cannot run this: {error}. Haskap has earlier runs on a project in {place}, where nothing is now. If this folder is that project, and not a copy with the same name, this gives it that project's conversations: {command}": "لا يستطيع {name} تشغيل هذا: {error}. لدى Haskap عمليات تشغيل سابقة على مشروع في {place}، ولم يعد هناك شيء الآن. إذا كان هذا المجلد هو ذلك المشروع، وليس نسخة تحمل الاسم نفسه، فهذا يمنحه محادثات ذلك المشروع: {command}"
 }

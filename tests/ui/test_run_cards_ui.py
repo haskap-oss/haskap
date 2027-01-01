@@ -8,7 +8,8 @@
 #   on at its reset time, which then says it goes on by itself; Finish it on another connection
 #   now); a step that failed (the plain reason; Fix it and try again, which asks Haskap for a
 #   changed plan; Try again as it is; Show me what it printed
-#   opening Activity; Stop here leaving it as it is); stopped by you and cut off when Haskap
+#   opening Activity; Stop here leaving it as it is), and one that had no session to go on with in a
+#   folder that may have been moved (Yes, it is that project); stopped by you and cut off when Haskap
 #   stopped (Resume, Run step 2 again); Reject (one sentence); a step a check sent back and fixed
 #   (two quiet notes) and Ask for changes (a "Round 2" divider). Desktop and phone width, light
 #   and dark.
@@ -26,6 +27,8 @@ import time
 
 import pytest
 
+from harness.entries import project_names
+from harness.host import cli
 from harness.runtime import confine
 from harness.ui import host_runs, run_finish
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
@@ -146,6 +149,20 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
     _audit(failed, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run",
                     "node_type": "entry", "outcome": "failed",
                     "detail": "the scan needs libxml2's headers, which the plan did not include"})
+    # A step that was to go on with a session, in a folder that was elsewhere at the run before.
+    monkeypatch.setattr(cli, "runs_root", lambda given="": root)
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "homes")
+    was, now = tmp_path / "was" / "app", tmp_path / "now" / "app"
+    now.mkdir(parents=True)
+    moved = _waiting(root, "host-20261121-090000-aaaaa8")
+    for d, repo in ((_waiting(root, "host-20261121-080000-aaaaa9"), was), (moved, now)):
+        (d / "host" / "run.json").write_text(json.dumps({
+            "run_id": d.name, "model": "a/b", "repo": str(repo), "started": d.name, "project": project_names.of(repo),
+            project_names.RECORDED: project_names.FORM}), encoding="utf-8")
+    _status(moved, {"status": "ended", "outcome": "external_blocker", "detail": "the workflow ended at blocked"})
+    _audit(moved, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
+                   "outcome": "failed", "detail": "pi cannot run this: there is no earlier session of pi to go on with. "
+                   f"Haskap has earlier runs: {project_names.command(str(was), str(now))}"})
     # Stopped by you; cut off when Haskap stopped.
     stopped = _waiting(root, "host-20261121-090000-aaaaa5")
     _status(stopped, {"status": "paused", "reason": "owner", "node": "approve"})
@@ -207,6 +224,19 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         page.js("document.querySelector('[data-part=rc-stop-here]').click(); return 1")
         got = _card(page, failed.name, "left")
         assert got["text"].startswith("Left as it is. What it made is in Deliverables."), got
+
+        got = _card(page, moved.name, "failure")
+        assert "no earlier session of pi to go on with. Nothing was kept." in got["text"], got
+        assert f"earlier runs on a project in {was}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations." in got["text"], got
+        assert got["buttons"][:2] == ["Yes, it is that project", "Fix it and try again"], got
+        assert got["primary"] == ["Yes, it is that project"], got
+        _looks(page, "moved")
+        page.js("document.querySelector('[data-part=rc-moved]').click(); return 1")
+        for _ in range(100):
+            if project_names.named(now) == project_names.of(was):
+                break
+            time.sleep(0.1)
+        assert project_names.named(now) == project_names.of(was)
 
         got = _card(page, stopped.name, "stopped")
         assert got["text"].startswith("Stopped, with its whole sandbox."), got

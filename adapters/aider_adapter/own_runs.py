@@ -94,7 +94,7 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
     if RESTORE in found or sid == "last":
         sid = own_sessions.last(at, ID)
         if not sid:
-            raise ValueError("there is no earlier chat of Aider to go on with")
+            raise own_sessions.NoSession("there is no earlier chat of Aider to go on with")
     if not sid:
         record.write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
         return []

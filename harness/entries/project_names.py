@@ -10,16 +10,25 @@
 #   found once, for the folders its runs had worked on by then, and noted beside the entries' homes, where no
 #   jail writes (``before``): what was kept under them is found under the project's name, and a
 #   folder that comes later is given none of it.
-# Used by: harness.host.cli (a run's project), harness.entries.run (what its adapter is told),
-#   adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
+#   A project keeps its name when its folder goes to another place: with Haskap's own folder, when that was
+#   moved (harness.runtime.root_move), or when the person says so (``moved``). Nothing else says it, not even
+#   that two folders hold the same: a copy or a fork of a project is another one.
+# Used by: harness.host.cli (a run's project), harness.cli (``harness entries moved``), harness.ui.run_finish,
+#   harness.entries.run (what its adapter is told), adapters/_shared/own_sessions.py,
+#   tests/entries/test_project_names.py.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import secrets
+import shlex
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 from harness.runtime import file_lock
@@ -35,6 +44,11 @@ FORM = 3
 # What a run's record (host/run.json) says since every adapter keeps what it keeps under the project's name ("project_form":
 # FORM). Versions before that wrote "project" there too for a while, and still kept under the repository's first commit.
 RECORDED = "project_form"
+# Haskap's note of the folders whose name is not made from where they are ({folder: name}). A folder of Haskap's own
+# is noted by where it is in there (OURS and its path): it goes where Haskap's folder goes.
+PLACES, OURS = "project-places.json", "haskap:"
+# What the person says with (harness.cli) that a project was moved.
+COMMAND = "harness entries moved"
 # How long git may take to say a repository's first commit, and how many repositories are asked at once.
 SECONDS, AT_ONCE = 30, 4
 
@@ -44,9 +58,160 @@ SECONDS, AT_ONCE = 30, 4
 def of(folder: str | Path | None) -> str:
     if not folder:
         return NONE
-    real = os.path.realpath(folder)
+    return _spelled(os.path.realpath(folder))
+
+
+def _spelled(real: str, more: str = "") -> str:
     slug = re.sub(r"[^A-Za-z0-9_]+", "-", os.path.basename(real)).strip("-")[:30] or "project"
-    return f"{slug}-{hashlib.sha256(real.encode('utf-8', 'surrogateescape')).hexdigest()[:20]}"
+    return f"{slug}-{hashlib.sha256((real + more).encode('utf-8', 'surrogateescape')).hexdigest()[:20]}"
+
+
+# Returns: The name of the person's project in ``folder``: as ``of``, unless it was at another place before.
+def named(folder: str | Path | None) -> str:
+    if not folder:
+        return NONE
+    from harness.runtime import root_move
+
+    key = _key(folder)
+    name = _places().get(key)
+    if name is None and key.startswith(OURS) and root_move.relocation_pairs():
+        # (Haskap's own folder was moved: its name is that of its first run. Noted, so that it stays when the
+        # runs' records go.)
+        name = next((n for k, _r, n in _by_place(_runs()) if k == key), "") or of(folder)
+        with _locked() as where:
+            places = _places()
+            name = places.setdefault(key, name)
+            _write(where / PLACES, places)
+    return name or of(folder)
+
+
+# Returns: What PLACES calls ``folder``, one that is there or a run's record names.
+def _key(folder: str | Path) -> str:
+    from harness import paths
+    from harness.runtime import root_move
+
+    given = os.path.abspath(folder)
+    home = str(paths.haskap_home())
+    tops = [] if paths.layout() == "xdg" else [home, os.path.realpath(home), *(o for o, _n in root_move.relocation_pairs())]
+    for at in (given, os.path.realpath(given)):
+        for top in tops:
+            if at.startswith((top + "/", top + os.sep)):
+                return OURS + at[len(top) + 1:]
+    return os.path.realpath(given)
+
+
+# Returns: What PLACES says ({} where there is none yet).
+# Errors: OSError when it is there and cannot be read now: a run would be given another project's name, and the next
+#   note made would lose what it says.
+def _places() -> dict[str, str]:
+    try:
+        doc = json.loads((_homes() / PLACES).read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in doc.items()}
+    except (FileNotFoundError, ValueError, AttributeError):
+        return {}
+
+
+# Returns: ``runs``, the first first, each with what PLACES calls the folder it was started on ("" for none) and the name
+#   its project had: what its record says, and in a folder of Haskap's own what the first run there had.
+def _by_place(runs: Iterable[_Ran]) -> list[tuple[str, _Ran, str]]:
+    ours: dict[str, str] = {}
+    out = []
+    for r in sorted(runs, key=lambda r: r.started):
+        key = _key(r.repo) if r.repo else ""
+        name = r.project or of(r.repo)
+        out.append((key, r, ours.setdefault(key, name) if key.startswith(OURS) else name))
+    return out
+
+
+# Returns: {what PLACES calls a folder: the name of the project that is or was last there, and is nowhere else now}, the
+#   last used first, by the runs ``done`` (_by_place).
+def _left(done: list[tuple[str, _Ran, str]], places: dict[str, str]) -> dict[str, str]:
+    had, out = {name for _k, _r, name in done}, {}
+    for key, _r, name in reversed(done):
+        if not key or key in out:
+            continue
+        if places.get(key) in had:
+            out[key] = places[key]
+        elif name not in places.values():
+            out[key] = name
+    # (Said to be there, with no run since.)
+    return {**out, **{k: n for k, n in places.items() if n in had and k not in out}}
+
+
+# Notes that the project that was in folder ``earlier`` is in ``folder`` now, as the person says: what was kept for
+#   it is found there from now on. A folder that comes to the earlier place later is another project. (What was
+#   kept for ``folder`` itself until now stays, and is found again when the person says ``apart``.)
+# Errors: ValueError, in words for the person, when that cannot be.
+def moved(earlier: str | Path, folder: str | Path) -> None:
+    was, now = _key(earlier), _key(folder)
+    if not os.path.isdir(folder):
+        raise ValueError(f"there is no folder {folder}")
+    if os.path.isdir(earlier):
+        raise ValueError(f"{earlier} is still there, so its project was not moved")
+    done = _by_place(_runs())
+    with _locked() as where:
+        places = _places()
+        name = _left(done, places).get(was)
+        if name is None:
+            raise ValueError(f"no run of Haskap's has worked on a project in {earlier}")
+        places[now] = name
+        places[was] = _spelled(was, "\0" + secrets.token_hex(16))
+        _write(where / PLACES, places)
+
+
+# Notes that the project in ``folder`` is one of its own, not the one the person said it was (``moved``).
+# Returns: Whether that had been said.
+def apart(folder: str | Path) -> bool:
+    key = _key(folder)
+    with _locked() as where:
+        places = _places()
+        name = places.pop(key, None)
+        if name is not None:
+            _write(where / PLACES, places)
+    return name is not None
+
+
+# Returns: The places the project in ``folder`` may have been at before, the last used first: runs worked on a project
+#   there, by Haskap's records, nothing is there any more, and it was this very folder or one of the same name.
+#   Only the person can say whether it is (``moved``).
+def gone(folder: str | Path) -> list[str]:
+    here, what, base = _key(folder), ident(folder), os.path.basename(os.path.realpath(folder))
+    done = _by_place(_runs())
+    was = {key: r for key, r, _name in done}
+    out = []
+    for key in _left(done, _places()):
+        at = str(_current(was[key].repo)) if key in was else key
+        if key != here and not os.path.lexists(at) \
+                and (os.path.basename(at) == base or key in was and was[key].ident == what != ""):
+            out.append(at)
+    return out
+
+
+# Returns: (the place the project ``name`` may have been at before, the folder it is in now) by its last run, None when
+#   Haskap's records know none.
+def was_at(name: str) -> tuple[str, str] | None:
+    now = next((r.repo for _k, r, n in reversed(_by_place(_runs())) if n == name and r.repo), "")
+    return (was[0], now) if now and (was := gone(now)) else None
+
+
+# Returns: The command that says so (``moved``).
+def command(earlier: str, folder: str) -> str:
+    return f"{COMMAND} {shlex.quote(earlier)} {shlex.quote(folder)}"
+
+
+# Returns: What says that a folder is still the same one at another place of its disk ("" where nothing does).
+def ident(folder: str | Path | None) -> str:
+    try:
+        st = os.stat(folder) if folder else None
+    except OSError:
+        return ""
+    return f"{st.st_dev}:{st.st_ino}" if st is not None and st.st_ino else ""
+
+
+def _current(repo: str) -> Path:
+    from harness import paths
+
+    return paths.current_path(repo)
 
 
 def _homes() -> Path:
@@ -56,27 +221,35 @@ def _homes() -> Path:
     return paths.data_dir() / homes.FOLDER
 
 
+# Holds the notes to itself, across processes.
+# Yields: The folder they are in.
+@contextlib.contextmanager
+def _locked() -> Iterator[Path]:
+    where = _homes()
+    file_lock.mkdir_private(where, parents=True, exist_ok=True)
+    with open(where / LOCK, "a+b") as held:
+        file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        yield where
+
+
 # Returns: The names project ``name`` had in earlier versions, the ones used last at the end. The first call
 #   finds and notes them for every project folder those versions had a run on.
 def before(name: str) -> tuple[str, ...]:
-    where = _homes()
-    file_lock.mkdir_private(where, parents=True, exist_ok=True)
-    note = where / NOTE
+    note = _homes() / NOTE
     doc = _read(note)
     if doc is None or name in doc["unread"]:
-        with open(where / LOCK, "a+b") as held:
-            file_lock.flock(held.fileno(), file_lock.LOCK_EX)
+        with _locked() as where:
             doc = _read(note)
             if doc is None:
                 doc = _found(where, _earlier(note))
                 _write(note, doc)
             elif name in doc["unread"]:
                 # (Its repository could not be read then: once more, before anything of this run starts.)
-                first = _first_commit(Path(doc["unread"][name]))
-                if first is not None:
+                first = next((r.base for _k, r, n in _by_place(_runs()) if r.old and n == name), "")
+                got = _by_commits(_folder(name, doc["unread"][name]), first)
+                if got is not None:
                     del doc["unread"][name]
-                    if first:
-                        doc["names"].setdefault(name, []).append(f"git-{first}")
+                    _given(doc["names"], {name: got})
                     _write(note, doc)
     return tuple(doc["names"].get(name, ()))
 
@@ -128,24 +301,21 @@ def _found(where: Path, known: dict | None = None) -> dict:
     unread: dict[str, str] = dict(known["unread"]) if known else {}
     if not any(p.is_dir() and any(p.iterdir()) for p in where.iterdir()):
         return {"form": FORM, "names": names, "unread": unread}
-    folders: dict[str, str] = {}
+    folders: dict[str, tuple[str, str]] = {}
     asked = {name for name, had in (known["names"] if known else {}).items() if any(n.startswith("git-") for n in had)}
-    for _started, repo, copies, old in sorted(_runs(), key=lambda r: r[0]):
-        name = of(repo)
-        if old and repo and name not in asked and name not in unread:
-            folders.setdefault(name, repo)
+    for _key_, r, name in _by_place(_runs()):
+        if r.old and r.repo and name not in asked and name not in unread:
+            folders.setdefault(name, (r.repo, r.base))
         # (A working copy that was no repository was itself the name: its path.)
-        names.setdefault(name, []).extend(of(c) for c in copies)
+        names.setdefault(name, []).extend(of(c) for c in r.copies)
     # (All of them now, and a few at once: this is the one time they are asked.)
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        firsts = list(pool.map(lambda folder: _first_commit(Path(folder)), folders.values()))
-    for (name, folder), first in zip(folders.items(), firsts, strict=True):
-        if first is None:
-            unread[name] = folder
-        elif first:
-            names.setdefault(name, []).append(f"git-{first}")
+        got = list(pool.map(lambda item: _by_commits(_folder(item[0], item[1][0]), item[1][1]), folders.items()))
+    found = dict(zip(folders, got, strict=True))
+    unread.update({name: folders[name][0] for name, had in found.items() if had is None})
     for name, had in (known["names"] if known else {}).items():
         names[name] = [*names.get(name, ()), *had]
+    _given(names, {name: had for name, had in found.items() if had is not None})
     # Clones of one repository were one project by those names: each has what was kept of the others too,
     # its own over it.
     shared: dict[str, list[str]] = {}
@@ -159,6 +329,34 @@ def _found(where: Path, known: dict | None = None) -> dict:
             "unread": unread}
 
 
+# Returns: Where the project ``name`` is now, which was at ``repo``.
+def _folder(name: str, repo: str) -> Path:
+    return next((Path(k) for k, v in _places().items() if v == name and not k.startswith(OURS)), None) or _current(repo)
+
+
+# Adds to ``names`` the names projects had by their repository's first commit, ``found`` ({project: _by_commits}). One
+#   that only what the person's folder is now says is given when no other project has it: a run's changes may have
+#   come to that folder since, and with them the first commit of another project.
+def _given(names: dict[str, list[str]], found: dict[str, tuple[list[str], str]]) -> None:
+    for name, (sure, _now) in found.items():
+        names.setdefault(name, []).extend(sure)
+    for name, (sure, now) in found.items():
+        if now and not sure and not any(now in had for k, had in names.items() if k != name) \
+                and not any(now == other for k, (_s, other) in found.items() if k != name):
+            names.setdefault(name, []).append(now)
+
+
+# Returns: (the name earlier versions gave the project in ``folder`` by its repository's first commit: of commit ``base``,
+#   which its first run began at, as Haskap recorded it before any step ran; where that is not there, [] and that of
+#   what is in the folder now, "" for none). None when it could not be read now.
+def _by_commits(folder: Path, base: str) -> tuple[list[str], str] | None:
+    first = _first_commit(folder, base) if re.fullmatch(r"[0-9a-f]{40,64}", base) else ""
+    if first:
+        return [f"git-{first}"], ""
+    now = None if first is None else _first_commit(folder)
+    return None if now is None else ([], f"git-{now}" if now else "")
+
+
 # Returns: Whether a version that kept something under earlier names started the run whose record is ``doc``.
 def _of_before(doc: dict) -> bool:
     return not isinstance(doc.get(RECORDED), int)
@@ -167,24 +365,30 @@ def _of_before(doc: dict) -> bool:
 # Returns: The names of the projects earlier versions had a run on; with None in it when a run's record cannot
 #   be read. (Deleting a conversation keeps its runs' folders and records.)
 def _worked_on() -> set[str | None]:
-    from harness.host import cli, run_files
-
-    out: set[str | None] = set()
-    root = cli.runs_root()
-    for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
-        doc = run_files.read_json(record)
-        if not isinstance(doc, dict):
-            out.add(None)
-        elif _of_before(doc):
-            out.add(of(str(doc.get("repo") or "")))
-    return out
+    unread: list[None] = []
+    done = _by_place(_runs(unread))
+    return {*unread, *(name for _k, r, name in done if r.old)}
 
 
-# Returns: Every host run there is: when it started, the project folder it was started on ("" for none), its
-#   folder and the working copies of its steps and members in it, by Haskap's own record of it, and whether
-#   an earlier version started it (_of_before).
-def _runs() -> list[tuple[str, str, list[str], bool]]:
+# One host run, by Haskap's own record of it: when it started, the project folder it was started on ("" for none), what
+#   that folder was then (ident), its project's name ("" when an earlier version started it: ``old``, _of_before), the
+#   commit it began at, and its folder with the working copies of its steps and members in it.
+@dataclass(frozen=True)
+class _Ran:
+
+    started: str
+    repo: str
+    ident: str
+    project: str
+    old: bool
+    base: str
+    copies: tuple[str, ...]
+
+
+# Returns: Every host run there is; for one whose record cannot be read None is added to ``unread``.
+def _runs(unread: list[None] | None = None) -> list[_Ran]:
     from harness.host import cli, go_back, run_files
+    from harness.runtime import root_move
 
     out = []
     root = cli.runs_root()
@@ -192,17 +396,24 @@ def _runs() -> list[tuple[str, str, list[str], bool]]:
         doc = run_files.read_json(record)
         if isinstance(doc, dict):
             nodes = record.parent / "nodes"
-            out.append((str(doc.get("started") or ""), str(doc.get("repo") or ""),
-                        [str(record.parent), str(record.parent / "workspace"),
-                         *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ())),
-                         *map(str, go_back.beside(record.parent, "workspace"))],
-                        _of_before(doc)))
+            copies = [str(record.parent), str(record.parent / "workspace"),
+                      *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ())),
+                      *map(str, go_back.beside(record.parent, "workspace"))]
+            # (What it kept names the place Haskap's own folder was at then.)
+            copies += [old + c[len(new):] for c in copies for old, new in root_move.relocation_pairs()
+                       if c.startswith((new + "/", new + os.sep))]
+            old = _of_before(doc)
+            out.append(_Ran(started=str(doc.get("started") or ""), repo=str(doc.get("repo") or ""),
+                            ident=str(doc.get("repo_ident") or ""), project="" if old else str(doc.get("project") or ""),
+                            old=old, base=str(doc.get("base") or ""), copies=tuple(copies)))
+        elif unread is not None:
+            unread.append(None)
     return out
 
 
-# Returns: The first commit of the person's project in ``folder`` as earlier versions named it by, ""
-#   when it has none, None when it could not be read now (a folder that is not there, git too slow).
-def _first_commit(folder: Path) -> str | None:
+# Returns: The first commit of the person's project in ``folder`` as earlier versions named it by (of what led to
+#   ``at``), "" when it has none, None when it could not be read now (a folder that is not there, git too slow).
+def _first_commit(folder: Path, at: str = "HEAD") -> str | None:
     import subprocess
 
     from harness.runtime import host_git
@@ -213,7 +424,7 @@ def _first_commit(folder: Path) -> str | None:
         return ""
     try:
         got = host_git.run_confined(folder, "-c", "safe.directory=*", "rev-list", "--max-parents=0",
-                                    "HEAD", timeout=SECONDS)
+                                    at, "--", timeout=SECONDS)
     except (OSError, RuntimeError, subprocess.TimeoutExpired):
         return None
     found = (got.stdout.split() or [""])[-1] if got.returncode == 0 else ""

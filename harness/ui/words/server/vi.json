@@ -3229,5 +3229,6 @@
  "Install {name} first: {agent} in your project works with it.": "Hãy cài {name} trước: {agent} trong dự án của bạn làm việc với nó.",
  "Agents of your project with a coding agent of their own: {agents}.": "Các tác nhân của dự án có tác nhân lập trình riêng: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "Những gì {name} lưu giữ nằm ở {folder}, hiện không có ở đó: hãy kết nối ổ đĩa của nó trước.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: nhập một số, như 10 hoặc 2.50, hoặc để trống."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: nhập một số, như 10 hoặc 2.50, hoặc để trống.",
+ "{name} cannot run this: {error}. Haskap has earlier runs on a project in {place}, where nothing is now. If this folder is that project, and not a copy with the same name, this gives it that project's conversations: {command}": "{name} không chạy được việc này: {error}. Haskap có những lần chạy trước trên một dự án ở {place}, nơi giờ không còn gì. Nếu thư mục này là dự án đó, không phải bản sao cùng tên, lệnh này trao cho nó các cuộc trò chuyện của dự án đó: {command}"
 }

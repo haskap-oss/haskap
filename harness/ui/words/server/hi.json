@@ -3232,5 +3232,6 @@
  "Install {name} first: {agent} in your project works with it.": "पहले {name} इंस्टॉल करें: आपके प्रोजेक्ट का {agent} उसी से काम करता है।",
  "Agents of your project with a coding agent of their own: {agents}.": "आपके प्रोजेक्ट के वे एजेंट जिनका अपना कोडिंग एजेंट है: {agents}।",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} जो रखता है वह {folder} में है, जो अभी मौजूद नहीं है: पहले उसकी डिस्क जोड़ें।",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: कोई संख्या डालें, जैसे 10 या 2.50, या इसे खाली छोड़ दें।"
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: कोई संख्या डालें, जैसे 10 या 2.50, या इसे खाली छोड़ दें।",
+ "{name} cannot run this: {error}. Haskap has earlier runs on a project in {place}, where nothing is now. If this folder is that project, and not a copy with the same name, this gives it that project's conversations: {command}": "{name} इसे नहीं चला सकता: {error}. Haskap के पास {place} के एक प्रोजेक्ट पर पहले के रन हैं, जहाँ अब कुछ नहीं है। अगर यह फ़ोल्डर वही प्रोजेक्ट है, और उसी नाम की कॉपी नहीं, तो यह उसे उस प्रोजेक्ट की बातचीत देता है: {command}"
 }

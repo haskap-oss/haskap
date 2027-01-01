@@ -114,7 +114,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
         return ["--create-with-session-id", sid], sid, False
     sid = named if named and named.lower() != "last" else own_sessions.last(at, _ID)
     if not sid:
-        raise ValueError("there is no earlier session of Roo Code CLI to go on with")
+        raise own_sessions.NoSession("there is no earlier session of Roo Code CLI to go on with")
     folder = tasks(at) / sid
     if not _ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{TASKS}/{sid}") \
             or not own_sessions.text(folder, ITEM):

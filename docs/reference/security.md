@@ -539,7 +539,7 @@ process tree and runs a supervisor outside it:
 
 **What coding agents keep between runs.** A coding agent's sessions and what it
 remembers of a project are kept in a folder of that project, named after where
-your project folder is. A run is given the folder of its own project alone: it
+your project folder is (or was, when you say that it was moved). A run is given the folder of its own project alone: it
 can neither read nor change another project's, nor what Haskap notes beside
 them.
 

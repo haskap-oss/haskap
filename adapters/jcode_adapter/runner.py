@@ -395,8 +395,9 @@ def resumed(ctx, which: str, more: dict | None = None) -> str:
         sid = which if _SESSION.match(which) else ""
     path = folder / f"{sid}.json"
     if not sid or not own_runs.fetch(own_sessions.place(ctx), sid):
-        raise ValueError("jcode has no session " + ("of this project to resume" if which.lower() == "last"
-                                                    else f"to resume named {which!r}"))
+        if which.lower() == "last":
+            raise own_sessions.NoSession("jcode has no session of this project to resume")
+        raise ValueError(f"jcode has no session to resume named {which!r}")
     doc = _session(path)
     if doc is None:
         raise ValueError(f"jcode's session {sid} cannot be read")

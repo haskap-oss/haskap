@@ -136,7 +136,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[str, boo
         return str(uuid.uuid4()), False
     sid = named if named and named.lower() != "last" else own_sessions.last(at, ID)
     if not sid:
-        raise ValueError("there is no earlier session of Kimi CLI to go on with")
+        raise own_sessions.NoSession("there is no earlier session of Kimi CLI to go on with")
     folder = sessions(at) / sid
     if not ID.fullmatch(sid) or not own_sessions.fetched(at, folder.parents[1], f"{SESSIONS}/{sid}") \
             or not (folder / CONTEXT).is_file():
