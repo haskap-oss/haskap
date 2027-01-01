@@ -526,6 +526,13 @@ def test_a_few_are_asked_of_at_a_time(stored, tmp_path):
     assert sum("one" in w["projects"] for w in _whose().values()) == 300
 
 
+def test_a_server_is_told_in_plain_letters():
+    for url, told in (("https://p\u0430ypal.com/mcp", "xn--pypal-4ve.com/mcp"), ("https://\uff41.example:8443", "a.example:8443"),
+                      ("https://a.example/", "a.example/")):
+        assert tool_signins._where({"serverUrl": url}) == f" at \u201c{told}\u201d"
+    assert tool_signins._where({}) == tool_signins._where({"serverUrl": "https://[x"}) == ""
+
+
 # What Claude Code found out of a server before anybody signed in there is no sign-in: one made then is a new one.
 def test_what_is_known_of_a_server_is_no_sign_in(stored):
     for project in ("one", "two"):

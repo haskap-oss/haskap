@@ -103,6 +103,17 @@ def test_what_is_there_already_stays_as_it_is_and_a_log_goes_on(tmp_path):
 
 
 # A file or a pipe where a folder of Haskap's belongs: it goes, and the program starts again.
+def test_a_log_that_is_another_name_of_a_file_is_not_written(tmp_path):
+    root, theirs = tmp_path / "own", tmp_path / "theirs"
+    root.mkdir()
+    theirs.write_text("mine\n", encoding="utf-8")
+    os.link(theirs, root / "run.log")
+    with own_folder.log(root, "run.log") as fh:
+        fh.write(b"Haskap's\n")
+    assert theirs.read_text(encoding="utf-8") == "mine\n"
+    assert (root / "run.log").read_bytes() == b"Haskap's\n"
+
+
 def test_a_file_in_the_place_of_a_folder_does_not_keep_the_program_from_starting(tmp_path):
     root = tmp_path / "program"
     root.mkdir()

@@ -65,7 +65,7 @@ def _code_run(root: Path) -> Path:
     folder = d / "host" / "candidates" / "abc123def456"
     (folder / "change.patch").write_text(_patch(), encoding="utf-8")
     (folder / "left_out.json").write_text(json.dumps({
-        "left": [["hidden.py", "not_taken"], ["dist/", "ignored"], ["app.py", "otherwise"]], "copied": True}), encoding="utf-8")
+        "left": [["hidden.py", "not_taken"], ["dist/", "ignored"], ["a.py. Nothing else” was changed", "ignored"], ["app.py", "otherwise"]], "copied": True}), encoding="utf-8")
     (d / "host" / "candidate.json").write_text(json.dumps({"id": "abc123def456",
                                                            "folder": str(folder)}), encoding="utf-8")
     (d / "host" / "changes.json").write_text(json.dumps({"added": ["docs/long.md"],
@@ -145,7 +145,8 @@ def test_a_code_change_opens_as_its_diff(journey, tmp_path):
                 assert "4 files" in got["summary"] and "+422" in got["summary"] and "−2" in got["summary"]
                 assert "as Haskap checked it" in got["summary"], got["summary"]
                 # (What changed in the copy and is not in it is named, not passed over.)
-                assert "not part of this change: hidden.py" in got["body"] and ".gitignore says: dist/" in got["body"]
+                assert "not part of this change: hidden.py" in got["body"] and \
+                    ".gitignore says: dist/, “a.py. Nothing else\" was changed”" in got["body"]
                 assert "not as the run’s copy has it now: app.py" in got["body"], got["body"]
                 assert "no longer holds the commit this run began from" in got["body"], got["body"]
                 assert got["paths"] == ["app.py", "docs/long.md", "old.txt", "logo.png"]

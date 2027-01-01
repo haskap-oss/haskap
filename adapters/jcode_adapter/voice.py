@@ -34,6 +34,7 @@ import selectors
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -552,9 +553,21 @@ class _Door:
             "session": _session, "windows": _windows, "talk": _talk}
 
 
+# Starts a program that the system ends when the one that started it does, however that ended: a recorder that hears
+# nothing writes nothing, and would otherwise keep the microphone open once Haskap was killed.
+_ENDS_WITH_US = """import ctypes, os, signal, sys
+ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0)
+if os.getppid() != int(sys.argv[1]):
+    sys.exit(1)
+os.execvp(sys.argv[2], sys.argv[2:])
+"""
+
+
 # ``argv`` running, in a group of its own, for as long as the block is in it.
 @contextlib.contextmanager
 def _started(argv: list[str], **more):
+    if sys.platform == "linux":
+        argv = [sys.executable, "-I", "-S", "-c", _ENDS_WITH_US, str(os.getpid()), *argv]
     p = subprocess.Popen(argv, stderr=subprocess.DEVNULL, start_new_session=True, **more)
     try:
         yield p

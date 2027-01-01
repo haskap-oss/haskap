@@ -14,11 +14,13 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 import types
 import wave
+from pathlib import Path
 
 import pytest
 
@@ -507,3 +509,22 @@ def test_it_recalls_its_memories_on_the_persons_account(tmp_path, monkeypatch, c
     assert jcode_world.run(tmp_path, "What colour is it?", choose=lambda q: 0).status == "completed"
     assert posts and "teal" in json.dumps(posts).lower(), posts
     assert "The colour is teal." in json.dumps(ScriptedModel.seen[-1]["body"]["messages"])
+
+
+# A recorder that hears nothing writes nothing: it must not go on, its microphone open, when Haskap is killed.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux's way to end a program with its parent")
+def test_a_silent_recorder_ends_when_haskap_is_killed():
+    code = ("import time\nfrom adapters.jcode_adapter import voice\n"
+            "with voice._started(['sleep', '60']) as p:\n    time.sleep(1)\n    print(p.pid, flush=True)\n    time.sleep(60)\n")
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) as haskap:
+        pid = int(haskap.stdout.readline())
+        assert Path(f"/proc/{pid}/cmdline").read_bytes() == b"sleep\x0060\x00"
+        haskap.kill()
+        haskap.wait(10)
+    for _ in range(50):
+        state = Path(f"/proc/{pid}/stat")
+        if not state.exists() or state.read_text().rpartition(")")[2].split()[0] == "Z":
+            return
+        time.sleep(0.1)
+    os.kill(pid, 9)
+    raise AssertionError("the recorder went on")

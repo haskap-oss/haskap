@@ -23,6 +23,7 @@ import os
 import secrets
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -508,11 +509,14 @@ def _word(text: str, most: int = 40) -> str:
     return "".join(c if c.isalnum() or c in "._@/-" else "_" for c in text.strip())[:most] or "_"
 
 
-# Returns: " at " and the address of the server of ``entry``, when it has one: its host, and its port and path.
+# Returns: " at " and the address of the server of ``entry``, when it has one: its host, in plain letters (one of another
+#   alphabet can look like another site's), and its port and path.
 def _where(entry: dict) -> str:
     try:
         url = urlsplit(str(entry.get("serverUrl") or ""))
         host, port = url.hostname, url.port
+        host = ".".join(x if x.isascii() else "xn--" + x.encode("punycode").decode("ascii")
+                        for x in unicodedata.normalize("NFKC", host or "").lower().split("."))
     except ValueError:
         return ""
     return f" at \u201c{_word(host, 100)}{f':{port}' if port else ''}{_word(url.path) if url.path else ''}\u201d" if host else ""
