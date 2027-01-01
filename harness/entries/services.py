@@ -244,7 +244,7 @@ def needs(entry, point) -> dict:
     from harness.entries import accounts
 
     rows = []
-    for a in accounts.status(list(point.service_accounts)) if point.service_accounts else []:
+    for a in accounts.status(list(point.service_accounts), used_by=False) if point.service_accounts else []:
         state = "ready" if a["connected"] else "who" if a.get("needs_who") else "none"
         rows.append({"id": a["id"], "name": a["name"], "platform": _platform(a["name"]),
                      "state": state, "who": list(a.get("who") or [])})

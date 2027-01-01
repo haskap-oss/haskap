@@ -360,6 +360,10 @@ def test_only_the_entries_that_have_a_service_are_loaded_for_it(monkeypatch):
     assert list(registry.naming("service", "scheduled")) == [
         i for i in registry.listed() if i in {**registry.naming("service"), **registry.naming("scheduled")}]
     monkeypatch.setattr(registry, "entries", lambda base=None: pytest.fail("the whole catalog was read"))
+    # (As for one that is installed here.)
+    asked = [(e, p) for e in registry.naming("service").values() for p in e.manifest.entry_points
+             if getattr(p, "service", False) and p.service_accounts]
+    assert asked and all(services.needs(e, p)["accounts"] for e, p in asked)
     services.tick(_State())
     services.background()
     schedules.due()
