@@ -62,6 +62,12 @@
 #   working copy cannot loosen the scan: Trivy's configuration file and ignore file are turned
 #   off (--config "" and --ignorefile ""; it starts in the scratch, so no trivy.yaml is found
 #   there either), so a trivy.yaml, .trivyignore or .trivyignore.yaml it holds is never read.
+#   What a scan finds in each layer of an image is kept in memory, for that scan alone
+#   (--cache-backend memory, for every command, as Trivy itself has it for its fs scan): Trivy's own
+#   default for an image, a repository, a disk or a cluster keeps it in its cache by the digest the
+#   image itself names for the layer, which it does not check, so one image could have another's
+#   findings left out of every later scan. The task's "trivy: --cache-backend" line is followed
+#   still, and one that keeps it for later scans is told that (shared_cache).
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/syft_adapter/runner.py
 #   (library_file, registry_login, image_ref).
 
@@ -94,6 +100,10 @@ REFUSED = ("--format", "-f", "--output", "-o", "--exit-code", "--cache-dir",
            "--db-repository", "--java-db-repository", "--checks-bundle-repository",
            "--template", "-t", "--server", "--token", "--custom-headers", "--registry-token",
            "--username", "--password", "--input")
+# Where a scan keeps what it finds in each layer of an image: for itself alone (see above).
+MEMORY = ("--cache-backend", "memory")
+# Haskap's note in the home that the layers earlier versions kept are deleted.
+LAYERS_GONE = "haskap-layers-deleted"
 CHECK_REFUSED = ("--config", "-c", "--ignorefile", "--ignore-policy", "--skip-dirs",
                  "--skip-files", "--severity", "-s", "--ignore-unfixed", "--include-non-failures",
                  "--skip-check-update", "--skip-db-update", "--offline-scan", "--scanners",
@@ -189,6 +199,32 @@ def library_disk(ctx) -> Path:
     if len(found) != 1:
         raise ValueError(f"Trivy's vm scan takes one disk image; {len(found) or 'none'} given")
     return found[0]
+
+
+# Returns: Whether the scan keeps what it finds in each layer in the cache of the entry's home, for later scans: only
+#   as its ``options`` say (--cache-backend fs).
+def shared_cache(options: list[str]) -> bool:
+    asked = MEMORY[1]
+    for i, a in enumerate(options):
+        if a.split("=", 1)[0] == MEMORY[0]:
+            asked = a.split("=", 1)[1] if "=" in a else options[i + 1] if i + 1 < len(options) else ""
+    return asked in ("fs", "")
+
+
+# Returns: The folder of its cache in the home Haskap keeps for it: its databases, kept across runs. What earlier
+#   versions had every scan keep there of the images' layers (Trivy's fanal/) is deleted once: an image could have
+#   written in it what it liked, and Trivy finds it again.
+def kept_cache(ctx) -> Path:
+    from harness.entries import homes
+
+    home = homes.home(ctx.entry.id)
+    cache = anchored.folder(home, "cache")
+    # (On Windows not while another scan has it open: the next one does it.)
+    with contextlib.suppress(OSError):
+        if anchored.read_bytes(home, LAYERS_GONE) is None:
+            anchored.remove(home, "cache/fanal")
+            anchored.put_bytes(home, LAYERS_GONE, b"")
+    return cache
 
 
 # Returns: (the scan's own options, the options only a table report takes, the --compliance
@@ -481,7 +517,7 @@ class _Runner:
         controls = [] if own else ["--config", "", "--ignorefile", ""]
         # Its scan of configuration files is seconds; the others print what they are at (their
         # database's download, the scan, the look-up: its INFO lines), with no progress bar.
-        common = [*controls, "--skip-version-check", "--disable-telemetry",
+        common = [*controls, *MEMORY, "--skip-version-check", "--disable-telemetry",
                   "--quiet" if point == "scan" else "--no-progress",
                   "--timeout", "25m", "--exit-code", "0", *options]
         chdir = ctx.workspace if own else ctx.scratch
@@ -503,10 +539,7 @@ class _Runner:
             return said.plan(scanner.plan(ctx, argv, scanner.env(ctx), ro=(*ro, *more),
                                           chdir=chdir), ["Trivy finds your configuration files"],
                              ["Trivy ran its checks on them", "Trivy wrote its findings"])
-        from harness.entries import homes
-
-        # Its databases kept across runs, as its own cache keeps them.
-        cache = anchored.folder(homes.home(ctx.entry.id), "cache")
+        cache = kept_cache(ctx)
         # (Its sbom command scans no misconfigurations, so it has no checks bundle option.)
         sources = ["--cache-dir", str(cache), "--db-repository", DB,
                    "--java-db-repository", JAVA_DB,
@@ -611,7 +644,7 @@ class _Runner:
                        *(("--db-repository", DB, "--java-db-repository", JAVA_DB, "--no-progress")
                          if scan == "fs" else ()),
                        "--checks-bundle-repository", CHECKS,
-                       "--skip-version-check", "--disable-telemetry", "--timeout", "25m", *options,
+                       *MEMORY, "--skip-version-check", "--disable-telemetry", "--timeout", "25m", *options,
                        "--format", "json", "--output", "plugin={plugin}",
                        *(("--output-plugin-arg", shlex.join(args)) if args else ())]
         else:
@@ -637,6 +670,11 @@ class _Runner:
         got = scanner.interpret(ctx, returncode, outputs, problems, name="Trivy", noun=noun,
                                 failed_why={1: "it could not read your cluster; its log says why"}
                                 if point == "k8s" else None)
+        if point != "scan" and shared_cache(scanner.task_options(ctx, "trivy")):
+            got = dataclasses.replace(got, detail=f"{got.detail} Its --cache-backend keeps what Trivy finds in each "
+                                      "layer of an image for your later scans, by the digest the image itself names: an "
+                                      "image you do not trust can so have findings left out of them. Scan without that "
+                                      "option to be sure.".strip())
         missed = ctx.outputs_dir / REPORTS / cluster.MISSED
         if point == "k8s" and got.status == "completed" and missed.is_file():
             n = len(missed.read_text(encoding="utf-8").splitlines())
