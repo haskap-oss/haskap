@@ -109,12 +109,26 @@ def test_export_and_import_routes(ui):
     status, got = call(ui, "POST", "/api/custom/export", {"agent": cid})
     assert status == 200 and got["file"]["format"] == "haskap-agent"
     assert cid not in json.dumps(got["file"])
+    assert got["secrets"] == []
     status, got = call(ui, "POST", "/api/custom/import", {"file": got["file"], "confirm": True})
     assert status == 200 and got["agent"]["name"] == "Planner 2"
 
     big = {"format": "haskap-workflow", "version": 1, "pad": "x" * (400 * 1024)}
     status, got = call(ui, "POST", "/api/custom/import", {"file": big})
     assert status == 413 and got["problems"] == ["The file is larger than 256 KB."]
+
+
+# An agent's file whose words hold a key says on which line, never the key itself, and is exported as it is.
+def test_an_export_says_where_it_holds_what_looks_like_a_secret(ui):
+    key = "ghp_" + "aB3d" * 9
+    cid = custom.create({"name": "Planner", "template": "research", "purpose": f"Signs in with {key}."}).id
+    custom.create({"name": "Other", "template": "research"})
+    _status, got = call(ui, "POST", "/api/custom/export", {"agent": cid})
+    line = next(n for n, x in enumerate(json.dumps(got["file"], indent=2, ensure_ascii=False).split("\n"), 1) if key in x)
+    assert got["secrets"] == [f"{got['name']} has what looks like a secret on line {line}. Take it out."]
+    _status, every = call(ui, "POST", "/api/agents/export-all", {})
+    assert {f["name"]: f["secrets"] for f in every["files"]}[got["name"]] == got["secrets"]
+    assert sorted(len(f["secrets"]) for f in every["files"]) == [0, 1]
 
 
 # There is no Draft with Designer: its route answers nothing and starts no child (agents are

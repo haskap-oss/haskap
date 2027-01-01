@@ -59,6 +59,9 @@ const awWords = (text, nodes) => text.split(/\{(\w+)\}/).map((x, i) => i % 2 ? (
 // Labels joined as words: "A", "A and B", "A, B and C".
 const customAnd = xs => xs.length < 2 ? (xs[0] || '') : T('{list} and {last}', {list: xs.slice(0, -1).join(', '), last: xs[xs.length - 1]});
 
+// The lines that say where export file f ({secrets: the server's sentences}) holds what looks like a secret: it is saved as it is.
+const awSecrets = f => (f.secrets || []).map(x => { const p = el('p', 'problem', x); p.dataset.part = 'export-secret'; return p; });
+
 // Export: asks POST /api/custom/export for the file of {agent: id} or {workflow: id}, shows it, and
 //   saves it to the browser's downloads with Download. The file never holds model choices, keys,
 //   sign-ins, Web search, project context or any authorization (the server leaves them out).
@@ -68,6 +71,7 @@ async function customExport(what, name){
   const fileName = r.filename || r.name || 'haskap-export.json';
   const {body, foot, close} = sheet(T('Export {name}', {name}));
   body.append(el('p', null, T('The file holds the structure and your words only. Model choices, keys, sign-ins, Web search, project context and authorizations are not in it.')));
+  body.append(...awSecrets(r));
   const pre = el('pre', 'myag-pre', JSON.stringify(r.file, null, 2)); pre.id = 'custom-export-file'; pre.tabIndex = 0;
   pre.setAttribute('aria-label', T('The exported file'));
   body.append(pre);
@@ -1446,7 +1450,7 @@ async function awExportAll(){
     for (const f of files) {
       const a = el('a', null, f.name); a.download = f.name;
       a.href = URL.createObjectURL(new Blob([typeof f.file === 'string' ? f.file : JSON.stringify(f.file, null, 2)], {type: 'application/json'}));
-      const li = el('li'); li.append(a); ul.append(li);
+      const li = el('li'); li.append(a, ...awSecrets(f)); ul.append(li);
     }
     s.body.append(ul);
   }

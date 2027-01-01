@@ -2874,6 +2874,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "ở đó chỉ được có README.md, tool, adapter, tests và LICENSE",
  "the entry is too large or has too many files": "mục này quá lớn hoặc có quá nhiều tệp",
  "this custom entry was removed, or is not approved": "mục tùy chỉnh này đã bị xóa, hoặc chưa được duyệt",
+ "what looked like a secret": "nội dung giống bí mật",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file} có nội dung giống bí mật ở dòng {line}. Hãy bỏ nó ra.",
  "{name} (custom)": "{name} (tùy chỉnh)",
  "{name} (custom, made by you)": "{name} (tùy chỉnh, do bạn tạo)",

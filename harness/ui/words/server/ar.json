@@ -2883,6 +2883,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "لا يجوز أن يكون هناك إلا README.md وtool وadapter وtests وLICENSE",
  "the entry is too large or has too many files": "العنصر كبير جدًا أو فيه ملفات كثيرة جدًا",
  "this custom entry was removed, or is not approved": "أُزيل هذا العنصر المخصص أو لم تتم الموافقة عليه",
+ "what looked like a secret": "ما بدا أنه سر",
  "{file} has what looks like a secret on line {line}. Take it out.": "في {file} ما يبدو سرًا في السطر {line}. أزله.",
  "{name} (custom)": "{name} (مخصص)",
  "{name} (custom, made by you)": "{name} (مخصص، من صنعك)",

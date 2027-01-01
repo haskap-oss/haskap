@@ -633,8 +633,12 @@ function hostChoices(cid, version){
 // the chat box. Returns the graph's key ('' when none is drawn).
 function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow', keep = false, add = false}){
   const download = {part: 'plan-workflow-download', title: T('The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.'),
-    run: () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
-      a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }};
+    // (What looks like a secret in its steps' words is taken out of the file, as of every exported workflow, and that is said.)
+    run: async () => { const r = await customSend('/api/agents/download-workflow', 'POST', {workflow: w.workflow});
+      if (!r || !r.file) { customNote(T('Not exported: {error}', {error: customWhy(r) || T('try again.')})); return; }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(r.file, null, 1)], {type: 'application/json'})), a = el('a');
+      a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+      for (const x of r.left_out || []) customNote(T('Left out: {what}.', {what: x})); }};
   if (!w.graph || !window.HaskapGraph) {
     const p = el('p', 'dim', T('This workflow’s graph could not be drawn.') + ' '), dl = el('button', 'link small', T('Download workflow'));
     dl.type = 'button'; dl.dataset.part = download.part; dl.title = download.title; dl.onclick = download.run;

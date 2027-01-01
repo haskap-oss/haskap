@@ -3184,6 +3184,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "там могут быть только README.md, tool, adapter, tests и LICENSE",
  "the entry is too large or has too many files": "запись слишком велика или в ней слишком много файлов",
  "this custom entry was removed, or is not approved": "эта своя запись удалена или не одобрена",
+ "what looked like a secret": "то, что похоже на секрет",
  "{file} has what looks like a secret on line {line}. Take it out.": "В {file} в строке {line} есть что-то похожее на секрет. Уберите это.",
  "{name} (custom)": "{name} (своя запись)",
  "{name} (custom, made by you)": "{name} (своя запись, создана вами)",

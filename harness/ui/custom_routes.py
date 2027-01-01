@@ -16,7 +16,7 @@
 #   PUT    /api/custom/agents/<id>            edit
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
 #   POST   /api/custom/agents/<id>/<action>   duplicate | disable | enable | rename
-#   POST   /api/custom/export                 {"ok", "name", "file"} of an agent
+#   POST   /api/custom/export                 {"ok", "name", "file", "secrets" (where it holds what looks like one)} of an agent
 #   POST   /api/custom/import                 an agent file: a preview, or with "confirm" the import
 
 from __future__ import annotations
@@ -163,8 +163,10 @@ def _export(body: dict) -> tuple[int, dict]:
         a = custom.get(body["agent"])
         if a is None:
             raise KeyError(body["agent"])
-        return 200, {"ok": True, "name": custom.file_name(a.name, "agent"),
-                     "file": custom.export_agent(a.id)}
+        from harness.ui.agents_page import secrets_said
+
+        name, file = custom.file_name(a.name, "agent"), custom.export_agent(a.id)
+        return 200, {"ok": True, "name": name, "file": file, "secrets": secrets_said(name, file)}
     return 400, {"ok": False, "error": "name an agent"}
 
 

@@ -2874,6 +2874,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "hanya README.md, tool, adapter, tests, dan LICENSE yang boleh ada di sana",
  "the entry is too large or has too many files": "entri ini terlalu besar atau punya terlalu banyak file",
  "this custom entry was removed, or is not approved": "entri kustom ini sudah dihapus, atau belum disetujui",
+ "what looked like a secret": "yang tampak seperti rahasia",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file} berisi sesuatu yang tampak seperti rahasia di baris {line}. Keluarkan itu.",
  "{name} (custom)": "{name} (kustom)",
  "{name} (custom, made by you)": "{name} (kustom, dibuat oleh Anda)",

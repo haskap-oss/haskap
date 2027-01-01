@@ -8,11 +8,13 @@
 #   and how often it was used, with Export all workflows and Import a workflow (both kept by
 #   harness.record.saved_workflows, <config dir>/saved-workflows and imported-workflows).
 # Used by: harness.ui.server (GET /api/agents/joiners, GET /api/agents/library, POST
-#   /api/agents/export-all, /api/agents/export-workflows, /api/agents/import-workflows; GET
+#   /api/agents/export-all, /api/agents/export-workflows, /api/agents/download-workflow, /api/agents/import-workflows; GET
 #   /api/agents/trash, POST /api/agents/<id>/trash, /restore and /purge), page/composer.js,
 #   page/myagents.js, page/trash.js.
 
 from __future__ import annotations
+
+import json
 
 from harness.record.saved_workflows import strip_run_only
 from harness.runtime import once
@@ -394,7 +396,7 @@ def card_of(r: dict, you: str = "@you") -> dict:
         or [tr("What the last step makes, after your approval")], "graph": graph}
 
 
-# Returns: {"files": [{"name", "file"}]}: every agent of the person's, each as its own export
+# Returns: {"files": [{"name", "file", "secrets" (secrets_said)}]}: every agent of the person's, each as its own export
 #   file (harness.catalog.custom.export_agent: structure and words only).
 def export_all() -> dict:
     from harness.catalog import custom
@@ -402,11 +404,23 @@ def export_all() -> dict:
     files = []
     for a in (custom.listing().get("agents") or {}).values():
         try:
-            files.append({"name": custom.file_name(a.name, "agent"),
-                          "file": custom.export_agent(a.id)})
+            name, file = custom.file_name(a.name, "agent"), custom.export_agent(a.id)
+            files.append({"name": name, "file": file, "secrets": secrets_said(name, file)})
         except Exception:  # noqa: BLE001,S112 - one that cannot be exported is left out
             continue
     return {"files": files}
+
+
+# Returns: Where export file ``file`` of an agent, called ``name``, holds what looks like a secret in the person's own words, one
+#   sentence each: its line as the page shows the file, never what stands there. Nothing is taken out: an agent is to do
+#   what its words say.
+def secrets_said(name: str, file: dict) -> list[str]:
+    from harness.checks import secrets
+
+    lines = json.dumps(file, ensure_ascii=False, indent=2).split("\n")
+    patch = f"--- /dev/null\n+++ b/agent\n@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + x for x in lines)
+    return [tr("{file} has what looks like a secret on line {line}. Take it out.", file=name, line=n)
+            for n in sorted({f.line_no for f in secrets.scan_secrets(patch)})]
 
 
 # ------------------------------------------------------------------ workflow files
@@ -452,6 +466,18 @@ def _listed() -> list[dict]:
         return []
 
 
+# Returns: (200, {"file", "left_out"}): ``workflow``, one as it would run, for Download workflow in its graph's toolbar: what
+#   is secret in its steps' words, as they were said in the conversation, is taken out, and said so in left_out; (400, {"error"})
+#   for what is no workflow.
+def download_workflow(workflow) -> tuple[int, dict]:
+    from harness.record import redaction
+
+    if not isinstance(workflow, dict):
+        return 400, {"error": "name a workflow"}
+    sent = redaction.for_others(workflow)
+    return 200, {"file": sent, "left_out": [tr("what looked like a secret")] if sent != workflow else []}
+
+
 # Returns: {"name", "file", "left_out"}: every workflow the Workflows tab lists in one file,
 #   each without what a run sets or a project's memory (strip_run_only, said in left_out), with
 #   the inputs each asks for each time in the file's "inputs" (one list per workflow, in order)
@@ -470,7 +496,7 @@ def export_workflows(state) -> dict:
         sent = redaction.for_others(was)
         docs.append(sent[0])
         asks.append(sent[1])
-        said += [f"{doc.get('name')}, {x}" for x in [*gone, *(["what looked like a secret"] if sent != was else [])]]
+        said += [f"{doc.get('name')}, {x}" for x in [*gone, *([tr("what looked like a secret")] if sent != was else [])]]
     file = {"format": WORKFLOWS_FORMAT, "version": WORKFLOWS_VERSION, "workflows": docs}
     if any(asks):
         file["inputs"] = asks

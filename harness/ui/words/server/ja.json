@@ -2874,6 +2874,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "置けるのは README.md、tool、adapter、tests、LICENSE だけです",
  "the entry is too large or has too many files": "エントリが大きすぎるか、ファイルが多すぎます",
  "this custom entry was removed, or is not approved": "このカスタムエントリは削除されたか、承認されていません",
+ "what looked like a secret": "シークレットらしきもの",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file} の {line} 行目にシークレットらしきものがあります。取り除いてください。",
  "{name} (custom)": "{name} (カスタム)",
  "{name} (custom, made by you)": "{name} (カスタム、作成者: あなた)",

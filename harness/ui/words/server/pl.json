@@ -3244,6 +3244,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "mogą tam być tylko README.md, tool, adapter, tests i LICENSE",
  "the entry is too large or has too many files": "wpis jest za duży lub ma za dużo plików",
  "this custom entry was removed, or is not approved": "ten własny wpis usunięto lub nie jest zatwierdzony",
+ "what looked like a secret": "to, co wyglądało na sekret",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file} ma w wierszu {line} coś, co wygląda na sekret. Usuń to.",
  "{name} (custom)": "{name} (własny wpis)",
  "{name} (custom, made by you)": "{name} (własny wpis, zrobiony przez ciebie)",

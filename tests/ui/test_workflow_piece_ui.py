@@ -171,6 +171,42 @@ def test_the_workflow_piece_draws_the_plans_graph_and_saves(here, tmp_path, size
     assert "Asks for: What to fix, Repository · Not used yet" in opened["facts"], opened["facts"]
 
 
+# A key in a step's words is not in what Download workflow saves, which the page says; an agent's export says where its own
+# words hold one, above the file as it is, which can still be downloaded.
+def test_what_looks_like_a_secret_is_left_out_of_a_workflow_and_named_in_an_agent(here, tmp_path):
+    from harness.catalog import custom
+    from tests.support.browser import Page
+
+    key = "ghp_" + "aB3d" * 9
+    keyed = {**RECIPE, "steps": [{**STEPS[0], "does": f"builds the fix with {key}"}, STEPS[1]]}
+    op, _made = opener([[("call", "propose_reusable_workflow", keyed), ("text", "Here's the workflow.")]])
+    v = planner.start("A workflow that builds a fix", CLAUDE, opener=op)
+    assert v["recipe"]["version"] == 1 and key in str(v["recipe"]["workflow"]), v.get("error")
+    agent = custom.create({"name": "Planner", "template": "research", "purpose": f"Signs in with {key}."})
+    page = Page(tmp_path / "chrome", *SIZES["desktop"])
+    try:
+        signin.open_signed_in(page, here, f"/#planner/{v['id']}")
+        got = page.js("""const d = await until(() => document.querySelector('[data-part=np-workflow] [data-part=plan-workflow-download]'), 60000);
+            const made = []; const was = URL.createObjectURL; URL.createObjectURL = b => { made.push(b); return was.call(URL, b); };
+            d.click(); const line = await until(() => document.querySelector('[data-part=custom-note]'), 20000);
+            const said = line.innerText, file = await made[0].text();
+            customExport({agent: '""" + agent.id + """'}, 'Planner');
+            const pre = await until(() => document.getElementById('custom-export-file'), 20000), sheet = pre.parentElement;
+            const warned = [...sheet.querySelectorAll('[data-part=export-secret]')].map(p => p.innerText), above = pre.previousElementSibling.dataset.part;
+            document.getElementById('custom-export-download').click(); const agent = await made[1].text();
+            awExportAll(); const all = await until(() => document.querySelector('li [data-part=export-secret]'), 20000);
+            return {said, file, warned, above, shown: pre.innerText, agent, all: all.innerText}""", timeout=150)
+        _shot(page, "export-secret.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Left out: what looked like a secret." in got["said"], got["said"]
+    assert key not in got["file"] and "[redacted" in got["file"] and '"superpowers"' in got["file"]
+    line = next(n for n, x in enumerate(got["shown"].split("\n"), 1) if key in x)
+    assert got["warned"] == [got["all"]] and f"has what looks like a secret on line {line}. Take it out." in got["all"]
+    assert got["above"] == "export-secret" and key not in got["all"] and key in got["agent"]
+
+
 # The Workflows tab lists only saved and imported workflows: a conversation's plan that was not
 # saved is not on it; a card opens its graph; a plan made from a saved workflow says so under its
 # title, and its link opens that workflow on the Workflows tab.

@@ -2877,6 +2877,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "वहाँ सिर्फ़ README.md, tool, adapter, tests और LICENSE हो सकते हैं",
  "the entry is too large or has too many files": "एंट्री बहुत बड़ी है या उसमें बहुत ज़्यादा फ़ाइलें हैं",
  "this custom entry was removed, or is not approved": "यह कस्टम एंट्री हटा दी गई, या स्वीकृत नहीं है",
+ "what looked like a secret": "जो गोपनीय जानकारी जैसा था",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file} की लाइन {line} में कुछ गोपनीय जानकारी जैसा है। उसे निकाल दें।",
  "{name} (custom)": "{name} (कस्टम)",
  "{name} (custom, made by you)": "{name} (कस्टम, आपने बनाई)",

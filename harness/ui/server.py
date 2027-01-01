@@ -3154,6 +3154,12 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(200, agents_page.export_all())
 
+        if path == "/api/agents/download-workflow":
+            # Download workflow (a plan's, or one Haskap proposed): its file, with nothing secret in it.
+            from harness.ui import agents_page
+
+            return self._json(*agents_page.download_workflow((body or {}).get("workflow") if isinstance(body, dict) else None))
+
         if path == "/api/agents/export-workflows":
             # Export all workflows: the workflows the Workflows tab lists, in one file.
             from harness.ui import agents_page

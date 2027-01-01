@@ -2877,6 +2877,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "יכולים להיות שם רק README.md, tool, adapter, tests ו-LICENSE",
  "the entry is too large or has too many files": "הרשומה גדולה מדי או שיש בה יותר מדי קבצים",
  "this custom entry was removed, or is not approved": "הרשומה המותאמת אישית הזו הוסרה, או שלא אושרה",
+ "what looked like a secret": "מה שנראה כמו סוד",
  "{file} has what looks like a secret on line {line}. Take it out.": "ב-{file} יש בשורה {line} משהו שנראה כמו סוד. יש להוציא אותו.",
  "{name} (custom)": "{name} (מותאמת אישית)",
  "{name} (custom, made by you)": "{name} (מותאמת אישית, נוצרה על ידך)",

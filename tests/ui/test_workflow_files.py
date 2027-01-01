@@ -90,6 +90,19 @@ def test_export_all_workflows_leaves_out_what_a_run_sets_and_imports_again(monke
     assert again[0] == sw.strip_run_only(planner.checked(f["workflows"][0])[0])[0]
 
 
+# Download workflow gives the plan's own workflow, as it would run, without a key in a step's words, and says so.
+def test_download_workflow_has_no_secret_in_it():
+    keyed = copy.deepcopy(WITH_RUN)
+    step = next(n for n in keyed["nodes"] if n.get("task"))
+    assert ap.download_workflow(keyed) == (200, {"file": WITH_RUN, "left_out": []})
+    step["task"] = "Sign in with ghp_" + "aB3d" * 9 + " and go on"
+    status, got = ap.download_workflow(keyed)
+    assert status == 200 and got["left_out"] == ["what looked like a secret"] and "aB3d" not in json.dumps(got)
+    task = next(n for n in got["file"]["nodes"] if n["id"] == step["id"])["task"]
+    assert task.startswith("Sign in with [redacted") and task.endswith(" and go on")
+    assert ap.download_workflow([])[0] == ap.download_workflow(None)[0] == 400
+
+
 # Another window may change the list during export. Keep each workflow with the inputs
 # it had when it was read, even if two workflows have the same name.
 @pytest.mark.parametrize("change", ["reorder", "remove"])

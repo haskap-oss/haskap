@@ -2874,6 +2874,7 @@
  "only README.md, tool, adapter, tests and LICENSE may be there": "README.md, tool, adapter, tests, LICENSE만 있을 수 있습니다",
  "the entry is too large or has too many files": "항목이 너무 크거나 파일이 너무 많습니다",
  "this custom entry was removed, or is not approved": "이 사용자 지정 항목은 제거되었거나 승인되지 않았습니다",
+ "what looked like a secret": "비밀 정보로 보이는 것",
  "{file} has what looks like a secret on line {line}. Take it out.": "{file}의 {line}번째 줄에 비밀 정보로 보이는 것이 있습니다. 제거하세요.",
  "{name} (custom)": "{name}(사용자 지정)",
  "{name} (custom, made by you)": "{name}(사용자 지정, 내가 만듦)",
