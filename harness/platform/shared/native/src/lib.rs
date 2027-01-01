@@ -328,6 +328,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
     #[pymodule_export]
+    use crate::runtime::own_data::part as own_data;
+    #[pymodule_export]
     use crate::runtime::person_places::part as person_places;
     #[pymodule_export]
     use crate::runtime::plain_copy::part as plain_copy;

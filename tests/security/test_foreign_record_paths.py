@@ -100,6 +100,51 @@ def test_a_custom_root_is_recognised_by_its_marker(tmp_path):
     assert own_data.other_installation(tmp_path / "no-marker" / "x") == ""
 
 
+# Many paths are judged together as each is alone, and one that cannot be followed or looked at takes none of the others
+# with it: it alone is not followed.
+def test_many_paths_are_judged_as_each_alone(tmp_path, monkeypatch):
+    from harness.paths import recorded_file, recorded_files
+
+    own, theirs = tmp_path / "mine", tmp_path / "their-haskap"
+    monkeypatch.setenv("HASKAP_HOME", str(own))
+    monkeypatch.delenv("HASKAP_LAYOUT", raising=False)
+    for folder in (own, theirs, tmp_path / "work"):
+        folder.mkdir()
+    (theirs / ".haskap-root.json").write_text("{}", encoding="utf-8")
+    for name in ("mine/a.md", "their-haskap/a.md", "work/a.md"):
+        (tmp_path / name).write_text("# A\n", encoding="utf-8")
+    (tmp_path / "work" / "to-theirs").symlink_to(theirs)
+    (tmp_path / "work" / "round").symlink_to("round")
+    fine = [str(own / "a.md"), str(tmp_path / "work" / "a.md"), str(tmp_path / "gone.md"),
+            str(tmp_path / "work" / "round")]
+    refused = [str(theirs / "a.md"), str(tmp_path / "work" / "to-theirs" / "a.md")]
+    for asked in (fine + refused, [*fine, "/x\0y", *refused], ["", None, *refused, *fine]):
+        want = [path if path in fine else "" for path in asked]
+        assert recorded_files(asked) == want
+        assert [recorded_file(path) for path in asked] == want
+        assert own_data.followed(asked) == [None if path == "/x\0y" else now for path, now in zip(asked, want, strict=True)]
+
+
+# However many paths are asked about at once, the rest of Haskap is let go first the same few times.
+def test_many_paths_wait_no_more_often_than_a_few(tmp_path):
+    from harness.paths import recorded_files
+    from tests.support import turns
+
+    def waits(call, total: int) -> int:
+        paths = []
+        for i in range(total):
+            file = tmp_path / f"p{i}" / "TICKET.md"
+            file.parent.mkdir(exist_ok=True)
+            file.write_text("# T\n", encoding="utf-8")
+            paths.append(str(file))
+        return turns.waited(lambda: call(paths))
+
+    for call in (own_data.followed, recorded_files):
+        few, many = waits(call, 10), waits(call, 200)
+        # (Once a path would be 190 times more.)
+        assert many <= few + 50, f"{call.__name__} waited {few} times for 10 paths and {many} times for 200"
+
+
 # A symlink from this installation's folder into another installation's data
 # is judged by where it resolves, so it belongs to the other installation.
 def test_a_link_from_our_folder_into_theirs_is_theirs(tmp_path, monkeypatch):
