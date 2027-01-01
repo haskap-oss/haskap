@@ -284,7 +284,7 @@ def mount_plan(binds: Binds, *, home: Path, run_user: Path | None = None, view=N
 def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Path,
                network: bool = True) -> list[str]:
     from harness.entries.shared_files import writable_refusal
-    from harness.runtime import host_view
+    from harness.runtime import host_view, jail_tie
 
     # Nothing under the toolchains' root is writable but an entry's cache and staging folders,
     # nor a folder holding that root once installations share files (writable_refusal).
@@ -329,6 +329,6 @@ def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Pat
         cmd += ["--setenv", k, v]
     # /tmp is the run's own private directory; a TMPDIR inherited from the
     # host would point into the hidden home or the host's /tmp elsewhere.
-    cmd += [*host_view.seal(view), "--setenv", host_view.VIEW_ENV, view.label]
+    cmd += [*jail_tie.bind(), *host_view.seal(view), "--setenv", host_view.VIEW_ENV, view.label]
     cmd += ["--setenv", "TMPDIR", "/tmp", "--setenv", MARKER, "1", "--chdir", str(cwd)]
-    return [*cmd, "--", *argv]
+    return [*cmd, "--", *jail_tie.started(argv)]

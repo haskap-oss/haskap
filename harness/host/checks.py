@@ -401,7 +401,8 @@ def _reviewer_refusal(model: str) -> str:
 # Returns: {"passed" (the gate passed but for a person's approval), "problems" (each failed
 #   check, in the gate's words), "candidate" (make_candidate's record with the gate's
 #   result), "checks" ({check: passed, failed, incomplete or not applicable}),
-#   "not_reviewed" (why no model of another family reviewed it, or "")}. The reviewers are
+#   "not_reviewed" (why no model of another family reviewed it, or ""), "unprotected" (which
+#   protected paths matched no file the run began with, or "")}. The reviewers are
 #   the first of the check's, the run's, its second connection, its own and then the
 #   connected plans whose family wrote none of it; when there is none, the other checks
 #   decide and the change is marked not reviewed, never passed as reviewed.
@@ -502,7 +503,7 @@ def run_checks(run, node, visit: int, results: dict,
                     | {str(r.get("entry")) for r in results.values()
                        if isinstance(r, dict) and r.get("shared") and r.get("entry")},
                     key=len, reverse=True)
-    shown = blind.scrub(reviewable.patch, [t for t in tokens if len(t) > 2])
+    shown = blind.scrub(blind.told(reviewable.patch), [t for t in tokens if len(t) > 2])
     # A key for runs' value never reaches a reviewer: its name stands in for it (the change is
     # refused for it anyway: the secrets scan names it).
     from harness.checks.secrets import _run_key_values
@@ -639,4 +640,5 @@ def run_checks(run, node, visit: int, results: dict,
     if len(ran) > 1:
         words.update({beside.named(n): "passed" if r.passed and not r.collected_nothing else "failed" for n, r in ran})
     return {"passed": passed and not problems_before, "problems": problems,
-            "candidate": cand, "checks": words, "not_reviewed": not_reviewed}
+            "candidate": cand, "checks": words, "not_reviewed": not_reviewed,
+            "unprotected": gate.unmatched(git_ops.files_at(frozen, cand["base"]), protected) if protected else ""}

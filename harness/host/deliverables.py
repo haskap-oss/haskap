@@ -298,11 +298,11 @@ def visible(text: str) -> str:
     return _native.visible(text)
 
 
-# Returns: The text of ``path`` (at most ``limit`` bytes; whether it was cut), or None when it
+# Returns: The bytes of ``path`` (at most ``limit``; whether it was cut), or None when it
 #   is not a plain file inside ``root``. Read by a walk from ``root`` that follows no link
 #   (harness.runtime.anchored): agents work in there, and one could put a link to a file of
 #   the person's in the place of its own between a check of the path and its reading.
-def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
+def _bytes_inside(root: Path, path: Path, limit: int) -> tuple[bytes, bool] | None:
     from harness.runtime import anchored
 
     try:
@@ -314,7 +314,33 @@ def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
         return None
     if data is None:
         return None
-    return data[:limit].decode("utf-8", errors="replace"), len(data) > limit
+    return data[:limit], len(data) > limit
+
+
+# Returns: _bytes_inside() as text.
+def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
+    got = _bytes_inside(root, path, limit)
+    return None if got is None else (got[0].decode("utf-8", errors="replace"), got[1])
+
+
+# Returns: What reads the contents the last look at working copy ``ws`` names (harness.host.own_view): those of before from
+#   the look's own repository, those of now, which that does not hold, from the copy itself (none of one longer than is shown).
+def _contents_of(ws: Path):
+    from harness.host import own_view
+    from harness.runtime import changed
+
+    class Contents(changed.Contents):
+        def each(self, wanted):
+            before = super().each([w for w in wanted if not w[2]])
+            for _id, path, now in wanted:
+                if now:
+                    data, cut = _bytes_inside(ws, ws / path, changed.MOST_SHOWN) or (b"", False)
+                    yield len(data) + cut, [data]
+                else:
+                    yield next(before)
+
+    repo, objects = own_view.repository(ws.parent)
+    return Contents(repo, confined=True, readable=objects)
 
 
 # Returns: (the run's working copy ``ws`` against its base as a git patch: what changed in the files the base has, then each
@@ -323,10 +349,11 @@ def _read_inside(root: Path, path: Path, limit: int) -> tuple[str, bool] | None:
 # Errors: GitError when git cannot read it.
 def _working_patch(ws: Path, settings: dict):
     from harness.host import own_view, run_key_files
+    from harness.runtime import changed
 
     look = own_view.look(ws.parent, ws, str(settings["base"]), repo=str(settings.get("repo") or ""),
                          hidden=(run_key_files.ENV,) if settings.get("run_keys") else ())
-    parts = [look.patch[:MAX_PATCH_BYTES]]
+    parts = [changed.read(look.patch, _contents_of(ws), keys=False).patch[:MAX_PATCH_BYTES]]
     size = len(parts[0])
     for k, rel in enumerate(look.new):
         body = _new_file(ws, rel)
@@ -358,12 +385,15 @@ def _new_file(ws: Path, rel: str) -> str | None:
     except OSError:
         return None
     head += "100755\n" if mode & stat.S_IXUSR else "100644\n"
-    got = _read_inside(ws, ws / rel, MAX_NEW_FILE_BYTES)
+    got = _bytes_inside(ws, ws / rel, MAX_NEW_FILE_BYTES)
     if got is None:
         return None
-    text, cut = got
-    if "\0" in text:
+    data, cut = got
+    # (One with a NUL in it is shown all the same where most of it is text, or it is a program.)
+    read = native.part("changed").as_text(rel, data) if b"\0" in data else (data, False)
+    if read is None:
         return f"{head}Binary files /dev/null and {name} differ\n"
+    text = read[0].decode("utf-8", errors="replace")
     if not text:
         return head
     return f"{head}{tail}{_added(text)}" + ("\\ Shown in part: the file is longer\n" if cut else "")

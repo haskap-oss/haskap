@@ -76,6 +76,7 @@ from harness.runtime import file_lock, once
 
 # How each account stands, from what is saved (harness/platform/shared/native/src/entries/accounts.rs).
 _RULES = native.part("accounts")
+_AMOUNT = re.compile(r"[0-9]{1,9}(?:\.[0-9]{1,6})?")
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,8 @@ class Field:
     # Asked for only once Haskap may be reached from another device (harness.runtime.remote_access
     # .offered): what it is for is off for everyone until then, so it is not shown nor taken.
     from_afar: bool = False
+    # Its value is a sum of money: a number of zero or more, like 10 or 2.50.
+    amount: bool = False
 
     # Returns: Whether the person is asked for it now.
     def asked(self) -> bool:
@@ -262,8 +265,15 @@ def connected(account_id: str) -> bool:
     return all(saved.get(f.env) for f in _account(account_id).fields if f.required)
 
 
+# What a field for a sum of money was given that is none (Field.amount). ``label``: the field's.
+class NotAnAmount(ValueError):
+    def __init__(self, label: str) -> None:
+        super().__init__(f"{label}: enter a number, like 10 or 2.50, or leave it empty")
+        self.label = label
+
+
 # Saves ``values`` ({env: value}) for ``account_id``: each given field set, an empty one removed.
-# Errors: ValueError for an unknown account or a field it does not have.
+# Errors: ValueError for an unknown account or a field it does not have; NotAnAmount.
 def save(account_id: str, values: dict[str, str]) -> None:
     a = _account(account_id)
     known = {f.env for f in a.fields
@@ -271,6 +281,9 @@ def save(account_id: str, values: dict[str, str]) -> None:
     bad = [k for k in values if k not in known]
     if bad:
         raise ValueError(f"{a.name} has no field {bad[0]!r}")
+    for f in a.fields:
+        if f.amount and (v := str(values.get(f.env) or "").strip()) and not _AMOUNT.fullmatch(v):
+            raise NotAnAmount(f.label)
     with _locked():
         data = _read()
         mine = dict(data.get(account_id, {}))

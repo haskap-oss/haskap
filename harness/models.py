@@ -219,6 +219,9 @@ class Diff(BaseModel):
     patch: str
     files: tuple[str, ...]
     lines_changed: int
+    # What looks like a key in the files of the change that are no text, as a patch of its own, for the scan for keys
+    # alone (harness.checks.secrets.scan_change): never shown, sent or kept.
+    keys: str = Field(default="", repr=False, exclude=True)
 
     # Returns: The SHA-256 of the patch text (UTF-8).
     @property

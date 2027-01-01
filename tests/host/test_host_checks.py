@@ -124,7 +124,11 @@ def test_a_change_gets_the_loops_candidate_checks_and_an_approval_makes_a_branch
 @pytest.mark.parametrize("change, check, why", [
     ({"tests/test_app.py": "def test_greet():\n    pass\n", "app.py": FIXED}, {},
      "protected_files"),
-    ({"app.py": FIXED + "KEY = 'AKIAABCDEFGHIJKLMNOP'\n"}, {}, "secrets_scan"),
+    ({"app.py": FIXED + "KEY = 'AKIAABCDEFGHIJKLMNOP'\n"}, {}, "required_check:secrets_scan"),
+    # (A name can have a line end in it.)
+    ({".github/workflows/a.yml": "x\n", "app.py": FIXED}, {}, "denylist_paths"),
+    ({".github/workflows/a\nb.yml": "x\n", "app.py": FIXED}, {}, "denylist_paths"),
+    ({"tests/a\nb.txt": "x\n", "app.py": FIXED}, {}, "protected_files"),
 ])
 def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, check, why):
     w = World(tmp_path, monkeypatch, git=True)
@@ -133,7 +137,18 @@ def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, 
     status = w.host(_wf(check=check), **settings).start()
     assert status["outcome"] == "external_blocker", status
     res = w.host(_wf(check=check), **settings).results()["check"]
-    assert res["outcome"] == "failed" and why in res["detail"], res["detail"]
+    assert res["outcome"] == "failed" and res["checks"][why].startswith("failed"), res["checks"]
+    assert "a\nb" not in res["detail"]
+
+
+# A protected path that no file of the project matches protects nothing, as one with a slip of the pen: the result says so.
+def test_a_protected_path_that_matches_nothing_is_named(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"claude-code": _fix}
+    settings = {**SETTINGS, "protected": ("tests/**", "tets/**", "tests/")}
+    w.host(_wf(), **settings).start()
+    res = w.host(_wf(), **settings).results()["check"]
+    assert res["outcome"] == "passed" and "nothing in the project matches the protected 'tets/**':" in res["detail"]
 
 
 # What some programs take for the end of a line, and git does not. Python, and with it an agent's app.py, reads a lone
@@ -226,7 +241,7 @@ def test_a_documentation_task_needs_no_test_of_its_own(tmp_path, monkeypatch, do
     res = w.host(_wf(check=check), **settings).results()["check"]
     assert (res["outcome"] == "passed") is passes, res["detail"]
     if not passes:
-        assert "efficacy" in res["detail"], res["detail"]
+        assert res["checks"]["required_check:efficacy"] == "failed", res["checks"]
 
 
 def test_with_no_reviewer_named_a_connected_plan_of_another_family_reviews_it(
@@ -277,7 +292,7 @@ def test_a_blocking_review_fails_the_check(tmp_path, monkeypatch):
                 "findings": ["no docstring"]}
     w.host(_wf(), **SETTINGS).start()
     res = w.host(_wf(), **SETTINGS).results()["check"]
-    assert res["outcome"] == "failed" and "reviewer_consensus" in res["detail"]
+    assert res["outcome"] == "failed" and res["checks"]["reviewer_consensus"] == "failed"
 
 
 # The person's note to the step, given while it worked (as Claude Code's session takes one),

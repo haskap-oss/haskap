@@ -32,7 +32,15 @@ from harness.entries import broker, install, manifest, needs, registry, support,
 from harness.entries import run as entry_run
 from harness.machines import local_vm
 from harness.platform.macos import macos_jail
-from harness.runtime import confine_check, container, display, gpu, host_view, jail
+from harness.runtime import (
+    confine_check,
+    container,
+    display,
+    gpu,
+    host_view,
+    jail,
+    jail_tie,
+)
 from tests.entries.test_manifest_and_registry import _m
 
 BWRAP = "/usr/bin/bwrap"
@@ -271,7 +279,7 @@ def test_a_container_jail_has_the_image_as_root_and_the_same_controls(host, tmp_
         "--bind", str(tmp_path / "ws"), str(tmp_path / "ws"),
         "--unshare-net", "--bind", str(tmp_path / "relay.sock"), "/run/haskap-proxy.sock",
         "--ro-bind", str(tmp_path / "fwd.py"), "/run/haskap-forward.py",
-        "--chdir", str(tmp_path), "--",
+        *jail_tie.bind(), "--chdir", str(tmp_path), "--", *root.through_host(jail_tie.started(())),
         "/run/haskap-host/usr/lib/x-test/ld.so", "--library-path",
         "/run/haskap-host/usr/lib/x-test:/run/haskap-host/usr/lib",
         "/run/haskap-host/usr/bin/python3-x-test", "-I", "/run/haskap-forward.py", "18080",
@@ -530,7 +538,7 @@ def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, 
         assert ["--ro-bind", str(pinned), str(pinned)] == argv[argv.index(str(pinned)) - 1:
                                                               argv.index(str(pinned)) + 2]
         inner = argv[argv.index("--") + 1:]
-        assert inner == [str(pinned / "usr/bin/Xvfb"), ":99", "-screen", "0", display.SCREEN,
+        assert inner == [*jail_tie.started(()), str(pinned / "usr/bin/Xvfb"), ":99", "-screen", "0", display.SCREEN,
                          "-nolisten", "tcp", "-nolisten", "local", "-noreset"]
         assert d.mounts() == (("--bind", str(d.dir), "/tmp/.X11-unix"),)
         assert d.env() == {"DISPLAY": ":99"}
@@ -872,7 +880,7 @@ def test_an_entry_that_calls_no_model_has_no_network_unless_it_has_hosts(brokere
 
     opts = cmd[:cmd.index("--")]
     assert "--unshare-net" in opts and not forwarder(cmd)
-    assert cmd[cmd.index("--") + 1:] == ["/bin/true"] and tokens == {}
+    assert cmd[cmd.index("--") + 1:] == jail_tie.started(["/bin/true"]) and tokens == {}
     # With hosts of its own: its gate is its way out, behind the forwarder.
     cmd, env, _ = brokered(_manifest(**NO_MODEL, network={"hosts": ["api.osv.dev"]}))
     assert forwarder(cmd) and env["HTTPS_PROXY"].endswith(":18080")

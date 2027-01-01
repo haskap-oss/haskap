@@ -144,6 +144,51 @@ pub fn each(text: &[u8]) -> impl Iterator<Item = (usize, u32)> {
     })
 }
 
+// What an emoji begins with (digits, "#" and "*" among them).
+static EMOJI: LazyLock<Ranges> = LazyLock::new(|| ranges(r"\p{Emoji}"));
+
+// Returns: How many bytes the character at ``at`` of ``text`` is long and which one it is, where it is one nobody sees,
+//   that ends a line for some programs, or that turns what stands around it; None for any other.
+// (The two of zero width that letters and emoji are joined with, U+200C and U+200D, are none of them but after a plain
+// ASCII character, which nothing is joined to; nor is what makes a sign the emoji of it.)
+pub fn unseen(text: &[u8], at: usize) -> Option<(usize, u32)> {
+    let here = &text[at..];
+    if matches!(here, [b'\t' | b' '..=b'~' | 0x80..=0xbf, ..] | []) {
+        return None;
+    }
+    let (c, long) = first(here);
+    let before = || {
+        let from = text[..at].iter().rposition(|b| b & 0xc0 != 0x80);
+        from.map_or(0, |i| first(&text[i..]).0)
+    };
+    let hidden = match c {
+        0xfe0e | 0xfe0f => {
+            let keycap = "\u{20e3}".as_bytes();
+            !within(&EMOJI, before()) || (before() < 128 && !here[long..].starts_with(keycap))
+        }
+        0x200c | 0x200d => before() < 128,
+        0..=0x1f | 0x7f..=0x9f | 0xad | 0x34f | 0x61c | 0x115f | 0x1160 | 0x180e | 0x200b => true,
+        0x200e | 0x200f | 0x2028..=0x202e | 0x2060..=0x2069 | 0x3164 | 0xfe00..=0xfe0d => true,
+        0xfeff | 0xffa0 | 0xfff9..=0xfffb | 0xe0000..=0xe01ef => true,
+        _ => false,
+    };
+    hidden.then_some((long, c))
+}
+
+// Returns: ``text`` without any character nobody sees (those letters and emoji are joined with too); None when it has none.
+pub fn bare(text: &str) -> Option<String> {
+    let gone = |i: usize, c: char| {
+        matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}')
+            || unseen(text.as_bytes(), i).is_some()
+    };
+    if text.bytes().all(|b| matches!(b, b'\t' | b' '..=b'~')) {
+        return None;
+    }
+    let kept = text.char_indices().filter(|(i, c)| !gone(*i, *c));
+    let kept: String = kept.map(|(_, c)| c).collect();
+    (kept.len() < text.len()).then_some(kept)
+}
+
 // Returns: How many characters ``text`` has.
 pub fn len(text: &[u8]) -> usize {
     text.iter().filter(|b| **b & 0xc0 != 0x80).count()

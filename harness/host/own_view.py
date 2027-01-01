@@ -89,6 +89,12 @@ def look(host_dir: Path, workspace: Path, base: str, *, repo: Path | str = "", h
     raise host_git.GitError(f"git could not read the working copy: {why}")
 
 
+# Returns: The repository of the run with folder ``host_dir`` that the last look used, and the folders of objects it reads.
+def repository(host_dir: Path) -> tuple[Path, list[Path]]:
+    repo = (Path(host_dir) / FOLDER / "repo").resolve()
+    return repo, _borrowed(repo)
+
+
 # Holds ``folder``, made when it is not there: one look at a run at a time, of all programs.
 @contextlib.contextmanager
 def _locked(folder: Path):
@@ -276,7 +282,7 @@ def _ask(repo: Path, workspace: Path, base: str, out: list[str], beside: list[st
     # (A repository inside the copy is asked for its commit alone: git would run its filters to say more.)
     asked = [(*own, "status", "--porcelain=v1", "-z", *listed, "--ignore-submodules=dirty", "--no-renames", "--",
               *([f":(top,literal){p}" for p in beside] if beside else ".")),
-             (*own, "diff", "--raw", "-p", "-z", *host_git.DIFF_FLAGS, "--ignore-submodules=dirty", "--end-of-options",
+             (*own, "diff", "--raw", "-p", "-z", "--full-index", *host_git.DIFF_FLAGS, "--ignore-submodules=dirty", "--end-of-options",
               base, "--", ".", *(f":(exclude,top,literal){p}" for p in out)),
              ("ls-files", "--cached", "--ignored", "--exclude-standard", "-z") if whole else ("version",)]
     if not (repo / "index").exists():

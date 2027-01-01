@@ -109,7 +109,7 @@ def add_parser(sub) -> None:
     r.add_argument("--fail-to-pass", action="append", default=[], metavar="TEST_ID",
                    help="a test that must fail on the base and pass on the change")
     r.add_argument("--protected", action="append", default=[], metavar="PATH",
-                   help="a path (glob) the change must not touch")
+                   help="a file, a folder or a pattern (tests/**, *.lock) the change must not touch")
     r.add_argument("--reviewer", action="append", default=[], metavar="ROUTE/MODEL",
                    help="an independent reviewer of the run's results (a code change or "
                         "any other); only one of another family than their authors reviews "
@@ -703,10 +703,16 @@ def _run(args) -> int:
                   file=sys.stderr)
             return 2
     if workspace is not None and (workspace / ".git").is_dir():
+        from harness.checks import gate
         from harness.runtime import git_ops
 
         # Read before any step runs in the copy: the commit every change is judged against.
         base = git_ops.head(workspace)
+        protected = list(dict.fromkeys([*args.protected, *(
+            p for n in wf.nodes for p in getattr(n, "protected", ()))]))
+        # (One with a slip of the pen would protect nothing, and nobody would hear of it.)
+        if protected and base and (idle := gate.unmatched(git_ops.files_at(workspace, base, confined=True), protected)):
+            print(f"note: {idle}", file=sys.stderr)
     settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
                 "max_searches": int(getattr(args, "max_searches", 0) or 0),
                 "max_fetches": int(getattr(args, "max_fetches", 0) or 0),

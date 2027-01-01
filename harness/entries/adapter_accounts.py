@@ -10,7 +10,7 @@
 #     name: My CRM
 #     what: Reads and files your contacts.          one sentence: what connecting it is for
 #     fields:                        harness.entries.accounts.Field: the variable the project reads,
-#       - {env: CRM_TOKEN, label: API token}        its label (and secret, required, allows, also, file, from_afar)
+#       - {env: CRM_TOKEN, label: API token}        its label (and secret, required, allows, also, file, from_afar, amount)
 #     url: https://crm.example/keys  where the person gets it, and steps: [...] how
 #     billed: true                   its service bills the person's own account
 #     sign_in: {resource: https://mcp.crm.example/mcp, token_env: CRM_TOKEN}   in the browser instead

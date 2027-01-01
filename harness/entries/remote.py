@@ -122,7 +122,7 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
                            # (An image assembled from a lock: MLT's arm64 image.)
                            "harness/runtime/deb_image.py",
                            "harness/runtime/credentials.py", "harness/runtime/file_lock.py",
-                           "harness/runtime/jail.py",
+                           "harness/runtime/jail.py", "harness/runtime/jail_tie.py",
                            "harness/runtime/legacy_names.py", "harness/runtime/memory_limit.py",
                            "harness/runtime/run_env.py", "harness/runtime/served.py",
                            "harness/runtime/service_stack.py", "harness/runtime/stack_holder.py",
@@ -975,7 +975,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     from harness.runtime import env_exec
 
     spec = jail.JailSpec(chdir=launch.spec.chdir, mounts=tuple(plan.mounts), forward=forward,
-                         root_ro=launch.spec.root_ro, env_fd=ENV_FD,
+                         root_ro=launch.spec.root_ro, env_fd=ENV_FD, here=False,
                          env_exec="" if forward is not None
                          else m.tree(Path(env_exec.__file__)))
     from harness.entries.broker import Refused
@@ -1556,7 +1556,7 @@ def _display_request(m: Machine, server, run_dir: str, jail) -> dict:
     from harness.entries.broker import Refused
 
     try:
-        cmd = jail.argv(jail.JailSpec(chdir=Path("/"), mounts=mounts), inner, missing=Refused(
+        cmd = jail.argv(jail.JailSpec(chdir=Path("/"), mounts=mounts, here=False), inner, missing=Refused(
             "bubblewrap (bwrap) is not installed here, so the display for the machine "
             "cannot be built"))
     except Exception as exc:  # noqa: BLE001 - confine_check refusals included

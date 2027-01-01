@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from adapters._shared.injail import helper_bin
-from harness.runtime import env_exec, jail
+from harness.runtime import env_exec, jail, jail_tie
 from harness.subscription import claude_forward
 from tests.platform.linux.test_native_netjail_forward import (
     ENVS,
@@ -170,8 +170,8 @@ def test_the_jail_starts_them_natively_and_the_lookup_chooses_them_on_linux_alon
     m = fwd.mounts()
     assert ("--ro-bind", str(FORWARD), f"{jail.RELAY_DIR}/claude_forward.py") in zip(m, m[1:], m[2:])
     spec = jail.JailSpec(chdir=Path("/tmp"), env_fd=7, env_helper=str(BINARY))
-    assert jail.started(spec, ["prog"]) == [str(BINARY), f"{jail.RELAY_DIR}/env_exec.py", "7",
-                                            "--", "prog"]
+    assert jail.started(spec, ["prog"]) == jail_tie.started(
+        [str(BINARY), f"{jail.RELAY_DIR}/env_exec.py", "7", "--", "prog"])
     monkeypatch.setattr(sys, "platform", "darwin")
     assert helper_bin.binary(FORWARD) is None and helper_bin.binary(ENV_EXEC) is None
 

@@ -6,6 +6,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use crate::chars;
 use crate::checks::whole;
 use crate::pyre::{Halves, Lazy, Re, len, strip};
 
@@ -93,8 +94,8 @@ fn added_lines(patch: &str) -> Vec<(&str, usize, &str)> {
 
 // The shapes a scan looks for, and the words that make a value a placeholder.
 #[pyclass(frozen)]
-struct Scanner {
-    shapes: Vec<(String, Re)>,
+pub struct Scanner {
+    pub shapes: Vec<(String, Re)>,
     allowed: Re,
 }
 
@@ -102,7 +103,7 @@ impl Scanner {
     // Returns: The first shape that ``text`` has, or None. Only a generic assignment is subject to the
     //   placeholder words and the entropy test: neither may ever suppress a structural match (an AWS key id, a
     //   private key block), or naming a real credential "example_key" would walk it past the scanner.
-    fn shape(&self, text: &str, threshold: f64) -> Option<&str> {
+    pub fn shape(&self, text: &str, threshold: f64) -> Option<&str> {
         let found = self.shapes.iter().find(|(kind, shape)| {
             // (A line that takes too much to look through is held as one that has it.)
             if shape.may_be_in(text) == Some(false) {
@@ -129,7 +130,7 @@ type Finding<'py> = (String, Bound<'py, PyAny>, usize, Bound<'py, PyAny>);
 impl Scanner {
     // Errors: ValueError for a shape that cannot be read, so none is ever left out.
     #[new]
-    fn new(shapes: Vec<(String, String)>, allowed: &str) -> PyResult<Scanner> {
+    pub fn new(shapes: Vec<(String, String)>, allowed: &str) -> PyResult<Scanner> {
         let read = |shape: &str| Re::read(shape, "").map_err(PyValueError::new_err);
         let each = shapes.into_iter();
         let each = each.map(|(kind, shape)| Ok((kind, read(&shape)?)));
@@ -141,7 +142,8 @@ impl Scanner {
 
     // Returns: (kind, file, line number, excerpt) of every suspected secret on the added lines of ``patch``, at
     //   most one a line: "run_key" for one that holds a text of ``known`` (its place in ``known`` as the excerpt),
-    //   else the first shape it has.
+    //   else the first shape it has. A line with a character nobody sees in it is looked at without them too: one in the
+    //   middle of a key would hide it.
     fn scan<'py>(
         &self,
         py: Python<'py>,
@@ -156,10 +158,14 @@ impl Scanner {
         let found = py.detach(|| {
             let mut found = vec![];
             for (file, at, text) in added_lines(&patch) {
-                let key = texts.iter().position(|v| !v.is_empty() && text.contains(v));
+                let bare = chars::bare(text);
+                let bare = bare.as_deref();
+                let has = |v: &str| text.contains(v) || bare.is_some_and(|b| b.contains(v));
+                let key = texts.iter().position(|v| !v.is_empty() && has(v));
+                let shape = |of| self.shape(of, threshold);
                 if let Some(key) = key {
                     found.push(("run_key", file, at, key.to_string()));
-                } else if let Some(kind) = self.shape(text, threshold) {
+                } else if let Some(kind) = shape(text).or_else(|| bare.and_then(shape)) {
                     let mut said: String = strip(text).into();
                     if len(text) > 60 {
                         said = strip(text).chars().take(60).chain("...".chars()).collect();

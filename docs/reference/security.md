@@ -374,14 +374,19 @@ and the gate's denylisted paths (`gate.denylist_paths` in
 `config/pipeline.yaml`: CI files, Dockerfiles, deployment definitions, keys)
 are checked on the change: a change that touches, deletes or moves one is
 refused by the final check `protected_files` or `denylist_paths`. Path matching
-fails closed: an ambiguous pattern matches. These paths are not read-only while
+fails closed: an ambiguous pattern matches. A protected path is a file, a folder
+(with all that is in it) or a pattern (`tests/**`, `*.lock`, `data/[ab].csv`; a
+file of just that name is protected too); capitals make no difference. One that
+matches no file the run begins with is named when the run starts and in the
+check's result. These paths are not read-only while
 the work is done: an entry can change them in its copy, and the check then
 refuses the change.
 
 ### Process lifetime
 
 A jail dies with the process that started it, and everything in it with its
-PID namespace. Stop ends the whole jail. A pause holds the entry's way out first
+PID namespace, at whatever moment that process is killed: a program in a jail
+is started only once that is settled (`harness/runtime/jail_tie.py`). Stop ends the whole jail. A pause holds the entry's way out first
 (new requests wait unsent), then stops the jail's whole process tree; a pause
 is capped at one hour, and past it the entry is ended. A confined process, and
 any process that carries its token, is killed when its command ends or when the
@@ -768,7 +773,10 @@ look like secrets (the gate's `secret_paths`: dotenv files, keys, certificates,
 `sandbox.secret_paths` and Haskap's own folders when they sit inside it, and the
 run names what it left out (`harness/host/cli.py`); a secret under another name
 is copied. The secret scan
-checks the change, not what the copy already held.
+checks the change, not what the copy already held. It reads every changed file, also one Git calls
+binary: a file that is mostly text is shown to the reviewers and counted like any other, and one
+that is not (a picture, a program) is searched for keys in pieces and named to them as changed
+(`harness/runtime/changed.py`). A key inside a compressed file is not found.
 
 **Retrieved content is untrusted.** A dependency's README, a web page or a
 remote error message can contain instructions. The jail bounds where an

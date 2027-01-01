@@ -70,8 +70,9 @@ connected, do what its skill's free tier does and say in the report which accoun
 Never print or copy a key.
 
 What its scripts keep under `~/.cache/claude-seo` and `~/.config/claude-seo` (seo-drift's
-baselines, its Common Crawl cache, its spending ledger) stays for later runs on this computer, so
-a baseline made in one run is there to compare with in the next.
+baselines, its Common Crawl cache, its spending ledger) stays for later runs on this project, on
+this computer, so a baseline made in one run is there to compare with in the next. An account the
+person connected in Haskap is used before anything these files say.
 
 Write the report to `{outputs}/report.md` (an audit's own files may also go in its audit
 folder in the working copy): every finding with its evidence (quote the page's own words where

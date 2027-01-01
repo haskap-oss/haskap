@@ -507,8 +507,8 @@ def test_a_verification_past_its_limit_lets_nothing_go_unchecked(tmp_path, monke
 @pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap cannot start a sandbox here")
 def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
     # The jail an entry runs in (harness.runtime.jail, with the network forwarder), wrapped
-    # as the broker wraps it: bwrap, the forwarder and the entry's command are trusted by
-    # their exact argv; what the entry then runs is checked.
+    # as the broker wraps it: bwrap, what it starts first (harness.runtime.jail_tie), the
+    # forwarder and the entry's command are trusted by their exact argv; what the entry then runs is checked.
     import socket as socket_mod
 
     from harness.entries import broker
@@ -529,7 +529,9 @@ def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
     policy = _Policy()
     record = tmp_path / eg.RECORD_NAME
     guard = eg.ExecGuard(decide=policy, record=record, agent="entry")
-    guard.trust(argv).trust(forward.wrap(argv))
+    guard.trust(argv)
+    for starter in jail.starters(layout, argv):
+        guard.trust(starter)
     try:
         code, out = _run(guard, cmd)
     finally:
@@ -541,7 +543,7 @@ def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
     # was refused.
     assert policy.asked == ["echo entry-ran https://example.invalid", "pip install ./x"]
     rows = eg.read_record(record)
-    assert [r["via"] for r in rows[:3]] == ["launch", "launch", "launch"]
+    assert [r["via"] for r in rows[:4]] == ["launch"] * 4
     assert not [r for r in rows if r["decision"] in ("changed-kill", "unverified")]
 
 

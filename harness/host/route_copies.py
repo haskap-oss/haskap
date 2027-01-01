@@ -226,9 +226,7 @@ class Copies:
     def diff(self, name: str, a: str, b: str):
         from harness.runtime import git_ops
 
-        repo = self._repo(name)
-        return git_ops.diff_between(repo, a, b, git=lambda *args: host_git.run_confined(
-            repo, *args, readable=self.reads()))
+        return git_ops.diff_between(self._repo(name), a, b, confined=True, readable=self.reads())
 
     # Returns: The files the project tracks in ``ws`` although its .gitignore names them; [] for
     #   a folder that is no Git repository.
@@ -257,7 +255,7 @@ class Copies:
 
     # Returns: The files that differ between commits ``a`` and ``b`` of ``name``'s snapshots.
     def changed(self, name: str, a: str, b: str) -> tuple[str, ...]:
-        got = self._own(self._repo(name), "diff", *host_git.DIFF_FLAGS, "--name-only", "-z", a, b)
+        got = self._own(self._repo(name), "diff", *host_git.DIFF_FLAGS, "--name-only", "-z", a, b, but=host_git.AS_IT_IS)
         return tuple(p for p in got.split("\0") if p)
 
     # Returns: What working copy ``ws`` of route ``name`` changed since commit ``base``, as a patch.
@@ -268,7 +266,10 @@ class Copies:
     # Returns: What changed between commits ``a`` and ``b`` of ``name``'s snapshots, as a patch.
     # Errors: CopiesError.
     def between(self, name: str, a: str, b: str) -> str:
-        return self._own(self._repo(name), "diff", *host_git.DIFF_FLAGS, a, b)
+        try:
+            return self.diff(name, a, b).patch
+        except host_git.GitError as exc:
+            raise CopiesError(str(exc)) from exc
 
     # Brings route ``name``'s snapshot ``theirs`` into the run's working copy ``ws``: a three-way
     #   merge with ``base``, the snapshot both started from. Only the files that change are
