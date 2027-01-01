@@ -40,7 +40,7 @@ struct Ran {
     grant: Text,
     entry: Text,
     point: Text,
-    // Its connection and model ("route/model"); "" where it had models of more than one.
+    // Its connection and model ("route/model"); "" where it had other models too, or its record does not say whether it had.
     model: Text,
     start: Text,
     end: Text,
@@ -56,7 +56,8 @@ struct Seen {
     // The steps that are worked on, and how each step last ended.
     going: HashMap<Text, Ran>,
     ended: IndexMap<Text, Ran>,
-    // The models that did not do a step, with the kind of reason (harness.host.refusals.KINDS) and the run that shows it.
+    // The models that did not do a step as they last tried it, with the kind of reason (harness.host.refusals.KINDS) and the
+    // run that shows it.
     not_done: IndexMap<(Text, Text), (Text, Ran)>,
     // The checks whose result a model of another family reviewed, and that model.
     reviewed: IndexMap<Text, Text>,
@@ -98,7 +99,8 @@ impl Seen {
         let event = word("event")?;
         if event.is("adapter_started") {
             let model = word("model")?;
-            let mut alone = true;
+            let mut alone =
+                matches!(row.get("other_models"), Some(Val::List(others)) if others.is_empty());
             for c in each_of(row.get("connections"))?.iter() {
                 alone &= c.get("model").and_then(Val::text) == Some(model.as_ref());
             }
@@ -128,6 +130,8 @@ impl Seen {
                 && let Some(ran) = self.going.remove(&node)
             {
                 let (end, status, cause) = (word("ts")?, word("status")?, word("cause")?);
+                self.not_done
+                    .shift_remove(&(step_of(&node), ran.model.clone()));
                 self.ended.insert(
                     node,
                     Ran {
@@ -147,7 +151,7 @@ impl Seen {
                 let ran = ran.clone();
                 self.ended.shift_remove(&node);
                 let key = (step_of(&node), model);
-                self.not_done.entry(key).or_insert((word("kind")?, ran));
+                self.not_done.insert(key, (word("kind")?, ran));
             }
         } else if event.is("host_result_check") {
             let status = word("status")?;
@@ -170,18 +174,9 @@ impl Seen {
     }
 }
 
-// What a step says of a model: the step, whether it is one of the run's plan, and its type there; the entry, entry point and
-// model; how it ended (completed, or the fixed word of why not); whether it changed the project; and its seconds.
-type Result = (
-    Text,
-    Option<Text>,
-    Text,
-    Text,
-    Text,
-    Text,
-    bool,
-    Option<f64>,
-);
+// What a step says of a model: its type in the run's plan (None for one that is not of it); the entry, entry point and model;
+// how it ended (completed, or the fixed word of why not); whether it changed the project; and its seconds.
+type Result = (Option<Text>, Text, Text, Text, Text, bool, Option<f64>);
 
 fn seconds(ran: &Ran) -> PyResult<Option<f64>> {
     let at = |iso: &Text| std::str::from_utf8(iso.as_ref()).map_or(Ok(None), py::instant);
@@ -225,16 +220,14 @@ fn results(folder: &Path) -> PyResult<Option<Told>> {
         }
     }
     let mut out = Vec::new();
-    let mut told = |step: Text, ran: Ran, how: Text| -> PyResult<()> {
+    let mut told = |step: &Text, ran: Ran, how: Text| -> PyResult<()> {
         let took = seconds(&ran)?;
-        let node = types.get(&step).cloned();
-        out.push((
-            step, node, ran.entry, ran.point, ran.model, how, ran.wrote, took,
-        ));
+        let node = types.get(step).cloned();
+        out.push((node, ran.entry, ran.point, ran.model, how, ran.wrote, took));
         Ok(())
     };
     for ((step, _), (why, ran)) in done.not_done {
-        told(step, ran, why)?;
+        told(&step, ran, why)?;
     }
     for (node, ran) in done.ended {
         if done.lost.contains(&node) {
@@ -245,7 +238,7 @@ fn results(folder: &Path) -> PyResult<Option<Told>> {
         } else {
             ran.cause.clone()
         };
-        told(step_of(&node), ran, how)?;
+        told(&step_of(&node), ran, how)?;
     }
     for (node, model) in done.reviewed {
         let ran = Ran {
@@ -253,7 +246,7 @@ fn results(folder: &Path) -> PyResult<Option<Told>> {
             model,
             ..Ran::default()
         };
-        told(node, ran, "completed".into())?;
+        told(&node, ran, "completed".into())?;
     }
     Ok(Some((long, kind, out)))
 }

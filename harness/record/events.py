@@ -330,7 +330,9 @@ class AdapterStarted(AuditEvent):
     host's pin (``host``, ``host_commit``; "" otherwise). For an entry that held a second
     connection, ``connections``: each connection (the run's own first), its model, its
     grant and the agent that used it ({"connection", "model", "grant_id", "agent"}); []
-    otherwise."""
+    otherwise. ``other_models``: the other models of the run's connection that it was set to
+    work with too (a reviewer's, a helper's, one to fall back to), so that what it did is not
+    said to be ``model``'s alone."""
 
     EVENT = "adapter_started"
     ticket_id: str
@@ -344,6 +346,7 @@ class AdapterStarted(AuditEvent):
     host: str = ""
     host_commit: str = ""
     connections: list[dict[str, str]] = Field(default_factory=list)
+    other_models: list[str] = Field(default_factory=list)
 
 
 class AdapterControl(AuditEvent):

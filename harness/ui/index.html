@@ -1424,7 +1424,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // is none (the page as written is English). Its first argument is always a literal string, so
 // tests/ui/test_page_words.py can find every one. An English word with two meanings on the page
 // is two texts, each ending in a hint for its translators that is never shown: T('Medium{#weight}')
-// and T('Medium{#confidence}') both show "Medium" in English.
+// and T('Medium{#size}') would both show "Medium" in English.
 // Whether the page runs right to left (a Hebrew or Arabic page: the server sets <html dir="rtl">).
 const uiRtl = () => document.documentElement?.dir === 'rtl';
 // The arrow for back (forward false) or forward (true) as the page reads: ← and → left to right,

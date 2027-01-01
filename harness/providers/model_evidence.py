@@ -4,13 +4,15 @@
 #   (nudge, confidence words, scan_behind on summary); tests/providers/test_model_evidence.py.
 # What is kept: counts per (connection, model, work kind, task class) and up to MAX_SECONDS call
 # durations, nothing else: no prompt, answer, file name, task text, finding, conversation or
-# repository. Run markers are short hashes of run ids, only so a run is counted once. The file
+# repository. Run markers are short hashes of run ids, only so a run is counted once; beside a host
+# run's is what was counted of it, which is taken back when it goes on and ends otherwise. The file
 # is <state>/model-evidence.json (0600); nothing is sent anywhere and there is no telemetry.
 # What counts of a run (a host run, harness.host: host-*), once it has ended, from its own records
 # (harness/platform/shared/native/src/providers/model_evidence.rs reads them):
 # * only a step whose kind of work is clear: an entry made to change code that changed the project
 #   ("code"), and a review of a change or a result ("deep"). Any other step, a terminal the person
-#   works in, and one on more than one connection count nothing;
+#   works in, and one that other models may have worked on too (AdapterStarted.other_models, a second
+#   connection, a record from before those were noted) count nothing;
 # * a step that completed counts "completed" for its model, once, by how it last ended, and one of
 #   changing code only in a run that ended completed (no check and no person refused its change); of
 #   two attempts at one step, the one whose change went on;
@@ -49,6 +51,7 @@ import os
 import tempfile
 import threading
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -94,15 +97,16 @@ def _path() -> Path:
     return state_dir() / FILE
 
 
-# Returns the store: {"version": 1, "runs": [markers], "rows": {key: counts}}; an empty one when
-# the file is missing, unreadable or not this shape. Rows with a wrong shape are dropped.
+# Returns the store: {"version": 1, "runs": [markers], "rows": {key: counts}, "host_runs": {marker: [how
+# long the run's record was, what was counted of it ([row key, count name, seconds or None] each)]}}; an
+# empty one when the file is missing, unreadable or not this shape. What has a wrong shape is dropped.
 def load() -> dict:
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = None
     if not isinstance(data, dict) or data.get("version") != 1:
-        return {"version": 1, "runs": [], "rows": {}}
+        return {"version": 1, "runs": [], "rows": {}, "host_runs": {}}
     rows = {}
     for k, v in (data.get("rows") or {}).items():
         if isinstance(k, str) and k.count("|") == 3 and isinstance(v, dict):
@@ -111,7 +115,16 @@ def load() -> dict:
             row["seconds"] = [int(s) for s in secs if isinstance(s, int)][-MAX_SECONDS:]
             rows[k] = row
     runs = [r for r in data.get("runs") or [] if isinstance(r, str)]
-    return {"version": 1, "runs": runs, "rows": rows}
+    hosts = data.get("host_runs")
+    return {"version": 1, "runs": runs, "rows": rows,
+            "host_runs": {k: v for k, v in hosts.items() if _sound(v)} if isinstance(hosts, dict) else {}}
+
+
+# Returns: Whether ``had`` is what load says of one host run.
+def _sound(had) -> bool:
+    return (isinstance(had, list) and len(had) == 2 and isinstance(had[0], int) and isinstance(had[1], list)
+            and all(isinstance(r, list) and len(r) == 3 and isinstance(r[0], str) and r[0].count("|") == 3
+                    and r[1] in COUNTS and isinstance(r[2], int | None) for r in had[1]))
 
 
 # Writes the store atomically (0600 temporary file in the same folder, then os.replace).
@@ -246,31 +259,34 @@ def _add(store: dict, rows) -> None:
             row["seconds"] = (row["seconds"] + [round(seconds)])[-MAX_SECONDS:]
 
 
+# Takes what _add added for ``rows`` out of the store again.
+def _take_back(store: dict, rows) -> None:
+    for key, count, seconds in rows:
+        row = store["rows"].get(key)
+        if row is None:
+            continue
+        row[count] = max(0, row.get(count, 0) - 1)
+        if seconds in row["seconds"]:
+            row["seconds"].remove(seconds)
+        if not any(row.get(c) for c in COUNTS):
+            del store["rows"][key]
+
+
 # ---------------------------------------------------------------- host runs
 
 # What a host run's folder is called (harness.host.cli).
 HOST = "host-"
 
 
-# Returns: What the store has of the host run with ``mark``: (its place among the runs, how long its record was when it was
-#   counted, the steps counted), or None. (It is kept as "<mark>:<bytes>:<step>.<step>": a run that goes on after it ended
-#   is read again, and its steps are not counted again.)
-def _counted(store: dict, mark: str) -> tuple[int, int, list[str]] | None:
-    for i, said in enumerate(store["runs"]):
-        if said.startswith(mark + ":"):
-            _mark, size, steps = (said.split(":") + ["", ""])[:3]
-            return i, int(size) if size.isdigit() else 0, [s for s in steps.split(".") if s]
-    return None
-
-
-# record_run for a host run, which may go on after it ended: what it did since is counted then.
+# record_run for a host run, which may go on after it ended: it is then counted anew, each step by how it last ended.
+# Returns: How many results it has that were not counted before.
 def _record_host_run(run_dir: Path, store: dict | None) -> int:
     if store is None:
         with _locked():
             data = load()
-            before = list(data["runs"])
+            before = dict(data["host_runs"])
             n = _record_host_run(run_dir, data)
-            if data["runs"] != before:
+            if data["host_runs"] != before:
                 _save(data)
             return n
     got = _native.results(run_dir)
@@ -278,10 +294,9 @@ def _record_host_run(run_dir: Path, store: dict | None) -> int:
         return 0
     size, ended, results = got
     mark = _marker(run_dir)
-    had = _counted(store, mark)
-    steps = had[2] if had else []
+    had = store["host_runs"].get(mark, [0, []])[1]
     rows, routes = [], {}
-    for step, node_type, entry, point, ref, how, wrote, seconds in results:
+    for node_type, entry, point, ref, how, wrote, seconds in results:
         count = ("completed" if how == "completed" else "competence" if how in NOT_DONE
                  else "infra" if how in CONNECTION else "")
         kind = count and _work(node_type, entry, point, wrote, count)
@@ -291,17 +306,12 @@ def _record_host_run(run_dir: Path, store: dict | None) -> int:
         where = kind and _model(ref, routes)
         if not where:
             continue
-        name = hashlib.sha256(f"{mark}:{step}:{ref}:{count}".encode("utf-8", "backslashreplace")).hexdigest()[:8]
-        if name not in steps:
-            steps.append(name)
-            rows.append((f"{where[0]}|{where[1]}|{kind}|unknown", count, seconds if count == "completed" else None))
-    said = f"{mark}:{size}:{'.'.join(steps)}"
-    if had:
-        store["runs"][had[0]] = said
-    else:
-        store["runs"].append(said)
+        took = round(seconds) if count == "completed" and seconds is not None else None
+        rows.append([f"{where[0]}|{where[1]}|{kind}|unknown", count, took])
+    store["host_runs"][mark] = [size, rows]
+    _take_back(store, had)
     _add(store, rows)
-    return len(rows)
+    return (Counter((k, c) for k, c, _s in rows) - Counter((k, c) for k, c, _s in had)).total()
 
 
 # Returns: The ORDERS kind of the work that a step of a host run was, or "" when that is not clear. Inputs: ``node_type``
@@ -466,16 +476,15 @@ def scan(runs_roots, *, budget_s: float = 2.0) -> dict:
     with _locked():
         data = load()
         seen = set(data["runs"])
-        counted = {s.partition(":")[0]: s.split(":")[1] for s in seen if ":" in s}
         for d, size in new.items():
             if time.monotonic() - start > budget_s:
                 out["stopped"] = True
                 break
             mark = _marker(d)
-            if mark not in seen and counted.get(mark) != str(size):
-                before = list(data["runs"])
+            if mark not in seen and data["host_runs"].get(mark, [-1])[0] != size:
+                before = len(data["runs"]), dict(data["host_runs"])
                 n = record_run(d, store=data)
-                if data["runs"] != before:
+                if (len(data["runs"]), data["host_runs"]) != before:
                     out["recorded"] += 1
                     out["results"] += n
             looked[d] = size
@@ -545,7 +554,8 @@ def stats(route: str, model: str, kind: str, cls: str | None = None, *,
     secs.sort()
     conf = "none" if n == 0 else "low" if n < MIN_SAMPLES else "medium"
     line = ("" if n == 0 else "Few Haskap runs here." if n < MIN_SAMPLES
-            else f"Haskap runs: {good} of {n} succeeded (medium confidence).")
+            else f"Finished {good} steps here and did not do {n - good}; steps that failed for a reason Haskap cannot "
+                 "tell are not counted.")
     return {"n": n, "good": good, **tot,
             "median_s": secs[len(secs) // 2] if secs else None, "confidence": conf, "line": line}
 

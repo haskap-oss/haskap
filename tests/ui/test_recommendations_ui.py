@@ -4,7 +4,7 @@
 #
 # What the person must see and be able to do, at desktop and phone sizes:
 # - each agent's recommendation with a Confidence word that rests only on Haskap's own runs on
-#   this computer (Not measured yet, Low, Medium; never "best"), and why each later backup is there;
+#   this computer (Not measured yet, Low, the steps counted; never "best"), and why each later backup is there;
 # - "Apply only this" on one agent changes that profile and no other; a profile the person chose
 #   stays listed as kept and is not changed;
 # - "Refresh availability" says one line per connection and sends no model request (only the
@@ -153,7 +153,7 @@ ROWS = """
 """
 
 
-# The preview says, per agent, a confidence word resting only on local runs (Medium where 24
+# The preview says, per agent, a confidence word resting only on local runs (the steps counted where 24
 # results back the primary, Not measured yet where none do; never "best"), why each later
 # backup is there (each reason once, as the server gave it), lists the custom agent ranked as a
 # Builder, keeps the person's builder, shows the turned-off OpenAI API Unavailable and in no
@@ -183,7 +183,7 @@ def test_the_preview_says_reasons_confidence_and_what_is_unavailable(world, tmp_
             continue
         label = a["positions"][0]["confidence"]["label"]
         assert rows[pid]["conf"] == label, (pid, label, rows[pid])
-        word = {"none": "Not measured yet", "low": "Low", "medium": "Medium"}[label]
+        word = {"none": "Not measured yet", "low": "Low", "medium": "Finished "}[label]
         assert rows[pid]["confText"].startswith(word), rows[pid]["confText"]
         checked.add(label)
         # Each later backup on an account of its own says so, the server's sentence as its
@@ -203,7 +203,8 @@ def test_the_preview_says_reasons_confidence_and_what_is_unavailable(world, tmp_
     assert named and all(n.endswith(" models") for n in named), named
     medium = next(pid for pid, a in agents.items() if a["positions"]
                   and a["positions"][0]["confidence"]["label"] == "medium")
-    assert "24 of 24" in rows[medium]["confText"], rows[medium]["confText"]
+    assert rows[medium]["confText"] == (
+        "Finished 24 steps here and did not do 0; steps that failed for a reason Haskap cannot tell are not counted.")
     # The person's builder: kept, listed as theirs, with Apply only this.
     assert rows["builder"]["group"] == "defaults-kept" and rows["builder"]["action"] == "keep"
     assert rows["builder"]["one"]

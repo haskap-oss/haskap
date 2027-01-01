@@ -58,10 +58,10 @@ def test_a_chat_goes_on_in_another_copy(tmp_path):
         return "feat: weak words" if body["model"] == "gpt-6-luna" else \
             EDIT.format(name="made.txt", text="made")
 
-    stand = Stand(first)
+    stand, told = Stand(first), []
     out, _ = agent_runs.run("aider", "change", tmp_path / "one",
-                            "aider: --weak-model gpt-6-luna\nFIRSTWORDS\n", stand, **RUN)
-    assert out.status == "completed", out
+                            "aider: --weak-model gpt-6-luna\nFIRSTWORDS\n", stand, on_event=told.append, **RUN)
+    assert out.status == "completed" and agent_runs.other_models(told) == ["gpt-6-luna"], out
     assert (ws / "made.txt").read_text() == "made\n"
     # Its commit message is its weak model's.
     assert "made" in stand.asked("gpt-6-luna") and "FIRSTWORDS" in stand.asked("gpt-4.1-mini")
@@ -91,10 +91,10 @@ def test_the_editor_model_makes_the_architects_edits(tmp_path):
         # (Its editor writes whole files with this model.)
         return "made.txt\n```\nmade\n```\n" if body["model"] == "gpt-5.4" else "PLANWORDS"
 
-    stand = Stand(answer)
+    stand, told = Stand(answer), []
     out, _ = agent_runs.run("aider", "change", tmp_path,
-                            "aider: --architect --editor-model gpt-5.4\nMake it.\n", stand, **RUN)
-    assert out.status == "completed", out
+                            "aider: --architect --editor-model gpt-5.4\nMake it.\n", stand, on_event=told.append, **RUN)
+    assert out.status == "completed" and agent_runs.other_models(told) == ["gpt-5.4"], out
     assert "PLANWORDS" in stand.asked("gpt-5.4")
     assert (tmp_path / "ws" / "made.txt").read_text() == "made\n"
 

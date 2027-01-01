@@ -1352,6 +1352,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                         *((x.connection, x.model, gid)
                                           for x, gid in zip(more, second_grants)))]}
                      if more else {}),
+                  # The other models on its connection that it was set to work with too.
+                  "other_models": sorted({*plan.role_models.values(), *plan.other_models}
+                                         - {model.split("/", 1)[-1]}),
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
             if machine:
                 # Its model cache stays on this computer (harness.entries.entry_cache): on a

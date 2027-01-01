@@ -225,6 +225,12 @@ def run(entry_id: str, point: str, tmp: Path, task: str, stand: Stand, via=ANTHR
     return out, checker
 
 
+# Returns: The other models that a run whose events are ``told`` is recorded to have been set to work with.
+def other_models(told: list[dict]) -> list[str]:
+    (started,) = [e for e in told if e["event"] == "adapter_started"]
+    return started["other_models"]
+
+
 # Answers what the run of ``checker`` asks the person with ``answers``, until ``stop`` is set.
 def _person(checker: Checker, answers: list, stop: threading.Event) -> None:
     from harness.entries import ask_person

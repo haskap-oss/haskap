@@ -62,7 +62,7 @@ _PLAN = {
     "own_folders": "pairs", "kept_databases": "databases",
     "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
     "agent_jails": "jails",
-    "model_names": "names", "role_models": "names", "browser_uploads": "paths",
+    "model_names": "names", "role_models": "names", "other_models": "texts", "browser_uploads": "paths",
     "browser_profile": "path?", "offered_skills": "path?", "meter_bound": "number",
     "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",
     "preview_exclude": "numbers", "local_port": "number", "exposed_port": "number",

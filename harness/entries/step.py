@@ -66,7 +66,8 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path, e
                 host_commit=str(e.get("host_commit") or ""),
                 connections=[{k: str(c.get(k) or "") for k in
                               ("connection", "model", "grant_id", "agent")}
-                             for c in e.get("connections") or ()]))
+                             for c in e.get("connections") or ()],
+                other_models=[str(x) for x in e.get("other_models") or ()]))
         elif kind == "adapter_control":
             record(events.AdapterControl(**common, entry_id=entry, control=e["control"],
                                          reason=str(e.get("reason") or ""),

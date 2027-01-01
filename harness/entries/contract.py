@@ -206,6 +206,9 @@ class LaunchPlan:
     # the models the connection serves; the run's spending limit and request bound still
     # hold. The adapter builds it from the task's choices. {} for most.
     role_models: dict[str, str] = field(default_factory=dict)
+    # More models that the run may work with besides its own and those: of a plan's own client,
+    # whose requests do not go through the proxy (Claude Code's --fallback-model). () for most.
+    other_models: tuple[str, ...] = ()
     # For an entry whose browser runs in a jail of its own (manifest sandbox.needs
     # "browser"): the folders a page may be given files from (bound read-only in the
     # browser's jail at the same paths; each among the run's writable places). () for most.
