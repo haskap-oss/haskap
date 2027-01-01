@@ -765,7 +765,9 @@ def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_ther
             os.close(fd)
         flags(p, MINE)
     now = seen(s)
-    assert all(f & 0xC8 == 0xC8 and (blocks, size) != was[n][:2] for n, (blocks, size, f, _) in now.items())
+    # (Not every disk has a folder keep its size.)
+    assert all(f & 0xC8 == 0xC8 and ((blocks, size) != was[n][:2] or (s.files / n).is_dir())
+               for n, (blocks, size, f, _) in now.items())
     assert [n for n, x in now.items() if x[3] < x[1] and not (s.files / n).is_dir()] == [
         n for n, x in was.items() if x[1] == 300_000]
     s.finish()
@@ -775,6 +777,107 @@ def test_nothing_a_run_says_in_the_room_or_the_flags_of_the_pinned_files_is_ther
     assert seen(s) == was and not any(f & 0xC8 for _b, _s, f, _h in was.values())
     _run_client(s.files, hub)
     assert s.finish()["files"] == len(FILES)
+
+
+# How a file lies on the disk says something too, to whoever may read it: Haskap puts a copy of its own in the place of each
+# file a run wrote, once. It stays until a run changes it, also where the disk itself makes its holes again (ZFS, when it
+# compresses).
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' call for a hole")
+def test_a_file_is_copied_once_after_a_run_wrote_it(tc, hub):
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.fallocate.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_long, ctypes.c_long]
+
+    def punched(at: int) -> None:
+        fd = os.open(blob, os.O_RDWR)
+        try:
+            assert libc.fallocate(fd, 3, at, 4096) == 0, os.strerror(ctypes.get_errno())
+        finally:
+            os.close(fd)
+
+    def begun():
+        s = entry_cache.Session(_deepspot())
+        found = s.begin()
+        assert not found["missing"] + found["replaced"] and found["unchanged"] == len(FILES), found
+        return s, blob.stat(), next(rec for name, rec in s._record.items() if name.endswith("/model.safetensors"))
+
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    blob = (s.files / SNAP / "model.safetensors").resolve()
+    punched(131_072)
+    s.finish()
+    first = blob.stat().st_ino
+    s, now, rec = begun()
+    assert now.st_ino != first and now.st_blocks * 512 >= 300_000 and rec["copied"] is True
+    # (What such a disk does by itself.)
+    punched(131_072)
+    rec["stat"] = entry_cache._signature(blob.stat())
+    s.finish()
+    first = now.st_ino
+    for _ in range(2):
+        s, now, rec = begun()
+        assert now.st_ino == first and now.st_blocks * 512 < 300_000 and rec["copied"] is True
+        s.finish()
+    s, *_ = begun()
+    punched(204_800)
+    s.finish()
+    s, now, rec = begun()
+    assert now.st_ino != first and now.st_blocks * 512 >= 300_000 and rec["copied"] is True
+    s.finish()
+
+
+# A large one is copied between two runs, with nobody waiting for it; a run that starts meanwhile waits, is told what for, and
+# is given the copy, and what was no run's use of the cache is called none.
+@pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
+def test_a_large_file_is_copied_between_two_runs(tc, hub, monkeypatch):
+    monkeypatch.setattr(entry_cache, "LARGE", 1)
+    e, making, go, threads = _deepspot(), threading.Event(), threading.Event(), []
+    real, later = entry_cache.Session._begin, entry_cache._copies_later
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a: threads.append(later(*a)) or threads[-1])
+
+    def held(self, *told):
+        if threading.current_thread() in threads or threading.current_thread().name == "haskap-model-cache":
+            making.set()
+            assert go.wait(20)
+        return real(self, *told)
+
+    monkeypatch.setattr(entry_cache.Session, "_begin", held)
+    s = entry_cache.Session(e)
+    s.begin()
+    _run_client(s.files, hub)
+    blob = (s.files / SNAP / "model.safetensors").resolve()
+    first = blob.stat().st_ino
+    s.finish()
+    assert making.wait(20) and not entry_cache.in_use(e.id)
+    said, s = [], entry_cache.Session(e)
+
+    def waits(report: dict) -> None:
+        said.append(entry_cache.words(report))
+        go.set()
+
+    found = s.begin(waits)
+    threads[0].join(20)
+    assert len(said) == 1 and "makes its own copy" in said[0] and "starts after that" in said[0]
+    assert blob.stat().st_ino != first and found["unchanged"] == len(FILES)
+    now = blob.stat().st_ino
+    with pytest.raises(entry_cache.Busy):
+        entry_cache.Session(e).begin()
+    s.finish()
+    # Nothing is left to copy.
+    assert len(threads) == 1
+    s.begin(waits)
+    assert blob.stat().st_ino == now and len(said) == 1
+    s.finish()
+    # What was not copied then (Haskap was ended) is copied as the next run starts, which says so too.
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *_a: None)
+    s.begin()
+    os.utime(blob)
+    s.finish()
+    s.begin(waits)
+    assert len(said) == 2 and blob.stat().st_ino != now
+    s.finish()
 
 
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
@@ -1214,6 +1317,18 @@ def test_a_jailed_agent_downloads_once_keeps_it_and_downloads_a_changed_file_aga
     # Another entry's run gets no cache at all.
     got, said = _jailed(w, "echo-agent", 4)
     assert got["hub"] == "" and said == []
+
+
+# A run whose start waits while Haskap copies what an earlier one downloaded says so before it has started.
+@pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
+def test_a_run_that_waits_for_haskaps_copy_says_so(jail, monkeypatch):
+    monkeypatch.setattr(entry_cache, "LARGE", 1)
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *_a: None)
+    assert len(_jailed(jail, "weights-agent", 1)[1]) == 2
+    got, said = _jailed(jail, "weights-agent", 2)
+    assert got["downloaded"] == [] and [e["reason"].split(" (")[0] for e in said] == [
+        "Haskap makes its own copy of its model cache", "Its model cache", "Its model cache"]
+    assert len(_jailed(jail, "weights-agent", 3)[1]) == 2
 
 
 # For real, in its jail, an entry that keeps its other downloads too (Scientific Skills'

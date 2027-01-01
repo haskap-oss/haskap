@@ -48,7 +48,7 @@
 #
 # Protocol: one JSON object per line over a Unix socket, one connection per launch. The run
 # sends {"op": "launch", ...}; the broker answers {"event": "started"} or {"event":
-# "refused", "reason"}; then the run may send {"op": "pause" | "resume" | "stop"}; the
+# "refused", "reason"}, before that {"event": "waits", "cache"} when its model cache takes a while; then the run may send {"op": "pause" | "resume" | "stop"}; the
 # broker ends with {"event": "exited", "returncode", "stopped"}. A launch may ask for
 # less than its manifest gives, never more: "no_way_out" starts it with no network at all
 # (an orchestrator whose agents each have a jail and a way out of their own), "sender"
@@ -1125,7 +1125,7 @@ class Broker:
     #   machine, whose jail reaches it through the tunnel home.
     # Errors: Refused, as command.
     def _launch(self, req: dict, *, display=None, remote: bool = False,
-                browser=None) -> _Launch:
+                browser=None, waits=lambda _report: None) -> _Launch:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
@@ -2246,7 +2246,7 @@ class Broker:
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
         cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env,
-                                                    str(req.get("project") or ""))
+                                              str(req.get("project") or ""), waits)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -2516,9 +2516,10 @@ class Broker:
     # set. On a machine it is not given (the run there downloads its own copy: harness.entries
     # .run says so), nor while another launch of the entry holds it, nor when it cannot be
     # checked; the launch is never refused for it. What it keeps beside the pinned revisions is the
-    # launch's ``project``'s alone.
+    # launch's ``project``'s alone. ``waits``: told when the launch waits for it a while.
     # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
-    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = ""):
+    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = "",
+                   waits=lambda _report: None):
         from harness.entries import entry_cache
 
         holder = entry_cache.keeper(entry, pack)
@@ -2527,7 +2528,7 @@ class Broker:
         what = holder.manifest.cache.what
         try:
             session = entry_cache.Session(holder, project)
-            report = session.begin()
+            report = session.begin(waits)
         except entry_cache.Busy:
             return None, {"phase": "busy", "what": what}
         except (OSError, ValueError) as exc:
@@ -3188,7 +3189,8 @@ class Broker:
                     # the relay's socket is granted to the jail (an ACL on the file), so it
                     # must be there: so its browser is up before its jail is built, not after.
                     browser.start()
-                got = self._launch(req, display=screen, browser=browser)
+                got = self._launch(req, display=screen, browser=browser,
+                                   waits=lambda report: send({"event": "waits", "cache": report}))
                 # Its environment reaches its program through a descriptor (JailSpec.env_fd),
                 # never through the start environment of bubblewrap or the forwarder.
                 env_r, env_w = os.pipe()

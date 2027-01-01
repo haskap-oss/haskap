@@ -3036,7 +3036,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
     with winsock_unix.unix_connect(broker_path) as s:
         f = s.makefile("rb")
         s.sendall(json.dumps(request).encode() + b"\n")
-        first = json.loads(f.readline() or b"{}")
+        while (first := json.loads(f.readline() or b"{}")).get("event") == "waits":
+            _cache_said(first.get("cache"), emit, grant_id)
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}

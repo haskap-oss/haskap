@@ -9,8 +9,10 @@
 #   jail starts, everything that is not a file of the manifest's pinned revisions is removed,
 #   and every file is checked against the sha256 Haskap recorded after it was first downloaded
 #   (a file that changed, or that Haskap never recorded, is deleted, so the run downloads it
-#   again), and given the one time and permissions all have, and no extended attribute, so nothing there says
-#   anything of an earlier run but what the files hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
+#   again), and given the one time and permissions all have, no extended attribute, and a place on the disk of
+#   Haskap's choosing: each file is copied once (after the run that wrote it, else before the next:
+#   _copies_later), each folder made anew, so nothing there says anything of an earlier run but what the files
+#   hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
 #   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
 #   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
@@ -47,9 +49,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from harness.entries import project_names
@@ -77,6 +82,9 @@ RECORD = "record.json"
 LOCK = ".lock"
 # Where the cache is bound in the jail, the same for every entry.
 INSIDE = "/run/haskap-cache"
+# What its record says of a file that is as Haskap copied it. The lock Haskap holds while it makes those copies between two
+# runs; from how many bytes on it does so then, and says that a run waits for it: less is done in a moment.
+COPIED, COPYING, LARGE = "copied", ".copying", 64 << 20
 # Each kind's settings in the run (manifest CACHE_HOLDS, CACHE_ENV): the Hugging Face Hub's
 # cache folder. HF_HOME (where a token would be stored) is left as it is, never in the cache.
 ENV = {"huggingface-hub": {"HF_HUB_CACHE": INSIDE, "HUGGINGFACE_HUB_CACHE": INSIDE}}
@@ -228,12 +236,12 @@ def _make(where: Path) -> Path:
     return files
 
 
-# Returns: The descriptor holding entry folder ``where``'s lock, taken without waiting.
+# Returns: The descriptor holding entry folder ``where``'s lock (``name``), taken without waiting.
 # Errors: Busy when another launch holds it.
-def _lock(where: Path) -> int:
+def _lock(where: Path, name: str = LOCK) -> int:
     from harness.runtime import file_lock
 
-    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
+    fd = os.open(where / name, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
         file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
@@ -243,13 +251,55 @@ def _lock(where: Path) -> int:
     return fd
 
 
+# Returns: Whether Haskap makes its copies there now (_copies_later).
+def _copying(where: Path) -> bool:
+    if (where / COPYING).is_file():
+        try:
+            os.close(_lock(where, COPYING))
+        except Busy:
+            return True
+    return False
+
+
+# Returns: As _lock, once Haskap has made its copies there (``waits`` is called when that is to be waited for).
+def _lock_after_copies(where: Path, waits: Callable[[], None] = lambda: None) -> int:
+    while True:
+        copies = _copying(where)
+        try:
+            return _lock(where)
+        except Busy:
+            if not copies:
+                raise
+        waits()
+        waits = lambda: None
+        time.sleep(0.1)
+
+
+# Has Haskap make its copies of what a run on ``entry`` (``project``) downloaded, with the lowest priority, so that the next
+# run's start has nothing to wait for. (Haskap may end meanwhile: that start makes what is left.)
+def _copies_later(entry, project: str, where: Path) -> threading.Thread:
+    def make() -> None:
+        with contextlib.suppress(Exception), contextlib.ExitStack() as held:
+            if sys.platform.startswith("linux"):
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+            held.callback(os.close, _lock(where, COPYING))
+            one = Session(entry, project)
+            held.callback(one.release)
+            one._fd = _lock(where)
+            one._begin()
+
+    thread = threading.Thread(target=make, name="haskap-model-cache", daemon=True)
+    thread.start()
+    return thread
+
+
 # One launch's hold on an entry's cache (the broker's: begin before its jail starts, finish
 # after it exits). Only one launch of the entry holds it at a time.
 class Session:
 
     # project: The name of the project the launch works on (harness.entries.project_names; "" for none).
     def __init__(self, entry, project: str = "") -> None:
-        self.entry = entry
+        self.entry, self.project = entry, project
         self.cache = entry.manifest.cache
         self.where = folder(entry.id)
         self.files = self.where / FILES
@@ -323,19 +373,24 @@ class Session:
     #   recorded, or that is not its pinned revision's.
     # Returns: What it found ({"phase": "checked", "what", "checked", "unchanged", "replaced",
     #   "unrecorded", "foreign", "missing", "removed", "bytes"}).
+    #   ``waits`` is given what is waited for, {"phase": "copies", "what", "bytes"}, when that takes long.
     # Errors: Busy when another launch of it holds the cache (nothing is changed then).
-    def begin(self) -> dict:
+    def begin(self, waits: Callable[[dict], None] = lambda _said: None) -> dict:
         self.where.mkdir(parents=True, exist_ok=True)
-        self._fd = _lock(self.where)
+
+        def told(size: int = 0) -> None:
+            waits({"phase": "copies", "what": self.cache.what, "bytes": size or _bytes(self.files)})
+
+        self._fd = _lock_after_copies(self.where, told)
         try:
-            return self._begin()
+            return self._begin(told)
         except BaseException:
             self.release()
             raise
 
-    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: they are to be given to a run,
-    #   which finds no extended attribute, access list, permissions or time there that an earlier one set.
-    def _seen(self, given: bool = False):
+    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: the record of them, when they are
+    #   to be given to a run, which finds no extended attribute, access list, permissions or time there that an earlier one set.
+    def _seen(self, given: dict | None = None):
         return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions], given)
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
@@ -365,13 +420,29 @@ class Session:
                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
                    if self.hub is not None else {})}
 
-    def _begin(self) -> dict:
+    # Returns: How many bytes of the files in ``seen`` Haskap has still to copy, by ``record``; 0 where there is no room.
+    def _uncopied(self, seen, record: dict) -> int:
+        if os.name == "nt":
+            return 0
+        changed = {blob for blob, _ in seen.files(record)}
+        # (What is not in the record is not given to a run.)
+        sizes = [int(record[keys[0]].get("size") or 0) for blob, keys in seen.files() if keys[0] in record and (
+            blob in changed or not any(record.get(k, {}).get(COPIED) for k in keys))]
+        most = max(sizes, default=0)
+        # (As much as is left free beside a copy: entry_cache.rs, SPARE.)
+        return sum(sizes) if shutil.disk_usage(self.files).free >= most + min(most, 1 << 30) else 0
+
+    def _begin(self, told: Callable[[int], None] = lambda _size: None) -> dict:
         _make(self.where)
         pinned = tuple(_key(r, "") for r in self.cache.revisions)
         recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
-        seen = self._seen(given=True)
+        first = self._seen()
+        if (size := self._uncopied(first, recorded)) >= LARGE:
+            told(size)
+        seen = self._seen(given=recorded)
         os.chmod(self.files, 0o700)
         found, self._record = seen.begin(recorded, self._read(seen.files()))
+        found["removed"] += first.removed
         found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
         self._link_pinned()
         return found
@@ -384,17 +455,23 @@ class Session:
     def finish(self) -> dict | None:
         if self._fd is None:
             return None
+        later = False
         try:
-            return self._finish()
+            done, later = self._finish()
+            return done
         finally:
             self.release()
+            if later:
+                _copies_later(self.entry, self.project, self.where)
 
-    def _finish(self) -> dict:
+    # Returns: (what finish does, whether enough is left to copy that Haskap does it before the next run).
+    def _finish(self) -> tuple[dict, bool]:
         if not _is_dir(self.files):
             _make(self.where)
         seen = self._seen()
         done, record = seen.finish(self._record, self._read(seen.files(self._record)), time.time())
-        return {"phase": "recorded", "what": self.cache.what, **done, **self._settle(record)}
+        later = self._uncopied(seen, record) >= LARGE
+        return {"phase": "recorded", "what": self.cache.what, **done, **self._settle(record)}, later
 
     # Lets the cache go without recording anything (a launch refused before its jail started).
     def release(self) -> None:
@@ -428,6 +505,10 @@ def words(report: dict) -> str:
     if phase == "machine":
         return (f"Its model cache ({what}) is kept on this computer, so this run on a machine "
                 "downloads its own copy there.")
+    if phase == "copies":
+        return (f"Haskap makes its own copy of its model cache ({what}, {_size(report.get('bytes') or 0)}), once after a "
+                "download or a change, so that nothing but the files themselves reaches this run from an earlier one. It "
+                "starts after that.")
     if phase == "unavailable":
         return f"Its model cache ({what}): {report.get('why') or 'it could not be used'}."
     out: list[str] = []
@@ -517,7 +598,7 @@ def view(entry) -> dict | None:
             "in_use": in_use(entry.id)}
 
 
-# Returns: Whether a launch of entry ``entry_id`` holds its cache now.
+# Returns: Whether a launch of entry ``entry_id`` holds its cache now (Haskap's own copying is none).
 def in_use(entry_id: str) -> bool:
     where = folder(entry_id)
     if not (where / LOCK).is_file():
@@ -525,7 +606,7 @@ def in_use(entry_id: str) -> bool:
     try:
         fd = _lock(where)
     except (Busy, OSError):
-        return True
+        return not _copying(where)
     os.close(fd)
     return False
 
@@ -541,7 +622,7 @@ def clear(entry) -> int:
     if not where.is_dir():
         return 0
     try:
-        fd = _lock(where)
+        fd = _lock_after_copies(where)
     except Busy:
         raise Busy("a run of it is using its model cache now: clear it once that run "
                    "ends") from None
