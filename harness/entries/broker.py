@@ -2221,7 +2221,8 @@ class Broker:
             mounts.append(("--ro-bind", str(Path(self.keys_ca).resolve()),
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
-        cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env)
+        cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env,
+                                                    str(req.get("project") or ""))
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -2490,17 +2491,18 @@ class Broker:
     # place it adds, beside none of the run's) with its settings in ``env`` over any the run
     # set. On a machine it is not given (the run there downloads its own copy: harness.entries
     # .run says so), nor while another launch of the entry holds it, nor when it cannot be
-    # checked; the launch is never refused for it.
+    # checked; the launch is never refused for it. What it keeps beside the pinned revisions is the
+    # launch's ``project``'s alone.
     # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
-    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict):
+    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = ""):
         from harness.entries import entry_cache
 
         holder = entry_cache.keeper(entry, pack)
         if holder is None or remote:
             return None, None
         what = holder.manifest.cache.what
-        session = entry_cache.Session(holder)
         try:
+            session = entry_cache.Session(holder, project)
             report = session.begin()
         except entry_cache.Busy:
             return None, {"phase": "busy", "what": what}

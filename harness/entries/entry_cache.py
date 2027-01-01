@@ -16,10 +16,12 @@
 #   One that also keeps its other downloads (cache keep_other_downloads: Scientific Skills,
 #   whose other skills download models and datasets from the Hub as they work) keeps them as a
 #   person's own Hugging Face cache keeps them between sessions, in a folder of their own
-#   beside the pinned files (HUB): that folder is bound at INSIDE and each pinned repository's
+#   beside the pinned files, one for each project (HUBS: a run can write anything there and nothing
+#   can check it, so what a run on one project leaves is never given to a run on another); that
+#   folder is bound at INSIDE and each pinned repository's
 #   folder of the checked files over its place in it, so the pinned revisions are kept and
-#   checked as above while every other repository the run's Hub client downloads stays for
-#   later runs; nothing of those can be checked against a record (none can be made), so only
+#   checked as above while every other repository the run's Hub client downloads stays for that
+#   project's later runs; nothing of those can be checked against a record (none can be made), so only
 #   the Hub's own layout is kept: no link leading out of its repository's folder, no partial
 #   download, no hard link, FIFO or device.
 # Used by: harness.entries.broker (Session, keeper, env), harness.entries.run (words, for the
@@ -48,6 +50,7 @@ import sys
 import time
 from pathlib import Path
 
+from harness.entries import project_names
 from harness.entries.refusals import EntryRefused
 from harness.runtime import file_lock
 
@@ -55,8 +58,11 @@ from harness.runtime import file_lock
 # what Haskap computed, and the lock one launch holds.
 FOLDER = "cache"
 FILES = "files"
-# The folder of its other Hub downloads (cache keep_other_downloads), beside FILES.
-HUB = "hub"
+# The folder of its other Hub downloads (cache keep_other_downloads), beside FILES: one folder in it
+# for each project (harness.entries.project_names). Earlier versions kept every project's together
+# in EARLIER, where no one can say which run wrote what: it is removed.
+HUBS, EARLIER = "hubs", "hub"
+_PROJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 RECORD = "record.json"
 LOCK = ".lock"
 # Where the cache is bound in the jail, the same for every entry.
@@ -429,14 +435,19 @@ def _lock(where: Path) -> int:
 # after it exits). Only one launch of the entry holds it at a time.
 class Session:
 
-    def __init__(self, entry) -> None:
+    # project: The name of the project the launch works on (harness.entries.project_names; "" for none).
+    def __init__(self, entry, project: str = "") -> None:
         self.entry = entry
         self.cache = entry.manifest.cache
         self.where = folder(entry.id)
         self.files = self.where / FILES
-        # Its other Hub downloads' folder (cache keep_other_downloads), or None.
-        self.hub = self.where / HUB if getattr(self.cache, "keep_other_downloads", False) \
-            else None
+        # Its project's other Hub downloads' folder (cache keep_other_downloads), or None.
+        self.hub = None
+        if getattr(self.cache, "keep_other_downloads", False):
+            name = project or project_names.NONE
+            if not _PROJECT.fullmatch(name):
+                raise ValueError(f"{name!r} is not a project's name")
+            self.hub = self.where / HUBS / name
         self._fd: int | None = None
         self._record: dict = {}
 
@@ -457,10 +468,12 @@ class Session:
     def _others(self) -> int:
         if self.hub is None:
             return 0
-        if self.hub.is_symlink() or (self.hub.exists() and not _is_dir(self.hub)):
-            _remove(self.hub)
-        self.hub.mkdir(exist_ok=True)
-        os.chmod(self.hub, 0o700)
+        _remove(self.where / EARLIER)
+        for d in (self.hub.parent, self.hub):
+            if d.is_symlink() or (d.exists() and not _is_dir(d)):
+                _remove(d)
+            d.mkdir(exist_ok=True)
+            os.chmod(d, 0o700)
         pinned = {_repo_folder(r) for r in self.cache.revisions}
         for name in pinned:
             (self.files / name).mkdir(exist_ok=True)
@@ -692,7 +705,7 @@ def words(report: dict) -> str:
         out.append(f"{n} thing{'s' if n != 1 else ''} outside its pinned revisions "
                    f"{'were' if n != 1 else 'was'} removed from its cache.")
     if phase == "recorded" and report.get("others_bytes"):
-        out.append("Its other Hugging Face downloads are kept for later runs "
+        out.append("Its other Hugging Face downloads are kept for later runs on this project "
                    f"({_size(report['others_bytes'])}).")
     if report.get("others_removed"):
         n = int(report["others_removed"])
@@ -715,7 +728,7 @@ def view(entry) -> dict | None:
 
     where = folder(entry.id)
     rec = _load(where)["files"]
-    pinned, others = _bytes(where / FILES), _bytes(where / HUB)
+    pinned, others = _bytes(where / FILES), _bytes(where / HUBS) + _bytes(where / EARLIER)
     held = pinned + others
     return {"what": c.what, "bytes": held, "size_words": sizes.words(held) if held else "",
             # Its checked files' share, and its other downloads' (keep_other_downloads).
@@ -757,9 +770,10 @@ def clear(entry) -> int:
         raise Busy("a run of it is using its model cache now: clear it once that run "
                    "ends") from None
     try:
-        freed = _bytes(where / FILES) + _bytes(where / HUB)
-        _remove(where / FILES)
-        _remove(where / HUB)
+        held = [where / name for name in (FILES, HUBS, EARLIER)]
+        freed = sum(_bytes(d) for d in held)
+        for d in held:
+            _remove(d)
         with contextlib.suppress(OSError):
             (where / RECORD).unlink()
         _make(where)
