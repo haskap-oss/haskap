@@ -199,6 +199,56 @@ def test_what_an_agent_had_not_committed_is_told(copy):
     assert c.read("one.txt") == "a\n" and c.read("two.txt") == "two\n"
 
 
+# Two branches of one agent of which neither goes on from the other are two patches, each named.
+def test_two_branches_of_one_agent_are_two_patches(copy):
+    c = copy()
+    c.agent("a", "Write a", one_txt=b"a\n")
+    at = c.repo / own.WORKTREES / "a"
+    c.git("branch", "salvage/a", at=at)
+    c.git("commit", "-q", "--amend", "-m", "again", at=at)
+    c.git("checkout", "-q", "salvage/a", at=at)
+    (at / "two.txt").write_bytes(b"two\n")
+    c.git("add", "-A", at=at)
+    c.git("commit", "-q", "--amend", "-m", "salvage", at=at)
+    c.git("worktree", "remove", "--force", str(at))
+    said, done = c.over()
+    assert done == [] and len(said) == 2 and "not-merged/write-a-a.patch" in said[0] and "not-merged/write-a-a-2.patch" in said[1]
+    texts = [(c.out / f"not-merged/write-a-a{n}.patch").read_text() for n in ("", "-2")]
+    assert sorted("two.txt" in t for t in texts) == [False, True] and all("one.txt" in t for t in texts)
+
+
+# What the person took back themselves (`bernstein undo`) is not told as missing, and its task does not count as one whose work
+# is in the project, unless it was put there again or a part of it is there still.
+@pytest.mark.parametrize("how", ["all", "part", "merge", "again"])
+def test_what_was_taken_back_is_not_told_as_missing(copy, how):
+    c = copy()
+    c.agent("a", "Write a", one_txt=b"a\n")
+    if how == "part":
+        at = c.repo / own.WORKTREES / "a"
+        (at / "two.txt").write_bytes(b"two\n")
+        c.git("add", "-A", at=at)
+        c.git("commit", "-q", "-m", "more", at=at)
+    assert c.merge("a")
+    made = git(c.repo, "log", "--format=%H", "HEAD^2", "--", "one.txt").strip()
+    git(c.repo, "revert", "--no-edit", *(["-m", "1", "HEAD"] if how == "merge" else [made]))
+    if how == "again":
+        git(c.repo, "revert", "--no-edit", "HEAD")
+    rows = [dict(t) for t in c.tasks]
+    assert unmerged.put_by(c.repo, "haskap", c.base, c.before, c.tasks, rows, c.out) == []
+    assert rows[0].get("merged", True) == ("undone" if how in ("all", "merge") else True)
+    assert (c.repo / "one.txt").exists() == (how == "again")
+
+
+# Of a task that was not done, what its agent had begun is pointed at.
+def test_what_was_begun_is_pointed_at(copy):
+    c = copy()
+    c.agent("a", "Write a", one_txt=b"a\n")
+    c.tasks[0]["status"] = "in_progress"
+    at = c.repo / own.WORKTREES / "a"
+    (at / "two.txt").write_bytes(b"two\n")
+    assert c.over()[0][-1] == f"What was begun of \"Write a\" is in {at}."
+
+
 # Where Bernstein had another agent settle a clash, the work it was about is a patch all the same, and that is said with it.
 def test_a_settled_clash_is_told_with_its_patch(copy):
     c = copy(one_txt=b"one\n")

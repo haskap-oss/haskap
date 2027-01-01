@@ -239,7 +239,7 @@ def stop(project: Path) -> None:
 # Asks for the pull request of what was merged since ``base`` (``files``) by the done ones of ``rows``.
 # Returns: {"sent", "text"} (haskap_bernstein_pull.ask).
 def _pull(args, base: str, rows: list[dict], files: list[str], word: str) -> dict:
-    done = [t for t in rows if t["status"] in DONE and t.get("merged", True)]
+    done = [t for t in rows if t["status"] in DONE and t.get("merged", True) in (True, "part")]
     if not done or not files:
         return {"sent": False, "text": "nothing was merged, so there is no pull request to open"}
     say("asking you about the pull request")
@@ -337,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         if watch.hit.is_set():
             record["why"] = watch.why
         watch.close()
-        done = sum(t["status"] in DONE and t.get("merged", True) for t in rows)
+        done = sum(t["status"] in DONE and t.get("merged", True) in (True, "part") for t in rows)
         if args.terminal or (done and "why" not in record):
             status = 0
         elif "why" not in record:

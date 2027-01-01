@@ -503,13 +503,14 @@ class _Runner:
         rows, files = record.get("tasks") or [], record.get("files") or []
         done = [t for t in rows if t.get("status") in ("done", "closed")]
         # (Bernstein's own word is that they are done: shim/haskap_bernstein_unmerged.py.)
-        apart, part = ([t for t in done if t.get("merged", True) == x] for x in (False, "part"))
+        apart, part, undone = ([t for t in done if t.get("merged", True) == x] for x in (False, "part", "undone"))
         done = [t for t in done if t.get("merged", True) is True]
         more = "".join(f" {x}" for x in record.get("told") or []) + host_agents.not_given_said(ctx.scratch)
-        left = [str(t.get("title")) for t in rows if t not in (*done, *apart, *part)]
+        left = [str(t.get("title")) for t in rows if t not in (*done, *apart, *part, *undone)]
         said = (f"{len(done)} of {len(rows)} tasks done, {len(files)} file(s) changed"
                 + (f"; done, but not in your project: {', '.join(str(t.get('title')) for t in apart[:10])}" if apart else "")
                 + (f"; done, but only in part in your project: {', '.join(str(t.get('title')) for t in part[:10])}" if part else "")
+                + (f"; taken back: {', '.join(str(t.get('title')) for t in undone[:10])}" if undone else "")
                 + (f"; not done: {', '.join(left[:10])}" if left else ""))
         if returncode == 0 and not problems:
             project_home.completed(ctx)
