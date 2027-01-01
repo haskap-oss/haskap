@@ -110,18 +110,46 @@ KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f f
 
 # ---- A run on another machine
 
-# What of the settings' folder is sent there: neither holds a key. All else stays here, whatever it is called: a service
-# account's file may have any name.
-SENT = (LEDGER, LEDGER_LOCK, f"{CONFIG}/{COSTS}")
+# What of the settings' folder is sent there as it is: what DataForSEO cost, which its script alone writes. All else stays
+# here, whatever it is called (a service account's file may have any name), but for settings that hold nothing but what
+# Haskap knows to be no key (_is_plain).
+SENT = (LEDGER, LEDGER_LOCK)
+# What a site, a property or a folder's name is written with: no name and password in an address.
+_NAME = re.compile(r"[\w.:/~ -]{0,300}")
 
 
 # Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
-#   one. (Settings that say neither where nor as whom go.)
+#   one.
 def stays(rel: str, at: Path) -> bool:
-    if not rel.startswith(f"{CONFIG}/") or rel in SENT:
+    return rel.startswith(f"{CONFIG}/") and rel not in SENT and not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
+
+
+# Returns: Whether the file ``at``, ``name`` in the settings' folder, holds nothing but which sites and properties, and how
+#   DataForSEO's spending is held, each as its scripts read it.
+def _is_plain(name: str, at: Path) -> bool:
+    # (A name that is there twice would hide what the first says.)
+    def once(pairs: list) -> dict:
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError("a name is there twice")
+        return dict(pairs)
+
+    def names(v) -> bool:
+        return isinstance(v, str) and _NAME.fullmatch(v) is not None
+
+    def site(v) -> bool:
+        return isinstance(v, dict) and set(v) <= {"gsc_property", "ga4_property_id"} and all(names(x) for x in v.values())
+
+    if name not in (*SETTINGS, COSTS) or _read(at.parent, at.name) is None:
         return False
-    doc = _read(at.parent, at.name) if rel.removeprefix(f"{CONFIG}/") in SETTINGS else None
-    return doc is None or not set(doc) <= set(PLAIN)
+    try:
+        doc = json.loads(_bytes(at.parent, at.name) or b"", object_pairs_hook=once)
+    except (ValueError, RecursionError):
+        return False
+    if name == COSTS:
+        return _limits(doc)[2] == 0 and all(names(x) for x in doc.get("warn_endpoints", ()))
+    its = {"sites": lambda v: isinstance(v, dict) and all(names(k) and site(x) for k, x in v.items()),
+           "bing_verified_sites": lambda v: isinstance(v, list) and all(names(x) for x in v)}
+    return set(doc) <= set(PLAIN) and all(its.get(k, names)(v) for k, v in doc.items())
 
 
 # Returns: What the person is told of a run on the project with folder ``mine`` that goes without those there.
@@ -129,7 +157,14 @@ def left_here(mine: Path, name: str) -> list[str]:
     docs = {f: _read(mine, f"{CONFIG}/{f}") or {} for f in SETTINGS}
     there = [s.name for s in SERVICES if any(docs[s.file].get(k) for k in s.fields)
              or any(_is_there(mine / CONFIG / f) for f in s.files)]
-    return [pack_kept.keys_stay(name, list(dict.fromkeys(there)))] if there else []
+    said = [pack_kept.keys_stay(name, list(dict.fromkeys(there)))] if there else []
+    keys = {k for s in SERVICES for k in s.fields}
+    # (What it is asked for a site, or may spend, is in the same file.)
+    if other := [f for f in (*SETTINGS, COSTS) if _is_there(at := mine / CONFIG / f) and not _is_plain(f, at)
+                 and not ((doc := _read(mine, f"{CONFIG}/{f}")) and set(doc) <= keys)]:
+        said.append(f"This run also goes without the other settings in {', '.join(other)} of {name}'s: a file that holds a "
+                    "key, or what Haskap does not know to be none, stays on this computer whole.")
+    return said
 
 
 # ---- What was kept for every project

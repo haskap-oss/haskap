@@ -676,11 +676,39 @@ def test_no_key_it_stored_goes_to_another_machine(home):
         "oauth-token.json": {"refresh_token": "S"}, "my-service-account.json": {"private_key": "S"}, "what-else.json": {}})
     (mine / kept.CONFIG / "unread.json").write_text("{")
     assert goes() == all_of_it - {"google-api.json"}
-    [said] = pack_kept.left_here(entry, "p-1")
+    [said, other] = pack_kept.left_here(entry, "p-1")
+    assert "other settings in google-api.json" in other
     assert "Matomo, Moz, Google API key, Google sign-in." in said and "Setup" in said and entry.manifest.name in said
     # Of a custom entry made of its scripts, in a project's home of its own, too.
     assert stays(".config/claude-seo/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
     assert not stays("sessions/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
+
+
+# A key under any name, or in any place, of a settings file that may go keeps it here, and that is said.
+@pytest.mark.parametrize(("name", "text"), [
+    ("google-api.json", '{"sites": {"a.org": {"gsc_property": "sc-domain:a.org", "api_key": "S"}}}'),
+    ("google-api.json", '{"sites": {"a.org": "S"}}'), ("google-api.json", '{"sites": ["S"]}'),
+    ("google-api.json", '{"default_property": {"token": "S"}}'), ("google-api.json", '{"default_property": "https://me:S@a.org/"}'),
+    ("google-api.json", '{"default_property": {"token": "S"}, "default_property": "a.org"}'),
+    ("google-api.json", '{"default_property": "a.org", "my_token": "S"}'),
+    ("backlinks-api.json", '{"bing_verified_sites": [{"key": "S"}]}'), ("matomo.json", '{"note": "S"}'),
+    ("dataforseo-costs.json", '{"daily_limit": 5, "password": "S"}'),
+    ("dataforseo-costs.json", '{"daily_limit": 5, "warn_endpoints": ["me:S@a.org"]}')])
+def test_a_key_in_an_unknown_place_keeps_its_file_here(home, name, text):
+    entry = pack._entry()
+    mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
+    (mine / kept.CONFIG).mkdir(parents=True, exist_ok=True)
+    at, rel = mine / kept.CONFIG / name, f"by-project/p-1/{kept.CONFIG}/{name}"
+    at.write_text(text)
+    assert stays(rel, at)
+    [said] = pack_kept.left_here(entry, "p-1")
+    assert f"other settings in {name}" in said and "S@" not in said
+    at.write_text(json.dumps({
+        "google-api.json": {"default_property": "sc-domain:a.org", "ga4_property_id": "properties/1", "sites": {
+            "a.org": {"gsc_property": "https://a.org/", "ga4_property_id": "2"}}},
+        "backlinks-api.json": {"bing_verified_sites": ["https://a.org/"], "commoncrawl_cache_dir": "~/.cache/x"},
+        "matomo.json": {}, "dataforseo-costs.json": {"daily_limit": 5, "mode": "always", "warn_endpoints": ["a_b"]}}[name]))
+    assert not stays(rel, at) and pack_kept.left_here(entry, "p-1") == []
 
 
 # In Haskap's Linux VM, and on a saved machine from Windows (without a checkout), the guest looks at it, where nobody can be
