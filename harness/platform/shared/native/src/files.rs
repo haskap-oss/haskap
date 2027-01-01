@@ -1,6 +1,7 @@
 // harness/platform/shared/native/src/files.rs
 // Purpose: Haskap's files as its Python reads them: the same bytes, the same refusals (the error Python's own
-//   call gives, its class and words with it), the order Python lists a folder in.
+//   call gives, its class and words with it), the order Python lists a folder in. What is given ``py`` lets Python go on
+//   while the disk is asked: one that does not answer holds up who asked, not all of Haskap.
 // Used by: the parts in record/ and host/ that read files.
 
 use std::fs::{File, OpenOptions};
@@ -123,7 +124,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
         let lock = py.import("harness.runtime.file_lock")?;
         return lock.call_method1("read_bytes", (path,))?.extract();
     }
-    bytes(path).map_err(|e| raised(py, &e, path))
+    py.detach(|| bytes(path)).map_err(|e| raised(py, &e, path))
 }
 
 // Reads a run artifact the way the host must read files agents could have written: never through a symlink,
@@ -134,7 +135,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
 // Side effects: On PermissionError for a file under one of the harness's roots, restores owner access once
 //   (harness.record.reclaim.after_denied) and tries again.
 pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
-    let mut file = match open(path) {
+    let mut file = match py.detach(|| open(path)) {
         Ok(file) => file,
         Err(e) => {
             let error = raised(py, &e, path);
@@ -147,7 +148,7 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
             {
                 return Err(error);
             }
-            open(path).map_err(|e| raised(py, &e, path))?
+            py.detach(|| open(path)).map_err(|e| raised(py, &e, path))?
         }
     };
     let told = |words: &str, error: fn(Py<PyAny>) -> PyErr| -> PyErr {
@@ -158,7 +159,9 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
         };
         made().map_or_else(|e| e, error)
     };
-    let about = file.metadata().map_err(|e| raised(py, &e, path))?;
+    let about = py
+        .detach(|| file.metadata())
+        .map_err(|e| raised(py, &e, path))?;
     if !about.is_file() {
         return Err(told(" is not a regular file", PyOSError::new_err));
     }
@@ -181,7 +184,9 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
 // Returns: The sha256 of file ``path``. Errors: The file's.
 pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
     let digest = py.import("hashlib")?.call_method0("sha256")?;
-    let mut file = File::open(path).map_err(|e| raised(py, &e, path))?;
+    let mut file = py
+        .detach(|| File::open(path))
+        .map_err(|e| raised(py, &e, path))?;
     let mut piece = vec![0; 1 << 20];
     loop {
         let n = py
@@ -247,7 +252,7 @@ pub fn name(path: &Text) -> PyResult<Text> {
 // Returns: ``Path(path).resolve()``. Errors: Python's own.
 pub fn resolve(py: Python<'_>, path: &Path) -> PyResult<PathBuf> {
     if cfg!(unix)
-        && let Ok(real) = path.canonicalize()
+        && let Ok(real) = py.detach(|| path.canonicalize())
     {
         return Ok(real);
     }

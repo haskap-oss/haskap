@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -321,3 +323,39 @@ def test_a_run_that_ended_without_its_result_keeps_nothing_in_the_library(tmp_pa
     # Tried again after it ended: its new output is listed.
     hr.append(failed, out)
     assert [r["name"] for r in library.run_outputs(failed)] == ["answer.md"]
+
+
+# While the files of runs and uploads are looked at, which can be on a disk that does not answer, the rest of Haskap goes on.
+@pytest.mark.skipif(sys.platform == "win32", reason="Links take a right there that a test does not have")
+def test_other_work_goes_on_while_the_librarys_files_are_looked_at(tmp_path, monkeypatch):
+    run_dir, _attachment = _world(tmp_path, monkeypatch)
+    # (The folders behind links that each go a long way round: looking at them takes long on any disk. Linux follows 40 at
+    #   most, and counts some twice while other programs work.)
+    links, round_about = tmp_path / "links", "./" * 1900
+    links.mkdir()
+    (links / "way0").symlink_to(tmp_path)
+    for i in range(1, 18):
+        (links / f"way{i}").symlink_to(f"{round_about}way{i - 1}")
+    uploads = tmp_path / "tickets" / "attachments"
+    for i in range(800):
+        (uploads / f"upload-{i}").symlink_to(f"{links}/{round_about}way17")
+    began, ended, ticks = threading.Event(), threading.Event(), []
+
+    def work():
+        while not ended.is_set():
+            ticks.append(time.perf_counter())
+            began.set()
+            time.sleep(0.001)
+
+    other = threading.Thread(target=work, daemon=True)
+    other.start()
+    began.wait(10)
+    start = time.perf_counter()
+    rows = library.index([run_dir.parent], tmp_path / "tickets")
+    took = time.perf_counter() - start
+    during = sum(start <= at <= start + took for at in ticks)
+    ended.set()
+    other.join(10)
+    assert len(rows) == 1 and len(rows[0]["uses"]) == 2
+    assert took > 0.05, "the files are looked at too fast for this test to say anything"
+    assert during > took * 100, f"the other work went on {during} times in {took:.3f} s"

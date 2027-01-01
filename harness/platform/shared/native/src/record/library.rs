@@ -97,7 +97,9 @@ fn regular(path: &Path) -> bool {
 
 // Returns: When file ``path`` last changed, as a time to the second.
 fn changed(py: Python<'_>, path: &Path) -> PyResult<Text> {
-    let about = path.metadata().map_err(|e| files::raised(py, &e, path))?;
+    let about = py
+        .detach(|| path.metadata())
+        .map_err(|e| files::raised(py, &e, path))?;
     let when = about.modified().map_err(|e| files::raised(py, &e, path))?;
     let seconds = match when.duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_secs() as f64 + 1e-9 * f64::from(d.subsec_nanos()),
@@ -124,8 +126,7 @@ struct Given {
 // Returns: What file ``path``, called ``name``, is. Errors: The file's.
 fn known(py: Python<'_>, path: &Path, name: &Text, sha: bool) -> PyResult<Known> {
     let mut head = Vec::new();
-    files::regular(path)
-        .and_then(|f| f.take(HEAD).read_to_end(&mut head))
+    py.detach(|| files::regular(path)?.take(HEAD).read_to_end(&mut head))
         .map_err(|e| files::raised(py, &e, path))?;
     let sha = if sha {
         Some(files::sha(py, path)?)
@@ -148,7 +149,7 @@ fn item(
     path: &Path,
     given: Given,
 ) -> PyResult<Option<Row>> {
-    if !regular(path) {
+    if !py.detach(|| regular(path)) {
         return Ok(None);
     }
     let bare = given.sha.is("");
@@ -161,7 +162,9 @@ fn item(
         Some(sha) if bare => sha.clone(),
         _ => given.sha,
     };
-    let about = path.metadata().map_err(|e| files::raised(py, &e, path))?;
+    let about = py
+        .detach(|| path.metadata())
+        .map_err(|e| files::raised(py, &e, path))?;
     let date = if given.date.is("") {
         changed(py, path)?
     } else {
@@ -310,7 +313,8 @@ fn run_outputs(
     run: &Path,
 ) -> PyResult<Vec<Row>> {
     let host = run.join("host");
-    if !(host.join("run.json").is_file() || host.join("workflow.json").is_file()) {
+    let has = |name: &str| host.join(name).is_file();
+    if !py.detach(|| has("run.json") || has("workflow.json")) {
         return Ok(Vec::new());
     }
     let record = run.join("audit.jsonl");
@@ -323,10 +327,13 @@ fn run_outputs(
         // nothing was kept, so nothing of it is in the Library.
         return Ok(Vec::new());
     }
-    let settings = files::json_dict(&host.join("run.json"))?;
     let rid = run.file_name().unwrap_or_default();
     let folder = run.parent().unwrap_or(Path::new("")).join(".ui").join(rid);
-    let started = Val::Dict(files::json_dict(&folder.join("started.json"))?);
+    let (settings, started) = py.detach(|| {
+        let settings = files::json_dict(&host.join("run.json"))?;
+        PyResult::Ok((settings, files::json_dict(&folder.join("started.json"))?))
+    })?;
+    let started = Val::Dict(started);
     let title = started.get("plan").and_then(|p| p.get("title"));
     let goal = match word(title)? {
         t if t.is("") => word(val::get(&settings, "goal"))?,
@@ -430,7 +437,7 @@ fn upload(
     (was, now): (&mut Held, &mut Held),
     folder: &Path,
 ) -> PyResult<Option<Row>> {
-    let record = files::json(&folder.join("record.json"))?;
+    let record = py.detach(|| files::json(&folder.join("record.json")))?;
     let Some(record) = record.filter(|r| r.dict().is_some()) else {
         return Ok(None);
     };
@@ -476,9 +483,10 @@ fn listed(
 ) -> PyResult<Vec<Row>> {
     let mut all = IndexMap::new();
     let folders = |root: &Path, wanted: &(dyn Fn(&std::fs::DirEntry) -> bool + Sync)| {
-        files::listed(root, wanted).map_err(|e| files::raised(py, &e, root))
+        py.detach(|| files::listed(root, wanted))
+            .map_err(|e| files::raised(py, &e, root))
     };
-    for root in roots.iter().filter(|r| r.is_dir()) {
+    for root in roots.iter().filter(|r| py.detach(|| r.is_dir())) {
         let run = |e: &std::fs::DirEntry| {
             e.file_type().is_ok_and(|t| t.is_dir())
                 && !e.file_name().as_encoded_bytes().starts_with(b".")
@@ -490,7 +498,7 @@ fn listed(
         }
     }
     let uploads = tickets.join("attachments");
-    if uploads.is_dir() {
+    if py.detach(|| uploads.is_dir()) {
         for folder in folders(&uploads, &|e| e.path().is_dir())? {
             // (So is an upload.)
             if let Ok(Some(row)) = upload(py, (&mut *was, &mut *now), &folder) {

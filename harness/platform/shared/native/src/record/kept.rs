@@ -130,7 +130,7 @@ impl<T: Send + Sync> Kept<File<T>> {
         read: impl FnOnce(Vec<u8>) -> PyResult<T>,
     ) -> PyResult<Arc<T>> {
         let one = self.of(py, path);
-        let look = Look::at(path);
+        let look = py.detach(|| Look::at(path));
         let mut held = one.lock_py_attached(py).unwrap_or_else(|e| e.into_inner());
         if let Some(read) = &held.read
             && look.is_some()
@@ -141,7 +141,7 @@ impl<T: Send + Sync> Kept<File<T>> {
         *held = File::default();
         let made = Arc::new(read(crate::files::whole(py, path)?)?);
         // (Kept only where the file is still what it was before it was read.)
-        if look.is_some() && look == Look::at(path) {
+        if look.is_some() && look == py.detach(|| Look::at(path)) {
             *held = File {
                 was: look,
                 read: Some(made.clone()),
