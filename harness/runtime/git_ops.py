@@ -374,9 +374,11 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
 
 
 # Returns: The path of every file in commit ``sha``. ``confined``, ``readable`` and errors as diff_between's.
-def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = ()) -> list[str]:
+def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = (), persons: bool = False,
+             timeout: int = 600) -> list[str]:
     asked = ("ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", sha)
-    ran = (host_git.run_confined(git_dir, *asked, readable=readable) if confined else host_git.run(git_dir, *asked))
+    ran = (host_git.run_confined(git_dir, *asked, readable=readable, persons=persons, timeout=timeout) if confined
+           else host_git.run(git_dir, *asked, timeout=timeout))
     if ran.returncode != 0:
         raise GitError(f"the files of {sha} could not be read: {(ran.stderr or '').strip()[:300]}")
     return [p for p in ran.stdout.split("\0") if p]

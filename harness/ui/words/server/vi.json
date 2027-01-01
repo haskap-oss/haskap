@@ -709,6 +709,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "{bad} trên {total} test thất bại sau thay đổi ({tests})",
  "the tests fail after the change ({tests})": "các test thất bại sau thay đổi ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "các reviewer không đồng ý: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "nó đã thay đổi các tệp không được phép thay đổi: {files}",
  "the reviewers disagree: {verdicts}": "các reviewer không đồng ý: {verdicts}",
  "{bad} of {total} tests fail after the change": "{bad} trên {total} test thất bại sau thay đổi",
  "the tests fail after the change": "các test thất bại sau thay đổi",

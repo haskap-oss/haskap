@@ -709,6 +709,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "değişiklikten sonra {total} testten {bad} tanesi başarısız ({tests})",
  "the tests fail after the change ({tests})": "değişiklikten sonra testler başarısız ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "inceleyenler aynı fikirde değil: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "değiştiremeyeceği dosyaları değiştirdi: {files}",
  "the reviewers disagree: {verdicts}": "inceleyenler aynı fikirde değil: {verdicts}",
  "{bad} of {total} tests fail after the change": "değişiklikten sonra {total} testten {bad} tanesi başarısız",
  "the tests fail after the change": "değişiklikten sonra testler başarısız",

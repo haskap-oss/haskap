@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "변경 후 테스트 {total}개 중 {bad}개가 실패합니다({tests})",
  "the tests fail after the change ({tests})": "변경 후 테스트가 실패합니다({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "검토자들의 의견이 다릅니다: {verdicts}({finding})",
+ "it changed files it may not change: {files}": "변경하면 안 되는 파일을 변경했습니다: {files}",
  "the reviewers disagree: {verdicts}": "검토자들의 의견이 다릅니다: {verdicts}",
  "{bad} of {total} tests fail after the change": "변경 후 테스트 {total}개 중 {bad}개가 실패합니다",
  "the tests fail after the change": "변경 후 테스트가 실패합니다",

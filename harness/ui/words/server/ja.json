@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "変更後、{total} 件中 {bad} 件のテストが失敗します（{tests}）",
  "the tests fail after the change ({tests})": "変更後、テストが失敗します（{tests}）",
  "the reviewers disagree: {verdicts} ({finding})": "レビュアーの意見が分かれています: {verdicts}（{finding}）",
+ "it changed files it may not change: {files}": "変更してはいけないファイルを変更しました: {files}",
  "the reviewers disagree: {verdicts}": "レビュアーの意見が分かれています: {verdicts}",
  "{bad} of {total} tests fail after the change": "変更後、{total} 件中 {bad} 件のテストが失敗します",
  "the tests fail after the change": "変更後、テストが失敗します",

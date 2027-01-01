@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "{bad} מתוך {total} בדיקות נכשלות אחרי השינוי ({tests})",
  "the tests fail after the change ({tests})": "הבדיקות נכשלות אחרי השינוי ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "הסוקרים חלוקים: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "ההרצה שינתה קבצים שאסור לה לשנות: {files}",
  "the reviewers disagree: {verdicts}": "הסוקרים חלוקים: {verdicts}",
  "{bad} of {total} tests fail after the change": "{bad} מתוך {total} בדיקות נכשלות אחרי השינוי",
  "the tests fail after the change": "הבדיקות נכשלות אחרי השינוי",

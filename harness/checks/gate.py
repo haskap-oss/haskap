@@ -125,11 +125,16 @@ def protected_hits(files: Iterable[str], protected: Iterable[str]) -> tuple[tupl
     return tuple(_RULES.protected_hits([str(f) for f in files], [str(p) for p in protected]))
 
 
-# Returns: In words, which of ``protected`` nothing in ``files``, all files of a repository, is matched by: each protects
-#   nothing that is there now, as one with a slip of the pen does. "" when there is none.
-def unmatched(files: Iterable[str], protected: Iterable[str]) -> str:
+# Returns: Those of ``protected`` that nothing in ``files``, all files of a repository, is matched by: each protects
+#   nothing that is there now, as one with a slip of the pen does.
+def matching_none(files: Iterable[str], protected: Iterable[str]) -> list[str]:
     files = list(files)
-    idle = [str(p) for p in protected if not protected_hits(files, [p])]
+    return [str(p) for p in protected if not protected_hits(files, [p])]
+
+
+# Returns: In words, which of ``protected`` nothing in ``files`` is matched by (matching_none); "" when there is none.
+def unmatched(files: Iterable[str], protected: Iterable[str]) -> str:
+    idle = matching_none(files, protected)
     return (f"nothing in the project matches the protected {', '.join(map(repr, idle))}: no file there now is protected "
             "by it" if idle else "")
 

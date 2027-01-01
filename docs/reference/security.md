@@ -369,7 +369,8 @@ git configuration, a model's commands, a downloaded package.
 
 ### Protected paths and the denylist
 
-A run's protected paths (`harness host run --protected`, or a check step's own)
+A run's protected paths (**Files it may not change** on a plan's card, `harness host run
+--protected`, or a check step's own)
 and the gate's denylisted paths (`gate.denylist_paths` in
 `config/pipeline.yaml`: CI files, Dockerfiles, deployment definitions, keys)
 are checked on the change: a change that touches, deletes or moves one is

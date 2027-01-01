@@ -331,7 +331,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
         tree = copies.export(rid, commit, room / "tree")
         diff = copies.diff(rid, base, commit)
         protected = list(dict.fromkeys([*(p for c in rules for p in c.protected), *run.protected]))
-        hits = [f for f, _ in gate.protected_hits(diff.files, protected)] + [
+        hits = [f if f == p else f"{f} ({p})" for f, p in gate.protected_hits(diff.files, protected)] + [
             f for f, _ in gate.denylisted_paths(diff.files, checks.gate_config().denylist_paths)]
         if hits:
             said("protected", False, "it changed " + ", ".join(dict.fromkeys(hits)))

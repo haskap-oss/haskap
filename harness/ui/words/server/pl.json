@@ -814,6 +814,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "testy niezaliczone po zmianie: {bad} z {total} ({tests})",
  "the tests fail after the change ({tests})": "testy nie przechodzą po zmianie ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "recenzenci się nie zgadzają: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "zmienił pliki, których nie może zmieniać: {files}",
  "the reviewers disagree: {verdicts}": "recenzenci się nie zgadzają: {verdicts}",
  "{bad} of {total} tests fail after the change": "testy niezaliczone po zmianie: {bad} z {total}",
  "the tests fail after the change": "testy nie przechodzą po zmianie",

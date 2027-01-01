@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "{bad} von {total} Tests schlagen nach der Änderung fehl ({tests})",
  "the tests fail after the change ({tests})": "die Tests schlagen nach der Änderung fehl ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "die Reviewer sind sich uneinig: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "er hat Dateien geändert, die er nicht ändern darf: {files}",
  "the reviewers disagree: {verdicts}": "die Reviewer sind sich uneinig: {verdicts}",
  "{bad} of {total} tests fail after the change": "{bad} von {total} Tests schlagen nach der Änderung fehl",
  "the tests fail after the change": "die Tests schlagen nach der Änderung fehl",

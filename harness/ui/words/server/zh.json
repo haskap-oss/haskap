@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "更改后 {total} 个测试中有 {bad} 个失败（{tests}）",
  "the tests fail after the change ({tests})": "更改后测试失败（{tests}）",
  "the reviewers disagree: {verdicts} ({finding})": "审查者意见不一：{verdicts}（{finding}）",
+ "it changed files it may not change: {files}": "它更改了不可更改的文件：{files}",
  "the reviewers disagree: {verdicts}": "审查者意见不一：{verdicts}",
  "{bad} of {total} tests fail after the change": "更改后 {total} 个测试中有 {bad} 个失败",
  "the tests fail after the change": "更改后测试失败",

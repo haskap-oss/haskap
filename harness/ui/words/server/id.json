@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "{bad} dari {total} pengujian gagal setelah perubahan ({tests})",
  "the tests fail after the change ({tests})": "pengujian gagal setelah perubahan ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "para peninjau tidak sepakat: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "eksekusi mengubah file yang tidak boleh diubahnya: {files}",
  "the reviewers disagree: {verdicts}": "para peninjau tidak sepakat: {verdicts}",
  "{bad} of {total} tests fail after the change": "{bad} dari {total} pengujian gagal setelah perubahan",
  "the tests fail after the change": "pengujian gagal setelah perubahan",

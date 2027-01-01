@@ -906,8 +906,8 @@ def new_run_id() -> str:
 # repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new). test_command is the test command
-# Haskap's checks run on a code change (project_test_command of the project; "" for none);
-# extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
+# Haskap's checks run on a code change (project_test_command of the project; "" for none), and
+# record's "protected" the files, folders and patterns the run may not change; extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 # Returns: The models a run's modifiers give its steps ("route/model" refs; Mix).
 def step_models(modifiers) -> list[str]:
@@ -953,6 +953,8 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
                       *(["--repo", repo] if repo else []),
                       # Bound to its flag, as the goal is: the command is never an option.
                       *([f"--test-command={test_command}"] if repo and test_command else []),
+                      # (The files it may not change, as its record has them: a run started again keeps them.)
+                      *([f"--protected={p}" for p in record.get("protected") or []] if repo else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
                       *([] if search else ["--no-search"]),

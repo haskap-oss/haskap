@@ -397,11 +397,16 @@ function hostPlanKept(node, pressed){
   const alike = c => [...node.querySelectorAll('[data-part="' + c.dataset.part + '"]')];
   const at = pressed && node.contains(pressed) ? alike(pressed).indexOf(pressed) : -1;
   const top = scrolls ? chat.scrollTop : 0, was = at >= 0 ? pressed.getBoundingClientRect().top : 0;
+  // (A box that is being written in is written in again, where it was.)
+  const on = document.activeElement, typed = on && on.matches('textarea') && on.dataset.part && node.contains(on)
+    ? {i: alike(on).indexOf(on), from: on.selectionStart, to: on.selectionEnd} : null;
   node.style.minHeight = node.offsetHeight + 'px';
   return () => {
     for (const d of node.querySelectorAll('details')) if (opened.has(nameOf(d))) d.open = true;
     node.style.minHeight = '';
     if (scrolls && chat.scrollTop !== top) chat.scrollTop = top;
+    const write = typed && alike(on)[typed.i];
+    if (write) { write.focus({preventScroll: true}); write.setSelectionRange(typed.from, typed.to); }
     const now = at >= 0 ? alike(pressed)[at] : null;
     if (!now) return;
     if (scrolls && !hostPlanFollowing) chat.scrollTop += now.getBoundingClientRect().top - was;
@@ -1032,6 +1037,9 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   // The keys for runs (page/run_keys.js): each ticked for this run only, none at first.
   const keys = typeof runKeysPick === 'function' ? runKeysPick(f) : null;
   if (keys) node.append(keys.node);
+  // The files it may not change (page/protected_files.js), as given last for the project.
+  const kept = picture || typeof protectedPick !== 'function' ? null : protectedPick(f, cid, ch);
+  if (kept) node.append(kept.node);
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   hostPlanWhy(f, why);
   const acts = el('div', 'plan-acts');
@@ -1052,7 +1060,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     // read, the workflow shown and this card's request id are sent.
     const body = {task_version: f.task_version, workflow: ch.workflow || 'plan', request_id: ch.rid,
       confirmed: ticks.filter(t => t.box.checked).map(t => t.entry),
-      ...(keys && keys.chosen().length ? {run_keys: keys.chosen()} : {})};
+      ...(keys && keys.chosen().length ? {run_keys: keys.chosen()} : {}), ...(kept ? {protected: kept.chosen()} : {})};
     const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/start', body).catch(e => reachError(e));
     // Refused (a plan revised meanwhile among the reasons): said here; nothing started.
     if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || T('It could not be started.'); return; }

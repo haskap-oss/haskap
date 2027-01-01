@@ -4,6 +4,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "बदलाव के बाद {total} में से {bad} टेस्ट विफल होते हैं ({tests})",
  "the tests fail after the change ({tests})": "बदलाव के बाद टेस्ट विफल होते हैं ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "रिव्यूअर असहमत हैं: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "इसने वे फ़ाइलें बदलीं जिन्हें यह बदल नहीं सकता: {files}",
  "the reviewers disagree: {verdicts}": "रिव्यूअर असहमत हैं: {verdicts}",
  "{bad} of {total} tests fail after the change": "बदलाव के बाद {total} में से {bad} टेस्ट विफल होते हैं",
  "the tests fail after the change": "बदलाव के बाद टेस्ट विफल होते हैं",

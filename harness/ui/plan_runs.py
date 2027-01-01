@@ -35,8 +35,11 @@
 # POST /api/agents/c/<planner id>/start {task_version, workflow ("plan" | "haskap"), model,
 #                                        second_model, works_on, documents, compute, max_usd,
 #                                        memory (false: don't use memory for this run),
-#                                        request_id}
+#                                        protected ([the files, folders and patterns it may not
+#                                        change]; not given: the project's last ones), request_id}
 #                                                               starts its run (202 {run_id})
+# POST /api/agents/c/<planner id>/protected {entries}
+#                         which of entries match no file of its project (200 {"unmatched"})
 # POST /api/agents/c/<planner id>/licence-forget {entry}
 #                         the plan card's Forget on "Non-commercial use of <entry> confirmed for
 #                         <project>": forgets the licence answer remembered for the project
@@ -56,7 +59,9 @@ from harness.runtime import once
 from harness.ui import host_runs
 from harness.ui.words import tr, tr_n
 
-_PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start|licence-forget)$")
+# How long git may take to say which files a project has, for the entries that match none.
+LOOK_SECONDS = 30
+_PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start|protected|licence-forget)$")
 
 
 # Returns: Which connection a new conversation with Haskap runs on: {"connection" (a
@@ -537,12 +542,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                            why=(compute[0]["why"] if compute
                                 else tr("no step can run here")).rstrip(".")))
     # The project the conversation was started on, while it is there; else the one chosen now.
-    started_on = v.get("project") if isinstance(v.get("project"), dict) else None
-    from pathlib import Path
-
-    project = (started_on if started_on and started_on.get("path")
-               and Path(started_on["path"]).is_dir()
-               else host_runs._project(state))
+    project = _project_of(state, v)
     code = any(s["code"] for s in steps)
     first = steps[0] if steps else {}
     works_on = []
@@ -755,8 +755,20 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             # The person's keys for runs ({"name", "hosts", "ai", "masked"}: never a value),
             # each for the person to tick for this run; Start sends {"run_keys": [names]}.
             # "" or why none can be given to this plan's run (run_keys_refusal).
-            "run_keys": run_keys_offered(), "run_keys_why": run_keys_refusal(v)}
+            "run_keys": run_keys_offered(), "run_keys_why": run_keys_refusal(v),
+            # The files the run may not change: {"entries"} as the person gave them last for the
+            # project, None for a run that changes no project of theirs; Start sends {"protected": [...]}.
+            "protected": protected_offered(chosen, project) if code else None}
     return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: {"path", "name"} of the project a run of conversation view ``v``'s plan works on: the one the
+#   conversation was started on, while it is there, else the one chosen now; None when there is neither.
+def _project_of(state, v: dict) -> dict | None:
+    from pathlib import Path
+
+    on = v.get("project") if isinstance(v.get("project"), dict) else None
+    return on if on and on.get("path") and Path(on["path"]).is_dir() else host_runs._project(state)
 
 
 # Returns: The plan card's Spread models switch for conversation view ``v``: {"on", "model" (what the
@@ -832,7 +844,56 @@ def _read_only(form: dict, v: dict) -> dict:
             "alternatives": v.get("alternatives") or [], "workflows": [shown],
             "saved_as": None, "blockers": [], "answering": "", "install_blockers": {}, "accounts_missing": [],
             "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": [],
-            "run_keys": [], "run_keys_why": ""}
+            "run_keys": [], "run_keys_why": "", "protected": None}
+
+
+# Returns: {"entries"}: the files, folders and patterns the person gave last as the ones a run on ``project`` may
+#   not change, for a run set up (``setup``) to work on it; None for any other.
+def protected_offered(setup: dict, project: dict | None) -> dict | None:
+    from harness.runtime import ui_target
+
+    if not project or setup.get("works_on") != "project":
+        return None
+    return {"entries": ui_target.protected(project["path"])}
+
+
+# Returns: ``given`` (a request's) as the files, folders and patterns a run may not change: each once, without the
+#   space around it; None when it is no list of texts one could be.
+def _protected(given) -> list[str] | None:
+    if not isinstance(given, list) or not all(isinstance(x, str) and "\0" not in x for x in given):
+        return None
+    return list(dict.fromkeys(x for x in (y.strip() for y in given) if x))
+
+
+# Says which of body["entries"] match no file that the run of conversation ``cid`` would begin with: what its
+#   project has committed, read with git confined to it.
+# Returns: (200, {"unmatched": [entry]}), its "unmatched" None when the files cannot be read; (400 | 404, {"error"}).
+def unmatched(state, cid: str, body: dict) -> tuple[int, dict]:
+    from harness.checks import gate
+    from harness.haskap_agents import conversation, planner
+    from harness.runtime import git_ops, host_git
+
+    entries = _protected(body.get("entries") if isinstance(body, dict) else None)
+    if entries is None:
+        return 400, {"error": tr("The request could not be read.")}
+    try:
+        v = planner.get(cid, did=False)
+    except conversation.AgentError:
+        v = None
+    if not v:
+        return 404, {"error": tr("There is no such conversation with Haskap.")}
+    project = _project_of(state, v)
+    if not entries or project is None:
+        return 200, {"unmatched": entries}
+    try:
+        head = host_git.run_confined(project["path"], "rev-parse", "--verify", "--quiet", "HEAD", persons=True,
+                                     timeout=LOOK_SECONDS)
+        # (A project with nothing committed yet has no file a run could begin with.)
+        files = git_ops.files_at(project["path"], head.stdout.strip(), confined=True, persons=True,
+                                 timeout=LOOK_SECONDS) if head.returncode != 1 else []
+    except Exception:  # noqa: BLE001 - files that cannot be read are said to be that
+        return 200, {"unmatched": None}
+    return 200, {"unmatched": gate.matching_none(files, entries)}
 
 
 # Returns: The name entry ``old_id`` was listed under before it was replaced, or its id.
@@ -1217,6 +1278,13 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     option = next((o for o in form["works_on"] if o["id"] == works), None)
     if option is None or not option["available"]:
         return 400, {"error": (option or {}).get("why") or tr("Choose what it works on.")}
+    # The files it may not change: the ones sent, else (a start that does not ask for them, as a
+    # voice call's) the ones the person gave last for the project.
+    given = body.get("protected")
+    mine = protected_offered({"works_on": works}, form["project"] if any(s["code"] for s in form["steps"]) else None)
+    protected = _protected(given) if given is not None else mine["entries"] if mine else []
+    if protected is None:
+        return 400, {"error": tr("The request could not be read.")}
     docs = body.get("documents") or []
     if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
         return 400, {"error": tr("The documents could not be read.")}
@@ -1312,6 +1380,9 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     tests = host_runs.project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
+    if protected and repo:
+        # (host_runs.launch gives them to the run as its --protected.)
+        record["protected"] = protected
     # Whether it can spend money at all (host_runs.may_spend): its dollar limit is said only then.
     record["spends"] = host_runs.may_spend(
         [record["model"], second, *host_runs.step_models(record["modifiers"])],
@@ -1325,6 +1396,8 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
                                         # (harness.haskap_agents.driving).
                                         "--live"))
     if code == 202:
+        if mine and given is not None:
+            _keep_protected(form["project"]["path"], protected)
         planner.record_run(cid, {"run_id": run_id, "at": time.time(),
                                  "folder": str(host_runs.root_of(state) / run_id),
                                  "task_version": form["task_version"],
@@ -1335,6 +1408,20 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
                                  "works_on": works, "memory": use_memory,
                                  "library": library_given(wf, v)})
     return code, out
+
+
+# Keeps ``entries`` as what the person gave last for project ``path``; one that cannot be kept is said on stderr,
+#   and the run goes on with what it was given.
+def _keep_protected(path: str, entries: list[str]) -> None:
+    import sys
+
+    from harness.runtime import ui_target
+
+    try:
+        ui_target.keep_protected(path, entries)
+    except OSError as exc:
+        print(f"keeping the files a run may not change for the next start failed: {type(exc).__name__}",
+              file=sys.stderr)
 
 
 # Returns: What each step of host workflow ``wf`` (as it runs) is given from the person's
@@ -1394,6 +1481,9 @@ def post(handler, path: str, body: dict) -> bool:
         return False
     if m.group(2) == "licence-forget":
         handler._json(*licence_forget(m.group(1), body))
+        return True
+    if m.group(2) == "protected":
+        handler._json(*unmatched(handler.state, m.group(1), body))
         return True
     handler._json(*start(handler.state, m.group(1), body))
     return True
