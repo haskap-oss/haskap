@@ -8,6 +8,7 @@ pub mod archive;
 pub mod areas;
 pub mod bridge;
 pub mod broker;
+pub mod entry_cache;
 pub mod entry_graph;
 pub mod file_watch;
 mod flow_order;
