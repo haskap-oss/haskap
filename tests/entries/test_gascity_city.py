@@ -440,3 +440,49 @@ def test_a_city_takes_the_beads_that_can_be_taken(tmp_path, monkeypatch):
     assert "2 of its beads and messages are of no use to another city" in page.outcome.detail
     # (What was done in an earlier city is not said to be done in this one.)
     assert "1 of 4 beads done" in page.outcome.detail
+
+
+# Gas City's skills are there for the city's agents and nowhere after it: not in the project, which keeps its own files and
+# links as they were, those an earlier city left too; of these the person is told.
+@opens
+def test_a_city_leaves_the_project_as_it_was(tmp_path, monkeypatch):
+    from adapters._shared import terminal
+    from tests.support import preview_run
+    from tests.support.terminal_talk import talk
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws, log, far = tmp_path / "ws", tmp_path / "log", tmp_path / "far"
+    far.mkdir()
+    pack(ws / "ops")
+    (ws / "ops/agents/smith").mkdir()
+    (ws / "ops/mcp").mkdir()
+    (ws / "ops/agents/smith/agent.toml").write_text('scope = "rig"\nmax_active_sessions = 1\n', encoding="utf-8")
+    (ws / "ops/agents/smith/prompt.template.md").write_text("Forge.\n", encoding="utf-8")
+    (ws / "ops/mcp/notes.toml").write_text('name = "notes"\ncommand = "python3"\nargs = ["-V"]\n', encoding="utf-8")
+    _more(ws / "ops/pack.toml", '\n[[named_session]]\ntemplate = "smith"\nscope = "rig"\nmode = "always"\n')
+    skills = ws / ".claude/skills"
+    for name in ("mine", "core.gc-mail"):
+        (skills / name).mkdir(parents=True)
+        (skills / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Mine.\n---\nMine.\n", encoding="utf-8")
+    (skills / "core.gc-work").symlink_to("../../../gc-home/cache/repos/" + "a" * 64 + "/core/skills/gc-work")
+    (ws / "data").symlink_to(far)
+    (ws / "readme").symlink_to(ws / "README.md")
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
+    (ws / ".mcp.json").write_text('{"mcpServers": {"own": {"command": "python3", "args": ["-V"]}}}\n', encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "start"]):
+        subprocess.run([*git, *words], cwd=ws, check=True)
+    rig = tmp_path / "scratch" / "gascity" / "rig"
+    how = {"checker": Checker(), "provider": "anthropic", "named": "anthropic/claude-haiku-4-5"}
+    with preview_run.serving("gascity", "city", tmp_path, "agent: claude-code\npack: ops\n", terminal.PORT,
+                             runner=City(tmp_path, log), **how) as page:
+        talk(page, terminal.PORT, ((b"gastown.mayor 0:", b"\x02"), (b"", b"d"), (b"gc> ", b"")), wait=300)
+        assert until(lambda: (rig / ".claude/skills/core.gc-work/SKILL.md").is_file()), "the skill is not there"
+        assert until(lambda: "notes" in (rig / ".mcp.json").read_text(encoding="utf-8")), "nor the pack's MCP server"
+        assert "Mine." in (rig / ".claude/skills/core.gc-mail/SKILL.md").read_text(encoding="utf-8")
+        talk(page, terminal.PORT, ((b"", b"\r"), (b"gc> ", b"exit\r")), wait=120)
+        page.run.join(240)
+    assert page.outcome.status == "completed", page.outcome
+    left = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=ws, capture_output=True, text=True, check=True).stdout
+    assert left == "" and "0 files changed" in page.outcome.detail, (left, page.outcome)
+    assert "An earlier city left 1 link to" in page.outcome.detail and ".claude/skills/core.gc-work." in page.outcome.detail

@@ -133,17 +133,32 @@ def run(argv, *, cwd=None, check=True, timeout=600, quiet=False, stdin=None,
     return p
 
 
+# Returns: haskap_gascity_placed.py, beside this program, as a module.
+def _placed():
+    at = str(Path(__file__).resolve().parent)
+    if at not in sys.path:
+        sys.path.insert(0, at)
+    import haskap_gascity_placed
+
+    return haskap_gascity_placed
+
+
 # Makes ``bare`` (a bare repository) hold the working copy ``ws`` as it is, as one commit, and
 # ``rig`` a clone of it; with ``files`` (Haskap's copy of the working copy's files that its jail
 # covers in ``ws`` too, Codex's .codex: what the commit holds of them, read on Haskap's side),
-# those files as the copy holds them. ``covered``: the paths Haskap covers in the rig's own folder
-# too, which is there already with them: its files are put in it but those (without_covered).
+# those files as the copy holds them. The links to Gas City's skills that an earlier city left in the
+# project are in neither, and are named in ``left`` (haskap_gascity_placed.py). ``covered``: the
+# paths Haskap covers in the rig's own folder too, which is there already with them: its files are
+# put in it but those (without_covered).
 # Returns: That commit's id.
 def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
-             covered: list[str] | None = None) -> str:
+             covered: list[str] | None = None, left: list[str] | None = None) -> str:
     shutil.copytree(ws, base, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     if files and Path(files).is_dir():
         shutil.copytree(files, base, dirs_exist_ok=True)
+    gone = _placed().left_over(base)
+    if left is not None:
+        left += gone
     run([*GIT, "init", "-q", "-b", "main", str(base)])
     run([*GIT, "-C", str(base), "add", "-A"])
     run([*GIT, "-C", str(base), "commit", "-q", "--allow-empty", "-m",
@@ -553,11 +568,32 @@ def record_panes(log: Path) -> None:
 
 # Writes the change from ``base`` to ``final`` of repository ``git_dir`` into the working
 # copy ``ws``, file by file (added and changed files written with their mode, deleted ones
-# removed); nothing of the repository's configuration is involved.
+# removed); nothing of the repository's configuration is involved. What Gas City itself put there
+# (``placed``, a haskap_gascity_placed.Placed) is not written: where the project has something of
+# its own at such a path (commit ``had``), that stays. (Named in ``placed``: a repository within it,
+# as git holds none of its files.)
 # ``only``: the paths written, when not all of them. Returns: The paths changed.
-def write_back(git_dir: Path, base: str, final: str, ws: Path,
+def write_back(git_dir: Path, base: str, final: str, ws: Path, placed, had: str,
                only: set[str] | None = None) -> list[str]:
     g = [*GIT, "--git-dir", str(git_dir)]
+
+    # Returns: The mode and what is at ``path`` in ``tree``: a link's target; None where nothing is.
+    def at(tree: str, path: str) -> tuple[str, bytes | None]:
+        row = run([*g, "--literal-pathspecs", "ls-tree", tree, "--", path], quiet=True).stdout.split(" ", 1)
+        if row[0] not in ("100644", "100755", "120000"):
+            return row[0], None
+        return row[0], subprocess.run([*g, "cat-file", "blob", f"{tree}:{path}"], capture_output=True, check=True).stdout
+
+    # Returns: What of it is not Gas City's own; None when all is.
+    def own(path: str, mode: str, data: bytes | None) -> bytes | None:
+        if data is None:
+            return None
+        if mode == "120000":
+            to = placed.link(path, os.fsdecode(data))
+            return None if to is None else os.fsencode(to)
+        mine, it = at(had, path)
+        return placed.file(path, data, it if mine.startswith("100") else None)
+
     rows = run([*g, "diff", "--no-renames", "--name-status", "-z", base, final],
                quiet=True).stdout.split("\0")
     changed = []
@@ -567,20 +603,23 @@ def write_back(git_dir: Path, base: str, final: str, ws: Path,
         if only is not None and path not in only:
             continue
         target = ws / path
+        mode, data = at(base if status == "D" else final, path)
+        mine = own(path, mode, data)
+        if mine is None and not (status == "D" and data is None):
+            if data is None and status != "D" and path not in placed.repositories:
+                placed.repositories.append(path)
+            continue
         if status == "D":
             if target.is_file() or target.is_symlink():
                 target.unlink()
         else:
-            mode = run([*g, "ls-tree", final, "--", path], quiet=True).stdout.split(" ", 1)[0]
-            data = subprocess.run([*g, "cat-file", "blob", f"{final}:{path}"],
-                                  capture_output=True, check=True).stdout
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.is_symlink():
                 target.unlink()
             if mode == "120000":
-                os.symlink(data.decode(), target)
+                os.symlink(os.fsdecode(mine), target)
             else:
-                target.write_bytes(data)
+                target.write_bytes(mine)
                 target.chmod(0o755 if mode == "100755" else 0o644)
         changed.append(path)
     return changed
@@ -963,8 +1002,8 @@ def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> Non
 # written into the working copy ``ws`` each time it moves (from ``base`` on).
 class Merges:
 
-    def __init__(self, bare: Path, base: str, ws: Path) -> None:
-        self.bare, self.at, self.ws = bare, base, ws
+    def __init__(self, bare: Path, base: str, ws: Path, placed) -> None:
+        self.bare, self.base, self.at, self.ws, self.placed = bare, base, base, ws, placed
         self.changed: set[str] = set()
 
     # Writes what was merged since the last look. Returns: whether anything was.
@@ -973,7 +1012,7 @@ class Merges:
                   quiet=True).stdout.strip()
         if now == self.at:
             return False
-        got = write_back(self.bare, self.at, now, self.ws)
+        got = write_back(self.bare, self.at, now, self.ws, self.placed, self.base)
         self.at = now
         self.changed |= set(got)
         say(f"Merged into your working copy: {', '.join(got[:8])}" if got else
@@ -1117,34 +1156,6 @@ def not_here(words: list[str]) -> str:
     return ""
 
 
-# Opens the city at ``city`` in this terminal: the Mayor's own session first, with the person's
-# ``task`` if they gave one, then Gas City's commands one after another until they leave; what
-# is merged meanwhile is put in the working copy (``merges``).
-def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
-              record: dict) -> None:
-    sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
-    import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
-
-    say("Waiting for the Mayor")
-    hands = Hands(city, a.rig, record)
-    text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
-    deadline = time.monotonic() + 600
-    while time.monotonic() < deadline:
-        up = ["gc", "session", *(("nudge", MAYOR, "--delivery", "immediate", text) if text else
-                                 ("peek", MAYOR))]
-        if run(up, cwd=city, check=False, quiet=True, timeout=300).returncode == 0:
-            break
-        time.sleep(2)
-    say("The city is open")
-    ended = threading.Event()
-
-    def follow() -> None:
-        while not ended.wait(POLL):
-            try:
-                record_panes(work / "panes.log")
-                if a.codex_home:
-                    meter_codex(Path(a.codex_home), meter)
-                hands.look()
 # The beads of rig ``rig`` while a person works in the city at ``city``, for its ``record``: what earlier cities of the
 # project closed is not this one's work, and what the person deletes is none of its beads. Where it is not known what was
 # closed before, the record says none ("beads" is None).
@@ -1173,6 +1184,34 @@ class Hands:
             self.record["beads"] = [b for k, b in beads.items() if k not in self.before or b["status"] != "closed"]
 
 
+# Opens the city at ``city`` in this terminal: the Mayor's own session first, with the person's
+# ``task`` if they gave one, then Gas City's commands one after another until they leave; what
+# is merged meanwhile is put in the working copy (``merges``).
+def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
+              record: dict) -> None:
+    sys.path.insert(0, os.environ.get("HASKAP_SHARED", ""))
+    import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
+
+    say("Waiting for the Mayor")
+    hands = Hands(city, a.rig, record)
+    text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
+    deadline = time.monotonic() + 600
+    while time.monotonic() < deadline:
+        up = ["gc", "session", *(("nudge", MAYOR, "--delivery", "immediate", text) if text else
+                                 ("peek", MAYOR))]
+        if run(up, cwd=city, check=False, quiet=True, timeout=300).returncode == 0:
+            break
+        time.sleep(2)
+    say("The city is open")
+    ended = threading.Event()
+
+    def follow() -> None:
+        while not ended.wait(POLL):
+            try:
+                record_panes(work / "panes.log")
+                if a.codex_home:
+                    meter_codex(Path(a.codex_home), meter)
+                hands.look()
                 merges.bring()
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 say(f"looking at the city: {exc}")
@@ -1197,10 +1236,10 @@ class Hands:
 # Writes into the working copy ``ws`` what was changed in the rig's own folder ``rig`` from when the
 # city started (its files' tree then: ``before``) to when it stopped (``after``, of teardown): the
 # work of an agent, or of the person, that works there rather than in a worktree whose branch the
-# Refinery merges. A file the merged change (``record``'s, of the upstream ``repo``) has too keeps
-# the merged one, and is named.
+# Refinery merges, without what Gas City itself put there (``placed``). A file the merged change
+# (``record``'s, of the upstream ``repo``) has too keeps the merged one, and is named.
 # Returns: The paths changed.
-def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws: Path) -> list[str]:
+def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws: Path, placed) -> list[str]:
     merged = set(record["changed"])
     g = [*GIT, "--git-dir", str(rig / ".git")]
     names = [n for n in run([*g, "diff", "--no-renames", "--name-only", "-z", before, after],
@@ -1214,15 +1253,7 @@ def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws:
     if both:
         record["kept_merged"] = both
         say(f"changed in the rig's folder too, where the merged one was kept: {', '.join(both[:8])}")
-    got = write_back(rig / ".git", before, after, ws, only=set(own)) if own else []
-    # (A new link into the rig by its whole path leads to the same file of the project.)
-    for path in got:
-        at = ws / path
-        target = os.readlink(at) if at.is_symlink() else ""
-        if target.startswith(f"{os.path.abspath(rig)}/"):
-            at.unlink()
-            at.symlink_to(os.path.relpath(target, rig / os.path.dirname(path)))
-    return got
+    return write_back(rig / ".git", before, after, ws, placed, record["base"], only=set(own)) if own else []
 
 
 def main() -> int:
@@ -1283,10 +1314,10 @@ def main() -> int:
     _log = (work / "gascity.log").open("a", encoding="utf-8")
     city, rig = work / "city", work / "rig"
     record: dict = {"roles": [], "beads": [], "merged": [], "changed": [], "requests": 0,
-                    "usage": {}, "why": "", "ok": False,
+                    "usage": {}, "why": "", "ok": False, "left_over": [],
                     "agents": dict(x.split("=", 1) for x in a.pack_agent)}
     signal.signal(signal.SIGTERM, _stopped)
-    sup, rig_tree, rig_after = None, "", ""
+    sup, rig_tree, rig_after, placed = None, "", "", None
     try:
         task = Path(a.task).read_text(encoding="utf-8") if a.task else ""
         for k, v in (*IDENTITY, ("init.defaultBranch", "main")):
@@ -1295,17 +1326,17 @@ def main() -> int:
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
         record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files,
-                                  a.covered if a.rig_covered else None)
+                                  a.covered if a.rig_covered else None, record["left_over"])
         say("Starting the city")
         sup = city_start(city, rig, a, work)
-        rig_tree = tree_of(rig)
+        rig_tree, placed = tree_of(rig), _placed().Placed(work)
         if a.open and a.kept:
             n, left = bring_beads(city, a.rig, Path(a.kept))
             say(f"{n} beads and messages of your last city are here" if n else "A new city")
             if left:
                 say(f"{left} of your last city could not be read here: they stay kept beside this one")
         if a.open:
-            merges = Merges(bare, record["base"], ws)
+            merges = Merges(bare, record["base"], ws, placed)
             open_city(city, work, task, a, meter, merges, record)
         else:
             record["task_bead"] = give_task(city, task, a)
@@ -1336,11 +1367,13 @@ def main() -> int:
             record["merged"] = [ln for ln in run(
                 [*GIT, "--git-dir", str(repo), "log", "--format=%h %s",
                  f"{record['base']}..{final}"], quiet=True).stdout.splitlines() if ln]
-            record["changed"] = write_back(repo, record["base"], final, ws)
+            placed = placed or _placed().Placed(work)
+            record["changed"] = write_back(repo, record["base"], final, ws, placed, record["base"])
             if rig_after:
-                record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws)
+                record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws, placed)
             elif a.open and rig_tree:
                 record["why"] = record["why"] or "what was changed in the rig's folder could not be read"
+            record.update(repositories=placed.repositories)
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = record["why"] or f"its merged change could not be read: {exc}"[:1000]
     if a.open:

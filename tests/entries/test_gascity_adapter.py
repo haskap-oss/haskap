@@ -2506,7 +2506,7 @@ def test_the_projects_own_absolute_links_outlive_a_city(tmp_path, monkeypatch):
     (rig / "other").symlink_to("/etc/hostname")
     after = s.teardown(work / "city", None, rig=rig)
     assert not (rig / "data").is_symlink()
-    got = s.in_the_rig(rig, before, after, bare, {"changed": [], "final": base}, ws)
+    got = s.in_the_rig(rig, before, after, bare, {"changed": [], "final": base, "base": base}, ws, s._placed().Placed(work))
     assert sorted(got) == ["gone", "other", "sub/new"]
     del mine["gone"]
     assert {n: os.readlink(ws / n) for n in mine} == mine and not (ws / "gone").is_symlink()
