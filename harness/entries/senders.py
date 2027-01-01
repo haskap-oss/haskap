@@ -125,8 +125,8 @@ class Context:
         try:
             with winsock_unix.unix_connect(self.broker_path) as s:
                 s.settimeout(timeout_s)
-                f = s.makefile("rwb", buffering=0)
-                f.write(json.dumps(request).encode() + b"\n")
+                f = s.makefile("rb")
+                s.sendall(json.dumps(request).encode() + b"\n")
                 for line in iter(f.readline, b""):
                     try:
                         msg = json.loads(line)

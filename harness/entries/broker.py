@@ -3107,13 +3107,13 @@ class Broker:
 
     def _serve(self, conn: socket.socket) -> None:
         with conn:
-            f = conn.makefile("rwb", buffering=0)
+            f = conn.makefile("rb")
 
             sending = threading.Lock()
 
             def send(obj: dict) -> None:
                 with sending, contextlib.suppress(OSError):
-                    f.write(json.dumps(obj).encode() + b"\n")
+                    conn.sendall(json.dumps(obj).encode() + b"\n")
 
             screen = guard = got = browser = None
             env_r = env_w = -1
