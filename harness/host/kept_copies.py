@@ -344,9 +344,9 @@ class Kept:
 
         if not (dest / ".git").is_dir():
             return
-        head = host_git.run_confined(dest, "rev-parse", "--verify", "--quiet", "HEAD")
-        if head.returncode == 0 and host_git.run_confined(
-                dest, "cat-file", "-e", "HEAD^{tree}").returncode != 0:
+        head, tree = host_git.run_confined_each(dest, ("rev-parse", "--verify", "--quiet", "HEAD"),
+                                                ("cat-file", "-e", "HEAD^{tree}"))
+        if head.returncode == 0 and tree.returncode != 0:
             raise KeptError("the history of the working copy is not whole")
 
     # Takes what lists ``shas`` name over into ``other``, another run's: a kept file never changes, so

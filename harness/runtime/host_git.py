@@ -733,12 +733,19 @@ def _with_reason(got: subprocess.CompletedProcess, repo, may, persons: bool) -> 
 # Returns: Each command's CompletedProcess as run_confined gives one, in order; stderr is of all of them together. The
 #   first that fails is the last that ran: what follows it has its exit code and no output.
 # Errors: As run_confined.
+# Not for a command that may run a program of the repository's (a filter at an add or a status of its files, a signing
+# program at a commit) together with one whose answer counts: that program can write to the same output, where an
+# answer ends too, in git's place.
 def run_confined_each(repo: Path | str, *commands: Sequence[str], timeout: int = 600,
                       readable: Sequence[Path | str] = (), writable: Sequence[Path | str] = (),
                       extra_env: dict[str, str] | None = None) -> list[subprocess.CompletedProcess]:
     if sys.platform != "linux":
-        return [run_confined(repo, *c, timeout=timeout, readable=readable, writable=writable, extra_env=extra_env)
-                for c in commands]
+        out: list[subprocess.CompletedProcess] = []
+        for c in commands:
+            last = out[-1] if out else None
+            out.append(subprocess.CompletedProcess(last.args, last.returncode, "", last.stderr) if last and last.returncode
+                       else run_confined(repo, *c, timeout=timeout, readable=readable, writable=writable, extra_env=extra_env))
+        return out
     from harness.runtime import confine, confine_check
 
     confine_check.require_confined("git")
