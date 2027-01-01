@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -563,6 +565,15 @@ def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch, wher
     assert all(r["authorized"] for r in stand.responses())
 
 
+# Returns: Whether a loop's own process (which Ralph's live screen starts) is at work in ``ws``.
+def looping(ws: Path) -> bool:
+    for p in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            if b"--rpc" in (p / "cmdline").read_bytes().split(b"\0") and os.readlink(p / "cwd") == str(ws):
+                return True
+    return False
+
+
 @screen
 def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     from adapters._shared import terminal
@@ -572,6 +583,18 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, stand, ended, asked = project(tmp_path), Responses(writer), threading.Event(), []
     seen = answering(tmp_path / "scratch", ended)
+
+    def steps():
+        yield from ((b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
+                    (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
+                    (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b""))
+        # (Ralph waits for ever, until Ctrl+C, when its screen is left just as its loop ends by itself: the loop's process then
+        # waits for more of its input, and its screen's process for it to end.)
+        until = time.monotonic() + 150
+        while looping(ws) and time.monotonic() < until:
+            time.sleep(0.2)
+        yield from ((b"", b"q"), (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r"))
+
     try:
         with preview_run.serving("ralph-orchestrator", "terminal", tmp_path,
                                  "agent: codex\ncommand: --version\n", terminal.PORT,
@@ -580,11 +603,7 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
                                          "status": 200, "content_type": "text/plain", "text":
                                          "hats:\n  z: {name: Faraway, triggers: [a.b]}\n"})}, asked),
                                  checker=Checker()) as page:
-            talk(page, terminal.PORT, (
-                (b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
-                (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
-                (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b"q"),
-                (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r")), wait=150)
+            talk(page, terminal.PORT, steps(), wait=150)
             page.run.join(90)
             assert not page.run.is_alive()
     finally:
