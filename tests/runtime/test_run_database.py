@@ -392,6 +392,14 @@ def test_what_goose_noted_of_a_session(noted, home, monkeypatch):
         runner.resumed_session(None, "last")
 
 
+# A part of a long value can be asked for; no other function runs over a database a run made.
+def test_a_part_of_a_value_is_read(home):
+    _made(home / "data", "a long value", "b").close()
+    assert _read(home / "data", "SELECT substr(x, 1, 6) FROM t ORDER BY x") == ["a long", "b"]
+    with pytest.raises(run_database.Unreadable, match="not a plain table"):
+        _read(home / "data", "SELECT hex(x) FROM t")
+
+
 # Were a database to pass for a plain one all the same, its reading has an end: in time, even within one call that
 # SQLite cannot be stopped in, and in memory; and it writes nothing. So does one that only takes long.
 @pytest.mark.parametrize("made, why", [

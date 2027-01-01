@@ -59,7 +59,8 @@ def main(ask: dict) -> dict:
                          for row in found]}
 
 
-# Lets ``con`` do nothing from now on but read the table ``of``; what else it is asked to do is added to ``denied``.
+# Lets ``con`` do nothing from now on but read the table ``of``, and parts of its values; what else it is asked to do is
+#   added to ``denied``.
 # Returns: Whether ``query`` may be asked: not when ``of`` is no table that only holds what was written in it.
 def _guarded(con: sqlite3.Connection, of: str, query: str, denied: list[int]) -> bool:
     # (What SQLite itself has loaded: how a run spelled it in the schema does not matter.)
@@ -70,9 +71,10 @@ def _guarded(con: sqlite3.Connection, of: str, query: str, denied: list[int]) ->
             for c in con.execute(f'PRAGMA main.table_xinfo("{of}")'))):
         return False
 
-    def allowed(action: int, table, _column, _database, view) -> int:
+    def allowed(action: int, table, column, _database, view) -> int:
         reads = action == sqlite3.SQLITE_READ and str(table).lower() == of.lower() and view is None
-        if reads or action == sqlite3.SQLITE_SELECT:
+        part = action == sqlite3.SQLITE_FUNCTION and column == "substr"
+        if reads or part or action == sqlite3.SQLITE_SELECT:
             return sqlite3.SQLITE_OK
         denied.append(action)
         return sqlite3.SQLITE_DENY
