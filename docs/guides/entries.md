@@ -414,7 +414,8 @@ its folder on your computer, so two clones are two projects. To go on with anoth
 name it by its whole id: this project gets a copy of it. If you move or rename a project's folder, its
 sessions wait for you to say so: a run asked to go on with the last session says where the project
 was, and its page asks whether this folder is that project. **Yes, it is that project** gives the folder
-that project's conversations. Say it only for the project itself: Haskap asks about a copy with the
+that project's conversations and all else that entries keep for it, and its scheduled jobs start
+there; until then they do not start. Say it only for the project itself: Haskap asks about a copy with the
 same name too, and says whether it can tell that this is the same folder. It never decides by what is
 in the folder, since a fork holds the same as its original. Nothing may be at the earlier place only
 because its drive is not connected. The command is `harness entries moved <where it was> <where it is>`.

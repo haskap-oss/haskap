@@ -505,6 +505,56 @@ def test_a_project_the_person_moved_goes_on_when_they_say_so(earlier):
     assert project_names.named(last) == name
 
 
+# What every entry keeps for a project, a folder of the project's name, and the jobs its runs set go on in the folder the
+# person says it was moved to: not before that, nothing of another project with them, and nothing in the folder that comes
+# to the earlier place.
+def test_what_entries_keep_and_their_jobs_go_with_a_moved_project(earlier, monkeypatch):
+    from harness.entries import pack_kept, schedules
+    from harness.ui import host_runs
+
+    def works_on(run: str):
+        return schedules.works_on(None, "goose", run)
+
+    def ran(run: str, repo: Path, name: str, at: int) -> None:
+        _ran(earlier.runs, run, repo, f"2026-12-31T10:00:{at:02d}+00:00", repo_ident=project_names.ident(repo),
+             **{**_now(repo), "project": name})
+        (earlier.runs / run / "host/workflow.json").write_text(json.dumps({"nodes": [{"id": "run", "entry": "goose"}]}))
+
+    monkeypatch.setattr(host_runs, "root_of", lambda state: earlier.runs)
+    monkeypatch.setattr(pack_kept, "_of", lambda entry: ([], ("things",)))
+    monkeypatch.setattr(homes, "closed", lambda home: home)
+    entry = SimpleNamespace(id="pack", custom=False)
+    one, two = _project(earlier.tmp / "one", "first"), _project(earlier.tmp / "two", "second")
+    name, second = project_names.named(one), project_names.named(two)
+    for n, (run, repo, its) in enumerate((("r1", one, name), ("r2", two, second))):
+        ran(run, repo, its, n)
+        (pack_kept.folder(entry, its) / "things").mkdir()
+        (pack_kept.folder(entry, its) / "things" / "x").write_text(its)
+    new = earlier.tmp / "elsewhere"
+    one.rename(new)
+    assert works_on("r1") is None and works_on("r2") == two
+    assert not (pack_kept.folder(entry, project_names.named(new)) / "things").exists()
+    ran("r3", new, was := project_names.named(new), 3)
+    assert works_on("r3") == new
+    project_names.moved(one, new)
+    assert works_on("r1") == new and works_on("r2") == two
+    # (What was the folder's own until then waits with its name.)
+    assert works_on("r3") is None and was not in (name, second)
+    assert (pack_kept.folder(entry, project_names.named(new)) / "things" / "x").read_text() == name
+    assert project_names.of_run("r1", "goose") == project_names.named(new) == name
+    assert project_names.worked_on("goose") == {name, second, was}
+    theirs = project_names.named(_project(one, "a stranger"))
+    ran("r4", one, theirs, 4)
+    assert works_on("r1") == new and works_on("r4") == one
+    assert not (pack_kept.folder(entry, theirs) / "things").exists()
+    assert project_names.apart(new) == ("", "")
+    assert works_on("r1") is None and works_on("r3") == new and works_on("r4") == one
+    # (Nobody can tell while the note cannot be read.)
+    (project_names._homes() / project_names.PLACES).write_text("[")
+    with pytest.raises(project_names.NoteUnread):
+        works_on("r2")
+
+
 # A note of the places that is there and cannot be read is not one that says nothing: a stranger at the earlier place
 # would be given the moved project's name, and the next note made would lose what it says. Nothing is told or written
 # then, and the person is told which file it is.

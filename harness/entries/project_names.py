@@ -14,9 +14,9 @@
 #   moved (harness.runtime.root_move), or when the person says so (``moved``). Nothing else says it, not even
 #   that two folders hold the same: a copy or a fork of a project is another one.
 # Used by: harness.host.cli (a run's project), harness.cli (``harness entries moved``), harness.ui.run_finish,
-#   harness.entries.run (what its adapter is told), harness.entries.pack_kept (worked_on),
-#   harness.entries.setup (of_run, and whose a kept thing is), adapters/hermes_agent_adapter/kept.py (the same),
-#   adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
+#   harness.entries.run (what its adapter is told), harness.entries.schedules (now_in), harness.entries.pack_kept
+#   (worked_on), harness.entries.setup (of_run, and whose a kept thing is), adapters/hermes_agent_adapter/kept.py (the
+#   same), adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
 
 from __future__ import annotations
 
@@ -566,9 +566,10 @@ def worked_on(entry_id: str, began: bool = False) -> set[str | None]:
 
     out: set[str | None] = set()
     said, root = [json.dumps(entry_id).encode(), *([b'"adapter_started"'] if began else ())], cli.runs_root()
+    firsts = _firsts()
     for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
         doc = run_files.read_json(record)
-        name = str(doc.get("project") or "") or of(doc.get("repo")) if isinstance(doc, dict) else None
+        name = of_record(doc, firsts) if isinstance(doc, dict) else None
         if name not in out and any(
                 _has(p, said) for p in (record.parents[1] / "audit.jsonl",
                                         *(() if began else (record.parent / "workflow.json",)))):
@@ -588,7 +589,40 @@ def of_run(run_id: str, entry_id: str) -> str:
     nodes = flow.get("nodes") if isinstance(flow, dict) else None
     if not isinstance(doc, dict) or not any(isinstance(n, dict) and n.get("entry") == entry_id for n in nodes or ()):
         return NONE
-    return str(doc.get("project") or "") or of(doc.get("repo"))
+    return of_record(doc)
+
+
+# Returns: The name of the project the run with Haskap's own record ``doc`` (host/run.json) was on; ``firsts``: _firsts(),
+#   for who asks of many.
+def of_record(doc: dict, firsts: dict[str, str] | None = None) -> str:
+    repo, said = str(doc.get("repo") or ""), str(doc.get("project") or "")
+    if not repo or (said and not _of_before(doc)):
+        return said or NONE
+    return (_firsts() if firsts is None else firsts).get(_key(repo)) or said or of(repo)
+
+
+# Returns: {what PLACES calls a folder of Haskap's own: the name of the project in it}, where Haskap's folder was moved.
+def _firsts() -> dict[str, str]:
+    from harness.runtime import root_move
+
+    return {k: n for k, _r, n in _by_place(_runs()) if k.startswith(OURS)} if root_move.relocation_pairs() else {}
+
+
+# Returns: The folder the project is in now that the run with Haskap's own record ``doc`` was on: where that run began, or
+#   where the person said it was moved to (``moved``); "" for a run on none, None when nothing is there, or another
+#   project.
+# Errors: NoteUnread.
+def now_in(doc: dict) -> Path | str | None:
+    repo = str(doc.get("repo") or "")
+    if not repo:
+        return ""
+    from harness import paths
+
+    was = _current(repo)
+    mine = {of_record(doc), _firsts().get(_key(repo))} - {None}
+    key = next((k for k, n in _places()["names"].items() if n in mine), None)
+    at = was if key is None else paths.haskap_home() / key.removeprefix(OURS) if key.startswith(OURS) else Path(key)
+    return at if at.is_dir() and named(at) in mine else None
 
 
 # Returns: Whether a line of file ``path`` has all of ``said`` in it; one that cannot be read may have.

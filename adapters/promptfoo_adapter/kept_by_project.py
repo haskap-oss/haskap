@@ -108,7 +108,7 @@ def _whose(name: str):
             run = at.relative_to(root).parts[0]
             if run not in known:
                 doc = run_files.read_json(root / run / run_files.HOST_DIR / cli.RUN_FILE)
-                known[run] = project_names.of(str(doc.get("repo") or "")) if isinstance(doc, dict) else ""
+                known[run] = project_names.of_record(doc) if isinstance(doc, dict) else ""
             return known[run] == name
         return name != project_names.NONE and any(project_names.of(p) == name for p in (at, *at.parents))
 
