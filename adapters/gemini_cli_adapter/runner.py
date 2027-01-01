@@ -82,7 +82,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions, passed_on
+from adapters._shared import grant_env, model_env, own_sessions, passed_on, run_events
 from adapters._shared import terminal as terminal_mod
 from adapters.gemini_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -525,15 +525,15 @@ class _Runner:
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        from adapters._shared import closing
-
         kept = withheld_said(ctx.scratch) + self._kept(ctx)
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="Gemini CLI's terminal was closed." + kept)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
-        tools = sum(1 for e in seen if e.get("type") == "tool_use")
+        # (Of its errors only those that are more than a warning.)
+        seen = run_events.Tally(ctx.scratch / EVENTS, "result", "tool_use", "error", "message", kind=lambda e: (
+            e.get("type") if e.get("type") != "error" or e.get("severity") == "error" else None), breaks="tool_use",
+            piece=lambda e: e.get("content") if e.get("role") == "assistant" else "")
+        result, tools = seen.last("result"), seen.count["tool_use"]
         # (What a run wrote may have any shape.)
         stats, why = (x if isinstance(x, dict) else {"message": x} for x in (result.get("stats"), result.get("error")))
         detail = (f" ({tools} tool calls, {stats.get('total_tokens')} tokens)"
@@ -542,11 +542,8 @@ class _Runner:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Gemini CLI finished its task{detail}."
                                   + kept,
-                           said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
-                               e.get("content") if e.get("role") == "assistant" else "")))
-        why = str(why.get("message") or next(
-            (e.get("message") for e in reversed(seen) if e.get("type") == "error"
-             and e.get("severity") == "error"), "") or "")[:500]
+                           said=seen.said)
+        why = str(why.get("message") or seen.last("error").get("message") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Gemini CLI exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + kept)
@@ -558,23 +555,6 @@ def _windows_path(node: Path) -> str:
     root = os.environ.get("SystemRoot") or r"C:\Windows"
     return os.pathsep.join([str(node.parent), os.path.join(root, "System32"),
                             os.path.join(root, "System32", "WindowsPowerShell", "v1.0")])
-
-
-# Returns: The JSON events of a stream-json record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

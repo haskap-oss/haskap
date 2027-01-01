@@ -522,24 +522,25 @@ class _Runner:
     # Returns: completed when it exited 0 having ended its turns with no error; failed otherwise,
     #   saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        from adapters._shared import closing
+        from adapters._shared import closing, run_events
 
-        seen = events(ctx.scratch / EVENTS)
         kept = ""
         if own_runs.applies(ctx):
             terminal = ctx.entry_point.id == own_runs.TERMINAL
-            sid = own_runs.session_of(own_sessions.place(ctx), seen, _started(ctx) if terminal else None)
+            sid = own_runs.session_of(own_sessions.place(ctx), run_events.each(ctx.scratch / EVENTS, "session"),
+                                      _started(ctx) if terminal else None)
             if own_runs.ended(own_sessions.place(ctx), sid):
                 kept = f" Its session is kept: a `pi: --session {sid}` line goes on with it."
             if terminal and returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs,
                                detail="pi's terminal was closed." + kept
                                       + withheld_said(ctx.scratch))
-        said = [e["message"] for e in seen if e.get("type") == "message_end"
-                and isinstance(e.get("message"), dict) and e["message"].get("role") == "assistant"]
-        steps = len(said)
-        ended = any(e.get("type") == "agent_end" for e in seen)
-        last = said[-1] if said else {}
+        # (Of its messages only the model's.)
+        seen = run_events.Tally(ctx.scratch / EVENTS, "message_end", "agent_end", kind=lambda e: (
+            e.get("type") if e.get("type") != "message_end" or isinstance(e.get("message"), dict)
+            and e["message"].get("role") == "assistant" else None))
+        steps, ended = seen.count["message_end"], seen.count["agent_end"]
+        last = seen.last("message_end").get("message", {})
         bad = last.get("stopReason") in ("error", "aborted")
         detail = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and ended and steps and not bad:
@@ -565,23 +566,6 @@ def _python() -> str:
     from harness.subscription import codex_runtime
 
     return codex_runtime.system_python()
-
-
-# Returns: The JSON events of a `--mode json` record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

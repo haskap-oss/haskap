@@ -1102,18 +1102,9 @@ def _answer(ctx, result: dict) -> tuple:
 
 # Returns: The last ``result`` message of a stream-json record, or {}.
 def _result(path: Path) -> dict:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return {}
-    for line in reversed(lines):
-        try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(msg, dict) and msg.get("type") == "result":
-            return msg
-    return {}
+    from adapters._shared import run_events
+
+    return run_events.Tally(path, "result").last("result")
 
 
 RUNNER = _Runner()

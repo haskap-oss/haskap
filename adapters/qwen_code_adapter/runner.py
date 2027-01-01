@@ -76,7 +76,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions, passed_on
+from adapters._shared import grant_env, model_env, own_sessions, passed_on, run_events
 from adapters._shared import terminal as terminal_mod
 from adapters.qwen_code_adapter import github, own_runs, person, surfaces
 from harness.entries.contract import LaunchPlan, Outcome
@@ -656,8 +656,7 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         if ctx.entry_point.id == surfaces.COMMANDS:
             person.home(ctx.entry.id)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
+        result = run_events.Tally(ctx.scratch / EVENTS, "result").last("result")
         kept = withheld_said(ctx.scratch) + self._kept(ctx, result)
         if ctx.entry_point.id in ENDED and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
@@ -699,23 +698,6 @@ def windows_powershell() -> str:
 
     root = os.environ.get("SystemRoot") or r"C:\Windows"
     return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-
-
-# Returns: The JSON events of a stream-json record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()
