@@ -1,12 +1,15 @@
 # tests/ui/test_run_naming.py
 # Purpose: Checks how runs are titled (harness.ui.run_naming, harness.record.conversations):
-#   concise automatic titles from the request, and a title the person gave kept.
+#   concise automatic titles from the request, and a title the person gave kept;
+#   and how a run's log and its ticket are read for it.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Every run is a synthetic record in the test's own folders, its audit records written by the real
 # writers (tests/support/audit_fixture.py). No model is asked anything.
 
 from __future__ import annotations
 
+import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +17,7 @@ import pytest
 
 from harness.config import load_config
 from harness.record import conversations as conv
+from harness.record.events import SCHEMA
 from harness.ui import conversation_list, server
 from tests.support import audit_fixture as af
 
@@ -80,3 +84,41 @@ def test_long_titles_end_at_a_clause_or_with_an_ellipsis():
                               "in the format of today)") == \
         "Count a partial last page (a run from before agents were…)"
     assert len(conv.request_title("word " * 40)) <= conv.REQUEST_TITLE_MAX
+
+
+# A run's log is read on as it grows: a line still being written counts once it is whole, and a log written anew is read
+# anew. A ticket's headline follows its file.
+def test_a_log_is_read_on_as_it_grows_and_a_headline_follows_its_ticket(state, tmp_path):
+    ticket = tmp_path / "ticket.md"
+    ticket.write_text("# Add a dark theme\n\nMore.\n", encoding="utf-8")
+    log, run = Path(state.runs_root) / "run-a" / "audit.jsonl", Path(state.runs_root) / "run-a"
+    log.parent.mkdir(parents=True)
+    start = json.dumps({"event": "run_start", "schema_version": SCHEMA, "ts": "2026-10-19T08:00:00Z", "objective": "",
+                        "ticket_path": str(ticket)})
+    log.write_text(start[:40], encoding="utf-8")
+    assert conversation_list.run_facts(run)["start"] is False and not _listing(state)[0]
+    log.write_text(start + "\n", encoding="utf-8")
+    assert conversation_list.run_facts(run)["start"] is True
+    assert _listing(state)[0]["run-a"]["title"] == "Add a dark theme"
+    ticket.write_text("# Add a light theme too\n", encoding="utf-8")
+    assert _listing(state)[0]["run-a"]["title"] == "Add a light theme too"
+    with log.open("a", encoding="utf-8") as f:
+        f.write('{"event": "run_failed", "outcome": "refused"}\nnot JSON "run_failed"\n')
+    facts = conversation_list.run_facts(run)
+    assert facts["refused"] is True and facts["ticket_path"] == str(ticket) and facts["unsupported"] is False
+    assert facts["title"] == "" and "objective" not in facts, "a long request is not kept for every run"
+    log.write_text('{"event": "run_start", "schema_version": 1}\n', encoding="utf-8")
+    facts = conversation_list.run_facts(run)
+    assert facts["unsupported"] is True and facts["refused"] is False and facts["ticket_path"] == ""
+
+
+# A pipe in the place of a run's log or of its ticket holds the list up no more than any other file that cannot be read.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="this system has no named pipes")
+def test_a_pipe_in_the_place_of_a_log_or_a_ticket_holds_nothing_up(state, tmp_path):
+    ticket, run = tmp_path / "ticket.md", Path(state.runs_root) / "run-pipe"
+    run.mkdir(parents=True)
+    os.mkfifo(ticket)
+    os.mkfifo(run / "audit.jsonl")
+    af.write(Path(state.runs_root) / "run-a", af.run_start(ts=T0, objective="", ticket_path=str(ticket)))
+    rows, _ = _listing(state)
+    assert set(rows) == {"run-a"} and rows["run-a"]["title"] == "Untitled conversation"

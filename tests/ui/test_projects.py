@@ -19,6 +19,9 @@ import itertools
 import json
 import os
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -372,8 +375,7 @@ def test_projects_and_titles_survive_a_restart(state, tmp_path):
     conv.set_collapsed(state.tickets_root, pid, True)
     conv.set_title(state.tickets_root, a, "Cache layer")
     conv.update(state.tickets_root, a, pinned=True, last_activity="2026-10-19T08:30:00Z")
-    conversation_list._RUN_FACTS.clear()
-    conversation_list._HEADLINES.clear()
+    conversation_list._LIST.forget()
     config = load_config(CONFIG, mode="trial").model_copy(update={"runs_root": state.runs_root})
     again = server.UIState(config, CONFIG, state.tickets_root)
     rows, projects = _listing(again)
@@ -535,3 +537,158 @@ def test_a_related_conversation_inherits_use_context_and_a_damaged_store_is_kept
     assert conv.set_use_context(root, "spec-orig2", True)["use_context"] is True
 
 
+# While the folders of projects are looked at, which can be on a disk that does not answer, the rest of Haskap goes on.
+@pytest.mark.skipif(sys.platform == "win32", reason="Links take a right there that a test does not have")
+def test_other_work_goes_on_while_a_projects_folder_is_looked_at(state, tmp_path):
+    # (Folders behind links that each go a long way round: looking at them takes long on any disk. Linux follows 40 at most,
+    #   and counts some twice while other programs work.)
+    links, round_about = tmp_path / "links", "./" * 1900
+    links.mkdir()
+    _checkout(tmp_path / "work")
+    (links / "way0").symlink_to(tmp_path / "work")
+    for i in range(1, 18):
+        (links / f"way{i}").symlink_to(f"{round_about}way{i - 1}")
+    places = []
+    for i in range(800):
+        places.append(str(links / f"place{i}"))
+        Path(places[-1]).symlink_to(f"{round_about}way17")
+        _planner(state, f"planner-{i:08x}", "Look", places[-1])
+    began, ended, ticks = threading.Event(), threading.Event(), []
+
+    def work():
+        while not ended.is_set():
+            ticks.append(time.perf_counter())
+            began.set()
+            time.sleep(0.001)
+
+    other = threading.Thread(target=work, daemon=True)
+    other.start()
+    began.wait(10)
+    start = time.perf_counter()
+    known = {place: {"repo": "me/work"} for place in places}
+    rows = conversation_list._LIST.planners(conversation.store(), known, lambda _path: "")
+    took = time.perf_counter() - start
+    during = sum(start <= at <= start + took for at in ticks)
+    ended.set()
+    other.join(10)
+    assert {(r["repo"], r["workspace"]) for r in rows} == {("me/work", str((tmp_path / "work").resolve()))}
+    assert len(rows) == 800 and took > 0.05, "the folders are looked at too fast for this test to say anything"
+    assert during > took * 100, f"the other work went on {during} times in {took:.3f} s"
+
+
+# A named pipe in the place of a conversation's record is passed over: nobody waits for what is never written.
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="There are no named pipes in folders here")
+def test_a_pipe_in_place_of_a_record_holds_no_list(state):
+    _planner(state, "planner-aaaaaaaa", "Look", "")
+    os.mkfifo(conversation.store() / "planner-bbbbbbbb.json")
+    got = []
+    asked = threading.Thread(target=lambda: got.append((conversation.listing("planner"), _listing(state)[0])), daemon=True)
+    asked.start()
+    asked.join(20)
+    assert got, "the lists wait for a pipe"
+    assert [r["id"] for r in got[0][0]] == ["planner-aaaaaaaa"] and list(got[0][1]) == ["planner-aaaaaaaa"]
+
+
+# Returns: The sidebar's lists: the conversations with Haskap by id, and every conversation's and run's title by id.
+def _sidebar(state) -> tuple[dict, dict]:
+    rows = conversation.listing("planner")
+    json.dumps(rows, allow_nan=False)
+    return {r["id"]: r for r in rows}, {cid: c["title"] for cid, c in _listing(state)[0].items()}
+
+
+# A conversation whose record holds something of another type than Haskap writes there loses that part, and its row says so;
+# the others are listed as ever.
+@pytest.mark.parametrize("wrong", [
+    '"project": "x"', '"project": {"path": 7}', '"task": "x"', '"task": {"title": ["x"]}', '"workflow": 5', '"updated": "x"',
+    '"updated": NaN', '"updated": 1e300', '"updated": {"a": 1}', '"created": "x"', '"created": -1e999', '"runs": 5',
+    '"runs": ["x"]', '"runs": [{"run_id": "r", "at": "x"}]', '"messages": 5', '"messages": {"a": 1}', '"guests": "x"', '"state": 5', '"kind": ["x"]',
+    '"connection": {"a": NaN}', '"request": {"a": 1}', '"id": 5',
+])
+def test_a_wrong_type_in_one_record_takes_away_only_that_part(state, tmp_path, wrong):
+    _planner(state, "planner-aaaaaaaa", "Look", _checkout(tmp_path / "work", "https://github.com/me/work.git"))
+    before = _sidebar(state)
+    whole = {"id": '"planner-bbbbbbbb"', "kind": '"planner"', "request": '"Hello"', "messages": "[]", "runs": "[]",
+             "created": "1.0", "updated": "2.0", "state": '"open"', "damaged": "true"}
+    record = conversation.store() / "planner-bbbbbbbb.json"
+    record.write_text("{" + ", ".join(f'"{k}": {v}' for k, v in whole.items()) + "}", encoding="utf-8")
+    rows, _ = _sidebar(state)
+    assert list(rows) == ["planner-bbbbbbbb", "planner-aaaaaaaa"] and not any("damaged" in r for r in rows.values())
+    key = wrong.split('"')[1]
+    parts = [f'"{k}": {v}' for k, v in whole.items() if k not in (key, "damaged")]
+    record.write_text("{" + ", ".join([*parts, wrong]) + "}  ", encoding="utf-8")
+    rows, titles = _sidebar(state)
+    hurt = rows.pop("planner-bbbbbbbb")
+    assert rows == before[0] and titles.pop("planner-bbbbbbbb") == "" and titles == before[1]
+    assert hurt["damaged"] is True and hurt["title"] == ("" if key == "request" else "Hello")
+    assert all(hurt[k] is None or isinstance(hurt[k], float) for k in ("created", "updated"))
+
+
+# A record too deep to be read, and runs whose logs name files and folders no system has, do not take the list away either.
+def test_records_no_system_could_use_leave_the_list_whole(state):
+    _planner(state, "planner-aaaaaaaa", "Look", "")
+    (conversation.store() / "planner-bbbbbbbb.json").write_text('{"state": ' + "[" * 200_000 + "]" * 200_000 + "}", encoding="utf-8")
+    _run(state, "run-good", "Add a theme")
+    odd = {"run-half": {"ticket_path": "/x/\ud800"}, "run-zero": {"ticket_path": "/x/\0"}, "run-number": {"ticket_path": 7},
+           "run-request": {"objective": {"a": [1, None]}, "ticket_path": ""}}
+    for rid, told in odd.items():
+        folder = Path(state.runs_root) / rid
+        folder.mkdir()
+        lines = [json.dumps({"event": "run_start", "objective": "", **told}), '{"event": "working_copy", "origin": "/x/\\ud800"}',
+                 '{"event": "revision_started", "parent_run_id": "run-good", "revision": 1e999}',
+                 '{"event": "run_failed", "a": ' + "[" * 200_000 + "]" * 200_000 + "}", '{"event": "control_reattached"}']
+        (folder / "audit.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rows, titles = _sidebar(state)
+    assert list(rows) == ["planner-aaaaaaaa"] and titles["run-good"] == "Add a theme"
+    assert set(titles) == {"planner-aaaaaaaa", "run-good", *odd}
+    assert titles["run-half"] == titles["run-zero"] == titles["run-number"] == "Untitled conversation"
+    facts = conversation_list.run_facts(Path(state.runs_root) / "run-half")
+    assert facts["revision_of"] == "run-good" and facts["revision"] == 0 and facts["reattached"] is True
+
+
+# A run's log that grows while several lists are made at once is read on by all of them, not from its beginning again.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="what was read is counted by Linux")
+def test_a_growing_log_is_not_read_again_by_lists_made_at_once(state):
+    run = Path(state.runs_root) / "run-long"
+    run.mkdir(parents=True)
+    line = json.dumps({"event": "other", "x": "y" * 900}) + "\n"
+    log = run / "audit.jsonl"
+    log.write_text(json.dumps({"event": "run_start", "objective": "Look", "ts": "2027-01-01T00:00:00Z"}) + "\n" + line * 4000)
+    conversation_list._LIST.forget()
+    until, read = time.monotonic() + 1.5, lambda: int(Path("/proc/self/io").read_text().split()[1])
+    size, before, lists = log.stat().st_size, read(), []
+
+    def looks():
+        while time.monotonic() < until:
+            lists.append(conversation_list.run_facts(run))
+
+    threads = [threading.Thread(target=looks) for _ in range(4)]
+    for one in threads:
+        one.start()
+    with log.open("a", encoding="utf-8") as grows:
+        while time.monotonic() < until:
+            grows.write('{"event": "other"}\n')
+            grows.flush()
+            time.sleep(0.0005)
+    for one in threads:
+        one.join()
+    # (Each may have read it whole once, before any had.)
+    assert read() - before < 8 * size, f"{(read() - before) / size:.0f} times the log was read for {len(lists)} lists"
+
+
+
+# However many runs there are, the lists let the rest of Haskap go first a few times and not once a run: beside a thread
+# that calculates each time would be a wait.
+def test_the_lists_do_not_wait_for_their_turn_at_every_run(state, tmp_path):
+    from tests.support import turns
+
+    repo = _checkout(tmp_path / "project")
+
+    def waits(total: int) -> int:
+        for i in range(total):
+            _run(state, f"run-{i}", f"Request {i}", repo)
+        # (Nothing is known of them, as after a start.)
+        return turns.waited(lambda: conversation_list.listing(state), conversation_list._LIST.forget)
+
+    # (Some of the time is their own work, more on a busy computer; once a run would be 200 times and more.)
+    few, many = waits(10), waits(200)
+    assert many <= few + 100, f"they waited {few} times for 10 runs and {many} times for 200"

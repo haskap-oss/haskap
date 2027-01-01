@@ -1066,7 +1066,7 @@ def _copilot_session_extra(ctx, scratch: Path, sealed: list) -> dict:
     sealed.append(offered)
     trees, why = plugins.prefetch(Path(ctx.workspace))
     markets = scratch / COPILOT_MARKETS
-    shutil.rmtree(markets, ignore_errors=True)
+    file_lock.rmtree(markets, ignore_errors=True)
     copies: dict[str, str] = {}
     for key, tree in sorted(trees.items()):
         copy = markets / hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
@@ -1248,7 +1248,7 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
 
             found = Path(yaml.__file__).resolve().parent
             lib = scratch / "pylib"
-            shutil.rmtree(lib, ignore_errors=True)
+            file_lock.rmtree(lib, ignore_errors=True)
             (lib / "yaml").mkdir(parents=True)
             for f in sorted(found.glob("*.py")):
                 shutil.copyfile(f, lib / "yaml" / f.name)

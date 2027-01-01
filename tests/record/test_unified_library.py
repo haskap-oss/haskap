@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -321,3 +323,72 @@ def test_a_run_that_ended_without_its_result_keeps_nothing_in_the_library(tmp_pa
     # Tried again after it ended: its new output is listed.
     hr.append(failed, out)
     assert [r["name"] for r in library.run_outputs(failed)] == ["answer.md"]
+
+
+# While the files of runs and uploads are looked at, which can be on a disk that does not answer, the rest of Haskap goes on.
+@pytest.mark.skipif(sys.platform == "win32", reason="Links take a right there that a test does not have")
+def test_other_work_goes_on_while_the_librarys_files_are_looked_at(tmp_path, monkeypatch):
+    run_dir, _attachment = _world(tmp_path, monkeypatch)
+    # (The folders behind links that each go a long way round: looking at them takes long on any disk. Linux follows 40 at
+    #   most, and counts some twice while other programs work.)
+    links, round_about = tmp_path / "links", "./" * 1900
+    links.mkdir()
+    (links / "way0").symlink_to(tmp_path)
+    for i in range(1, 18):
+        (links / f"way{i}").symlink_to(f"{round_about}way{i - 1}")
+    uploads = tmp_path / "tickets" / "attachments"
+    for i in range(800):
+        (uploads / f"upload-{i}").symlink_to(f"{links}/{round_about}way17")
+    began, ended, ticks = threading.Event(), threading.Event(), []
+
+    def work():
+        while not ended.is_set():
+            ticks.append(time.perf_counter())
+            began.set()
+            time.sleep(0.001)
+
+    other = threading.Thread(target=work, daemon=True)
+    other.start()
+    began.wait(10)
+    start = time.perf_counter()
+    rows = library.index([run_dir.parent], tmp_path / "tickets")
+    took = time.perf_counter() - start
+    during = sum(start <= at <= start + took for at in ticks)
+    ended.set()
+    other.join(10)
+    assert len(rows) == 1 and len(rows[0]["uses"]) == 2
+    assert took > 0.05, "the files are looked at too fast for this test to say anything"
+    assert during > took * 100, f"the other work went on {during} times in {took:.3f} s"
+
+
+# However many files the Library has, it lets the rest of Haskap go first a few times and not once a file: beside a thread
+# that calculates each time would be a wait.
+def test_the_library_does_not_wait_for_its_turn_at_every_file(tmp_path, monkeypatch):
+    from tests.support import turns
+
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    runs, tickets = tmp_path / "runs", tmp_path / "tickets"
+
+    def with_files(total: int) -> None:
+        for i in range(len(list(runs.glob("run-*"))), total // 2):
+            file = runs / f"run-{i}" / "rec" / "report.md"
+            file.parent.mkdir(parents=True)
+            file.write_text(f"run {i}", encoding="utf-8")
+            _recorded(file.parents[1], name="report.md", kind="report", store="rec/report.md")
+            attachments.create(tickets, f"{i}.txt", f"upload {i}".encode(), attachments.Limits())
+
+    # (All of it written since the last time, and nothing of it.)
+    def written():
+        for file in [*runs.glob("*/rec/*.md"), *runs.glob("*/audit.jsonl"), *tickets.glob("attachments/*/original")]:
+            file.write_bytes(file.read_bytes())
+
+    def waits(before) -> int:
+        return turns.waited(lambda: library.index([runs], tickets), before)
+
+    with_files(10)
+    few = waits(written), waits(lambda: None)
+    with_files(200)
+    assert len(library.index([runs], tickets)) == 200
+    many = waits(written), waits(lambda: None)
+    # (Some of the time is its own work, more on a busy computer; once a file would be 200 times and more.)
+    assert max(many) <= max(few) + 100, f"it waited {few} times for 10 files and {many} times for 200"

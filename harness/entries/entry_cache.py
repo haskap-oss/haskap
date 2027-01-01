@@ -9,7 +9,8 @@
 #   jail starts, everything that is not a file of the manifest's pinned revisions is removed,
 #   and every file is checked against the sha256 Haskap recorded after it was first downloaded
 #   (a file that changed, or that Haskap never recorded, is deleted, so the run downloads it
-#   again); the folder is then bound read-write at INSIDE, the only writable place it adds, with
+#   again), and given the one time and permissions all have, and no extended attribute, so nothing there says
+#   anything of an earlier run but what the files hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
 #   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
 #   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
@@ -35,8 +36,9 @@
 # hard-linked from elsewhere), and removing a link removes the link alone. The record is kept
 # beside the folder the jail sees, where the run cannot write it.
 # A file is the pinned revision's when its git id is the listed one (_as_listed), whoever wrote it, the
-# first time and also where an earlier version recorded it unchecked. An entry with no such list would have
-# its first download trusted: none of the catalog's is without.
+# first time and also where an earlier version recorded it unchecked, and a blob is called what the Hub
+# calls it. An entry with no such list would have its first download trusted: none of the catalog's is
+# without.
 
 from __future__ import annotations
 
@@ -331,9 +333,10 @@ class Session:
             self.release()
             raise
 
-    # Returns: Its folder with only the files of its pinned revisions left in it.
-    def _seen(self):
-        return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions])
+    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: they are to be given to a run,
+    #   which finds no extended attribute, access list, permissions or time there that an earlier one set.
+    def _seen(self, given: bool = False):
+        return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions], given)
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
     # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
@@ -347,7 +350,11 @@ class Session:
             except OSError:
                 out[name] = None
                 continue
-            out[name] = (got[0], _signature(got[1]), {k for k in keys if self._pinned(k, blob, got)})
+            # (The Hub names the file a snapshot's link leads to by its sha256 or git id. Every project's runs see it.)
+            named_by = None if len(name.parts) != 3 or name.parts[1] != "blobs" or self._listed is None else {
+                got[0], *(self._listed[k]["git"] for k in keys if k in self._listed)}
+            is_its = named_by is None or name.name in named_by
+            out[name] = (got[0], _signature(got[1]), {k for k in keys if is_its and self._pinned(k, blob, got)})
         return out
 
     # Keeps ``record`` of its files. Returns: What its other downloads' folder held, and the space both take.
@@ -362,7 +369,8 @@ class Session:
         _make(self.where)
         pinned = tuple(_key(r, "") for r in self.cache.revisions)
         recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
-        seen = self._seen()
+        seen = self._seen(given=True)
+        os.chmod(self.files, 0o700)
         found, self._record = seen.begin(recorded, self._read(seen.files()))
         found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
         self._link_pinned()

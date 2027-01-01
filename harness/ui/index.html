@@ -1425,7 +1425,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // is none (the page as written is English). Its first argument is always a literal string, so
 // tests/ui/test_page_words.py can find every one. An English word with two meanings on the page
 // is two texts, each ending in a hint for its translators that is never shown: T('Medium{#weight}')
-// and T('Medium{#confidence}') both show "Medium" in English.
+// and T('Medium{#size}') would both show "Medium" in English.
 // Whether the page runs right to left (a Hebrew or Arabic page: the server sets <html dir="rtl">).
 const uiRtl = () => document.documentElement?.dir === 'rtl';
 // The arrow for back (forward false) or forward (true) as the page reads: ← and → left to right,
@@ -2770,6 +2770,8 @@ function rowFor(it, nested, shortcut){
   if (it.damaged) { const d = el('div', 'm m-all', T('Part of this run’s record cannot be read.')); d.dataset.part = 'side-damaged'; t.append(d); }
   // The whole title and state, which the narrow sidebar may cut.
   row.title = [(shortcut && it.parent ? it.parent.label : it.full || it.label) + (it.labelState ? ' · ' + it.labelState : ''), meta].filter(Boolean).join('\n');
+  // (Somebody wrote over its record, or a disk failed: what cannot be read of it is left out of this row.)
+  if (it.recordDamaged) { const d = el('div', 'm m-all', T('Part of this conversation’s record cannot be read.')); d.dataset.part = 'side-record-damaged'; t.append(d); }
   // The dot's shape says the state too (page/status.js); `st` names it where the tone alone would not.
   // A row with no state at all keeps the mark's place (titles stay in line) but shows no mark,
   // never the hollow ring, which would say nothing; an open conversation has its own (st-open).
@@ -2829,7 +2831,7 @@ function plannerItem(r){
     // mark (page/status.js), never a bare ring.
     st: r.speaking ? 'running' : asking ? 'waiting' : runSt || (!r.stop && !runDot && r.state !== 'proposed' ? 'open' : ''),
     meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
-    runs: []};
+    recordDamaged: !!r.damaged, runs: []};
   if (runWord && !own) item.runState = at;
   item.damaged = !!er.damaged;
   return item;

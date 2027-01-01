@@ -7,6 +7,7 @@
 use pyo3::prelude::*;
 
 use crate::py::Text;
+use crate::record::same_name;
 use crate::{chars, files};
 
 // Plain text: prose, data and configuration formats, logs, and source code.
@@ -94,7 +95,7 @@ fn plain_tar(name: &Name, data: &[u8]) -> bool {
 }
 
 // Returns: "pdf", "image", "text", "document", "sqlite" or "archive", "" for what is none of these.
-fn kind(py: Python<'_>, name: &Name, data: &[u8]) -> PyResult<&'static str> {
+fn kind(name: &Name, data: &[u8]) -> PyResult<&'static str> {
     if data.starts_with(b"%PDF-") {
         return Ok("pdf");
     }
@@ -121,11 +122,7 @@ fn kind(py: Python<'_>, name: &Name, data: &[u8]) -> PyResult<&'static str> {
     };
     // (Keep both can turn README into README (1) and .env.example into .env (1).example.)
     let named = if chars::has(&name.low, " (") {
-        let same = py.import("harness.record.same_name")?;
-        let low: Text = same
-            .call_method1("unnumbered", (Text::part(&name.low),))?
-            .extract()?;
-        is_named(low.as_ref())
+        is_named(same_name::unnumbered(&Text::part(&name.low))?.as_ref())
     } else {
         is_named(&name.low)
     };
@@ -134,7 +131,7 @@ fn kind(py: Python<'_>, name: &Name, data: &[u8]) -> PyResult<&'static str> {
 
 // Returns: (what a file is called in a list, by its start ``data`` and its name; what family of files it is of): also one
 //   that cannot be attached.
-pub fn file_type(py: Python<'_>, name: &Text, data: &[u8]) -> PyResult<(Text, &'static str)> {
+pub fn file_type(name: &Text, data: &[u8]) -> PyResult<(Text, &'static str)> {
     let name = Name::of(name)?;
     let suffix = name.suffix();
     let is = |any: &[&str]| any.iter().any(|s| s.as_bytes() == suffix);
@@ -178,7 +175,7 @@ pub fn file_type(py: Python<'_>, name: &Text, data: &[u8]) -> PyResult<(Text, &'
     } else if chars::has(&data[..data.len().min(1024)].to_ascii_lowercase(), "<svg") {
         "SVG".into()
     } else {
-        match kind(py, &name, data)? {
+        match kind(&name, data)? {
             "sqlite" => "SQLITE".into(),
             "text" if is(&[".yml"]) => "YAML".into(),
             "text" => large(),
@@ -221,12 +218,12 @@ pub mod part {
 
     // Returns: The kind file ``name`` with the bytes ``data`` is attached as ("" for none).
     #[pyfunction]
-    fn kind_of(py: Python<'_>, name: Text, data: &[u8]) -> PyResult<&'static str> {
-        kind(py, &Name::of(&name)?, data)
+    fn kind_of(name: Text, data: &[u8]) -> PyResult<&'static str> {
+        kind(&Name::of(&name)?, data)
     }
 
     #[pyfunction]
-    fn file_type(py: Python<'_>, name: Text, data: &[u8]) -> PyResult<(Text, &'static str)> {
-        super::file_type(py, &name, data)
+    fn file_type(name: Text, data: &[u8]) -> PyResult<(Text, &'static str)> {
+        super::file_type(&name, data)
     }
 }

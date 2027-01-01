@@ -77,8 +77,8 @@ def test_driving_a_run_is_no_experiment():
     from harness.haskap_agents import driving, helper
 
     assert not experiments.on() and "driven live" in driving.guide()
-    assert not helper._experiment_section({"path": "docs/guides/workflows.md",
-                                           "anchor": "haskap-drives-the-run"})
+    assert "docs/guides/workflows.md" not in helper._hidden()
+    assert helper.read("docs/guides/workflows.md", "haskap-drives-the-run")["text"]
     assert "driv" not in experiments.NAME + experiments.FEATURE
 
 

@@ -150,10 +150,10 @@ def test_a_russian_page_chooses_each_plural_form_in_chrome(catalogue, tmp_path):
 # A key's closing hint for its translators is never shown, and keeps a two-meaning word's
 # translations apart; it is no placeholder.
 def test_a_hint_is_never_shown_and_is_no_placeholder():
-    assert words.shown("Medium{#confidence}") == "Medium" and words.shown("Saved {name}") == "Saved {name}"
-    assert words.placeholders("Medium{#confidence}") == []
+    assert words.shown("Medium{#effort}") == "Medium" and words.shown("Saved {name}") == "Saved {name}"
+    assert words.placeholders("Medium{#effort}") == []
     keys = words.page_keys()[0]
-    assert "Medium{#confidence}" in keys and "Medium" in keys
+    assert "Medium{#effort}" in keys and "Medium" in keys
 
 
 # The Mac app's wording of a text, and the desktop app's fixed menu phrases, are catalogue texts

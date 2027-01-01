@@ -6,12 +6,17 @@
 #
 # The sidebar, Trash and the catalog's run routes read the run folders here; the Library asks
 # whether a host run is still going. Read only, and no model, SDK or network library is
-# imported (is_running reads a host run's folder through harness.host.runs).
+# imported (are_running reads a host run's folder through harness.host.runs).
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
+
+from harness.platform import native
+
+# The folders as they are listed (harness/platform/shared/native/src/record/run_dirs.rs).
+_native = native.part("run_dirs")
 
 
 # Lists (source, path) for every directory under roots that holds an audit.jsonl, newest
@@ -20,37 +25,12 @@ from pathlib import Path
 # archived is returned once, as live. A log that disappears while the list is
 # sorted is left out, so one folder removed mid-read does not fail the page.
 def run_dirs(roots: Sequence[tuple[str, Path]]) -> list[tuple[str, Path]]:
-    seen: dict[str, tuple[str, Path]] = {}
-    for source, root in roots:
-        try:
-            entries = sorted(Path(root).iterdir())
-        except OSError:
-            continue
-        for d in entries:
-            # A symlinked run directory is not one the harness made: it could
-            # lead anywhere the user can read.
-            if d.is_symlink() or not d.is_dir() or not (d / "audit.jsonl").is_file():
-                continue
-            # A live directory wins over its archived copy: it is the one still
-            # being appended to.
-            if d.name not in seen or source == "live":
-                seen[d.name] = (source, d)
-    dated: list[tuple[float, tuple[str, Path]]] = []
-    for sp in seen.values():
-        try:
-            dated.append(((sp[1] / "audit.jsonl").stat().st_mtime, sp))
-        except OSError:
-            continue
-    dated.sort(key=lambda item: item[0], reverse=True)
-    return [sp for _, sp in dated]
+    return _native.run_dirs(roots)
 
 
 # Returns run_dirs' entry for run_id, or None.
 def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path] | None:
-    for source, d in run_dirs(roots):
-        if d.name == run_id:
-            return source, d
-    return None
+    return _native.find_run(roots, run_id)
 
 
 # The states of a host run (harness.host.runs.describe) in which it is still going: a process
@@ -58,21 +38,19 @@ def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path]
 GOING = ("running", "waiting", "paused")
 
 
-# Returns: Whether the run in run_dir may still be going, read from its own folder: a host run
-#   (harness.host.runs.describe) while a live process drives it, or while it waits for the
+# Returns: Whether the run in run_dir may still be going (are_running).
+def is_running(run_dir: Path) -> bool:
+    return are_running([run_dir])[0]
+
+
+# Returns: Of each of the run folders, whether its run may still be going, read from its own folder: a host run
+#   (harness.host.runs) while a live process drives it, or while it waits for the
 #   person's decision or is paused (it goes on from there); not once it ended, nor when it was
 #   interrupted (no process drives it and it did not stop at a safe point: nothing uses its
 #   files until the person resumes it). A host run whose folder cannot be read yet (a start
 #   still making it) is taken as going: a run that may be using a file is never taken for one
 #   that is not. Any other folder is a record of the deleted loop engine: nothing drives it.
-def is_running(run_dir: Path) -> bool:
-    run_dir = Path(run_dir)
-    if not (run_dir / "host").is_dir():
-        return False
+def are_running(run_dirs: Sequence[Path]) -> list[bool]:
     from harness.host import runs
 
-    try:
-        found = runs.describe(run_dir)
-    except Exception:  # noqa: BLE001 - whatever is wrong with its files, it may be using them
-        return True
-    return found is None or found["state"] in GOING
+    return runs.going([Path(d) for d in run_dirs])

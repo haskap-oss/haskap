@@ -17,9 +17,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 RECORD = "docling-serve.jsonl"
@@ -192,7 +193,7 @@ def convert(req: dict, ctx) -> dict:
          hashlib.sha256(request).hexdigest()],
         env=env, ro=[installed, HERE / "shim", *((interpreter,) if interpreter else ())], rw=[work],
         chdir=work, ports=ports, timeout_s=LIMIT_S)
-    shutil.rmtree(work / "in", ignore_errors=True)
+    file_lock.rmtree(work / "in", ignore_errors=True)
     out = work / "out"
     if last.get("returncode") == 0:
         return said(True, json.dumps({"folder": str(out)}), decision="yes", server=where,

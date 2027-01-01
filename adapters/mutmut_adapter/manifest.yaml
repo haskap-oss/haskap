@@ -105,7 +105,7 @@ network:
   search: none
 sandbox:
   # The working copy is read; mutmut works in a copy of it in its scratch (its apply entry
-  # point writes the mutant into it). Its results are kept in its home across runs.
+  # point writes the mutant into it). Its last results are kept in its home, for apply and browse.
   workspace: ro
   home: true
   # Its browse entry point's terminal, opened from the run's page; on Windows ttyd names that

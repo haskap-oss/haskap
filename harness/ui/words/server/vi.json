@@ -3382,5 +3382,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "Công việc “{job}” đã bị gỡ {when}. Trước đó là: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Mô hình mà lượt đánh giá này dùng ({what}) có thể do một lần chạy trước của dự án này tải về. Mã của lần chạy đó có thể đã thay đổi mô hình, và cùng với nó là kết quả này.",
  "From the next run on, this folder has that project’s conversations.": "Từ lần chạy tiếp theo, thư mục này có các cuộc trò chuyện của dự án đó.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Không có gì thay đổi: câu này đã được trả lời, hoặc hiện có một thư mục khác ở đó. Trang hiển thị tình trạng hiện tại."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Không có gì thay đổi: câu này đã được trả lời, hoặc hiện có một thư mục khác ở đó. Trang hiển thị tình trạng hiện tại.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Một phiên bản trước đã giữ mục này cho bản sao làm việc của một lần chạy. Không lần chạy nào còn dùng nó, và nó có thể chứa công việc của bạn. Nó nằm trong {folder}: hãy xem ở đó trước khi quên nó.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Các lần chạy sau trên dự án này có thể tiếp tục từ đây. Các lần chạy trước trên dự án đã ghi nó. Nó nằm trong {folder}."
 }

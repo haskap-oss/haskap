@@ -183,16 +183,16 @@ def refusal() -> str:
 #   left as they are.
 # Returns: The CLI's settings folder.
 def prepare_home() -> Path:
-    root, config = antigravity_home(), config_home()
+    root, here = antigravity_home(), config_home()
     own_folder.made(root, [d.relative_to(root).as_posix() for d in (
-        home_dir(), home_dir() / ".gemini", config, work_root())])
+        home_dir(), home_dir() / ".gemini", here, work_root())])
     own_folder.without(home_dir(), OWN_FILES_REMOVED)
     want = dict(SETTINGS)
     if standin_model():
         want["modelProvider"] = "gemini"
-    own_folder.put(root, f"{config.relative_to(root).as_posix()}/settings.json",
+    own_folder.put(root, f"{here.relative_to(root).as_posix()}/settings.json",
                    json.dumps(want, indent=1) + "\n", mode=0o600)
-    return config
+    return here
 
 
 # Returns: The CLI's whole environment: its HOME, updates off and its sign-in kept in a file in its

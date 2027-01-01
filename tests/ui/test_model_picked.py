@@ -60,6 +60,8 @@ class Picking(Page):
         monkeypatch.setattr(hosting, "offered_refs", lambda *a, **k: [MODEL, GPT, KIMI, GLM])
         monkeypatch.setattr(hosting, "limit_now", lambda ref: None)
         monkeypatch.setattr(spread, "roster", lambda *a, **k: [])
+        # (Where it may go on is told from a whole manifest, which a stand-in has not: tests/ui/test_plan_on_host.py.)
+        monkeypatch.setattr(host_runs, "resume_compute", lambda steps: [])
         # (No plan is signed in here; the stand-in entry needs none.)
         monkeypatch.setattr(cli, "plan_refusals", lambda *a, **k: [])
         self.limited = ""

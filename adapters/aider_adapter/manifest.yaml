@@ -215,7 +215,7 @@ sandbox:
   # Its browser GUI (the gui entry point), opened by the person from the run's page while it
   # runs (Haskap's preview of its loopback port).
   preview: true
-  # Its caches across its runs (~/.aider/caches: the index its /help builds of its
+  # Its caches across a project's runs (~/.aider/caches: the index its /help builds of its
   # documentation), as Aider keeps them in its user folder, and its chats (own_runs.py).
   home: true
 compute:

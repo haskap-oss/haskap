@@ -205,6 +205,17 @@ def _run(w, **kw):
     return entry_run.run_entry("echo-agent", "run", **args)
 
 
+# What its adapter says completed is never called stopped or failed afterwards, also where its agents made the last request
+#   they may just as it ended: an adapter takes what earlier runs left away only by its own word (project_home.completed).
+def test_a_run_that_completed_as_it_reached_its_request_limit_stays_completed(world, monkeypatch):
+    over, real = [], entry_run.collect_outputs.collect
+    monkeypatch.setattr(entry_run.collect_outputs, "collect", lambda ctx: (over.append(1), real(ctx))[1])
+    monkeypatch.setattr(entry_run, "_meter_over", lambda *_a, **_k: "stopped: too many" if over else "")
+    monkeypatch.setattr(world["state"], "requests_on", lambda _grants: 10 ** 6, raising=False)
+    outcome = _run(world)
+    assert over and outcome.status == "completed", outcome
+
+
 def test_an_entry_runs_jailed_through_the_proxy_relay_and_risk_service(world):
     events = []
     outcome = _run(world, on_event=events.append)

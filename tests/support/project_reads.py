@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NAMED = {"project": {"workspace", "ws", "worktree"}, "home": {"kept", "home_dir"}, "own home": set(), "plan": set()}
 # The calls that give such a folder: an entry's home, and the configuration folder a plan's sign-in is in, which the
 #   runs on that plan share.
-_HOME = {"homes.home", "homes.home_of"}
+_HOME = {"homes.home", "homes.home_of", "own_runs.caches", "project_home.folder", "project_home.last", "project_home.new"}
 GIVEN = {"project": set(), "home": _HOME, "own home": _HOME, "plan": {"cc.config_dir", "claude_code.config_dir"}}
 # What opens, lists or copies: a method of a path, a function given one, a module's function given one.
 METHODS = {"read_text", "read_bytes", "open", "glob", "rglob", "iterdir", "walk"}

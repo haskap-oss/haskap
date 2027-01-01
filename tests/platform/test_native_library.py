@@ -25,6 +25,7 @@ import yaml
 
 from harness.entries import kinds, target
 from harness.platform import native, native_build
+from tests.support.turns import waited
 
 
 # Gives the loader a harness/platform of its own.
@@ -352,3 +353,11 @@ print("done")
 """
     ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=False)
     assert ran.stdout == "done\n", ran.stderr
+
+
+# While a file is read, Haskap's other threads go on: a disk that does not answer holds up who asked, not the whole server.
+def test_reading_a_file_lets_the_rest_of_haskap_go_on(tmp_path):
+    (tmp_path / "SKILL.md").write_text("---\nname: a\ndescription: b\n---\n" + "Words.\n" * 200_000, encoding="utf-8")
+    untold = native.part("pack_parts").untold
+    assert untold(tmp_path) is None
+    assert waited(lambda: [untold(tmp_path) for _ in range(20)]) >= 10

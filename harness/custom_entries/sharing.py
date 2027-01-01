@@ -19,7 +19,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import time
 from pathlib import Path
 
@@ -200,4 +199,4 @@ class Received:
     def discard(self, rid: str) -> None:
         where = self._at(rid)
         if where.is_dir() and not where.is_symlink():
-            shutil.rmtree(where, ignore_errors=True)
+            file_lock.rmtree(where, ignore_errors=True)

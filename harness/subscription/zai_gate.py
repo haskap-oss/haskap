@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import socket
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 CONNECT_TIMEOUT = 15.0
 MAX_HEADER = 8192
@@ -223,7 +224,7 @@ class Gate:
 
         self._stop = True
         served.close(self.sock)
-        shutil.rmtree(self._dir, ignore_errors=True)
+        file_lock.rmtree(self._dir, ignore_errors=True)
         self._conns.end()
 
 

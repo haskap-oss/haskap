@@ -368,9 +368,11 @@ def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monke
 
 # ttyd's terminal over the preview's bridge (its WebSocket protocol, "tty"): a session whose
 # output is returned (what the program in it drew in ``seconds``), ``keys`` typed into it at
-# their times ([(seconds after it starts, bytes)]).
+# their times ([(seconds after it starts, bytes)]). ``until``: whether what was drawn is enough: it then ends
+# two seconds later, and ``seconds`` is only the longest it may take. ``ready``: whether what was drawn shows that the
+# program takes keys: their times count from then on.
 def terminal_session(served, port: int, seconds: float = 8.0,
-                     keys: tuple[tuple[float, bytes], ...] = ()) -> bytes:
+                     keys: tuple[tuple[float, bytes], ...] = (), until=None, ready=None) -> bytes:
     import base64
     import os
     import struct
@@ -408,7 +410,11 @@ def terminal_session(served, port: int, seconds: float = 8.0,
     end = start + seconds
     pending = sorted(keys)
     while time.monotonic() < end:
-        while pending and time.monotonic() - start >= pending[0][0]:
+        if until is not None and not pending and until(out):
+            until, end = None, min(end, time.monotonic() + 2)
+        if ready is not None and ready(out):
+            ready, start = None, time.monotonic()
+        while ready is None and pending and time.monotonic() - start >= pending[0][0]:
             s.sendall(frame(b"0" + pending.pop(0)[1]))
         try:
             got = s.recv(65536)

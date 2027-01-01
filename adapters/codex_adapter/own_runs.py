@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import re
 import shlex
-import shutil
 import sys
 import time
 from dataclasses import dataclass, field
@@ -24,7 +23,7 @@ from adapters._shared import own_sessions
 from adapters._shared.injail import plain_file
 from adapters._shared.project_copy import copy_plugin
 from harness.entries.contract import KeptDatabase
-from harness.runtime import anchored
+from harness.runtime import anchored, file_lock
 
 HERE = Path(__file__).resolve().parent
 TURNS = HERE / "shim" / "codex_turns.py"
@@ -516,7 +515,7 @@ def _filled(v, root: str, data: str):
 def plugin(workspace: Path, name: str, folder: Path, data: Path) -> Plugin:
     source = in_workspace(workspace, name, "a folder")
     copy = folder / ".haskap-next"
-    shutil.rmtree(copy, ignore_errors=True)
+    file_lock.rmtree(copy, ignore_errors=True)
     left = copy_plugin(source, workspace, copy, leave_out=(".git",) if source != Path(workspace).resolve()
                        else (".git", "node_modules"))
     where = next((m for m in MANIFESTS if (copy / m).is_file()), None)

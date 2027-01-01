@@ -2,6 +2,7 @@
 // Purpose: The parts of harness/ui that are in Rust: what the server works out for the pages.
 // Used by: harness/platform/shared/native/src/lib.rs.
 
+pub mod conversation_list;
 pub mod data;
 pub mod front;
 pub mod kept;

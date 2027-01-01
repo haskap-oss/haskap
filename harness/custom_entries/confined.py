@@ -30,7 +30,6 @@ import re
 import secrets
 import socket
 import sys
-import tempfile
 import threading
 import unicodedata
 from functools import cache
@@ -45,6 +44,7 @@ from harness.entries.contract import (
     Outcome,
     RunContext,
 )
+from harness.runtime import file_lock
 
 # How long one call may take, and the most it may answer.
 CALL_S = 300
@@ -62,7 +62,7 @@ _PLAN = {
     "own_folders": "pairs", "kept_databases": "databases",
     "system_build_tools": "flag", "container_daemon": "flag", "mac_grants": "texts",
     "agent_jails": "jails",
-    "model_names": "names", "role_models": "names", "browser_uploads": "paths",
+    "model_names": "names", "role_models": "names", "other_models": "texts", "browser_uploads": "paths",
     "browser_profile": "path?", "offered_skills": "path?", "meter_bound": "number",
     "meter_grace_s": "number", "login_shell": "path?", "exec_check_marked": "flag",
     "preview_exclude": "numbers", "local_port": "number", "exposed_port": "number",
@@ -723,7 +723,7 @@ def address_of(host: str, port: int) -> tuple[str, int]:
 def _own_broker(more=()):
     from harness.entries import broker
 
-    with tempfile.TemporaryDirectory(prefix="hx-custom-") as d:
+    with file_lock.temporary_folder(prefix="hx-custom-") as d:
         base = Path(d)
         tmp, scratch = base / "tmp", base / "scratch"
         for p in (tmp, scratch):

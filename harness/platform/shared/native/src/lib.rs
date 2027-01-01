@@ -113,6 +113,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::crews::copies::part as crew_copies;
     #[pymodule_export]
+    use crate::crews::mirror::part as crew_mirror;
+    #[pymodule_export]
+    use crate::crews::wire::part as crew_wire;
+    #[pymodule_export]
     use crate::custom_entries::folder::part as custom_entry_folder;
     #[pymodule_export]
     use crate::custom_entries::manifest::part as custom_entry_manifest;
@@ -227,6 +231,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
     #[pymodule_export]
+    use crate::machines::fit::part as machine_fit;
+    #[pymodule_export]
     use crate::machines::ssh_config::part as ssh_config;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
@@ -245,9 +251,17 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::http_errors::part as http_errors;
+    #[pymodule_export]
+    use crate::providers::key_answers::part as key_answers;
+    #[pymodule_export]
+    use crate::providers::kimi_usage::part as kimi_usage;
+    #[pymodule_export]
     use crate::providers::limits::part as limits;
     #[pymodule_export]
     use crate::providers::local_models::part as local_models;
+    #[pymodule_export]
+    use crate::providers::model_evidence::part as model_evidence;
     #[pymodule_export]
     use crate::providers::models_dev::part as models_dev;
     #[pymodule_export]
@@ -255,9 +269,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::permissions::part as permissions;
     #[pymodule_export]
+    use crate::providers::plan_names::part as plan_names;
+    #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
+    use crate::providers::quota::part as quota;
+    #[pymodule_export]
     use crate::providers::search::part as search;
+    #[pymodule_export]
+    use crate::providers::usage_windows::part as usage_windows;
     #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
@@ -265,9 +285,13 @@ mod haskap_native {
     #[pymodule_export]
     use crate::pyre::part as pyre;
     #[pymodule_export]
+    use crate::record::before_merge::part as before_merge;
+    #[pymodule_export]
     use crate::record::conversations::part as conversations;
     #[pymodule_export]
     use crate::record::disk_line::part as disk_line;
+    #[pymodule_export]
+    use crate::record::hiding::part as hiding;
     #[pymodule_export]
     use crate::record::inputs::part as library_inputs;
     #[pymodule_export]
@@ -279,9 +303,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::record::redaction::part as redaction;
     #[pymodule_export]
+    use crate::record::run_dirs::part as run_dirs;
+    #[pymodule_export]
+    use crate::record::same_name::part as same_name;
+    #[pymodule_export]
     use crate::record::saved_workflows::part as saved_workflows;
     #[pymodule_export]
     use crate::record::schedule_times::part as schedule_times;
+    #[pymodule_export]
+    use crate::record::schedules::part as workflow_schedules;
     #[pymodule_export]
     use crate::record::trash::part as conversation_trash;
     #[pymodule_export]
@@ -297,6 +327,8 @@ mod haskap_native {
     use crate::runtime::language::part as language;
     #[pymodule_export]
     use crate::runtime::licences::part as licences;
+    #[pymodule_export]
+    use crate::runtime::person_places::part as person_places;
     #[pymodule_export]
     use crate::runtime::plain_copy::part as plain_copy;
     #[pymodule_export]
@@ -353,6 +385,8 @@ mod haskap_native {
     use crate::subscription::search_cap::part as search_cap;
     #[pymodule_export]
     use crate::text_diff::part as text_diff;
+    #[pymodule_export]
+    use crate::ui::conversation_list::part as conversation_list;
     #[pymodule_export]
     use crate::ui::front::part as front;
     #[pymodule_export]

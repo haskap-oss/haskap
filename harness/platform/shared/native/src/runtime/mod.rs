@@ -10,6 +10,7 @@ pub mod flushed;
 pub mod git_index;
 pub mod language;
 pub mod licences;
+pub mod person_places;
 pub mod plain_copy;
 pub mod processes;
 pub mod profile_defaults;

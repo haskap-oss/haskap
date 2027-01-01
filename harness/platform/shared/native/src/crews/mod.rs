@@ -3,3 +3,5 @@
 // Used by: lib.rs.
 
 pub mod copies;
+pub mod mirror;
+pub mod wire;

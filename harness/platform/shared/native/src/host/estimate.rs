@@ -2,9 +2,11 @@
 // Purpose: What the runs on this computer used: the model requests and dollars of each step, review and explanation of
 //   a run, from its audit.jsonl and proxy.jsonl. Each run is read once while its records stay as they are, and
 //   only what an estimate needs of it is held.
-// Used by: lib.rs (harness/host/estimate.py, harness/runtime/images.py), host/step_time.rs (the lines of a record).
+// Used by: lib.rs (harness/host/estimate.py, harness/runtime/images.py), host/step_time.rs and
+//   providers/model_evidence.rs (the lines of a record).
 
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,14 +31,21 @@ pub fn lines(
     path: &Path,
     start: i64,
     events: &[impl AsRef<str>],
+    each: impl FnMut(u64, Val) -> PyResult<()>,
+) -> PyResult<bool> {
+    files::regular(path).map_or(Ok(false), |file| lines_of(file, start, events, each))
+}
+
+// Returns: lines' of ``file``, a record that is open.
+pub fn lines_of(
+    mut file: File,
+    start: i64,
+    events: &[impl AsRef<str>],
     mut each: impl FnMut(u64, Val) -> PyResult<()>,
 ) -> PyResult<bool> {
     let wanted: Vec<_> = { events.iter() }
         .map(|e| memchr::memmem::Finder::new(e.as_ref()))
         .collect();
-    let Ok(mut file) = files::regular(path) else {
-        return Ok(false);
-    };
     let Ok(start) = u64::try_from(start) else {
         return Ok(false);
     };
@@ -88,7 +97,11 @@ pub fn json(path: &Path) -> PyResult<Option<Val>> {
 // Returns: How much of each record, in bytes, run folder ``folder`` took over from the run it went back in: work of
 //   that run, which counts it itself; none for any other run.
 pub fn carried(folder: &Path) -> PyResult<IndexMap<Text, Val>> {
-    let read = files::json(&folder.join("host/run.json"))?;
+    carried_by(files::json(&folder.join("host/run.json"))?)
+}
+
+// Returns: carried's of a run whose host/run.json is ``read``.
+pub fn carried_by(read: Option<Val>) -> PyResult<IndexMap<Text, Val>> {
     let held = |v: &Val, key: &str| v.get(key).cloned();
     let records = read.and_then(|d| held(&held(&d, "went_back")?, "records"));
     let Some(Val::Dict(records)) = records else {

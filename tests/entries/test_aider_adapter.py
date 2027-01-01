@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -21,7 +22,7 @@ from typing import ClassVar
 
 import pytest
 
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, homes, install, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import proxy
@@ -293,6 +294,32 @@ def test_a_help_question_reads_its_pinned_embedding_model_offline(tmp_path, monk
     assert model not in runner.RUNNER.prepare(ctx).ro
     assert runner.asks_help("/help   what is architect mode?")
     assert not runner.asks_help("/help") and not runner.asks_help("/helpme x")
+
+
+# What its help's index says is told to its model, and a command of a run can write there: each project has its own.
+@pytest.mark.skipif(_installed() is None, reason="Aider is not installed here")
+def test_one_projects_help_index_is_no_others(tmp_path, monkeypatch):
+    from adapters.aider_adapter import runner
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    shared = tmp_path / "home" / ENTRY / "caches"
+    (shared / "help.0.86.2").mkdir(parents=True)
+    (tmp_path / "task.md").write_text("Fix it.\n", encoding="utf-8")
+    seen = {}
+    for n, project in enumerate(("one", "two", "one")):
+        at = tmp_path / str(n)
+        at.mkdir()
+        ctx = _ctx(at)
+        ctx.inputs["task"] = tmp_path / "task.md"
+        plan = runner.RUNNER.prepare(dataclasses.replace(ctx, project=f"{project}-0123456789abcdef0123"))
+        caches = (Path(plan.env["HOME"]) / ".aider" / "caches").resolve()
+        its = [p for p in map(Path, plan.rw) if tmp_path / "home" in p.parents]
+        assert caches in its and not (caches / "help.0.86.2").exists()
+        for other, folder in seen.items():
+            assert other == project or not any(p == folder or p in folder.parents or folder in p.parents for p in its)
+            assert (folder == caches) is (other == project)
+        seen[project] = caches
+    assert (shared / "help.0.86.2").is_dir()
 
 
 # A scripted model for its help and its scraper: it answers every request in words.

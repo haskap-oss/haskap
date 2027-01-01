@@ -141,6 +141,7 @@ from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import plain_file
 from adapters.copilot_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import file_lock
 
 HERE = Path(__file__).resolve().parent
 # Its JSON events, kept whole in its scratch for ``interpret``.
@@ -528,7 +529,6 @@ PERSON_COPIED = "copilot-person-extensions.json"
 #   scratch copied replaced), and keeps in Haskap's list what was given and what was not, for
 #   the outcome (extensions.said).
 def person_extensions(scratch: Path, into: Path) -> None:
-    import shutil
 
     from adapters.copilot_cli_adapter import extensions
 
@@ -539,7 +539,7 @@ def person_extensions(scratch: Path, into: Path) -> None:
         earlier = []
     for name in earlier if isinstance(earlier, list) else ():
         if isinstance(name, str) and name and "/" not in name and name not in (".", ".."):
-            shutil.rmtree(Path(into) / name, ignore_errors=True)
+            file_lock.rmtree(Path(into) / name, ignore_errors=True)
     names, said = extensions.person_extensions(into)
     kept.write_text(json.dumps(names) + "\n", encoding="utf-8")
     if names or said:
@@ -599,13 +599,12 @@ def covers(folders, top: Path) -> tuple[Path, ...]:
 def project_agents(ctx, trusted: bool, server: Path | None
                    ) -> tuple[tuple[tuple[Path, Path], ...], list[str]]:
     import os
-    import shutil
 
     from adapters._shared.injail import copilot_agents, project_config
     from adapters.copilot_cli_adapter import plugins
 
     folder, said, swapped = ctx.scratch / AGENTS_COPY, [], []
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     top = Path(ctx.workspace).resolve()
     named = project_config.copilot_settings(ctx.workspace)[0].get("agentDirectories") or () \
@@ -965,7 +964,6 @@ class _Runner:
 #   could write there: a link, to a folder of the person's, is not gone into or made writable.
 def drop_cache(folder: Path) -> None:
     import os
-    import shutil
 
     if folder.is_symlink() or not folder.is_dir():
         return
@@ -977,7 +975,7 @@ def drop_cache(folder: Path) -> None:
                 os.chmod(name, 0o700)
             except OSError:
                 pass
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
 
 
 RUNNER = _Runner()

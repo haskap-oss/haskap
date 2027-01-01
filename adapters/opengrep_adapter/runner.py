@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 from adapters._shared import said, scanner
 from adapters._shared.jail_path import jail_path
 from adapters.gitleaks_adapter.runner import asked_formats
-from harness.runtime import plain_copy
+from harness.runtime import file_lock, plain_copy
 
 RULES = Path(__file__).resolve().parent / "rules"
 RULE_SET = RULES / "haskap-security.yaml"
@@ -132,7 +132,7 @@ def other_languages(ctx) -> list[str]:
     if src is None:
         return []
     dest = Path(ctx.scratch) / COMPANION
-    shutil.rmtree(dest, ignore_errors=True)
+    file_lock.rmtree(dest, ignore_errors=True)
     out: list[str] = []
     for folder in OTHER_LANGUAGES:
         here = src / folder
@@ -186,7 +186,7 @@ def _with_hosts(plan, hosts: list[str]):
 # Errors: ValueError past BASELINE_MAX.
 def copy_with_git(ws: Path, dest: Path) -> Path:
     if dest.exists():
-        shutil.rmtree(dest)
+        file_lock.rmtree(dest)
     if not plain_copy.copy_tree(Path(ws).resolve(), dest, links=False, leave_out=BASELINE_SKIP, most=BASELINE_MAX):
         raise ValueError(f"the working copy is over {BASELINE_MAX >> 20} MB")
     return dest

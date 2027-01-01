@@ -1,7 +1,9 @@
 // harness/platform/shared/native/src/entries/entry_cache.rs
 // Purpose: What an entry's model cache holds, seen and put in order before and after a run that could write anything in
-//   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and of its
-//   other downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
+//   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and the folders
+//   those are in (every project's runs see them: a folder left there could say something to another's, and so could the
+//   text of a link, or an extended attribute, an access list, the permissions or a time of anything), and of its other
+//   downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
 //   nothing is too deep to be found, whatever a run left.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/entry_cache.py, which reads the files.
 
@@ -22,6 +24,8 @@ use crate::walk::{Folder, Kind, python, text};
 
 // How deep a snapshot's folders may go.
 const DEEPEST: usize = 32;
+// How many folders there are down to a revision's own: its repository's, SNAPSHOTS and the one named after it.
+const TO_REVISION: usize = 3;
 // What the Hugging Face Hub client writes at the top of its cache on every download.
 const HOUSEKEEPING: [&str; 2] = [".locks", "CACHEDIR.TAG"];
 const SNAPSHOTS: &str = "snapshots";
@@ -49,7 +53,12 @@ impl Seen {
 #[cfg(unix)]
 mod system {
     use super::*;
-    use rustix::fs::{AtFlags, Mode, chmodat, mkdirat, renameat, statat, unlinkat};
+    use rustix::fs::{
+        AtFlags, Mode, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, mkdirat, renameat,
+        statat, unlinkat, utimensat,
+    };
+    use rustix::io::Errno;
+    use std::os::fd::AsFd;
 
     // Returns: What ``name`` in ``at`` is itself, None when it cannot be looked at.
     // (The widths of these differ from one system to another.)
@@ -85,6 +94,69 @@ mod system {
             let _ = chmodat(at, name, mode, AtFlags::empty());
         }
         at.folder(name).ok()
+    }
+
+    // When everything was last written and read, in seconds: the first day of 2000.
+    const WRITTEN: i64 = 946_684_800;
+    // The longest list of the names of a file's extended attributes (Linux's own bound).
+    const NAMES: usize = 64 << 10;
+
+    // Gives ``name`` in ``at``, a link, a file or a folder of its own, the permissions and times all have, and no
+    //   extended attribute or access list. Returns: Whether it has only those now.
+    pub fn plain(at: &Folder, name: &OsStr) -> bool {
+        let Some(is) = seen(at, name) else {
+            return true;
+        };
+        let bits = if is.kind == Kind::Folder {
+            0o755
+        } else {
+            0o644
+        };
+        let mode = || chmodat(at, name, Mode::from_raw_mode(bits), AtFlags::empty()).is_ok();
+        let bare = match is.kind {
+            // (One has neither.)
+            Kind::Link => true,
+            // (An access list is one of its attributes; without it the permissions are what they say.)
+            Kind::File => mode() && at.file(name).is_ok_and(|f| bare(&f)) && mode(),
+            Kind::Folder => mode() && at.folder(name).is_ok_and(|f| bare(&f)) && mode(),
+            Kind::Other => false,
+        };
+        let on = Timespec {
+            tv_sec: WRITTEN as _,
+            tv_nsec: 0,
+        };
+        let times = Timestamps {
+            last_access: on,
+            last_modification: on,
+        };
+        bare && utimensat(at, name, &times, AtFlags::SYMLINK_NOFOLLOW).is_ok()
+    }
+
+    // Takes away the extended attributes of ``of``. Returns: Whether only the system's own are left.
+    fn bare(of: impl AsFd) -> bool {
+        let list = || {
+            let mut all = vec![0; NAMES];
+            match flistxattr(&of, &mut *all) {
+                Ok(n) => {
+                    all.truncate(n);
+                    Some(all)
+                }
+                // (This disk keeps none.)
+                Err(Errno::NOTSUP) => Some(Vec::new()),
+                Err(_) => None,
+            }
+        };
+        let names = |all: &[u8]| -> Vec<Vec<u8>> {
+            let all = all.split(|b| *b == 0).filter(|n| !n.is_empty());
+            all.map(<[u8]>::to_vec).collect()
+        };
+        let Some(had) = list() else { return false };
+        for name in names(&had) {
+            let _ = fremovexattr(&of, &*name);
+        }
+        // (A label a security module of the system put there, which a run cannot write, unlike a program's capabilities.)
+        let systems = |n: &Vec<u8>| n.starts_with(b"security.") && n != b"security.capability";
+        list().is_some_and(|left| names(&left).iter().all(systems))
     }
 
     pub fn make(at: &Folder, name: &OsStr) -> io::Result<()> {
@@ -168,6 +240,10 @@ mod system {
     pub fn folder(at: &Folder, name: &OsStr) -> Option<Folder> {
         seen(at, name).filter(|is| is.kind == Kind::Folder)?;
         at.folder(name).ok()
+    }
+
+    pub fn plain(_at: &Folder, _name: &OsStr) -> bool {
+        true
     }
 
     pub fn make(at: &Folder, name: &OsStr) -> io::Result<()> {
@@ -297,7 +373,8 @@ impl Prune<'_> {
     }
 
     // Keeps each file below folder ``at`` of a snapshot, ``key`` what their keys begin with: a link to one of ``blobs`` by
-    // its own text, or a file with one name. All else is removed.
+    // its own text, or a file with one name. All else is removed, a folder that holds none of those too (one thing, with
+    // what was in it).
     fn snapshot(&mut self, at: &Folder, key: &Text, blobs: Option<&Folder>, depth: usize) {
         for name in names(at) {
             let Some(is) = seen(at, &name) else { continue };
@@ -305,7 +382,12 @@ impl Prune<'_> {
             if is.kind == Kind::Folder && depth < DEEPEST {
                 match folder(at, &name) {
                     Some(inner) => {
+                        let (kept, removed) = (self.kept.len(), self.removed);
                         self.snapshot(&inner, &joined(&[&own, &"/"]), blobs, depth + 1);
+                        if self.kept.len() == kept {
+                            self.removed = removed;
+                            self.gone(at, &name);
+                        }
                     }
                     None => self.gone(at, &name),
                 }
@@ -334,14 +416,22 @@ fn below(path: &Path, top: &Folder) -> PathBuf {
 }
 
 // Returns: The file directly in ``blobs`` that the link ``name`` in ``at`` leads to, below ``files``; None when it leads
-//   to none with one name.
+//   to none with one name, or says it in other words than the Hub's client does ("../../blobs/<name>").
 fn blob_of(at: &Folder, name: &OsStr, blobs: &Folder, files: &Folder) -> Option<PathBuf> {
-    let to = lands(at, &at.link(name).ok()?, blobs)?;
+    let said = at.link(name).ok()?;
+    let to = lands(at, &said, blobs)?;
     let mut parts = to.components();
     let (Some(only), None) = (parts.next(), parts.next()) else {
         return None;
     };
     let only = only.as_os_str();
+    let way = at.path.strip_prefix(blobs.path.parent()?).ok()?;
+    let mut whole: PathBuf = way.components().map(|_| "..").collect();
+    whole.push(BLOBS);
+    whole.push(only);
+    if said.as_os_str() != whole.as_os_str() {
+        return None;
+    }
     seen(blobs, only)
         .filter(Seen::is_own_file)
         .map(|_| below(&blobs.path, files).join(only))
@@ -370,6 +460,24 @@ fn prune(files: &Folder, revisions: &[Revision]) -> (Vec<Kept>, u64) {
         }
     }
     (all.kept, all.removed)
+}
+
+// Has all that stayed in ``at`` say nothing but what it holds (system::plain); what cannot be made so is removed.
+// Returns: How many things were.
+fn plain(at: &Folder, depth: usize) -> u64 {
+    let mut removed = 0;
+    for name in names(at) {
+        if depth < TO_REVISION + DEEPEST
+            && let Some(inner) = folder(at, &name)
+        {
+            removed += plain(&inner, depth + 1);
+        }
+        if !system::plain(at, &name) {
+            remove(at, &name);
+            removed += 1;
+        }
+    }
+    removed
 }
 
 // ------------------------------------------------------------------ its other downloads
@@ -530,7 +638,8 @@ impl Found {
         seen(&at, name).map(|is| is.now)
     }
 
-    // Removes every file of a snapshot that leads to one of ``bad``, and those; ``each`` is told of each first.
+    // Removes every file of a snapshot that leads to one of ``bad``, and those, and the folders of the snapshot that held
+    // nothing else; ``each`` is told of each first.
     fn clear(&self, bad: &HashSet<&Path>, mut each: impl FnMut(&Text)) {
         let top = self.open();
         let gone = |path: &Path| {
@@ -543,6 +652,17 @@ impl Found {
             gone(&k.snap);
             if k.blob != k.snap {
                 gone(&k.blob);
+            }
+            let above = k.snap.ancestors().skip(1);
+            for above in above.take_while(|p| p.components().count() > TO_REVISION) {
+                let way = top.as_ref().and_then(|top| top.way(above).ok());
+                let is_empty = |(at, name): &(Folder, &OsStr)| {
+                    folder(at, name).is_some_and(|f| f.list().is_ok_and(|all| all.is_empty()))
+                };
+                let Some((at, name)) = way.filter(is_empty) else {
+                    break;
+                };
+                remove(&at, name);
             }
         }
     }
@@ -699,18 +819,29 @@ pub struct Cache(Found);
 
 #[pymethods]
 impl Cache {
-    // That of folder ``files`` and ``revisions`` [(kind, repository, revision)]. Errors: OSError.
+    // That of folder ``files`` and ``revisions`` [(kind, repository, revision)]; ``given``: it is to be given to a run, which
+    //   finds nothing there but what the files hold. Errors: OSError.
     #[new]
     fn new(
         py: Python<'_>,
         files: PathBuf,
         revisions: Vec<(String, String, String)>,
+        given: bool,
     ) -> PyResult<Self> {
         let all: Vec<_> = revisions
             .iter()
             .map(|(k, r, v)| Revision::new(k, r, v))
             .collect();
-        let found = py.detach(|| opened(&files).map(|top| prune(&top, &all)));
+        let found = py.detach(|| {
+            opened(&files).map(|top| {
+                let (kept, removed) = prune(&top, &all);
+                let more = if given { plain(&top, 0) } else { 0 };
+                if given && let (Some(above), Some(name)) = (files.parent(), files.file_name()) {
+                    let _ = Folder::open(above).map(|above| system::plain(&above, name));
+                }
+                (kept, removed + more)
+            })
+        });
         let (kept, removed) = found.map_err(|e| python(&e, &files))?;
         Ok(Cache(Found {
             files,

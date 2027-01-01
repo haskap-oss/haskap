@@ -41,6 +41,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # The proxy role (and, with the check node's id, the grant's entry id) its requests are made
 # and recorded under, the ledger stage and role its calls are admitted on.
 RUN_ROLE = "result-reviewer"
@@ -361,11 +363,10 @@ def material(items: list[dict], pictures: bool, tokens) -> tuple[list[Shown], st
 #   for the video at ``path``, taken by Haskap's own FFmpeg, confined
 #   (harness.documents.frames); None when none can be taken.
 def _video_frames(path: Path, most: int):
-    import tempfile
 
     from harness.documents import frames
 
-    with tempfile.TemporaryDirectory(prefix="haskap-review-frames-") as tmp:
+    with file_lock.temporary_folder(prefix="haskap-review-frames-") as tmp:
         got = frames.take(path, Path(tmp), count=max(1, min(frames.COUNT, most)))
         if not got.get("ok"):
             return None
@@ -379,11 +380,10 @@ def _video_frames(path: Path, most: int):
 #   words), how many slides it has), drawn by Haskap's light preview, confined
 #   (harness.documents.decks); None when it cannot be drawn.
 def _deck_slides(path: Path):
-    import tempfile
 
     from harness.documents import decks
 
-    with tempfile.TemporaryDirectory(prefix="haskap-review-deck-") as tmp:
+    with file_lock.temporary_folder(prefix="haskap-review-deck-") as tmp:
         got = decks.preview(path, Path(tmp), max_slides=MAX_IMAGES)
         if not got.get("ok"):
             return None

@@ -44,7 +44,7 @@ def test_the_lines_of_a_task():
 
     got = runner.orchestra_of("agent: codex\nplan: p.yaml\noptions: --cells 2 --workflow "
                               "governed\nresume: on\nBuild it.\nWell.")
-    assert got == {"goal": "Build it.\nWell.", "plan": "p.yaml", "resume": True, "first": "",
+    assert got == {"goal": "Build it.\nWell.", "plan": "p.yaml", "resume": True, "must": True, "first": "",
                    "options": ["--cells", "2", "--workflow", "governed"], "wait": runner.WAIT,
                    "auto_pr": False}
     got = runner.orchestra_of("options: --auto-pr --cells 2\nBuild it.")
@@ -225,7 +225,7 @@ def test_a_plan_file_runs_and_a_later_run_goes_on(tmp_path, monkeypatch):
     record = json.loads((tmp_path / "out" / "orchestration.json").read_text(encoding="utf-8"))
     assert outcome.status == "failed", (outcome.detail, record)
     assert "Write two" in outcome.detail, outcome.detail
-    project = next((tmp_path / "home" / "bernstein" / "projects").glob("*/project"))
+    project = next((tmp_path / "home" / "bernstein" / "by-project").glob("*/orchestrations/*/project"))
     assert not list(tmp_path.rglob("blocked.txt"))
     # It went on in the project the first run left.
     log = git_in(project, "log", "--format=%s")

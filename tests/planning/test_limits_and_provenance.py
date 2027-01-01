@@ -29,8 +29,8 @@ NOW = time.time()
 # The three states of a ChatGPT plan's limit record.
 RECORDS = {
     "none": None,
-    # At its usage limit until a reset an hour from now: it stands.
-    "standing": {"at": NOW - 600, "reset_at": NOW + 3600},
+    # At its usage limit until a reset a day from now, as all the tests together take hours: it stands.
+    "standing": {"at": NOW - 600, "reset_at": NOW + 86_400},
     # Refused with no reset time, then a person allowed one attempt: open.
     "attempt_allowed": {"at": NOW - 900, "attempts": 1, "last_refused_at": NOW - 900,
                         "retry_granted_at": NOW - 60},

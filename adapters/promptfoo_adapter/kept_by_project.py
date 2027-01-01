@@ -20,13 +20,12 @@ import json
 import os
 import re
 import sqlite3
-import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
 
 from harness.entries import homes, pack_kept
-from harness.runtime import anchored, run_database, run_database_change
+from harness.runtime import anchored, file_lock, run_database, run_database_change
 
 EVALS, MODELS = "promptfoo", "transformers"
 BY_PROJECT = (EVALS, MODELS)
@@ -49,7 +48,7 @@ def take(home: Path, to: Path) -> tuple[list[str], int]:
     left, came = pack_kept.copied(home, MEDIA, to, MEDIA, over=False)
     if not (home / DATABASE).is_file():
         return left, came
-    with tempfile.TemporaryDirectory(dir=homes.closed(home), prefix="reading-") as t:
+    with file_lock.temporary_folder(dir=homes.closed(home), prefix="reading-") as t:
         new, rows = Path(t) / "new.db", Path(t) / "rows.db"
         try:
             there = sum(run_database.copied(home / DATABASE, rows, _plain(new)).values())

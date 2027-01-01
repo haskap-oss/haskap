@@ -23,12 +23,12 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
+from harness.runtime import file_lock
 
 INJAIL = Path(__file__).resolve().parent / "injail" / "project_site"
 ENV = "HASKAP_PROJECT_DEPS"
@@ -103,7 +103,7 @@ def install(ctx, python: Path, project: Path) -> Deps:
     if uv is None:
         return Deps(None, tuple(names), "its project's dependencies were not installed: uv "
                                         "is not installed")
-    shutil.rmtree(folder, ignore_errors=True)
+    file_lock.rmtree(folder, ignore_errors=True)
     target, cache = folder / "site", ours / CACHE
     target.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
@@ -123,7 +123,7 @@ def install(ctx, python: Path, project: Path) -> Deps:
     except (OSError, ValueError) as exc:
         ok, text = False, str(exc)
     if not ok:
-        shutil.rmtree(folder, ignore_errors=True)
+        file_lock.rmtree(folder, ignore_errors=True)
         return Deps(None, tuple(names), "its project's dependencies were not installed: "
                                         + text.strip()[-400:])
     # (What it installed could write there: a link left in its place is not followed.)
@@ -142,10 +142,10 @@ def _prune(root: Path, keep: Path) -> None:
     sets = sorted((s for p in folders(root / PROJECTS) for s in folders(p) if s.name != CACHE),
                   key=lambda p: p.stat().st_mtime, reverse=True)
     for old in [p for p in sets if p != keep][KEEP - 1:]:
-        shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(old, ignore_errors=True)
     for old in [*(p for p in folders(root / PROJECTS) if all(s.name == CACHE for s in folders(p))),
                 *(p for p in folders(root) if p.name != PROJECTS)]:
-        shutil.rmtree(old, ignore_errors=True)
+        file_lock.rmtree(old, ignore_errors=True)
 
 
 # Returns: The environment that makes the entry's Python, and every Python it starts, find the

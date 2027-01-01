@@ -62,8 +62,8 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
 #   "deleted" (it is a deleted file's bytes) and, as library_inputs has them, "input_kind" and "input_kind_name".
 # Errors: ValueError for another order.
 def page(runs_roots: list[Path], tickets_root: Path, search: str, sort: str) -> tuple[list[dict], int]:
-    def going(run_id: str) -> list[str]:
-        return active_uses(runs_roots, {"uses": [{"run_id": run_id}]})
+    def going(run_ids: list[str]) -> list[str]:
+        return active_uses(runs_roots, {"uses": [{"run_id": i} for i in run_ids]})
 
     def deleted() -> set[str]:
         return {row["sha256"] for row in tombstones()}
@@ -148,18 +148,10 @@ def tombstones() -> list[dict]:
 def active_uses(runs_roots: list[Path], row: dict) -> list[str]:
     from harness.record import run_dirs
 
-    active = []
-    for use in row.get("uses") or []:
-        run_id = str(use.get("run_id") or "")
-        if not run_id:
-            continue
-        for root in runs_roots:
-            run_dir = root / run_id
-            if not run_dir.is_dir():
-                continue
-            if run_dirs.is_running(run_dir):
-                active.append(run_id)
-    return sorted(set(active))
+    ids = {str(use.get("run_id") or "") for use in row.get("uses") or []} - {""}
+    places = [(run_id, root / run_id) for run_id in ids for root in runs_roots]
+    goes = run_dirs.are_running([place for _, place in places])
+    return sorted({run_id for (run_id, _), going in zip(places, goes, strict=True) if going})
 
 
 def delete(runs_roots: list[Path], ids: list[str]) -> dict:

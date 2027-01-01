@@ -25,13 +25,12 @@ import os
 import re
 import secrets
 import subprocess
-import tempfile
 import time
 from pathlib import Path
 
 from adapters._shared import show_parts
 from harness.github import auth, branches, client, identity, publishing, remote
-from harness.runtime import git_ops, host_git
+from harness.runtime import file_lock, git_ops, host_git
 
 # The sender's name (harness.entries.senders), and the variable the run's word is in.
 NAME = "bernstein-pull-request"
@@ -346,7 +345,7 @@ def handle(req: dict, ctx) -> dict:
         token, _ = auth.load_token()
         if not token:
             raise ValueError("GitHub is not connected to Haskap: connect it, then ask again")
-        with tempfile.TemporaryDirectory(prefix="haskap-pull-") as room:
+        with file_lock.temporary_folder(prefix="haskap-pull-") as room:
             return _sent(req, ctx, Path(room), token)
     # (git's and the connection's own refusals are RuntimeErrors.)
     except (ValueError, OSError, RuntimeError, client.GitHubError, subprocess.SubprocessError) as exc:

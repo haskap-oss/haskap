@@ -330,7 +330,9 @@ class AdapterStarted(AuditEvent):
     host's pin (``host``, ``host_commit``; "" otherwise). For an entry that held a second
     connection, ``connections``: each connection (the run's own first), its model, its
     grant and the agent that used it ({"connection", "model", "grant_id", "agent"}); []
-    otherwise."""
+    otherwise. ``other_models``: the other models of the run's connection that it was set to
+    work with too (a reviewer's, a helper's, one to fall back to), so that what it did is not
+    said to be ``model``'s alone."""
 
     EVENT = "adapter_started"
     ticket_id: str
@@ -344,6 +346,7 @@ class AdapterStarted(AuditEvent):
     host: str = ""
     host_commit: str = ""
     connections: list[dict[str, str]] = Field(default_factory=list)
+    other_models: list[str] = Field(default_factory=list)
 
 
 class AdapterControl(AuditEvent):
@@ -394,7 +397,13 @@ class AdapterFinished(AuditEvent):
     """How a catalog entry's run ended and what it produced: each output by name and
     artifact kind, where it is kept (relative to the run directory) and its sha256, and
     the problems found checking them, and what its agent said as it ended, in its own words.
-    Its grant is revoked by then."""
+    Its grant is revoked by then. ``cause``: why it did not complete, where Haskap knows it for
+    certain and not from what the run said of itself ("" otherwise): stopped (by the person, or at a
+    limit they set), limit (a usage limit, or the most model requests it may make), key (its
+    connection's key or sign-in was refused), network (the provider could not be reached or had an
+    outage), not_offered (the connection does not serve its model), memory (it took more than it
+    may), not_started (it could not be started, or what it left could not be looked at) or entry
+    (its adapter could not read what it left)."""
 
     EVENT = "adapter_finished"
     ticket_id: str
@@ -407,6 +416,8 @@ class AdapterFinished(AuditEvent):
     problems: list[str] = Field(default_factory=list)
     grant_id: str
     said: str = ""
+    cause: Literal["", "stopped", "limit", "key", "network", "not_offered", "memory", "not_started",
+                   "entry"] = ""
 
 
 class AdapterGrantRevoked(AuditEvent):

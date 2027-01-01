@@ -14,10 +14,12 @@ import threading
 import time
 from pathlib import Path
 
+# (Its policy is the one desktops have: it brings an answer nobody asked for too.)
 CONF = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
 <busconfig><type>session</type><listen>unix:path={at}</listen><auth>EXTERNAL</auth>
-<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy></busconfig>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
+</busconfig>
 """
 PORTAL, NOTES, WATCHER = ("org.freedesktop.portal.Desktop", "org.freedesktop.Notifications",
                           "org.kde.StatusNotifierWatcher")

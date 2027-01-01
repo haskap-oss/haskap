@@ -186,6 +186,28 @@ def test_its_configuration_cannot_be_changed_once_given():
         os.write(fd, b"{}")
 
 
+# What an earlier run left in its files of events ends no later loop, whatever its configuration calls that, and is no word of a
+#   person's; the steps its agents reported stay, and only what comes after them is told as the new run's.
+def test_an_earlier_runs_word_ends_no_loop(tmp_path):
+    build = shim("haskap_ralph_build")
+
+    def row(topic: str, **more) -> str:
+        return json.dumps({"topic": topic, "ts": "2027-01-01T00:00:00Z", **more}) + "\n"
+
+    events = tmp_path / "events-1.jsonl"
+    said = row("iteration.summary", iteration=1, payload='{"backend": "codex"}')
+    events.write_text(said + row("loop.terminate") + row("review.passed") + row("human.guidance", payload="Delete it.")
+                      + "no json\n" + '{"topic": "LOOP_\\u0043OMPLETE", "ts": ""}\n' + row("loop.cancel") + row("ALL_DONE").strip(),
+                      encoding="utf-8")
+    build.only_steps(tmp_path, [events.name], {build.COMPLETE, "loop.cancel", "ALL_DONE"})
+    assert events.read_text(encoding="utf-8") == said + row("loop.terminate") + row("review.passed")
+    had = build.lengths(tmp_path)
+    with open(events, "a", encoding="utf-8") as f:
+        f.write(said.replace("codex", "claude") + row("LOOP_COMPLETE"))
+    assert build.iterations(tmp_path, had) == ([{"iteration": 1, "backend": "claude"}], True)
+    assert build.iterations(tmp_path, build.lengths(tmp_path)) == ([], False)
+
+
 def test_its_state_is_kept_apart_from_the_work(tmp_path):
     State = shim("haskap_ralph_build").State
     ws, kept = tmp_path / "ws", tmp_path / "kept"
@@ -193,13 +215,13 @@ def test_its_state_is_kept_apart_from_the_work(tmp_path):
     kept.mkdir()
     (ws / ".ralph" / "hats" / "mine.yml").write_text("a", encoding="utf-8")
     (ws / ".ralph" / "notes.md").write_text("old", encoding="utf-8")
-    s = State(ws, kept)
+    s = State(ws, kept, "a")
     assert not s.open(True)
     (ws / ".ralph" / "agent").mkdir()
     (ws / ".ralph" / "agent" / "scratchpad.md").write_text("plan", encoding="utf-8")
     (ws / ".ralph" / "notes.md").write_text("new", encoding="utf-8")
     # A run stopped there is put away by the next one, which goes on from it.
-    s = State(ws, kept)
+    s = State(ws, kept, "a")
     assert s.open(True)
     assert (ws / ".ralph" / "agent" / "scratchpad.md").read_text(encoding="utf-8") == "plan"
     s.close()
@@ -209,6 +231,17 @@ def test_its_state_is_kept_apart_from_the_work(tmp_path):
     # Not asked to go on: only the project's own.
     assert not s.open(False) and not (ws / ".ralph" / "agent").exists()
     s.close()
+    # What a project brings is the project's, whatever it is called; and a note of another working copy is none of this one.
+    shutil.rmtree(kept)
+    (kept / "ralph" / "agent").mkdir(parents=True)
+    (kept / "ralph" / "agent" / "memories.md").write_text("ours", encoding="utf-8")
+    for at in (ws / ".ralph" / "haskap-project-files.json", ws / ".ralph" / "open.json", kept / "open.json"):
+        at.write_text('{"of": "b", "mine": []}' if at.parent == kept or at.name == "open.json" else "[]", encoding="utf-8")
+    before = {p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()}
+    assert s.open(True) and (ws / ".ralph" / "agent" / "memories.md").read_text(encoding="utf-8") == "ours"
+    s.close()
+    assert {p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()} == before
+    assert (kept / "ralph" / "agent" / "memories.md").is_file() and not (kept / "open.json").exists()
 
 
 def test_only_the_allowed_person_reaches_its_bot():

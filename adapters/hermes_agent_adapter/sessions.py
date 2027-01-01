@@ -60,7 +60,6 @@ import shutil
 import sqlite3
 import stat
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -329,9 +328,9 @@ def _join(both: Path, other: Path, kept_db: Path) -> None:
 #   a time is at work.)
 @contextlib.contextmanager
 def _room(rooms: Path):
-    with tempfile.TemporaryDirectory(prefix=ROOM, dir=rooms, ignore_cleanup_errors=True) as room:
+    with file_lock.temporary_folder(prefix=ROOM, dir=rooms, ignore_cleanup_errors=True) as room:
         for old in (r for r in rooms.glob(f"{ROOM}*") if r != Path(room)):
-            shutil.rmtree(old, ignore_errors=True)
+            file_lock.rmtree(old, ignore_errors=True)
         yield Path(room)
 
 
@@ -394,7 +393,7 @@ def _fetch(home: Path, name: str, room: Path) -> None:
 def _made_anew(db: Path) -> None:
     rows, new = (db.with_name(name) for name in ("rows.db", "new.db"))
     # (In a folder of its own, the only one that what reads it can write in, but for the new file's.)
-    with tempfile.TemporaryDirectory(prefix="was-", dir=db.parent, ignore_cleanup_errors=True) as was:
+    with file_lock.temporary_folder(prefix="was-", dir=db.parent, ignore_cleanup_errors=True) as was:
         for name in (db.name, *(db.name + end for end in BESIDE)):
             with contextlib.suppress(FileNotFoundError):
                 os.replace(db.with_name(name), Path(was) / name)
@@ -820,8 +819,8 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
     for old in rooms.glob(f"{READING}*"):
         with contextlib.suppress(OSError):
             if time.time() - old.stat().st_mtime > LEFT_BEHIND:
-                shutil.rmtree(old, ignore_errors=True)
-    with tempfile.TemporaryDirectory(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
+                file_lock.rmtree(old, ignore_errors=True)
+    with file_lock.temporary_folder(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
         rows = Path(room) / "rows.db"
         copying, left = _rows_of(run_db, rows, base), []
         last = None if base is None else _last_in(base)

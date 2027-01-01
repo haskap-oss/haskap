@@ -327,18 +327,58 @@ def unpack(sha: str, digest: str, dest: str) -> int:
         _remove(part + ".tar")
 
 
-# Removes ``path`` (a folder or a file), whatever its modes.
+# Removes ``path`` (a folder or a file), whatever its modes; what cannot be removed stays. The entry may have put folders in
+#   one another for ever: each one's own folders are moved up to ``path``, so no more than one is ever gone into
+#   (shutil.rmtree keeps the whole path of each, which took gigabytes; harness.runtime.file_lock is not here).
 def _remove(path: str) -> None:
-    if os.path.isdir(path) and not os.path.islink(path):
-        for d, dirs, _files in os.walk(path):
-            for n in dirs:
-                p = os.path.join(d, n)
-                if not os.path.islink(p):
-                    os.chmod(p, 0o700)
-        os.chmod(path, 0o700)
-        shutil.rmtree(path, ignore_errors=True)
-    elif os.path.lexists(path):
-        os.unlink(path)
+    if not os.path.isdir(path) or os.path.islink(path):
+        if os.path.lexists(path):
+            os.unlink(path)
+        return
+    top, moved, mark = _own_folder(path), 0, f".{os.urandom(8).hex()}-"
+    try:
+        left = os.listdir(top)
+        while left:
+            name = left.pop()
+            with contextlib.suppress(OSError):
+                if not _is_folder(name, top):
+                    os.unlink(name, dir_fd=top)
+                    continue
+                inner = _own_folder(name, top)
+                try:
+                    for below in os.listdir(inner):
+                        with contextlib.suppress(OSError):
+                            if not _is_folder(below, inner):
+                                os.unlink(below, dir_fd=inner)
+                                continue
+                            # (A folder is only moved by who may write in it.)
+                            os.close(_own_folder(below, inner))
+                            moved += 1
+                            os.rename(below, f"{mark}{moved}", src_dir_fd=inner, dst_dir_fd=top)
+                            left.append(f"{mark}{moved}")
+                finally:
+                    os.close(inner)
+                os.rmdir(name, dir_fd=top)
+    finally:
+        os.close(top)
+    with contextlib.suppress(OSError):
+        os.rmdir(path)
+
+
+# Returns: Whether ``name`` in the folder open as ``at`` is a folder, not a link to one.
+def _is_folder(name: str, at: int) -> bool:
+    return stat.S_ISDIR(os.stat(name, dir_fd=at, follow_symlinks=False).st_mode)
+
+
+# Returns: The folder ``name`` (in the one open as ``at``), open, its mode 0700 first, which an entry may have taken
+#   from it; never through a link. Errors: OSError.
+def _own_folder(name: str, at: int | None = None) -> int:
+    held = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=at)
+    try:
+        os.chmod(f"/proc/self/fd/{held}", 0o700)
+        return os.open(f"/proc/self/fd/{held}", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    finally:
+        os.close(held)
 
 
 # Writes a tar of each path (named "0", "1", ...) to standard output; a path that does not

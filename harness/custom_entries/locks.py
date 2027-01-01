@@ -15,11 +15,11 @@ import json
 import re
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from harness.custom_entries import folder
 from harness.custom_entries.refusals import CustomRefused
+from harness.runtime import file_lock
 
 ASKED, NODE_ASKED, NODE_LOCK = "requirements.in", "package.json", "package-lock.json"
 LOCK_S = 600
@@ -90,7 +90,7 @@ def _python(where: Path) -> None:
         version = manifest.authored(where).full.install.python or "3.12"
     except CustomRefused:
         version = "3.12"            # (What is wrong with it is said by the checks.)
-    with tempfile.TemporaryDirectory(prefix="hx-lock-") as d:
+    with file_lock.temporary_folder(prefix="hx-lock-") as d:
         shutil.copyfile(where / rel, Path(d) / ASKED)
         env = {"PATH": "/usr/bin:/bin", "HOME": d, "UV_CACHE_DIR": f"{d}/cache",
                "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **install._uv_network_env()}
@@ -127,7 +127,7 @@ def _node(where: Path, rel: Path) -> None:
     if node is None:
         raise CustomRefused("The packages in {file} could not be locked: {why}",
                             file=NODE_ASKED, why="the pinned Node is not installed")
-    with tempfile.TemporaryDirectory(prefix="hx-lock-") as d:
+    with file_lock.temporary_folder(prefix="hx-lock-") as d:
         work, scratch = Path(d) / "work", Path(d) / "scratch"
         work.mkdir()
         scratch.mkdir()

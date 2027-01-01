@@ -46,7 +46,7 @@ from adapters._shared import model_env, own_sessions, passed_on
 from adapters._shared.injail import plain_file
 from adapters.goose_adapter import container, kept, taken
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
-from harness.runtime import anchored, request_limit
+from harness.runtime import anchored, file_lock, request_limit
 
 # Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
@@ -664,10 +664,9 @@ class _Runner:
         if on_windows():
             # Only its sessions are kept across runs: its configuration and state start empty,
             # as the run's scratch gives them on Linux.
-            import shutil
 
             for d in ("config", "state"):
-                shutil.rmtree(data / d, ignore_errors=True)
+                file_lock.rmtree(data / d, ignore_errors=True)
         base = model_env.base_url(ctx)
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",

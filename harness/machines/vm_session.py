@@ -48,7 +48,6 @@ import contextlib
 import json
 import os
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
@@ -61,6 +60,7 @@ from harness.entries import remote
 from harness.entries.remote import tree_digest
 from harness.machines import local_vm, vm_guest
 from harness.machines.registry import MachineError
+from harness.runtime import file_lock
 from harness.runtime.language import kept
 from harness.ui.words import saying
 
@@ -459,7 +459,7 @@ class Session:
         paths = [Path(p) for p in dict.fromkeys(paths) if p]
         if not paths:
             return
-        with tempfile.TemporaryDirectory(prefix="hx-vm-back-", dir=remote.spool_dir()) as d:
+        with file_lock.temporary_folder(prefix="hx-vm-back-", dir=remote.spool_dir()) as d:
             self.m.fetch([self.there(p) for p in paths], Path(d))
             for i, here in enumerate(paths):
                 got = Path(d) / str(i)
@@ -589,8 +589,8 @@ class Session:
         try:
             self.pull(self.places)
             if self._record:
-                with tempfile.TemporaryDirectory(prefix="hx-vm-rec-",
-                                                 dir=remote.spool_dir()) as d:
+                with file_lock.temporary_folder(prefix="hx-vm-rec-",
+                                                dir=remote.spool_dir()) as d:
                     self.m.fetch([self.there(self._record)], Path(d))
                     got = Path(d) / "0"
                     if got.is_file():
@@ -618,7 +618,7 @@ class Session:
             self._gate.close()
         sent = [p for p in (self._keys_dir, self._ca_dir) if p is not None]
         for p in sent:
-            shutil.rmtree(p, ignore_errors=True)
+            file_lock.rmtree(p, ignore_errors=True)
         gone = [*self._made, *(self.there(p) for p in [*self.places, *sent])]
         if gone:
             with contextlib.suppress(Exception):

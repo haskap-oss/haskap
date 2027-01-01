@@ -35,6 +35,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from harness.runtime import file_lock
+
 # (name, folder on macOS, keyring entry, folder on Linux, libsecret application), as gstack's.
 BROWSERS = (
     ("Comet", "Comet", "Comet Safe Storage", None, None),
@@ -169,7 +171,7 @@ def sites(name: str, profile: str, home: Path | None = None) -> list[dict]:
         raise ValueError(f"{name}'s cookies could not be read ({exc})") from exc
     finally:
         con.close()
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
     count: dict[str, int] = {}
     for host, n in rows:
         s = site_of(host)
@@ -303,7 +305,7 @@ def _read(keep: dict, home: Path | None = None, db: Path | None = None) -> tuple
         rows = _chosen_rows(con, keep["sites"])
     finally:
         con.close()
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
     keys: dict[str, bytes] = {}
     if platform() == "linux":
         keys["v10"] = derive("peanuts", 1)
@@ -391,7 +393,7 @@ def prepare(entry_id: str, out: Path, home: Path, *, host_home: Path | None = No
         dst.close()
     finally:
         src.close()
-        shutil.rmtree(tmp, ignore_errors=True)
+        file_lock.rmtree(tmp, ignore_errors=True)
     os.chmod(target, 0o600)
     (browser_dir / "Local State").write_text(json.dumps(
         {"profile": {"info_cache": {keep["profile"]: {"name": keep.get("label") or keep[

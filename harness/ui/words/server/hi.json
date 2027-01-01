@@ -3385,5 +3385,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "काम “{job}” {when} हटाया गया। वह था: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "यह मूल्यांकन जिस मॉडल ({what}) से पूछता है, हो सकता है उसे इस प्रोजेक्ट के किसी पिछले रन ने डाउनलोड किया हो। ऐसे रन का कोड मॉडल को, और उसके साथ इस परिणाम को बदल सकता था।",
  "From the next run on, this folder has that project’s conversations.": "अगले रन से इस फ़ोल्डर के पास उस प्रोजेक्ट की बातचीत होगी।",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "कुछ नहीं बदला गया: इसका जवाब पहले ही दिया जा चुका है, या वहाँ अब दूसरा फ़ोल्डर है। पेज दिखाता है कि अभी क्या स्थिति है।"
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "कुछ नहीं बदला गया: इसका जवाब पहले ही दिया जा चुका है, या वहाँ अब दूसरा फ़ोल्डर है। पेज दिखाता है कि अभी क्या स्थिति है।",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "एक पुराने संस्करण ने इसे एक रन की कार्य प्रति के लिए रखा था। अब कोई रन इसका उपयोग नहीं करता, और इसमें आपका काम हो सकता है। यह {folder} में है: इसे भुलाने से पहले वहाँ देख लें।",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "इस प्रोजेक्ट पर बाद के रन यहाँ से आगे बढ़ सकते हैं। इसे इस पर पहले के रन ने लिखा था। यह {folder} में है।"
 }

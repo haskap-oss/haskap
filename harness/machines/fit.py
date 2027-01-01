@@ -18,9 +18,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from harness.machines import inventory, registry
+from harness.platform import native
 
+# What fits where, and a plan's inferred needs checked (harness/platform/shared/native/src/machines/fit.rs).
+_native = native.part("machine_fit")
 # What a plan's inferred needs may name (the plan step's "needs").
-INFERRED = ("gpu", "gpu_memory_gb", "disk_gb", "why")
+INFERRED = tuple(_native.INFERRED)
 
 
 # Whether a step fits on a machine: ``reasons`` it does not (each one plain sentence), and what
@@ -44,11 +47,6 @@ class Fit:
     def __bool__(self) -> bool:
         return self.ok
 
-    # Adds the reason ``why`` it does not fit, which is about ``lacks``.
-    def no(self, lacks: str, why: str) -> None:
-        self.reasons.append(why)
-        self.lacks.append(lacks)
-
     # Returns: The fit as the planner's tools and the run's records give it.
     def as_dict(self) -> dict:
         return {"machine": self.machine, "label": self.label, "fits": self.ok,
@@ -57,44 +55,13 @@ class Fit:
 
 # Returns: ``mb`` MiB in plain words ("8 GB", "7.5 GB").
 def gb(mb) -> str:
-    v = float(mb or 0) / 1024
-    return f"{v:.0f} GB" if abs(v - round(v)) < 0.05 else f"{v:.1f} GB"
+    return _native.gb(mb)
 
 
 # Returns: The plan's inferred needs ``raw`` checked: {"gpu": bool, "gpu_memory_gb": number,
 #   "disk_gb": number, "why": text} with only what is given, and the problems found.
 def inferred(raw) -> tuple[dict, list[str]]:
-    if raw in (None, {}, ""):
-        return {}, []
-    if not isinstance(raw, dict):
-        return {}, ["'needs' is an object: gpu, gpu_memory_gb, disk_gb and why"]
-    extra = sorted(set(raw) - set(INFERRED))
-    problems = [f"'needs' has no {', '.join(extra)} (it takes {', '.join(INFERRED)})"] \
-        if extra else []
-    out: dict = {}
-    if "gpu" in raw:
-        if not isinstance(raw["gpu"], bool):
-            problems.append("needs.gpu is true or false")
-        else:
-            out["gpu"] = raw["gpu"]
-    for k, most in (("gpu_memory_gb", 512), ("disk_gb", 100_000)):
-        if raw.get(k) in (None, ""):
-            continue
-        v = raw[k]
-        if isinstance(v, bool) or not isinstance(v, int | float) or not 0 < v <= most:
-            problems.append(f"needs.{k} is a number of GB above 0")
-        else:
-            out[k] = float(v)
-    if out.get("gpu_memory_gb") and out.get("gpu") is False:
-        problems.append("needs.gpu_memory_gb is for a step that needs a GPU")
-    elif out.get("gpu_memory_gb"):
-        out["gpu"] = True
-    why = str(raw.get("why") or "").strip()
-    if out and not why:
-        problems.append("say why the step needs it (needs.why), in a few plain words")
-    if why:
-        out["why"] = why[:300]
-    return out, problems
+    return _native.inferred(raw)
 
 
 # Returns: The needs ``inf`` (from inferred()) in words ("a GPU with at least 8 GB of memory and
@@ -192,79 +159,8 @@ def this_pc() -> dict:
 def fit(needs: dict, machine: dict) -> Fit:
     from harness.machines import placement
 
-    label = str(machine.get("label") or machine.get("id") or "the machine")
-    out = Fit(machine=str(machine.get("id") or ""), label=label)
-    local = machine.get("kind") == "local"
-    facts = machine.get("facts") if isinstance(machine.get("facts"), dict) else {}
-    if not local and machine.get("state") != "ready":
-        out.no("offline", f"{label} did not answer its last check (Settings, Machines: "
-                          "Check now)")
-    if needs.get("exception") and not local:
-        out.no("entry", str(needs["exception"]))
-    # The platform.
-    want = tuple(needs.get("platforms") or ())
-    plat = str(facts.get("platform") or "")
-    if want and plat and plat not in want:
-        out.no("platform", f"needs {' or '.join(want)}; {label} is "
-                           f"{facts.get('arch') or plat}")
-    elif want and not plat:
-        out.unknown.append(f"{label}'s architecture")
-    # The GPU.
-    g = facts.get("gpu") if isinstance(facts.get("gpu"), dict) else {}
-    if needs.get("gpu") == "required":
-        if g and not g.get("present"):
-            out.no("gpu", f"needs a GPU; {label} has none")
-        elif not g:
-            out.unknown.append(f"whether {label} has a GPU")
-        elif needs.get("gpu_memory_mb"):
-            have = g.get("memory_mb")
-            if have and int(have) < int(needs["gpu_memory_mb"]):
-                out.no("gpu", f"needs a GPU with at least {gb(needs['gpu_memory_mb'])} of "
-                              f"memory; {label}'s GPU ({g.get('name') or 'GPU'}) has "
-                              f"{gb(have)}")
-            elif not have:
-                out.unknown.append(f"how much memory {label}'s GPU has")
-    # The memory of its instance (its own and the instance's overhead), against Haskap's share
-    # (the project's limit, and what its other instances use now), else the machine's.
-    own = int(needs.get("memory_mb") or placement.DEFAULT_MEMORY_MB)
-    # (A machine reached by SSH alone runs a step in no instance.)
-    bare = local or machine.get("kind") == "ssh"
-    inst = own + (0 if bare else placement.OVERHEAD_MB)
-    share = facts.get("share") if isinstance(facts.get("share"), dict) else {}
-    used = facts.get("used") if isinstance(facts.get("used"), dict) else {}
-    said = f"needs {gb(own)} of memory" + (f" ({gb(inst)} with its instance)"
-                                             if not bare else "")
-    limit, total = share.get("memory_mb"), facts.get("memory_mb")
-    if limit and inst > int(limit):
-        out.no("memory", f"{said}; {label}'s limit for Haskap is {gb(limit)}")
-        out.raise_limit["memory"] = inst
-    elif total and inst > int(total):
-        out.no("memory", f"{said}; {label} has {gb(total)}")
-    elif limit and used.get("memory_mb") is not None \
-            and inst > int(limit) - int(used["memory_mb"]):
-        out.no("busy", f"{said}; only {gb(max(int(limit) - int(used['memory_mb']), 0))} "
-                       f"of {label}'s share for Haskap is free now (its other steps use the "
-                       "rest)")
-    elif not total and not limit:
-        out.unknown.append(f"{label}'s memory")
-    # One more instance, within the project's limit.
-    most = share.get("instances")
-    if most and used.get("instances") is not None and int(used["instances"]) >= int(most):
-        out.no("busy", f"{label} already runs {most} instances, its limit for Haskap")
-    # Disk.
-    if needs.get("disk_mb"):
-        dlimit = share.get("disk_mb")
-        free = (int(dlimit) - int(used.get("disk_mb") or 0)) if dlimit else \
-            facts.get("disk_free_mb")
-        if free is not None and int(needs["disk_mb"]) > int(free):
-            out.no("disk", f"needs {gb(needs['disk_mb'])} of disk; {label} has "
-                           f"{gb(max(int(free), 0))} free"
-                           + (" in its share for Haskap" if dlimit else ""))
-            if dlimit:
-                out.raise_limit["disk"] = int(needs["disk_mb"]) + int(used.get("disk_mb") or 0)
-        elif free is None:
-            out.unknown.append(f"how much disk {label} has free")
-    return out
+    got = _native.fit(needs, machine, placement.DEFAULT_MEMORY_MB, placement.OVERHEAD_MB)
+    return Fit(machine=str(machine.get("id") or ""), **{**got, "raise_limit": dict(got["raise_limit"])})
 
 
 # Returns: The Fit of ``needs`` on each machine (this PC first, then each machine added).

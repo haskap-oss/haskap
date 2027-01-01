@@ -171,13 +171,13 @@ def refusal() -> str:
 #   sessions are left as they are.
 # Returns: The configuration folder.
 def prepare_home() -> Path:
-    root, config = copilot_home(), config_home()
-    rel = config.relative_to(root).as_posix()
+    root, here = copilot_home(), config_home()
+    rel = here.relative_to(root).as_posix()
     own_folder.made(root, [d.relative_to(root).as_posix() for d in (
-        config, work_dir(), agents_dir(), root / "home", root / "cache")])
-    own_folder.without(config, OWN_FILES_REMOVED)
+        here, work_dir(), agents_dir(), root / "home", root / "cache")])
+    own_folder.without(here, OWN_FILES_REMOVED)
     own_folder.put(root, f"{rel}/settings.json", json.dumps(SETTINGS, indent=1) + "\n", mode=0o600)
-    return config
+    return here
 
 
 # Returns: The CLI's whole environment: its folders, updates, plugins, telemetry and the

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import json
 import subprocess
-import tempfile
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 # The longest a new release may take to start, in seconds.
 START_S = 600
@@ -89,7 +90,7 @@ def jailed(entry, argv: list[str], *, env: dict[str, str] | None = None,
     from harness.runtime.run_env import subprocess_env
 
     host = _host(entry)
-    with tempfile.TemporaryDirectory(prefix="haskap-start-", ignore_cleanup_errors=True) as top:
+    with file_lock.temporary_folder(prefix="haskap-start-", ignore_cleanup_errors=True) as top:
         run, ptmp = Path(top) / "run", Path(top) / "ptmp"
         ws, scratch = run / "ws", run / "scratch"
         for d in (ws, scratch / "home", ptmp):

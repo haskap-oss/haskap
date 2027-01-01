@@ -1,6 +1,7 @@
 // harness/platform/shared/native/src/files.rs
 // Purpose: Haskap's files as its Python reads them: the same bytes, the same refusals (the error Python's own
-//   call gives, its class and words with it), the order Python lists a folder in.
+//   call gives, its class and words with it), the order Python lists a folder in. What is given ``py`` lets Python go on
+//   while the disk is asked: one that does not answer holds up who asked, not all of Haskap.
 // Used by: the parts in record/ and host/ that read files.
 
 use std::fs::{File, OpenOptions};
@@ -123,7 +124,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
         let lock = py.import("harness.runtime.file_lock")?;
         return lock.call_method1("read_bytes", (path,))?.extract();
     }
-    bytes(path).map_err(|e| raised(py, &e, path))
+    py.detach(|| bytes(path)).map_err(|e| raised(py, &e, path))
 }
 
 // Reads a run artifact the way the host must read files agents could have written: never through a symlink,
@@ -134,7 +135,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
 // Side effects: On PermissionError for a file under one of the harness's roots, restores owner access once
 //   (harness.record.reclaim.after_denied) and tries again.
 pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
-    let mut file = match open(path) {
+    let file = match py.detach(|| open(path)) {
         Ok(file) => file,
         Err(e) => {
             let error = raised(py, &e, path);
@@ -147,7 +148,7 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
             {
                 return Err(error);
             }
-            open(path).map_err(|e| raised(py, &e, path))?
+            py.detach(|| open(path)).map_err(|e| raised(py, &e, path))?
         }
     };
     let told = |words: &str, error: fn(Py<PyAny>) -> PyErr| -> PyErr {
@@ -158,7 +159,22 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
         };
         made().map_or_else(|e| e, error)
     };
-    let about = file.metadata().map_err(|e| raised(py, &e, path))?;
+    // (All of it in one go: closing the file can wait for the disk too.)
+    let read = py.detach(move || {
+        let about = file.metadata().map_err(|e| (e, true))?;
+        let mut data = Vec::new();
+        if about.is_file() && about.len() <= cap {
+            data.reserve(about.len() as usize + 1);
+            file.take(cap + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| (e, false))?;
+        }
+        Ok((about, data))
+    });
+    let (about, data) = read.map_err(|(e, named): (std::io::Error, bool)| match named {
+        true => raised(py, &e, path),
+        false => unnamed(py, &e),
+    })?;
     if !about.is_file() {
         return Err(told(" is not a regular file", PyOSError::new_err));
     }
@@ -166,9 +182,6 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
         let words = format!(" is {} bytes, more than {cap}", about.len());
         return Err(told(&words, PyValueError::new_err));
     }
-    let mut data = Vec::with_capacity(about.len() as usize + 1);
-    py.detach(|| file.by_ref().take(cap + 1).read_to_end(&mut data))
-        .map_err(|e| unnamed(py, &e))?;
     if data.len() as u64 > cap {
         return Err(told(
             &format!(" grew past {cap} bytes"),
@@ -181,17 +194,25 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
 // Returns: The sha256 of file ``path``. Errors: The file's.
 pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
     let digest = py.import("hashlib")?.call_method0("sha256")?;
-    let mut file = File::open(path).map_err(|e| raised(py, &e, path))?;
+    let mut file = py
+        .detach(|| File::open(path))
+        .map_err(|e| raised(py, &e, path))?;
     let mut piece = vec![0; 1 << 20];
-    loop {
-        let n = py
-            .detach(|| file.read(&mut piece))
-            .map_err(|e| raised(py, &e, path))?;
-        if n == 0 {
-            return digest.call_method0("hexdigest")?.extract();
+    let mut all = || {
+        loop {
+            let n = py
+                .detach(|| file.read(&mut piece))
+                .map_err(|e| raised(py, &e, path))?;
+            if n == 0 {
+                return digest.call_method0("hexdigest")?.extract();
+            }
+            digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
         }
-        digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
-    }
+    };
+    let sha = all();
+    // (Closing it can wait for the disk too.)
+    py.detach(|| drop(file));
+    sha
 }
 
 // Returns: The JSON file ``path`` holds, None where it cannot be read, is none or is nested too deep. (What Python's
@@ -244,10 +265,19 @@ pub fn name(path: &Text) -> PyResult<Text> {
     Ok(Text::part(last.unwrap_or(b"")))
 }
 
+// Returns: ``Path(path).resolve()``, without Python.
+pub fn real(path: &Path) -> io::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(real) if cfg!(unix) => Ok(real),
+        // (One that is not there, or is a loop: as Python has it.)
+        _ => crate::disk::real(path),
+    }
+}
+
 // Returns: ``Path(path).resolve()``. Errors: Python's own.
 pub fn resolve(py: Python<'_>, path: &Path) -> PyResult<PathBuf> {
     if cfg!(unix)
-        && let Ok(real) = path.canonicalize()
+        && let Ok(real) = py.detach(|| path.canonicalize())
     {
         return Ok(real);
     }
@@ -271,13 +301,13 @@ pub fn listed(
             all.push(entry.file_name());
         }
     }
-    all.sort_by_cached_key(|name| Python::attach(|py| order(py, name)));
+    all.sort_by_cached_key(|name| order(name));
     Ok(all.into_iter().map(|name| path.join(name)).collect())
 }
 
 // Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
-pub fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
-    let text = shown(py, Path::new(name)).unwrap_or_default();
+pub fn order(name: &std::ffi::OsStr) -> Text {
+    let text = named(name);
     if cfg!(windows) {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }

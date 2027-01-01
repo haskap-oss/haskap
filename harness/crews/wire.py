@@ -11,9 +11,13 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 import struct
+
+from harness.platform import native
+
+# The checks of a field (harness/platform/shared/native/src/crews/wire.rs).
+_native = native.part("crew_wire")
 
 # The largest frame (a request's or an answer's JSON).
 MAX_FRAME = 2 * 1024 * 1024
@@ -98,13 +102,7 @@ def body_of(msg: dict) -> tuple[int, str]:
 #   at most ``most`` characters; ``default`` when missing and allowed.
 # Errors: BadMessage when it is not text (or missing without a default).
 def text(msg: dict, key: str, most: int, default: str | None = None) -> str:
-    v = msg.get(key, default)
-    if not isinstance(v, str):
-        raise BadMessage(f"{key} must be text")
-    v = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", v)
-    if len(v) > most:
-        raise BadMessage(f"{key} is longer than {most} characters")
-    return v
+    return _native.text(msg, key, most, default)
 
 
 # Returns: ``msg[key]`` when it matches ``pattern``.
@@ -119,26 +117,17 @@ def token(msg: dict, key: str, pattern: str, default: str | None = None) -> str:
 # Returns: ``msg[key]`` as a whole number from lo to hi.
 # Errors: BadMessage otherwise (a bool is not a number).
 def whole(msg: dict, key: str, lo: int, hi: int, default: int | None = None) -> int:
-    v = msg.get(key, default)
-    if not isinstance(v, int) or isinstance(v, bool) or not lo <= v <= hi:
-        raise BadMessage(f"{key} must be a whole number from {lo} to {hi}")
-    return v
+    return _native.whole(msg, key, lo, hi, default)
 
 
 # Returns: ``msg[key]`` as a finite number (a time).
 def number(msg: dict, key: str, default: float | None = None) -> float:
-    v = msg.get(key, default)
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
-        raise BadMessage(f"{key} must be a number")
-    return float(v)
+    return _native.number(msg, key, default)
 
 
 # Returns: ``msg[key]`` as a list of at most ``most`` items.
 def items(msg: dict, key: str, most: int, default: list | None = None) -> list:
-    v = msg.get(key, default)
-    if not isinstance(v, list) or len(v) > most:
-        raise BadMessage(f"{key} must be a list of at most {most}")
-    return v
+    return _native.items(msg, key, most, default)
 
 
 # Returns: ``msg[key]`` when it is one of ``choices``.

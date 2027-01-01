@@ -27,6 +27,7 @@ from pathlib import Path
 
 from harness.custom_entries import folder, manifest, registry, store
 from harness.custom_entries.refusals import CustomRefused
+from harness.runtime import file_lock
 from harness.ui.words import saying, saying_text
 
 # The longest one of its own tests' commands may take, and an MCP server to say its tools.
@@ -112,7 +113,7 @@ def of_run(run, node, visit: int) -> dict:
     failed = "failed"
     try:
         if work.exists():
-            shutil.rmtree(work)
+            file_lock.rmtree(work)
         folder.copy(_subject(run, wanted), work / "entry")
         if wanted.made:
             from harness.custom_entries import locks
@@ -361,7 +362,7 @@ def _sample(run, node, visit: int, entry, point, sample: Path) -> list[dict]:
     at = run.host_dir / "nodes" / f"{node.id}-{point.id}-{visit}"
     workspace = at / "workspace"
     if workspace.exists():
-        shutil.rmtree(workspace)
+        file_lock.rmtree(workspace)
     if (sample / "workspace").is_dir():
         shutil.copytree(sample / "workspace", workspace)
     workspace.mkdir(parents=True, exist_ok=True)

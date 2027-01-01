@@ -2,7 +2,7 @@
 // Purpose: What a person decides about their conversations (title, project, pin, trash) and the Projects that
 //   group them: one file, read once and held while it is the same, every change of it one locked read,
 //   change and whole write. Also the title a conversation gets from its first request.
-// Used by: lib.rs (harness/record/conversations.py, whose header says what the file holds).
+// Used by: lib.rs (harness/record/conversations.py, whose header says what the file holds), ui/conversation_list.rs.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -43,33 +43,33 @@ pattern!(STAMP, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$");
 // ------------------------------------------------------------------ the store
 
 #[derive(Clone)]
-struct Relation {
-    kind: &'static str,
-    of_kind: &'static str,
-    of_id: Text,
-    at: Text,
+pub struct Relation {
+    pub kind: &'static str,
+    pub of_kind: &'static str,
+    pub of_id: Text,
+    pub at: Text,
 }
 
 #[derive(Clone)]
-struct Conversation {
+pub struct Conversation {
     id: Text,
     kind: &'static str,
-    title: Text,
+    pub title: Text,
     title_source: &'static str,
-    project_id: Text,
+    pub project_id: Text,
     project_source: &'static str,
     pinned: bool,
-    trashed_at: Text,
-    last_activity: Text,
-    relations: Vec<Relation>,
+    pub trashed_at: Text,
+    pub last_activity: Text,
+    pub relations: Vec<Relation>,
     signal: Text,
     use_context: bool,
 }
 
 #[derive(Clone)]
-struct Project {
+pub struct Project {
     id: Text,
-    name: Text,
+    pub name: Text,
     source: &'static str,
     repo: Text,
     workspace: Text,
@@ -80,10 +80,10 @@ struct Project {
 }
 
 #[derive(Clone)]
-struct Store {
-    settings: Dict,
-    projects: IndexMap<Text, Project>,
-    conversations: IndexMap<Text, Conversation>,
+pub struct Store {
+    pub settings: Dict,
+    pub projects: IndexMap<Text, Project>,
+    pub conversations: IndexMap<Text, Conversation>,
     declined: Vec<Text>,
 }
 
@@ -139,7 +139,7 @@ fn is_absolute(path: &Text) -> PyResult<bool> {
 
 impl Conversation {
     // Returns: The record for ``id`` with every field present: ``raw``'s usable values, the defaults for the rest.
-    fn of(id: Text, raw: &Val, kind: &'static str) -> Self {
+    pub fn of(id: Text, raw: &Val, kind: &'static str) -> Self {
         let mut relations = Vec::new();
         for r in raw.get("relations").and_then(Val::list).unwrap_or(&[]) {
             let Some(of) = r.get("of").filter(|of| of.dict().is_some()) else {
@@ -182,7 +182,7 @@ impl Conversation {
         }
     }
 
-    fn python<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+    pub fn python<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         out.set_item(intern!(py, "id"), &self.id)?;
         out.set_item(intern!(py, "kind"), self.kind)?;
@@ -249,7 +249,7 @@ impl Project {
         })
     }
 
-    fn python<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+    pub fn python<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         out.set_item(intern!(py, "id"), &self.id)?;
         out.set_item(intern!(py, "name"), &self.name)?;
@@ -475,7 +475,7 @@ fn project_key(id: &Bound<'_, PyAny>) -> PyResult<Option<Text>> {
 }
 
 // Returns: The store under ``root``, one that cannot be read as an empty one with what is wrong with it.
-fn read(py: Python<'_>, root: &Path) -> PyResult<(Arc<Store>, String)> {
+pub fn read(py: Python<'_>, root: &Path) -> PyResult<(Arc<Store>, String)> {
     static HELD: Kept<File<Result<Arc<Store>, String>>> = Kept::new(4);
     let path = root.join(STORE_NAME);
     let made = HELD.file(py, &path, |data| {

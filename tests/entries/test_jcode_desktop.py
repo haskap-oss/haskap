@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 
@@ -196,6 +197,95 @@ def test_a_desktop_that_gives_no_key(w, tmp_path, monkeypatch, names, given, wan
 
 
 # Switched off, or Haskap's end: its session with the desktop is closed, and nothing of it is left there.
+# Another program of the desktop can send a signal to Haskap itself, which the bus brings whoever it is from: only the
+#   desktop's own is a press of the key, also once another program has the desktop's name.
+def test_a_signal_of_another_program_is_no_press_of_the_key(w, monkeypatch):
+    from jeepney import DBusAddress, HeaderFields, new_method_call, new_signal
+    from jeepney.io.blocking import open_dbus_connection
+
+    from adapters.jcode_adapter import bus
+
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", w.d.address)
+    dbus = "org.freedesktop.DBus"
+    there, heard = bus.Bus(), []
+    there.on(PORTAL, bus.SHORTCUTS, "Activated", lambda _p, body, _s: heard.append(body[0]))
+    there.on(dbus, dbus, "NameOwnerChanged", lambda _p, body, _s: heard.append(body[0]))
+    other = open_dbus_connection(w.d.address)
+
+    def say(words: str, interface=bus.SHORTCUTS, member="Activated", to: str | None = there.name) -> None:
+        msg = new_signal(DBusAddress(bus.PORTAL_AT, None, interface), member, "s", (words,))
+        if to:
+            msg.header.fields[HeaderFields.destination] = to
+        other.send(msg)
+
+    try:
+        say("forged")
+        say("forged", dbus, "NameOwnerChanged")
+        w.d.signal(bus.PORTAL_AT, bus.SHORTCUTS, "Activated", "s", ("pressed",))
+        until(lambda: "pressed" in heard)
+        # (The name goes to another, as when the desktop's part starts anew.)
+        address = DBusAddress("/org/freedesktop/DBus", dbus, dbus)
+        w.d._say(new_method_call(address, "ReleaseName", "s", (PORTAL,)))
+        until(lambda: PORTAL in heard)
+        other.send_and_get_reply(new_method_call(address, "RequestName", "su", (PORTAL, 4)))
+        say("anew", to=None)
+        until(lambda: "anew" in heard)
+        assert "forged" not in heard, heard
+    finally:
+        other.close()
+        there.close()
+
+
+# Nor can it answer in the place of the bus or of the desktop: what it says under a number that it guessed is no answer.
+def test_an_answer_of_another_program_is_none(w, monkeypatch):
+    from jeepney import (
+        DBusAddress,
+        HeaderFields,
+        MessageType,
+        new_method_call,
+        new_signal,
+    )
+    from jeepney.io.blocking import open_dbus_connection
+
+    from adapters.jcode_adapter import bus
+
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", w.d.address)
+    there, heard = bus.Bus(), []
+    there.on(PORTAL, bus.SHORTCUTS, "Activated", lambda _p, body, _s: heard.append(body[0]))
+    other, stop = open_dbus_connection(w.d.address), threading.Event()
+
+    def forge():
+        # (To every number there can be by now, over and over, and each followed by a press.)
+        while not stop.is_set():
+            for n in range(1000, 1040):
+                msg = new_method_call(DBusAddress("/", there.name, "x.y"), "x", "s", (other.unique_name,))
+                msg.header.message_type = MessageType.method_return
+                for field in (HeaderFields.path, HeaderFields.member, HeaderFields.interface):
+                    msg.header.fields.pop(field, None)
+                msg.header.fields[HeaderFields.reply_serial] = n
+                other.send(msg)
+            press = new_signal(DBusAddress(bus.PORTAL_AT, there.name, bus.SHORTCUTS), "Activated", "s", ("forged",))
+            other.send(press)
+
+    forging = threading.Thread(target=forge, daemon=True)
+    forging.start()
+    try:
+        for _ in range(20):
+            owner = there.call(bus.DBUS, bus.DBUS_AT, bus.DBUS, "GetNameOwner", "s", (PORTAL,))[0]
+            assert owner == w.d.conn.unique_name
+            assert there.call(PORTAL, bus.PORTAL_AT, bus.PROPERTIES, "Get", "ss", (bus.SHORTCUTS, "version")) == (("u", 2),)
+        w.d.signal(bus.PORTAL_AT, bus.SHORTCUTS, "Activated", "s", ("pressed",))
+        until(lambda: "pressed" in heard, 30)
+        assert "forged" not in heard
+        with pytest.raises(bus.Refused):
+            there.call("org.example.Nobody", "/", "org.example.Nobody", "Ping")
+    finally:
+        stop.set()
+        forging.join(5)
+        other.close()
+        there.close()
+
+
 def test_switched_off_the_desktop_keeps_nothing_of_it(w):
     w.run("widgets")
     h = w.on(key="desktop", icon=True, bar=True)

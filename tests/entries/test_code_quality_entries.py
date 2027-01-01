@@ -738,13 +738,11 @@ def test_mutmut_scores_the_tests_and_shows_the_mutant_they_miss(tmp_path):
 
 
 
-# Its badge; its results kept in its home, so a second run of a chosen mutant goes on from them;
-# and its apply entry point writing a surviving mutant into the working copy.
+# Its badge; its results kept in its home; a second run, of a chosen mutant; and its apply entry point writing a surviving mutant into the working copy.
 @pytest.mark.skipif(not _ready("mutmut"), reason="mutmut is not installed here, or no sandbox")
 def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
     import shutil
 
-    from adapters.mutmut_adapter import runner as mutmut_runner
     from harness.entries import homes
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
@@ -762,10 +760,8 @@ def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
     survivor = next(n for n, s in sorted(data["mutants"].items())
                     if s == "survived" and "is_adult" in n)
     assert "The tests that run this code" in (out / "mutation-report.md").read_text(encoding="utf-8")
-    ctx = type("C", (), {"workspace": ws, "entry": type("E", (), {"id": "mutmut"})()})()
-    kept = mutmut_runner.cache_dir(ctx) / "mutants"
-    assert kept.is_dir()
-    # A second run of the chosen mutant, with one worker, from its kept results.
+    assert list((tmp_path / "home" / "mutmut" / "by-project" / "no-project" / "mutants").glob("*/src/calc.py.meta"))
+    # A second run of the chosen mutant alone, with one worker; what was found of the others stays kept.
     task = tmp_path / "again.md"
     task.write_text(f"mutants: {survivor}\nworkers: 1\n", encoding="utf-8")
     fresh()
@@ -777,7 +773,7 @@ def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
     apply.write_text(f"mutant: {survivor}\n", encoding="utf-8")
     fresh()
     done, _out3, _c = _run_entry("mutmut", "apply", ws, tmp_path, inputs={"task": apply})
-    assert done.status == "completed", done
+    assert done.status == "completed" and done.detail.endswith("UTC."), done
     assert "age > 18" in (ws / "src" / "calc.py").read_text(encoding="utf-8")
     assert not (ws / "mutants").exists()
 

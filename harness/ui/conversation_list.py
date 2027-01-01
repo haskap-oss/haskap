@@ -1,6 +1,6 @@
 # harness/ui/conversation_list.py
 # Purpose: Builds the sidebar's light list of conversations and Projects: titles, project membership, repository, relations, with automatic grouping on strong signals.
-# Used by: harness.ui.server, harness.ui.run_naming (run_facts, ticket_headline),
+# Used by: harness.ui.server, harness.ui.run_naming (run_facts),
 #   harness.ui.conversation_care.
 # Light by design: a conversation with Haskap is read from its record's project alone (never
 # its messages), a run from the few audit records that say what it is (its start, its working
@@ -14,24 +14,16 @@
 
 from __future__ import annotations
 
-import json
-import threading
 from pathlib import Path
 
+from harness.platform import native
 from harness.record import conversations as conv
 from harness.ui.words import tr
 
-# run dir -> (bytes read, facts, state): the audit log is read on from where the last read
-# ended, so a growing log costs only its new lines.
-_RUN_FACTS: dict[str, tuple[int, dict, dict]] = {}
-# ticket path -> ((mtime_ns, size), headline).
-_HEADLINES: dict[str, tuple[tuple[int, int], str]] = {}
-_LOCK = threading.Lock()
-_WANTED = ('"run_start"', '"working_copy"', '"revision_started"', '"control_reattached"',
-           '"run_failed"', '"role_started"')
+_LIST = native.part("conversation_list")
 
 
-# Returns: What a run's audit log says it is: {"start" (bool), "objective", "ticket_path",
+# Returns: What a run's audit log says it is: {"start" (bool), "title" (its request made concise), "ticket_path",
 #   "resumed_from", "origin", "revision_of", "revision" (the
 #   stored revision number, 0 when it revises nothing), "started", "copied" (its working copy
 #   was recorded: the start checks before it passed), "reattached" (another
@@ -40,98 +32,9 @@ _WANTED = ('"run_start"', '"working_copy"', '"revision_started"', '"control_reat
 #   schema_version: an unsupported development version made it)}, read once and then only as the log
 #   grows; {} when there is no log.
 def run_facts(run_dir: Path) -> dict:
-    audit = Path(run_dir) / "audit.jsonl"
-    try:
-        size = audit.stat().st_size
-    except OSError:
-        return {}
-    key = str(audit)
-    with _LOCK:
-        hit = _RUN_FACTS.get(key)
-    if hit and hit[0] == size:
-        return hit[1]
-    if hit and hit[0] < size:
-        offset, facts, seen = hit[0], dict(hit[1]), dict(hit[2])
-    else:
-        offset, seen = 0, {"failed_refused": False, "worked": False}
-        facts = {"start": False, "objective": "",
-                 "ticket_path": "", "resumed_from": "", "origin": "", "revision_of": "",
-                 "revision": 0, "started": "", "copied": False, "reattached": False,
-                 "refused": False, "unsupported": False}
-    try:
-        with open(audit, "rb") as fh:
-            fh.seek(offset)
-            data = fh.read(max(size - offset, 0))
-    except OSError:
-        return {}
-    # Only whole lines: a line still being written is read next time.
-    end = data.rfind(b"\n") + 1
-    for raw in data[:end].splitlines():
-        line = raw.decode("utf-8", errors="replace")
-        if not any(w in line for w in _WANTED):
-            continue
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(e, dict):
-            continue
-        ev = e.get("event")
-        if ev == "run_start" and not facts["start"]:
-            from harness.record.events import SCHEMA
+    from harness.record.events import SCHEMA
 
-            facts.update(start=True, objective=str(e.get("objective") or ""),
-                         unsupported="schema_version" in e
-                         and e["schema_version"] != SCHEMA,
-                         ticket_path=str(e.get("ticket_path") or ""),
-                         resumed_from=str(e.get("resumed_from") or ""),
-                         started=str(e.get("ts") or ""))
-        elif ev == "working_copy" and not facts["copied"]:
-            from harness.runtime.own_data import followed
-
-            facts.update(copied=True, origin=followed(e.get("origin")) or "")
-        elif ev == "revision_started" and not facts["revision_of"]:
-            facts["revision_of"] = str(e.get("parent_run_id") or "")
-            try:
-                facts["revision"] = int(e.get("revision") or 0)
-            except (TypeError, ValueError):
-                facts["revision"] = 0
-        elif ev == "control_reattached":
-            facts["reattached"] = True
-        elif ev == "run_failed":
-            seen["failed_refused"] = e.get("outcome") == "refused"
-        elif ev == "role_started":
-            seen["worked"] = True
-    facts["refused"] = seen["failed_refused"] and not seen["worked"]
-    with _LOCK:
-        _RUN_FACTS[key] = (offset + end, facts, seen)
-    return facts
-
-
-# Returns: The headline of the ticket at path (its H1, whole), cached by the
-#   file's mtime and size; "" when it cannot be read.
-def ticket_headline(path: str) -> str:
-    from harness import paths as _paths
-
-    if not path:
-        return ""
-    p = Path(_paths.recorded_file(path))
-    try:
-        st = p.stat()
-        stamp = (st.st_mtime_ns, st.st_size)
-        with _LOCK:
-            hit = _HEADLINES.get(str(p))
-        if hit and hit[0] == stamp:
-            return hit[1]
-        with open(p, encoding="utf-8", errors="replace") as fh:
-            first = fh.readline(400)
-    except OSError:
-        return ""
-    # Whole: the title made from it (harness.ui.run_naming) is the one that is shortened.
-    head = " ".join(first.lstrip("#").split()) if first.startswith("#") else ""
-    with _LOCK:
-        _HEADLINES[str(p)] = (stamp, head)
-    return head
+    return _LIST.run_facts(run_dir, SCHEMA)
 
 
 # Returns: The GitHub repository ("owner/name") of the checkout at path, or "": asked of git
@@ -148,14 +51,6 @@ def repo_of_path(state, path: str) -> str:
     except ValueError:
         return ""
     return "/".join(rel.parts) if len(rel.parts) == 2 else ""
-
-
-# Returns: The workspace grouping key for path: the resolved folder when it exists, else "".
-def workspace_of(path: str) -> str:
-    if not path:
-        return ""
-    p = Path(path)
-    return str(p.resolve()) if p.is_dir() else ""
 
 
 # Returns: The files listing reads, as (folder, which files under it): the store of titles and
@@ -179,89 +74,13 @@ def places(state) -> list[tuple[Path, str]]:
 #   "problem"}.
 # A run deleted permanently belongs to no list entry.
 def listing(state) -> dict:
-    from harness.record import conversation_trash, run_dirs
-    from harness.ui import run_naming
+    from harness.haskap_agents import conversation
+    from harness.record import conversation_trash
+    from harness.record.events import SCHEMA
 
     root = state.tickets_root
-    runs: dict[str, dict] = {}
-    for _source, d in run_dirs.run_dirs(state.roots):
-        f = run_facts(d)
-        if f.get("start"):
-            runs[d.name] = f
-    # Every run is its own entry (a run started from a terminal); one deleted permanently is
-    # left out, never resurrected.
-    gone = conversation_trash.deleted_ids(root)
-    owner = {rid: rid for rid in runs if rid not in gone}
-
-    found: list[dict] = []
-    for rid, f in runs.items():
-        if owner.get(rid) != rid:
-            continue
-        item = {"id": rid, "kind": "run", "repo": repo_of_path(state, f["origin"]),
-                "workspace": workspace_of(f["origin"])}
-        parent = f["revision_of"] or f["resumed_from"]
-        if parent and owner.get(parent) and owner[parent] != rid:
-            item.update(origin=owner[parent], relation="revision" if f["revision_of"]
-                        else "resumed", of={"kind": "run", "id": parent})
-        found.append(item)
-    # A relation recorded earlier (harness.record.conversations.relate) whose original had no
-    # project then: it follows the original once the original has one.
-    before = conv.read_all(root)["conversations"]
-    for item in found:
-        rel = next(iter((before.get(item["id"]) or {}).get("relations") or []), None)
-        if rel and not item.get("origin"):
-            target = owner.get(rel["of"]["id"], "") if rel["of"]["kind"] == "run" \
-                else rel["of"]["id"]
-            if target and target != item["id"]:
-                item.update(origin=target, relation=rel["kind"], of=rel["of"])
-    # Conversations with Haskap are grouped by their project's folder too (each records the
-    # repository it was started on); they are only placed here, the sidebar lists them itself.
-    planners = _planner_found(state)
-    try:
-        conv.group(root, found + planners)
-    except (conv.ConversationError, OSError):
-        pass
-    store = conv.read_all(root)
-    recs = store["conversations"]
-
-    autos = {rid: run_naming.task_title(f) for rid, f in runs.items() if owner.get(rid) == rid}
-    title = run_naming.make_titler(recs, lambda cid: autos.get(cid, ""))
-
-    rows = []
-    incoming: dict[str, list] = {}
-    for item in found:
-        cid = item["id"]
-        r = recs.get(cid) or conv._conversation(cid, {}, item["kind"])
-        rels = []
-        for x in r["relations"]:
-            target = owner.get(x["of"]["id"], x["of"]["id"]) if x["of"]["kind"] == "run" \
-                else x["of"]["id"]
-            rels.append({**x, "conversation": target, "title": title(target)})
-            incoming.setdefault(target, []).append({"kind": item["kind"], "id": cid,
-                                                     "relation": x["kind"]})
-        rows.append({**{k: v for k, v in r.items() if k != "signal"}, "kind": item["kind"],
-                     "title": title(cid), "auto_title": autos.get(cid) or "",
-                     "repo": item["repo"], "relations": rels,
-                     "activity": max(r["last_activity"], runs[cid]["started"])})
-    # Conversations with Haskap: their place (project, pin, Trash) for the sidebar, which lists
-    # and titles them itself (a title here is only the person's own rename).
-    for item in planners:
-        cid = item["id"]
-        r = recs.get(cid) or conv._conversation(cid, {}, "planner")
-        rows.append({**{k: v for k, v in r.items() if k != "signal"}, "kind": "planner",
-                     "title": r.get("title") or "", "auto_title": "", "repo": item["repo"],
-                     "relations": [], "activity": r.get("last_activity") or ""})
-    for row in rows:
-        row["related"] = [{**x, "title": title(x["id"])} for x in incoming.get(row["id"], [])]
-    members: dict[str, int] = {}
-    for row in rows:
-        if row["project_id"] and not row["trashed_at"]:
-            members[row["project_id"]] = members.get(row["project_id"], 0) + 1
-    projects = sorted(({**p, "members": members.get(pid, 0)}
-                       for pid, p in store["projects"].items()),
-                      key=lambda p: p["name"].lower())
-    return {"conversations": rows, "projects": projects, "settings": store["settings"],
-            "problem": store["problem"]}
+    return _LIST.listing(state.roots, root, conversation_trash.journal_path(root),
+                         conversation.store(), *_repos(state), SCHEMA, tr("Untitled conversation"))
 
 
 # Answers POST /api/conversation/<cid>/rename {"title", "kind"}, /api/conversation/<cid>/move
@@ -320,10 +139,9 @@ def post(state, path: str, body: dict):
 def _planner_found(state) -> list[dict]:
     from harness.haskap_agents import conversation
 
-    out = []
-    for f, doc in conversation.heads("planner"):
-        path = str((doc.get("project") or {}).get("path") or "")
-        out.append({"id": str(doc.get("id") or f.stem), "kind": "planner",
-                    "repo": repo_of_path(state, path) if path else "",
-                    "workspace": workspace_of(path) if path else ""})
-    return out
+    return _LIST.planners(conversation.store(), *_repos(state))
+
+
+# Returns: What git said of each folder it was asked about, and repo_of_path for the others.
+def _repos(state) -> tuple:
+    return getattr(state, "_origins", None), lambda path: repo_of_path(state, path)

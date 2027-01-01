@@ -240,3 +240,23 @@ def test_a_hovered_toast_stays_and_says_it_is_paused(ui, tmp_path):
     finally:
         page.close()
     assert held == {"held": True, "said": "Paused", "shown": "1", "bar": "paused"}, held
+
+
+# A conversation whose record is damaged in one part keeps its row, which says so; the others keep theirs and say nothing.
+@pytest.mark.parametrize("size", SIZES)
+def test_a_damaged_record_keeps_its_row_and_says_so(ui, tmp_path, size):
+    whole, damaged = (_conversation(ui, text, answered=True) for text in ("Name the files", "Count the lines"))
+    path = conversation.store() / f"{damaged}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "runs": 7}), encoding="utf-8")
+    page = _open(ui, tmp_path, size)
+    try:
+        said = page.js("""const out = {}; for (const r of document.querySelectorAll('#list a.conv')) {
+            const d = r.querySelector('[data-part=side-record-damaged]');
+            out[r.dataset.id] = [r.querySelector('.l').innerText.trim(), d ? d.innerText : '', d ? d.scrollWidth <= d.clientWidth : true]; }
+          return out""")
+        _shot(page, "damaged-record", size)
+        assert said[whole] == ["Name the files", "", True], said
+        assert said[damaged] == ["Count the lines", "Part of this conversation\u2019s record cannot be read.", True], said
+        assert not page.errors, page.errors
+    finally:
+        page.close()

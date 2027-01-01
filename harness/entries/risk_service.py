@@ -24,13 +24,12 @@ import os
 import re
 import shlex
 import socket
-import tempfile
 import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from harness.runtime import risk_checker, sock_compat
+from harness.runtime import file_lock, risk_checker, sock_compat
 
 MAX_REQUEST = 64 * 1024
 # How long an allowed command may be asked about again without a second check, and how many such
@@ -297,7 +296,7 @@ def serve(checker: risk_checker.RiskChecker, *, agent: str, goal: str = "",
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "hr-", "risk.sock")
-    with tempfile.TemporaryDirectory(prefix="hr-", dir=parent) as d:
+    with file_lock.temporary_folder(prefix="hr-", dir=parent) as d:
         os.chmod(d, 0o700)
         svc = RiskService(Path(d) / "risk.sock", checker, agent=agent, goal=goal,
                           notes=notes).start()

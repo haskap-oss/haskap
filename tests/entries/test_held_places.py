@@ -273,7 +273,7 @@ def test_a_browsers_kept_profile_is_the_one_checked(run, tmp_path, monkeypatch, 
     program.write_text("#!/bin/sh\nfor a; do case $a in --user-data-dir=*) echo planted > ${a#*=}/planted.txt;; esac; done\n",
                        encoding="utf-8")
     program.chmod(0o755)
-    monkeypatch.setattr(broker, "_homes", lambda entry: [home])
+    monkeypatch.setattr(broker, "_homes", lambda *a: [home])
     monkeypatch.setattr(broker, "_needs", lambda manifest: ("browser",))
     entry = SimpleNamespace(id="echo-agent", manifest=SimpleNamespace(
         name="Echo", sandbox=SimpleNamespace(browser="chrome", home=True)))

@@ -56,6 +56,8 @@ from harness.providers.search.search import (
 FILE = Path(__file__).resolve().parents[3] / "config" / "search-prices.yaml"
 # The purpose of a grant that only searches (harness.runtime.proxy.Grant.purpose).
 PURPOSE = "search"
+# What a vendor's answer found (harness/platform/shared/native/src/providers/key_answers.rs).
+_ANSWERS = native.part("key_answers")
 # The keys whose search is a search API of its own, with the path it is posted to.
 FIXED_PATHS = {"kimi": "/tools/search", "glm": "/web_search"}
 # The keys whose search is a model's own tool, and the path its request is posted to.
@@ -265,37 +267,6 @@ def request(conn: str, model: str, query: str, limit: int) -> tuple[str, dict]:
     raise SearchUnavailable(f"{key_name(conn)} has no web search Haskap can use")
 
 
-def _text(value, cap: int) -> str:
-    return " ".join(str(value).split())[:cap] if value is not None else ""
-
-
-def _site(url: str) -> str:
-    from urllib.parse import urlsplit
-
-    return (urlsplit(url).hostname or "").removeprefix("www.")
-
-
-def _hit(title, url, snippet="", date="", site="") -> Hit | None:
-    url = str(url or "").strip()
-    if not re.match(r"^https?://", url, re.IGNORECASE):
-        return None
-    return Hit(title=_text(title, 300), url=url[:2000], snippet=_text(snippet, 1000),
-               date=_text(date, 40), site_name=_text(site or _site(url), 120))
-
-
-# Keeps ``hits`` (in order, None left out), one a URL: the first, with what a later one adds.
-def _unique(hits) -> tuple[Hit, ...]:
-    out: dict[str, Hit] = {}
-    for h in hits:
-        if h is None:
-            continue
-        had = out.get(h.url)
-        out[h.url] = h if had is None else Hit(
-            title=had.title or h.title, url=h.url, snippet=had.snippet or h.snippet,
-            date=had.date or h.date, site_name=had.site_name or h.site_name)
-    return tuple(out.values())
-
-
 # What an answer says it searched: the results (from its structured search results, sources or
 # annotations only), how many searches it ran, and, when the search itself failed, why.
 @dataclass(frozen=True)
@@ -309,126 +280,11 @@ class Found:
 # Returns: The Found of an answer ``doc`` of ``conn``.
 # Errors: TypeError for a document that is not that vendor's answer.
 def read(conn: str, doc) -> Found:
-    if not isinstance(doc, dict):
-        raise TypeError("the answer is not a JSON object")
-    return {"kimi": _read_kimi, "glm": _read_glm, "anthropic": _read_anthropic,
-            "openai": _read_openai, "openrouter": _read_openrouter}[conn](doc)
-
-
-def _read_kimi(doc: dict) -> Found:
-    rows = doc.get("search_results")
-    if not isinstance(rows, list):
-        raise TypeError("search_results is not a list")
-    return Found(_unique(_hit(r.get("title"), r.get("url"), r.get("snippet"), r.get("date"),
-                              r.get("site_name")) for r in rows if isinstance(r, dict)), 1)
-
-
-def _read_glm(doc: dict) -> Found:
-    rows = doc.get("search_result")
-    if not isinstance(rows, list):
-        raise TypeError("search_result is not a list")
-    return Found(_unique(_hit(r.get("title"), r.get("link"), r.get("content"),
-                              r.get("publish_date"), r.get("media"))
-                         for r in rows if isinstance(r, dict)), 1)
-
-
-# Anthropic's: the web_search_tool_result blocks' results, each with what a citation of it quotes
-# (cited_text, the source's own words).
-def _read_anthropic(doc: dict) -> Found:
-    blocks = doc.get("content")
-    if not isinstance(blocks, list):
-        raise TypeError("content is not a list")
-    hits, failed, ran = [], "", 0
-    quoted: dict[str, str] = {}
-    for b in blocks:
-        if not isinstance(b, dict):
-            continue
-        if b.get("type") == "web_search_tool_result":
-            rows = b.get("content")
-            if isinstance(rows, dict):
-                failed = failed or str(rows.get("error_code") or "error")
-                continue
-            ran += 1
-            hits += [_hit(r.get("title"), r.get("url"), "", r.get("page_age"))
-                     for r in rows or [] if isinstance(r, dict)
-                     and r.get("type") == "web_search_result"]
-        elif b.get("type") == "text":
-            for c in b.get("citations") or []:
-                if isinstance(c, dict) and c.get("type") == "web_search_result_location" \
-                        and c.get("url"):
-                    quoted.setdefault(str(c["url"]).strip(), str(c.get("cited_text") or ""))
-    hits = [h and Hit(h.title, h.url, _text(quoted.get(h.url, ""), 1000), h.date, h.site_name)
-            for h in hits]
-    usage = doc.get("usage") if isinstance(doc.get("usage"), dict) else {}
-    server = usage.get("server_tool_use") if isinstance(usage.get("server_tool_use"), dict) else {}
-    n = server.get("web_search_requests")
-    # (``max_uses_exceeded`` after a search that ran: the model asked again and got no more.)
-    if ran and failed == "max_uses_exceeded":
-        failed = ""
-    return Found(_unique(hits), n if isinstance(n, int) and not isinstance(n, bool) else ran,
-                 "" if ran else failed,
-                 cut_off=doc.get("stop_reason") in ("pause_turn", "max_tokens"))
-
-
-# OpenAI's: the web_search_call items' sources, titled by the url_citation annotations.
-def _read_openai(doc: dict) -> Found:
-    items = doc.get("output")
-    if not isinstance(items, list):
-        raise TypeError("output is not a list")
-    hits, searches, failed = [], 0, ""
-    cited = []
-    for i in items:
-        if not isinstance(i, dict):
-            continue
-        if i.get("type") == "web_search_call":
-            action = i.get("action") if isinstance(i.get("action"), dict) else {}
-            if action.get("type") not in (None, "search"):
-                continue
-            if i.get("status") == "failed":
-                failed = "the search failed"
-                continue
-            searches += 1
-            hits += [_hit("", s.get("url")) for s in action.get("sources") or []
-                     if isinstance(s, dict)]
-        elif i.get("type") == "message":
-            for part in i.get("content") or []:
-                for a in (part.get("annotations") or []) if isinstance(part, dict) else []:
-                    if isinstance(a, dict) and a.get("type") == "url_citation":
-                        cited.append(_hit(a.get("title"), a.get("url")))
-    # Titles come from the citations: the sources list only links. (A cited link carries
-    # OpenAI's own utm_source, so it is matched without its query.)
-    by = {}
-    for h in cited:
-        if h is not None:
-            by.setdefault(h.url.split("?", 1)[0], h)
-    titled = [h and Hit(by[h.url.split("?", 1)[0]].title if h.url.split("?", 1)[0] in by else "",
-                        h.url, "", "", h.site_name) for h in hits]
-    have = {h.url.split("?", 1)[0] for h in titled if h is not None}
-    extra = [h for h in cited if h is not None and h.url.split("?", 1)[0] not in have]
-    return Found(_unique([*titled, *extra]) if searches else (), searches,
-                 "" if searches else failed, cut_off=doc.get("status") == "incomplete")
-
-
-# OpenRouter's: the url_citation annotations, each a result with the excerpt the search returned.
-def _read_openrouter(doc: dict) -> Found:
     from harness.providers import openrouter
 
-    choices = doc.get("choices")
-    if not isinstance(choices, list):
-        raise TypeError("choices is not a list")
-    n, _found = openrouter.searches_of(doc)
-    hits, cut = [], False
-    for c in choices:
-        msg = c.get("message") if isinstance(c, dict) and isinstance(c.get("message"), dict) else {}
-        cut = cut or (isinstance(c, dict) and c.get("finish_reason") == "length")
-        for a in msg.get("annotations") or []:
-            if not isinstance(a, dict) or a.get("type") != "url_citation":
-                continue
-            u = a.get("url_citation") if isinstance(a.get("url_citation"), dict) else a
-            hits.append(_hit(u.get("title"), u.get("url"), u.get("content")))
-    hits = _unique(hits)
-    ran = n if n is not None else (1 if hits else 0)
-    return Found(hits if ran else (), ran, "", cut_off=cut)
+    counted = openrouter.searches_of(doc)[0] if conn == "openrouter" else None
+    hits, searches, failed, cut_off = _ANSWERS.read(conn, doc, counted)
+    return Found(tuple(Hit(*h) for h in hits), searches, failed, cut_off)
 
 
 # ------------------------------------------------------------------ refusals
@@ -735,7 +591,7 @@ class KeySearch:
             raise self._refused(conn, status, raw, call)
         try:
             found = read(conn, json.loads(raw))
-        except (ValueError, TypeError, AttributeError, KeyError):
+        except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
             raise SearchError(f"{key_name(conn)} answered with something that is not a search "
                               "result", status=status, cost_usd=self.last["cost_usd"] or 0.0
                               ) from None

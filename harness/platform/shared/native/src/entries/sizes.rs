@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/entries/sizes.rs
 // Purpose: What folders take on this computer's disk, walked without following a link: an entry's
 //   installation, source and images with a file they share counted once, what an entry that left the catalog
-//   left behind, and how large and how new what an entry keeps is.
+//   left behind, how large and how new what an entry keeps is, and which files of one kind are in it.
 // Used by: harness/entries/sizes.py, leftovers.py and setup.py, through
 //   harness/platform/shared/native/src/lib.rs.
 
@@ -11,6 +11,9 @@ use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
 use pyo3::prelude::*;
+
+use crate::py::Text;
+use crate::walk::{Folder, Kind, Walk, text, within};
 
 // What stands at a path: which file it is, the bytes it takes on the disk, and whether it is a folder of its
 // own.
@@ -92,7 +95,7 @@ fn below(folder: PathBuf, mut each: impl FnMut(&Metadata)) {
     let mut left = vec![folder];
     while let Some(at) = left.pop() {
         for entry in fs::read_dir(at).into_iter().flatten().flatten() {
-            let Ok(m) = fs::symlink_metadata(entry.path()) else {
+            let Ok(m) = entry.metadata() else {
                 continue;
             };
             each(&m);
@@ -101,6 +104,34 @@ fn below(folder: PathBuf, mut each: impl FnMut(&Metadata)) {
             }
         }
     }
+}
+
+// Returns: The paths in ``folder``, with "/", of all plain files below it whose name ends in ``ending`` (Windows: whatever
+//   its case), in Python's order of words. What cannot be read is passed over, no link below it is followed.
+fn ending_in(folder: PathBuf, ending: &str) -> Vec<Text> {
+    let has = |name: &[u8]| {
+        name.len().checked_sub(ending.len()).is_some_and(|at| {
+            let end = &name[at..];
+            end == ending.as_bytes() || cfg!(windows) && end.eq_ignore_ascii_case(ending.as_bytes())
+        })
+    };
+    let Ok(root) = Folder::open(&folder) else {
+        return vec![];
+    };
+    let (mut walk, mut out) = (Walk::new(root, Text::default()), vec![]);
+    while let Some((rel, at)) = walk.next() {
+        let Ok(at) = at else { continue };
+        for (name, kind) in at.list().unwrap_or_default() {
+            if kind == Kind::Folder {
+                let rel = within(&rel, &text(&name));
+                walk.push(&at, name, rel);
+            } else if kind == Kind::File && has(name.as_encoded_bytes()) {
+                out.push(within(&rel, &text(&name)));
+            }
+        }
+    }
+    out.sort_unstable();
+    out
 }
 
 #[pymodule(submodule, name = "sizes")]
@@ -144,5 +175,10 @@ pub mod part {
             });
             (total, newest)
         })
+    }
+
+    #[pyfunction]
+    fn ending_in(py: Python<'_>, folder: PathBuf, ending: &str) -> Vec<Text> {
+        py.detach(|| super::ending_in(folder, ending))
     }
 }

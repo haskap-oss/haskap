@@ -10,8 +10,9 @@ from harness.record import redaction
 
 @pytest.mark.parametrize("line", ["Your sign-in code is " + "123456 " * 40_000,
                                   "verification code: " + "481920, " * 40_000,
+                                  "login\n" + " " * 140_000 + "123456 " * 20_000,
                                   "verification code: " + "\n".join(["481920 x"] * 40_000)],
-                         ids=["a cue", "a list", "many lines"])
+                         ids=["a cue", "a list", "after many spaces", "many lines"])
 def test_a_long_line_of_numbers_is_done_soon(line):
     start = time.monotonic()
     redaction.redact(line)
