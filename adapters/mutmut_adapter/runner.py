@@ -13,9 +13,9 @@
 #   project declares and its mutmut type_check_command names (mypy, pyrefly or ty) is among
 #   those dependencies, its console script on PATH, so mutmut's type-check filter runs it. A task's "mutants:"
 #   lines choose the mutants to run (their names, or patterns as mutmut's own run takes
-#   them), "workers: N" its test workers. Its records of each mutant are kept in
-#   its home for each project and given back to it at the next run (kept_by_project.py), so it
-#   re-tests only what changed, as it does on the person's computer. Its badge (shields.io JSON) is written,
+#   them), "workers: N" its test workers. Each score begins anew: its records of each mutant are
+#   kept in its home for each project for "apply" and "browse" alone (kept_by_project.py), which say
+#   of which score they are and whether the project changed since. Its badge (shields.io JSON) is written,
 #   and each surviving mutant's covering tests (its tests-for-mutant) are in the report.
 #   The "apply" entry point applies a mutant ("mutant: <name>", from the results kept) to the
 #   working copy, as mutmut apply does: a code change, checked like any other. The "browse"
@@ -39,6 +39,7 @@ from adapters._shared.jail_path import jail_path
 from adapters._shared.project_copy import copy_project
 from adapters.mutmut_adapter import kept_by_project
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.runtime import anchored
 
 SHIM = Path(__file__).resolve().parent / "shim"
 APPLY = "apply"
@@ -113,8 +114,9 @@ def path_with_project_scripts(path: str, deps_env: dict[str, str]) -> str:
     return f"{Path(site) / 'bin'}{os.pathsep}{path}" if site else path
 
 
-# The runs now going on that were given the project's records, by their private folders.
-_GIVEN: set[str] = set()
+# Of each run now going on, by its private folder: the state its project was in as it began, and what it says of the results
+#   it goes by.
+_OF: dict[str, tuple[str, str]] = {}
 
 
 class _Runner:
@@ -126,12 +128,18 @@ class _Runner:
             raise ValueError("name the mutant to apply (a task line \"mutant: <name>\", as "
                              "its results list it)")
         kept = project_home.folder(ctx, kept_by_project.RESULTS)
+        of = kept_by_project.state(ctx.workspace)
         project = copy_project(ctx.workspace, ctx.scratch / "project")
-        if not kept_by_project.given(kept, project) and point in (APPLY, BROWSE):
-            raise ValueError("mutmut has no results for this project yet: run its score "
-                             "first, then " + ("apply one of its mutants" if point == APPLY
-                                               else "browse them"))
-        _GIVEN.add(str(ctx.scratch))
+        # (Results the person's own mutmut left in the project may be of other tests too.)
+        anchored.remove(project, kept_by_project.RESULTS)
+        said = ""
+        if point in (APPLY, BROWSE):
+            if not kept_by_project.given(kept, project):
+                raise ValueError("mutmut has no results for this project yet: run its score "
+                                 "first, then " + ("apply one of its mutants" if point == APPLY
+                                                   else "browse them"))
+            said = f" {kept_by_project.told(kept, of)}"
+        _OF[str(ctx.scratch)] = of, said
         from harness.entries import install
 
         python = install.venv_python(ctx.install_dir / "venv")
@@ -184,17 +192,18 @@ class _Runner:
                           rw=(ctx.outputs_dir, ctx.scratch, *writes))
 
     def interpret(self, ctx, returncode, outputs, problems):
+        of = _OF.get(str(ctx.scratch), ("", ""))[1]
         if getattr(getattr(ctx, "entry_point", None), "id", "") == BROWSE:
             if not problems and returncode in (0, -15, 143):
                 return Outcome(status="completed", outputs=outputs,
                                detail="mutmut browse was closed; its results are kept, and any "
-                                      "mutant it applied is the change.")
+                                      f"mutant it applied is the change.{of}")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"mutmut browse exited with status {returncode}.")
         if getattr(getattr(ctx, "entry_point", None), "id", "") == APPLY:
             if returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs,
-                               detail="mutmut applied the mutant to the working copy.")
+                               detail=f"mutmut applied the mutant to the working copy.{of}")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"mutmut could not apply the mutant (status {returncode}).")
         if returncode != 0 or problems:
@@ -214,11 +223,13 @@ class _Runner:
                        f"{stats.get('survived', 0)} survived and {stats.get('no_tests', 0)} "
                        "had no test.")
 
-    # (Also of a run that was stopped: each mutant's record is written as its tests end.)
+    # (Also of a run that was stopped: each mutant's record is written as its tests end. What a person retested in browse is
+    # kept while the project is as the score found it: not once a mutant was applied.)
     def ended(self, ctx):
-        if str(ctx.scratch) in _GIVEN:
-            _GIVEN.discard(str(ctx.scratch))
-            kept_by_project.brought(ctx.scratch, "project", project_home.folder(ctx, kept_by_project.RESULTS))
+        of, _said = _OF.pop(str(ctx.scratch), ("", ""))
+        scored = getattr(getattr(ctx, "entry_point", None), "id", "score") not in (APPLY, BROWSE)
+        if of and (scored or kept_by_project.state(ctx.workspace) == of):
+            kept_by_project.brought(ctx.scratch, "project", project_home.folder(ctx, kept_by_project.RESULTS), of, scored)
 
 
 RUNNER = _Runner()

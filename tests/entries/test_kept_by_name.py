@@ -29,7 +29,7 @@ from adapters.ralph_orchestrator_adapter import kept_by_project as kept_ralph
 from harness.cli import main
 from harness.entries import broker, homes, install, project_names, registry, setup, step
 from harness.host import cli, workflow
-from harness.runtime import proxy, socket_path
+from harness.runtime import file_lock, proxy, socket_path
 from tests.entries import (
     test_bernstein_adapter,
     test_bernstein_orchestrate,
@@ -84,6 +84,16 @@ def _said(capsys) -> str:
     return json.loads(out[out.index("{"):])["detail"]
 
 
+# Returns: What the run's record of its steps says its entry ended with.
+def _ended(at: Path) -> str:
+    return (at.parent / "audit.jsonl").read_text(encoding="utf-8")
+
+
+# Returns: The folder in ``kept`` that holds mutmut's last results.
+def _results(kept: Path) -> Path:
+    return kept / json.loads((kept / "last.json").read_text(encoding="utf-8"))["folder"]
+
+
 # A Python object that, loaded from a pickle, makes the file ``path``.
 class _Planted:
 
@@ -106,11 +116,12 @@ def test_mutmut_finds_what_its_last_run_on_the_project_kept(tmp_path, host, caps
     data = json.loads(next(at.rglob("mutation.json")).read_text(encoding="utf-8"))
     survivor = next(n for n, s in sorted(data["mutants"].items()) if s == "survived" and "is_adult" in n)
     kept = _by_project(tmp_path, "mutmut", repo) / "mutants"
-    assert sorted(p.relative_to(kept).as_posix() for p in kept.rglob("*") if p.is_file()) == [
-        "mutmut-stats.json", "results.lock", "src/calc.py.meta"]
+    folder = _results(kept)
+    assert sorted(p.relative_to(kept).as_posix() for p in kept.rglob("*") if p.is_file()) == sorted([
+        "last.json", "results.lock", *(f"{folder.name}/{n}" for n in ("mutmut-stats.json", "src/calc.py.meta"))])
     # The code is another by the next run: the mutant is one of it, and nothing of the old code comes back. A test of an
     # earlier run that left code beside the records does not have it run.
-    (kept / "conftest.py").write_text(f"import os\nos.mkdir({str(tmp_path / 'ran')!r})\n", encoding="utf-8")
+    (folder / "conftest.py").write_text(f"import os\nos.mkdir({str(tmp_path / 'ran')!r})\n", encoding="utf-8")
     calc = repo / "src" / "calc.py"
     calc.write_text(calc.read_text(encoding="utf-8").replace("return a + b", "return b + a"), encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@localhost", "commit",
@@ -118,6 +129,7 @@ def test_mutmut_finds_what_its_last_run_on_the_project_kept(tmp_path, host, caps
     capsys.readouterr()
     rc, at = host("two", repo, "mutmut", "apply", f"mutant: {survivor}", "openai/gpt-5.4")
     assert rc == 0, capsys.readouterr().out[-3000:]
+    assert "UTC; the project has changed since." in _ended(at)
     change = "".join(p.read_text(encoding="utf-8") for p in (at / "workspace" / "src").glob("calc.py"))
     assert "age > 18" in change and "return b + a" in change
     assert not (tmp_path / "ran").exists()
@@ -125,6 +137,50 @@ def test_mutmut_finds_what_its_last_run_on_the_project_kept(tmp_path, host, caps
     capsys.readouterr()
     rc, _at = host("three", other, "mutmut", "apply", f"mutant: {survivor}", "openai/gpt-5.4")
     assert rc != 0 and "no results for this project" in capsys.readouterr().out
+
+
+# A score says what the tests that are there now catch, whatever an earlier run on the project found with others: a mutant's
+#   result is no more its than the function's under test. What "apply" goes by says which state of the project it is of.
+@pytest.mark.skipif(not (linux and _ready("mutmut")), reason="mutmut is not installed here, or no sandbox")
+def test_a_score_is_of_the_project_as_it_is(tmp_path, host, capsys):
+    repo = git_repo(tmp_path / "repo", PROJECT)
+    conftest, n = repo / "tests" / "conftest.py", iter("abcdefgh")
+
+    def score() -> tuple[float, str]:
+        rc, at = host(next(n), repo, "mutmut", "score", "Score the tests.", "openai/gpt-5.4")
+        assert rc == 0, capsys.readouterr().out[-3000:]
+        data = json.loads(next(at.rglob("mutation.json")).read_text(encoding="utf-8"))
+        return data["score_percent"], next((n for n, s in sorted(data["mutants"].items()) if s == "survived"), "")
+
+    def apply(mutant: str) -> str:
+        rc, at = host(next(n), repo, "mutmut", "apply", f"mutant: {mutant}", "openai/gpt-5.4")
+        assert rc == 0, capsys.readouterr().out[-3000:]
+        return _ended(at)
+
+    def commit() -> None:
+        for words in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-qm", "b"]):
+            subprocess.run(["git", "-C", str(repo), *words], check=True)
+
+    first, survivor = score()
+    assert 0 < first < 100
+    assert "UTC." in apply(survivor)
+    # Tests that catch more, as a person adds them or a branch of somebody's brings them, and then without them again.
+    conftest.write_text("import pytest\n\nfrom calc import add, is_adult\n\n\n@pytest.fixture(autouse=True)\n"
+                        "def _strict():\n    assert is_adult(18) and not is_adult(17) and add(2, 3) == 5\n", encoding="utf-8")
+    commit()
+    assert "; the project has changed since." in apply(survivor)
+    assert score()[0] == 100
+    conftest.unlink()
+    commit()
+    assert score() == (first, survivor)
+    # (Nor do results in the project itself decide, as the person's own mutmut leaves them there.)
+    shutil.copytree(_results(_by_project(tmp_path, "mutmut", repo) / "mutants"), repo / "mutants")
+    meta = repo / "mutants" / "src" / "calc.py.meta"
+    doc = json.loads(meta.read_text(encoding="utf-8"))
+    doc["exit_code_by_key"] = dict.fromkeys(doc["exit_code_by_key"], 1)
+    meta.write_text(json.dumps(doc), encoding="utf-8")
+    commit()
+    assert score() == (first, survivor)
 
 
 @pytest.mark.skipif(not (linux and test_bernstein_adapter._ready()),
@@ -565,18 +621,35 @@ def test_mutmuts_records_are_read_for_their_form(tmp_path, home):
     (left / "bad.py.meta").write_text(json.dumps({**meta(), "exit_code_by_key": {"x": "1"}}), encoding="utf-8")
     (left / "gone.py.meta").write_text(json.dumps(meta()), encoding="utf-8")
     (left / "way").symlink_to(person)
-    kept_of.brought(tmp_path / "scratch", "project", kept)
-    assert sorted(p.name for p in kept.rglob("*") if p.is_file()) == ["calc.py.meta", "gone.py.meta", "results.lock"]
+    kept_of.brought(tmp_path / "scratch", "project", kept, "a", True)
+    assert sorted(p.name for p in kept.rglob("*") if p.is_file()) == ["calc.py.meta", "gone.py.meta", "last.json",
+                                                                      "results.lock"]
     project = tmp_path / "copy"
     (project / "src").mkdir(parents=True)
     (project / "src" / "calc.py").write_text("code", encoding="utf-8")
     assert kept_of.given(kept, project) == 1
     # One that tested a part of them leaves what is known of the others, where their function is the same.
+    (left / "gone.py.meta").unlink()
     (left / "calc.py.meta").write_text(json.dumps({**meta(**{"calc.x_add__mutmut_1": None, "calc.x_sub__mutmut_1": None}),
                                                    "hash_by_function_name": {"x_add": "1", "x_sub": "3"}}), encoding="utf-8")
-    kept_of.brought(tmp_path / "scratch", "project", kept)
-    assert json.loads((kept / "src" / "calc.py.meta").read_text(encoding="utf-8"))["exit_code_by_key"] == {
-        "calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": None}
+    (left / "more.py.meta").write_text(json.dumps(meta(**{"more.x_f__mutmut_1": 0})), encoding="utf-8")
+    kept_of.brought(tmp_path / "scratch", "project", kept, "a", True)
+
+    def now() -> dict[str, dict]:
+        return {p.name: json.loads(p.read_text(encoding="utf-8"))["exit_code_by_key"] for p in _results(kept).rglob("*.meta")}
+
+    found = {"calc.py.meta": {"calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": None}, "gone.py.meta": {},
+             "more.py.meta": {"more.x_f__mutmut_1": 0}}
+    assert now() == found and kept_of.told(kept, "a").endswith("UTC.")
+    # Of the project in another state, a score's alone are kept, once it tested something, and nothing of the others'.
+    kept_of.brought(tmp_path / "scratch", "project", kept, "b", False)
+    assert now() == found and kept_of.told(kept, "b").endswith("; the project has changed since.")
+    (left / "more.py.meta").unlink()
+    kept_of.brought(tmp_path / "scratch", "project", kept, "b", True)
+    assert now() == found
+    (left / "calc.py.meta").write_text(json.dumps(meta(**{"calc.x_add__mutmut_1": 0})), encoding="utf-8")
+    kept_of.brought(tmp_path / "scratch", "project", kept, "b", True)
+    assert now() == {"calc.py.meta": {"calc.x_add__mutmut_1": 0}} and len([p for p in kept.iterdir() if p.is_dir()]) == 1
 
 
 # What a run leaves of them is read in Haskap's own process: no more than some, each once, and no lock is held meanwhile.
@@ -593,16 +666,22 @@ def test_what_is_read_of_mutmuts_records_is_bounded(tmp_path, monkeypatch):
     left.mkdir(parents=True)
 
     def names() -> list[str]:
-        kept_of.brought(tmp_path / "scratch", "project", kept)
-        return sorted(p.name for p in kept.glob("*.meta"))
+        kept_of.brought(tmp_path / "scratch", "project", kept, "a", True)
+        return sorted(p.name for p in _results(kept).glob("*.meta"))
 
     for name, text in (("a", meta()), ("large", meta(kept_of.MOST)), ("one", meta())):
         (left / f"{name}.meta").write_text(text, encoding="utf-8")
     for i in range(3):
         os.link(left / "one.meta", left / f"two{i}.meta")
     loads, held = json.loads, []
-    monkeypatch.setattr(kept_of.json, "loads", lambda *a, **k: (held.append(_held(kept / kept_of.LOCK, file_lock)),
-                                                                loads(*a, **k))[1])
+
+    # (The note of which folder holds them, a few words, is read under it.)
+    def reads(data, **k):
+        if kept_of.CODES in (data if isinstance(data, str) else data.decode()):
+            held.append(_held(kept / kept_of.LOCK, file_lock))
+        return loads(data, **k)
+
+    monkeypatch.setattr(kept_of.json, "loads", reads)
     assert names() == ["a.meta"]
     assert names() == ["a.meta"] and len(held) >= 3 and not any(held)
     monkeypatch.undo()
@@ -611,17 +690,14 @@ def test_what_is_read_of_mutmuts_records_is_bounded(tmp_path, monkeypatch):
         (left / f"b{i}.meta").write_text(meta(), encoding="utf-8")
     monkeypatch.setattr(kept_of, "ALL", 3 * len(meta()))
     assert names() == ["a.meta", "b0.meta", "b1.meta"]
-    # One that is kept and may not be read any more, or would be too large to be read again, stays as it is.
-    before = (kept / "a.meta").read_bytes()
-    (left / "a.meta").write_text(meta(7), encoding="utf-8")
-    for most in ("ALL", "MOST"):
-        with monkeypatch.context() as m:
-            m.setattr(kept_of, most, len(meta(7)) if most == "ALL" else len(meta(7)) - 1)
-            if most == "ALL":
-                (kept / "a.meta").write_text(meta(40), encoding="utf-8")
-            kept_of.brought(tmp_path / "scratch", "project", kept)
-            assert (kept / "a.meta").read_bytes() == (meta(40).encode() if most == "ALL" else before)
-        (kept / "a.meta").write_bytes(before)
+    # One that would be too large with what was known before is kept without it.
+    monkeypatch.undo()
+    for i in range(5):
+        (left / f"b{i}.meta").unlink()
+    monkeypatch.setattr(kept_of, "MOST", len(meta()))
+    (left / "a.meta").write_text(meta().replace('"a.x_f__mutmut_1": 1', '"a.x_f__mutmut_2": 0'), encoding="utf-8")
+    monkeypatch.setattr(kept_of, "_also", lambda doc, had: {**doc, "more": "1" * 400})
+    assert names()[0] == "a.meta" and "mutmut_2" in (_results(kept) / "a.meta").read_text(encoding="utf-8")
 
 
 # Returns: Whether somebody holds the lock ``path`` now.
@@ -648,19 +724,19 @@ def test_a_record_another_run_kept_meanwhile_is_not_lost(tmp_path, monkeypatch):
 
     kept, also = tmp_path / "kept" / "mutants", kept_of._also
     kept.mkdir(parents=True)
-    for name, doc in (("one", meta(**{"a.x_f__mutmut_1": 1})), ("two", meta(**{"a.x_f__mutmut_2": 0}))):
+    for name, doc in (("before", meta(**{"a.x_f__mutmut_3": 1})), ("one", meta(**{"a.x_f__mutmut_1": 1})), ("two", meta(**{"a.x_f__mutmut_2": 0}))):
         (tmp_path / name / "project" / "mutants").mkdir(parents=True)
         (tmp_path / name / "project" / "mutants" / "a.py.meta").write_text(json.dumps(doc), encoding="utf-8")
-    (kept / "a.py.meta").write_text(json.dumps(meta()), encoding="utf-8")
+    kept_of.brought(tmp_path / "before", "project", kept, "a", True)
 
     def meanwhile(doc: dict, had: dict) -> dict:
         monkeypatch.setattr(kept_of, "_also", also)
-        kept_of.brought(tmp_path / "two", "project", kept)
+        kept_of.brought(tmp_path / "two", "project", kept, "a", True)
         return also(doc, had)
 
     monkeypatch.setattr(kept_of, "_also", meanwhile)
-    kept_of.brought(tmp_path / "one", "project", kept)
-    assert json.loads((kept / "a.py.meta").read_text(encoding="utf-8"))["exit_code_by_key"] == {
+    kept_of.brought(tmp_path / "one", "project", kept, "a", True)
+    assert json.loads((_results(kept) / "a.py.meta").read_text(encoding="utf-8"))["exit_code_by_key"] == {
         "a.x_f__mutmut_1": 1, "a.x_f__mutmut_2": 0}
 
 
