@@ -206,3 +206,50 @@ def test_the_build_hats_run_jailed_on_an_api_key(tmp_path, monkeypatch):
     assert list((tmp_path / "home" / "ralph-orchestrator" / "by-project").glob("*/loops/*/ralph/agent"))
     assert (tmp_path / "out" / "report.md").read_text(encoding="utf-8").startswith("# Build in milestones")
     assert all(r["authorized"] for r in stand.responses())
+
+
+# A run that is to go on, in the working copy where one was stopped, goes on from that one, not from an older one.
+@pytest.mark.skipif(not _jailed_ready("codex") or PWSH,
+                    reason="Ralph or Codex is not installed here, or no sandbox")
+def test_a_run_goes_on_from_the_one_stopped_in_its_working_copy(tmp_path, monkeypatch):
+    from adapters.ralph_orchestrator_adapter import kept_by_project
+    from harness.entries import homes
+    from tests.support.standin_responses import Responses, call, text
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    loops = tmp_path / "home" / "ralph-orchestrator" / "by-project" / "no-project" / "loops"
+    ws = tmp_path / "ws"
+    (loops / "20270101-000000" / "ralph" / "agent").mkdir(parents=True)
+    (loops / "20270101-000000" / "ralph" / "agent" / "memories.md").write_text("older", encoding="utf-8")
+    (loops / "20270101-000001").mkdir()
+    (loops / "20270101-000001" / "open.json").write_text(
+        json.dumps({"of": kept_by_project.copy_mark(ws), "mine": []}), encoding="utf-8")
+    (ws / ".ralph" / "agent").mkdir(parents=True)
+    (ws / ".ralph" / "agent" / "memories.md").write_text("stopped", encoding="utf-8")
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "init", "-q"], cwd=ws, check=True)
+
+    def model(body: dict, n: int) -> dict:
+        done = any(isinstance(i, dict) and i.get("type") == "function_call_output" for i in body.get("input") or [])
+        return text("Done.") if done else call("exec_command", {
+            "cmd": f"cat .ralph/agent/memories.md >> {tmp_path}/scratch/seen; ralph emit LOOP_COMPLETE done"})
+
+    task = tmp_path / "task.md"
+    task.write_text("iterations: 2\nhats: none\nresume: on\nGo on.\n", encoding="utf-8")
+    stand = Responses(model)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "ralph-orchestrator", "build", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+            model="openai/gpt-5.4", checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert set((tmp_path / "scratch" / "seen").read_text(encoding="utf-8").split()) == {"stopped"}
+    # The older one is there still: this run did nothing more.
+    assert sorted(p.name for p in loops.iterdir() if p.is_dir()) == ["20270101-000000", "20270101-000001"]
+    assert (loops / "20270101-000001" / "ralph" / "agent" / "memories.md").read_text(encoding="utf-8") == "stopped"

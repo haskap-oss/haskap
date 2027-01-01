@@ -205,11 +205,18 @@ def last(ctx, place: Path, name: str = "", kind: Kind | None = None) -> Path | N
 # Returns: (the turn ``ctx``'s run works in; whether it goes on from what an earlier one left there). ``resume``: it goes on
 #   in the last one with work in it, or else in the last one its program left as it does; ``must``: the task asks for
 #   that itself. Where it does not and there is none, or another run uses that one, this run begins anew, beside it.
+#   ``stopped``: (the turn of a run stopped in this same working copy, where its work still is; that work): with some in it
+#   it is the last one, and it is gone on with also where no other is.
 # Errors: where it must and cannot: InUse, or ValueError saying that there is nothing to go on from.
-def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Path, bool]:
+def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool, stopped: tuple[str, Work] = ("", Work())
+         ) -> tuple[Path, bool]:
     found = turns(place, kind.holds)[::-1] if resume else []
     # (Sorted once more, each part still newest first.)
-    for name in sorted(found, key=lambda n: not _worked(kind, place, n)):
+    found.sort(key=lambda n: not _worked(kind, place, n))
+    if resume and stopped[0]:
+        found = [n for n in found if n != stopped[0]]
+        found.insert(0 if stopped[1] else len(found), stopped[0])
+    for name in found:
         try:
             at = last(ctx, place, name, kind)
         except InUse:
@@ -220,9 +227,12 @@ def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Pat
             continue
         try:
             kind.only_data(at)
+            had = _work(kind, at)
+            if name == stopped[0]:
+                had = Work({**had.items, **stopped[1].items}, had.whole and stopped[1].whole)
             for one in _HELD[str(ctx.scratch)]:
                 if (one.place, one.name) == (place, name):
-                    one.had = _work(kind, at)
+                    one.had = had
             return at, True
         except OSError:
             _let_go(ctx, place, name)

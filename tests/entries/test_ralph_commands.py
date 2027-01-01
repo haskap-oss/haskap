@@ -220,10 +220,15 @@ def test_its_state_is_kept_apart_from_the_work(tmp_path):
     (ws / ".ralph" / "agent").mkdir()
     (ws / ".ralph" / "agent" / "scratchpad.md").write_text("plan", encoding="utf-8")
     (ws / ".ralph" / "notes.md").write_text("new", encoding="utf-8")
-    # A run stopped there is put away by the next one, which goes on from it.
+    # A run stopped there is put away by the next one, which goes on from it: from its record of the work, and nothing else its
+    # agents left there, which Ralph would read as orders.
+    (ws / ".ralph" / "presets").mkdir()
+    (ws / ".ralph" / "restart-requested").touch()
+    (ws / ".ralph" / "current-events").write_text("../elsewhere.jsonl", encoding="utf-8")
     s = State(ws, kept, "a")
     assert s.open(True)
     assert (ws / ".ralph" / "agent" / "scratchpad.md").read_text(encoding="utf-8") == "plan"
+    assert sorted(p.name for p in (ws / ".ralph").iterdir()) == ["agent", "hats", "notes.md"]
     s.close()
     assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()) == [
         ".ralph/hats/mine.yml", ".ralph/notes.md"]

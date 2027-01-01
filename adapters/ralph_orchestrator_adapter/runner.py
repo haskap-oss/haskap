@@ -576,10 +576,15 @@ class _Runner:
         program = install.program(ctx.entry, ctx.install_dir)
         bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
         place = project_home.folder(ctx, kept_by_project.TURNS)
-        kept, again = project_home.turn(ctx, place, kept_by_project.KIND, resume=asked["resume"], must=asked["must"])
-        # (A run on this same working copy that was stopped with Ralph's state in it: put where it belongs first.)
+        # (A run on this same working copy that was stopped with Ralph's state in it: gone on with, or put where it belongs
+        # first.)
         mark, before = kept_by_project.copy_mark(ctx.workspace), None
-        if (name := kept_by_project.stopped_in(place, mark)) and name != kept.name:
+        name, mine = kept_by_project.stopped_in(place, mark)
+        there = (ctx.workspace / ".ralph").is_dir()
+        left = kept_by_project.work_in(ctx.workspace, mine) if name else project_home.Work()
+        kept, again = project_home.turn(ctx, place, kept_by_project.KIND, resume=asked["resume"], must=asked["must"],
+                                        stopped=(name if there else "", left))
+        if name and name != kept.name:
             with contextlib.suppress(project_home.InUse):
                 before = project_home.last(ctx, place, name)
         hosted, names, conns = [], {}, []

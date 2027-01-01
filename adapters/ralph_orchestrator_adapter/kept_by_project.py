@@ -12,22 +12,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
-import stat
 from pathlib import Path
 
 from adapters._shared import project_home
+from adapters.ralph_orchestrator_adapter.shim.haskap_ralph_state import (
+    EVENTS,
+    EVENTS_FILE,
+    FOLDERS,
+    is_data,
+)
 from harness.runtime import anchored
 
 ENTRY, TURNS, STATE = "ralph-orchestrator", "loops", "ralph"
-EVENTS = "current-events"
 BY_PROJECT = (TURNS,)
-# What a later run is given of its state, by name: folders, and files.
-FOLDERS = {"agent", "debug", "diagnostics", "feature", "planning-sessions", "research", "review", "reviews", "specs",
-           "tasks", "tui-exports"}
-FILES = re.compile(r"current-events|current-loop-id|history\.jsonl|events(-[A-Za-z0-9_-]+)?\.jsonl|[A-Za-z0-9_-]+\.md")
-
-# Those of them with work in them, not only what Ralph said as it ran; and the list, beside its state, of the files there
+# The folders (haskap_ralph_state.py) with work in them, not only what Ralph said as it ran; and the list, beside its state, of the files there
 # that are the project's own (shim/haskap_ralph_build.py).
 WORK = FOLDERS - {"debug", "diagnostics", "tui-exports"}
 PROJECTS = "project-files.json"
@@ -45,11 +43,10 @@ OPEN, NOTE = "open.json", 4 << 20
 # Takes out of turn ``turn``, which the run about to start holds, all that is no record of the work.
 # Errors: OSError when it cannot be looked at.
 def only_data(turn: Path) -> None:
-    anchored.swept(turn, STATE, lambda name, st: not (
-        stat.S_ISDIR(st.st_mode) and name in FOLDERS or stat.S_ISREG(st.st_mode) and FILES.fullmatch(name)))
+    anchored.swept(turn, STATE, lambda name, st: not is_data(name, st.st_mode))
     # (It names the file its events are read from and written to.)
     said = anchored.read_bytes(turn, f"{STATE}/{EVENTS}", 400)
-    if said is not None and not re.fullmatch(rb"\s*\.ralph/events(-[A-Za-z0-9_-]+)?\.jsonl\s*", said):
+    if said is not None and not EVENTS_FILE.fullmatch(said):
         anchored.remove(turn, f"{STATE}/{EVENTS}")
 
 
@@ -57,18 +54,29 @@ def only_data(turn: Path) -> None:
 #   their size, that are not the project's own files, and how many steps its agents reported in each file of events.
 # Errors: OSError when it cannot be looked at.
 def work(turn: Path) -> project_home.Work:
-    look, out = project_home.Look(turn, NAMES, MOST, LINES), {}
     try:
-        said = json.loads(look.read(PROJECTS) or b"[]")
+        said = json.loads(anchored.read_bytes(turn, PROJECTS, NOTE) or b"[]")
     except (ValueError, RecursionError):
         said = []
+    return _work(turn, STATE, said)
+
+
+# Returns: The same of the state that a run stopped in working copy ``copy`` left there; ``mine``: what the note of its turn
+#   says is the project's own.
+def work_in(copy: Path, mine) -> project_home.Work:
+    return _work(copy, ".ralph", mine)
+
+
+def _work(root: Path, state: str, said) -> project_home.Work:
+    look, out = project_home.Look(root, NAMES, MOST, LINES), {}
     mine = {x for x in said if isinstance(x, str)} if isinstance(said, list) else set()
     for folder in sorted(WORK):
-        for rel, size in look.files(f"{STATE}/{folder}", DEEP):
-            if rel.removeprefix(f"{STATE}/") not in mine | SAID and look.read(rel, 4096).strip():
-                out[rel] = size
-    for name in anchored.names_in(turn, STATE):
-        if name.startswith("events") and (n := sum(map(_reported, look.lines(look.read(f"{STATE}/{name}"), b'"topic"')))):
+        for rel, size in look.files(f"{state}/{folder}", DEEP):
+            name = rel.removeprefix(f"{state}/")
+            if name not in mine | SAID and look.read(rel, 4096).strip():
+                out[name] = size
+    for name in anchored.names_in(root, state):
+        if name.startswith("events") and (n := sum(map(_reported, look.lines(look.read(f"{state}/{name}"), b'"topic"')))):
             out[name] = n
     return project_home.Work(out, look.whole)
 
@@ -82,17 +90,17 @@ def _reported(line: bytes) -> bool:
     return isinstance(row, dict) and "iteration" not in row and row.get("topic") not in (None, DONE)
 
 
-# Returns: The turn in ``place`` of a run that was stopped while Ralph's state was in the working copy ``copy`` (copy_mark),
-#   where it still is; "" for none.
-def stopped_in(place: Path, copy: str) -> str:
+# Returns: (the turn in ``place`` of a run that was stopped while Ralph's state was in the working copy ``copy`` (copy_mark),
+#   where it still is, "" for none; what its note says is the project's own there).
+def stopped_in(place: Path, copy: str) -> tuple[str, list]:
     for name in reversed(project_home.turns(place)):
         try:
             doc = json.loads(anchored.read_bytes(place, f"{name}/{OPEN}", NOTE) or b"{}")
         except (OSError, ValueError, RecursionError):
             continue
         if isinstance(doc, dict) and doc.get("of") == copy:
-            return name
-    return ""
+            return name, doc.get("mine") or []
+    return "", []
 
 
 # Returns: What tells working copy ``copy`` from every other.

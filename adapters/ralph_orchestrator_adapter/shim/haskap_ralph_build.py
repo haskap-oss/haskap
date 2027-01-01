@@ -44,6 +44,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
 sys.path.append(str(Path(__file__).resolve().parent))
 import haskap_ralph
+import haskap_ralph_state
 import limit_watch
 
 # The hat collection of a task that names none, in a project with no hats of its own.
@@ -174,13 +175,14 @@ class State:
         except (OSError, ValueError, LookupError, TypeError):
             return None
 
-    # Makes .ralph ready for Ralph: a run that was stopped is put away first; the kept state is
-    # laid beside the project's own files when ``resume``. Returns: whether there was any.
+    # Makes .ralph ready for Ralph: a run that was stopped is put away first, its record of the work alone, as of every
+    # earlier run; the kept state is laid beside the project's own files when ``resume``. Returns: whether there was any.
     def open(self, resume: bool) -> bool:
         if self.own.is_symlink():
             raise ValueError("the working copy's .ralph is a link; Ralph's state is not kept "
                              "through one")
-        self.close()
+        if self.close():
+            haskap_ralph_state.only_data(self.kept)
         mine = _files(self.own) if self.own.is_dir() else []
         # (Whole or not at all: a run can be stopped at any moment.)
         new = self.note.with_name(f"{self.NOTE}.new")
@@ -201,22 +203,25 @@ class State:
         return resume and found
 
     # Moves Ralph's state, if it is in the working copy, out of it and leaves the project's own files there.
-    def close(self) -> None:
-        mine = self._mine()
+    # Returns: whether it was.
+    def close(self) -> bool:
+        mine, moved = self._mine(), False
         if mine is None:
             self.note.unlink(missing_ok=True)
-            return
+            return False
         if self.own.is_symlink():
             self.own.unlink()
         elif self.own.is_dir():
             shutil.rmtree(self.kept, ignore_errors=True)
             shutil.move(str(self.own), str(self.kept))
+            moved = True
             # (Which of it is the project's own, so that it is not taken for work of Ralph's: ../kept_by_project.py.)
             (self.kept.parent / "project-files.json").write_text(json.dumps([p.as_posix() for p in mine]), encoding="utf-8")
             for rel in mine:
                 if os.path.lexists(self.kept / rel):
                     _put(self.kept / rel, self.own / rel)
         self.note.unlink(missing_ok=True)
+        return moved
 
 
 # Returns: What Ralph's question ``doc`` (its robot-question.json) asks, and the choices it gives.
