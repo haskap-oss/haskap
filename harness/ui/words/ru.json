@@ -6870,5 +6870,6 @@
  "What it starts itself:": "Что она запускает сама:",
  "What it says now:": "Что в ней сказано сейчас:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "Это тот проект? Если ответить «да», папка получит беседы того проекта.",
- "Yes, it is that project": "Да, это тот проект"
+ "Yes, it is that project": "Да, это тот проект",
+ "No, it is another project": "Нет, это другой проект"
 }

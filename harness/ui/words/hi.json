@@ -5785,5 +5785,6 @@
  "What it starts itself:": "यह खुद क्या शुरू करता है:",
  "What it says now:": "अब इसमें क्या लिखा है:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "क्या यह वही प्रोजेक्ट है? हाँ कहने पर इसे उस प्रोजेक्ट की बातचीत मिल जाती है।",
- "Yes, it is that project": "हाँ, यह वही प्रोजेक्ट है"
+ "Yes, it is that project": "हाँ, यह वही प्रोजेक्ट है",
+ "No, it is another project": "नहीं, यह दूसरा प्रोजेक्ट है"
 }

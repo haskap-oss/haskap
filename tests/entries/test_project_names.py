@@ -632,11 +632,10 @@ def test_a_stranger_at_the_earlier_place_is_given_nothing(earlier):
     assert project_names.named(one) == theirs != name and project_names.named(new) == project_names.of(new)
     # (Nobody's now: the person can still say where the project is.)
     real = _project(earlier.tmp / "real", "first")
-    with pytest.raises(ValueError, match="still there"):
-        project_names.moved(one, real)
-    project_names.moved(new, real)
-    assert project_names.named(real) == name and project_names.named(one) == theirs
-    assert project_names.apart(real) == ("", "") and project_names.named(real) == project_names.of(real)
+    for place in (new, one):
+        project_names.moved(place, real)
+        assert project_names.named(real) == name and project_names.named(one) == theirs
+        assert project_names.apart(real) == ("", "") and project_names.named(real) == project_names.of(real)
 
 
 # A folder that was another project's place, or that had been said to be one, has its own name again with ``apart``, and

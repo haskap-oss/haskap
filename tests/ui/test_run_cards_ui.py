@@ -164,6 +164,18 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
                    "outcome": "failed", "moved_from": str(was),
                    "detail": "pi cannot run this: there is no earlier session of pi to go on with. "
                    f"Haskap has earlier runs: {project_names.command(str(was), str(now))}"})
+    # The same, where another folder is at the project's own place now.
+    fresh = tmp_path / "fresh" / "app"
+    fresh.mkdir(parents=True)
+    replaced = _waiting(root, "host-20261121-090000-aaaab1")
+    for d, more in ((_waiting(root, "host-20261121-080000-aaaab0"), {"repo_ident": f"{project_names.BORN}1:2"}), (replaced, {})):
+        (d / "host" / "run.json").write_text(json.dumps({
+            "run_id": d.name, "model": "a/b", "repo": str(fresh), "started": d.name, "project": project_names.of(fresh),
+            project_names.RECORDED: project_names.FORM, **more}), encoding="utf-8")
+    _status(replaced, {"status": "ended", "outcome": "external_blocker", "detail": "the workflow ended at blocked"})
+    _audit(replaced, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
+                      "outcome": "failed", "moved_from": str(fresh),
+                      "detail": "pi cannot run this: there is no earlier session of pi to go on with. Haskap has earlier runs"})
     # Stopped by you; cut off when Haskap stopped.
     stopped = _waiting(root, "host-20261121-090000-aaaaa5")
     _status(stopped, {"status": "paused", "reason": "owner", "node": "approve"})
@@ -240,6 +252,18 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
                 break
             time.sleep(0.1)
         assert project_names.named(now) == project_names.of(was)
+        assert "No, it is another project" not in got["buttons"], got
+
+        got = _card(page, replaced.name, "failure")
+        assert f"earlier runs on a project in {fresh}, but the folder there now is another one." in got["text"], got
+        assert got["buttons"][0] == "Fix it and try again" and got["primary"] == ["Fix it and try again"], got
+        assert {"Yes, it is that project", "No, it is another project"} <= set(got["buttons"]), got
+        _looks(page, "replaced")
+        page.js("document.querySelector('[data-part=rc-apart]').click();"
+                " await until(() => !document.querySelector('[data-part=rc-apart]'), 10000); return 1")
+        got = _card(page, replaced.name, "failure")
+        assert "Yes, it is that project" not in got["buttons"] and "earlier runs on a project" not in got["text"], got
+        assert project_names.named(fresh) != project_names.of(fresh)
 
         got = _card(page, stopped.name, "stopped")
         assert got["text"].startswith("Stopped, with its whole sandbox."), got

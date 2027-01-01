@@ -420,7 +420,14 @@ same name too, and says whether it can tell that this is the same folder. It nev
 in the folder, since a fork holds the same as its original. Nothing may be at the earlier place only
 because its drive is not connected. The command is `harness entries moved <where it was> <where it is>`.
 `harness entries apart <folder>` takes it back: the conversations are those of the project at the
-earlier place again.
+earlier place again. A link that you leave at the earlier place, to the folder itself, says it too.
+
+When another folder is at the project's own place, such as a fresh clone or a copy you put back, Haskap
+takes it for another project until you say so: it begins with nothing, and what the project had stays
+kept. The run's page then also has **No, it is another project**, and you can still say where the
+earlier project went. On the command line, `harness entries moved` in the folder asks the same, with the
+command for each answer. Haskap tells the folders apart by when they were made, where the disk says
+it, from the first run after this version on.
 
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
@@ -1220,6 +1227,8 @@ harness entries list               # every entry, where it works, whether instal
 harness entries check              # every pinned source unchanged?
 harness entries install <entry>    # install one exactly as pinned
 harness entries moved <old> <new>  # a project's folder was moved: its sessions go on there
+harness entries moved              # asks which earlier project this folder is, if it may be one
+harness entries apart <folder>     # it is a project of its own after all
 ./setup.sh install entry:<entry>   # the same, after checking there is room
 ./setup.sh install entries:all     # every entry not installed yet
 ```

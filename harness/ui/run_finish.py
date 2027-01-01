@@ -46,6 +46,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -590,7 +591,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
 #   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (None, or when it asked for the last
-#   session of a project that has none: {"place" that project may have been at before, "words" for the person})}, or None.
+#   session of a project that has none: {"place" that project may have been at before, "words" for the person, "here":
+#   whether another folder was at this very place})}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -606,7 +608,8 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     if place and repo:
         with contextlib.suppress(project_names.NoteUnread):
             same = project_names.gone(repo).get(place)
-            out["moved"] = None if same is None else {"place": place, "words": saying_text(project_names.found(place, same))}
+            out["moved"] = None if same is None else {"place": place, "here": place == os.path.realpath(repo),
+                                                      "words": saying_text(project_names.found(place, same, repo))}
     if out["moved"]:
         # (What follows its first sentence says the same.)
         out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
@@ -1493,14 +1496,18 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         _set_intent(state, rid, left_at=_now())
         _unschedule(state, rid)
         return 200, {"ok": True, "words": tr("Left as it is.")}
-    if action == "moved":
-        # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on.
+    if action in ("moved", "apart"):
+        # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on. Or
+        # that it is not, where another folder was at its place.
         from harness.entries import project_names
 
         folder = _folder(state, rid)
         repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
         try:
             known = bool(repo) and str(body.get("from") or "") in project_names.gone(repo)
+            if action == "apart":
+                project_names.apart(repo) if known else None
+                return 200, {"ok": True, "words": tr("It is a project of its own. What the earlier one had stays kept.")}
             if known:
                 project_names.moved(str(body["from"]), repo)
         except project_names.NoteUnread as exc:
