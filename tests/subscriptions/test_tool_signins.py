@@ -2,7 +2,8 @@
 # Purpose: Checks that a sign-in a person made to a tool server in a Claude Code run is there in the next run on the same
 #   project and in none on another's, also when a run was cut off or runs on two projects were at work at once; that
 #   the sign-in to Claude itself is never touched, least of all while it is renewed; what becomes of one changed while
-#   two projects have one of its name at work, and that the runs are told; and that signing out forgets all.
+#   two projects have one of its name at work, and that the runs are told; that one made anew then is no project's until the
+#   person says whose it is; and that signing out forgets all.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import time
 
 import pytest
 
+from harness.entries import ask_person
 from harness.subscription import claude_code as cc
 from harness.subscription import signin_home, tool_signins
 
@@ -131,7 +133,7 @@ def test_a_renewal_is_left_alone(stored, monkeypatch):
     with tool_signins.during("two") as told:
         assert stored.at.read_bytes() == was
         mark.rmdir()
-    assert len(told) == 1 and "sign-in to docs was another project's" in told[0]
+    assert len(told) == 1 and "sign-in to \u201cdocs\u201d was another project's" in told[0]
     assert stored.names() == {}
     with tool_signins.during("two"):
         assert stored.names() == {}
@@ -187,7 +189,7 @@ def found(stored, project: str) -> dict:
 def test_a_sign_in_changed_while_two_projects_have_one(stored, change):
     one, two = both_at_work(stored, change, second=signed("TWO", "r2"))
     assert found(stored, "one") == {"docs|1": "ONE"} and found(stored, "two") == {"docs|1": "TWO"}
-    assert len(one) == 1 and "sign-in to docs was changed while" in one[0] and "keeps what it had" in one[0]
+    assert len(one) == 1 and "sign-in to \u201cdocs\u201d was changed while" in one[0] and "keeps what it had" in one[0]
     assert len(two) == 2 and "another project's, not this one's" in two[0] and two[1] == one[0]
     aside = cc.home() / signin_home.ASIDE / tool_signins.UNKNOWN
     assert aside.exists() is bool(change)
@@ -212,17 +214,89 @@ def test_a_sign_in_made_anew_beside_a_project_that_has_none(stored):
     assert found(stored, "one") == {"docs|1": "NEW"} and found(stored, "two") == {}
     assert len(one) == len(two) == 1 and "made anew" in one[0] and "another project's" in two[0]
     assert both_at_work(stored, signed("ONE2", "r9"), first=signed("ONE", "r1", 60)) == ([], [])
-    assert both_at_work(stored, None) == ([], []) and found(stored, "one") == {}
 
 
-# What Claude Code found out of a server before anybody signed in there is no sign-in: one made then is kept as a new one.
+# The first's is signed out of while the second project has none: it is gone, and the first is told.
+def test_a_sign_in_taken_away_beside_a_project_that_has_none(stored):
+    one, two = both_at_work(stored, None)
+    assert found(stored, "one") == {} and two == []
+    assert len(one) == 1 and "The sign-in to \u201cdocs\u201d was signed out of" in one[0]
+    # (By a run of its own alone, nobody need be told.)
+    with tool_signins.during("one"):
+        stored.set({"docs|1": signed("ONE", "r1")})
+    with tool_signins.during("one"), tool_signins.during("one") as told:
+        stored.set({})
+    assert told == [] and found(stored, "one") == {}
+
+
+# A new sign-in while runs on two projects are at work, of which none had one: both have it until they are over, and no
+# project's next run has it. Both are told, and the person is asked once on each one's page. Whoever says yes has it from
+# then on, alone; whose both say it is not is kept aside.
+@pytest.mark.parametrize("says", [("two",), ("one", "both"), (), ("signs in",)])
+def test_a_new_sign_in_is_no_projects_until_the_person_says(stored, tmp_path, says):
+    with tool_signins.during("one") as told_one:
+        with tool_signins.during("two") as told_two:
+            stored.set({"docs|1": signed("NEW", "r1")})
+        assert stored.names() == {"docs|1": "NEW"}
+        with tool_signins.during("three") as told_three:
+            pass
+        # (Renewed meanwhile.)
+        stored.set({"docs|1": signed("NEW2", "r1")})
+    assert told_three == [] and told_one == told_two
+    assert len(told_one) == 1 and "A sign-in to \u201cdocs\u201d was made while" in told_one[0]
+    assert stored.names() == {} and found(stored, "three") == found(stored, "one") == found(stored, "two") == {}
+    if says == ("signs in",):
+        for project in ("one", "two"):
+            with tool_signins.during(project):
+                stored.set({"docs|1": signed(project, project)})
+    for project in ("one", "two"):
+        run = tmp_path / f"run-{project}"
+        run.mkdir()
+        # (One that is not answered is asked again.)
+        for answered in (False, True):
+            with tool_signins.during(project, run):
+                waits = ask_person.pending(run)
+                if says == ("signs in",) or says == ("one", "both") and project == "two":
+                    assert waits == []
+                    break
+                assert len(waits) == 1 and "Did you make it for this project?" in waits[0]["question"]
+                if answered:
+                    ask_person.answer(run, waits[0]["id"], choice=0 if project in says else 1)
+            until = time.monotonic() + 10
+            while ask_person.pending(run) and time.monotonic() < until:
+                time.sleep(0.01)
+            assert not ask_person.pending(run)
+    want = {p: {p} if says == ("signs in",) else {"NEW2"} if p in says else set() for p in ("one", "two")}
+    assert {p: set(found(stored, p).values()) for p in ("one", "two")} == want
+    folder = cc.home() / tool_signins.FOLDER
+    assert not (folder / tool_signins.WHOSE).exists() and found(stored, "three") == {}
+    aside = cc.home() / signin_home.ASIDE / tool_signins.UNKNOWN
+    assert aside.exists() is (says in ((), ("signs in",)))
+
+
+# It is said at once, while the run that made it goes on: that run keeps it, and the other loses it at the next change.
+def test_it_is_said_whose_it_is_while_its_run_goes_on(stored, tmp_path):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        with tool_signins.during("one", tmp_path):
+            ask_person.answer(tmp_path, ask_person.pending(tmp_path)[0]["id"], choice=0)
+            until = time.monotonic() + 10
+            while ask_person.pending(tmp_path) and time.monotonic() < until:
+                time.sleep(0.01)
+        assert stored.names() == {"docs|1": "NEW"}
+        stored.set({"docs|1": signed("NEW2", "r1")})
+    assert found(stored, "one") == {"docs|1": "NEW2"} and found(stored, "two") == {}
+
+
+# What Claude Code found out of a server before anybody signed in there is no sign-in: one made then is a new one.
 def test_what_is_known_of_a_server_is_no_sign_in(stored):
     for project in ("one", "two"):
         with tool_signins.during(project):
             stored.set({"docs|1": {"serverName": "docs", "accessToken": "", "discoveryState": {"found": True}}})
     with tool_signins.during("one"), tool_signins.during("two") as told:
         stored.set({"docs|1": signed("NEW", "r1")})
-    assert found(stored, "one") == found(stored, "two") == {"docs|1": "NEW"} and told == []
+    assert found(stored, "one") == found(stored, "two") == {"docs|1": ""}
+    assert len(told) == 1 and "No project keeps it yet" in told[0]
 
 
 # The first run has ended, the second signs in where its own is not in place; while a third is at work nobody can say
@@ -264,12 +338,12 @@ def test_a_mark_left_behind(stored, monkeypatch):
     assert told == [] and not mark.exists() and found(stored, "one") == {"docs|1": "ONE"}
 
 
-# A run may choose a server's name: what is told of it is one short plain word.
+# A run may choose a server's name: what is told of it is one short plain word, in quotes.
 def test_the_name_told_is_plain(stored):
-    odd = "a\x1b[31m\u202e\n" + "b" * 90
+    odd = "a \x1b[31m\u202e\n" + "b" * 90
     for project in ("one", "two"):
         with tool_signins.during(project):
             stored.set({f"{odd}|1": signed(project, project)})
     with tool_signins.during("one"), tool_signins.during("two") as told:
         pass
-    assert told[0].startswith("While this run was at work, the sign-in to a??31m??bbbb") and "b" * 40 not in told[0]
+    assert told[0].startswith("While this run was at work, the sign-in to \u201ca___31m__bbbb") and "b" * 40 not in told[0]
