@@ -774,9 +774,31 @@ def test_a_copy_of_the_rows_has_an_end(made, why, home, tmp_path, monkeypatch):
         _worker(monkeypatch, tmp_path, f"r._rows_of = lambda *_a: ({query!r}, ['id', 'name'])")
     con.close()
     start = time.monotonic()
-    with pytest.raises(run_database.Unreadable, match=why):
+    with pytest.raises(run_database.Unreadable, match=why) as raised:
         run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE)
     assert time.monotonic() - start < 30
+    # (That says nothing of the database: it may only be a big one, on a slow computer.)
+    assert isinstance(raised.value, run_database.Unfinished) == (why == "too long")
+
+
+# Nor does it when the system ends the reading, which it does where memory is short.
+@posix
+@pytest.mark.parametrize("own", [False, True])
+def test_a_reading_the_system_ended_says_nothing_of_it(own, home, tmp_path, monkeypatch):
+    _made(home / "data", 1).close()
+    _worker(monkeypatch, tmp_path, "import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+    with pytest.raises(run_database.Unfinished, match="memory is short"):
+        run_database.copied(home / "data" / "s.db", tmp_path / "to.db", MADE, own=own)
+
+
+# How long it may take goes by how big it is: what a run left by what it has on the disk, a copy of Haskap's own by what
+# it says, as some disks tell late, or packed, what they hold.
+@posix
+def test_how_big_a_database_is_taken_for(tmp_path):
+    db = tmp_path / "s.db"
+    with open(db, "wb") as fh:
+        fh.truncate(1 << 30)
+    assert run_database._held(db) < 1 << 20 and run_database._held(db, own=True) == 1 << 30
 
 
 # A fault of the disk that is written to is not taken for one of the database.

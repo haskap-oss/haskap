@@ -1080,7 +1080,7 @@ class _Runner:
                 problems = (*problems, ("the sessions of this run were not added to the history Haskap keeps "
                                         f"for it: {exc.strerror}. They are still in {db}"))
             except Exception as exc:
-                problems = (*problems, f"its session history could not be merged back ({exc})")
+                problems = (*problems, f"its session history could not be merged back ({exc}). It is still in {db}")
         point = ctx.entry_point.id
         refused = refused_in_run(ctx) + "".join(f" {what}" for what in left)
         if point == EXTRAS_POINT:

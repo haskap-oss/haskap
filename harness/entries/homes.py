@@ -34,6 +34,8 @@ OPEN = "open"
 # There too: what is finished and waits to be put in the home, by the next run when Haskap was stopped before it
 # could (Hermes Agent's history: adapters/hermes_agent_adapter/sessions.py).
 READY = "history.ready"
+# And the folder of what runs that ended left to be added to it, once that can be read.
+WAITING = "waiting"
 WHOLE = frozenset({"hermes-agent"})
 
 

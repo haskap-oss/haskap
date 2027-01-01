@@ -15,6 +15,8 @@
 #   of its tables and columns, each value of the kind and length it is for, by a small process that is ended when it
 #   takes too long (harness/runtime/run_database.py). NOTE beside the home says which file that is: any other (an
 #   earlier version's, or one an older Haskap, still open, wrote in) is copied into a new one before it is used (_copy).
+#   One that is not copied to its end, for want of time or memory, may be as good as any: it stays where it is and is
+#   tried again at the next start, and what runs leave meanwhile waits beside the home (_caught_up).
 #
 # The merge, table by table, of the rows (attached as r) in which the run's database differs from its baseline:
 #   * sessions, system_prompts, session_model_usage (each keyed by its own id, a session id or a
@@ -61,7 +63,7 @@ from pathlib import Path
 from adapters._shared import own_sessions
 from adapters.hermes_agent_adapter import history_schema
 from adapters.hermes_agent_adapter.added import ASIDE
-from harness.entries.homes import READY, programs
+from harness.entries.homes import READY, WAITING, programs
 from harness.runtime import anchored, file_lock, run_database
 
 # Its session history's tables keyed by their own ids, merged by key.
@@ -104,6 +106,11 @@ MERGED, MOST_MERGED = "haskap.merged:", 500
 # The key there, in what is READY, whose value says which history of the home it was made from: [its _mark, the id of
 # one of its sessions].
 MADE_FROM = "haskap.made-from"
+# The key there, in the rows of a run that wait (WAITING), whose value is what _merged is given with them: [the run's name,
+# the id of the last message it began with (null for none)].
+OF_RUN = "haskap.of-run"
+# The key in the home's META (one of those that begin with MERGED) whose value names what of WAITING was added last.
+ADDED = f"{MERGED}waited"
 # In the folder beside the home: the VERSION of the history Haskap put there last, and its _mark.
 NOTE = "history.note"
 # What is there is no session history of Hermes Agent.
@@ -111,10 +118,11 @@ class NotHistory(ValueError):
     pass
 
 
-# Returns: Database ``db`` of Haskap's own, opened to work on (the caller begins and ends each transaction) for as long as
-#   its size and that of ``other`` take a slow computer: other runs wait for it to begin and to end.
-def _open(db: Path, other: Path | None = None) -> sqlite3.Connection:
-    until = time.monotonic() + run_database.allowed_for(sum(f.stat().st_size for f in (db, other) if f and f.exists()))
+# Returns: Database ``db`` of Haskap's own, opened to work on (the caller begins and ends each transaction). What it holds
+#   are rows Haskap checked: how long they take tells nothing of them (most of it goes to the search index, on a slow
+#   computer many minutes), and MOST_SECONDS is there only for a fault nobody thought of.
+def _open(db: Path) -> sqlite3.Connection:
+    until = time.monotonic() + run_database.MOST_SECONDS
     con = sqlite3.connect(db, uri=True, isolation_level=None)
     con.set_progress_handler(lambda: time.monotonic() > until, 100_000)
     return con
@@ -166,13 +174,15 @@ def _held(lock: Path):
 #   its lock.)
 # Returns: A context manager yielding (the copy, which is not there when the home has none; what was left out of what
 #   stood beside it, in words; whether the copy was made anew, and is to be put back for that alone).
-# Errors: OSError, sqlite3.Error when it cannot be copied or opened.
+# Errors: run_database.NoSandbox, Unfinished when that says nothing of it, which stays as it is; other OSError,
+#   sqlite3.Error when it cannot be copied or opened.
 @contextlib.contextmanager
 def _taken(kept_db: Path):
     rooms = programs(kept_db.parent)
     file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
     with _held(rooms / LOCK):
         before = _gone_on(kept_db, rooms) if (rooms / READY).is_file() else []
+        before += _caught_up(kept_db, rooms)
         with _copy(kept_db, rooms) as (own, left, anew):
             left[:0] = before
             yield own, left, anew
@@ -190,7 +200,7 @@ def _gone_on(kept_db: Path, rooms: Path) -> list[str]:
             shutil.copyfile(ready, room / READY)
             try:
                 _made_anew(room / READY)
-            except run_database.NoSandbox:
+            except (run_database.NoSandbox, run_database.Unfinished):
                 raise
             except (NotHistory, run_database.Unreadable):
                 file_lock.replace(ready, anchored.folder(rooms, ASIDE) / f"{READY} {time.time_ns()}")
@@ -256,7 +266,7 @@ def _noted(rooms: Path, own: Path) -> None:
 # Adds to the history ``both`` each session, message and goal that the history ``other`` of the home of ``kept_db`` has
 #   and it lacks. (Both are Haskap's own copies.)
 def _join(both: Path, other: Path, kept_db: Path) -> None:
-    with contextlib.closing(_open(both, other)) as con:
+    with contextlib.closing(_open(both)) as con:
         con.execute("PRAGMA foreign_keys=OFF")
         con.execute("ATTACH DATABASE ? AS r", (str(other),))
         con.execute("BEGIN IMMEDIATE")
@@ -318,8 +328,8 @@ def _copy(kept_db: Path, rooms: Path):
                     one = con.execute("SELECT id FROM sessions LIMIT 1").fetchone()
                     con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)",
                                 (MADE_FROM, json.dumps([mark, *(one or [""])])))
-            except run_database.NoSandbox:
-                raise    # (It was not looked at, and stays where it is.)
+            except (run_database.NoSandbox, run_database.Unfinished):
+                raise    # (Nothing is known of it: it stays where it is.)
             except (NotHistory, run_database.Unreadable) as exc:
                 # (Any other fault, a full disk say, is none of the file's.)
                 _put_aside(kept_db, left, getattr(exc, "strerror", None) or str(exc))
@@ -339,8 +349,8 @@ def _fetch(home: Path, name: str, room: Path) -> None:
 
 # Puts in the place of ``db``, a copy that is Haskap's own of a history that may be built to do anything, a new one with
 #   its rows (see the header), and takes what stands beside it in first.
-# Errors: NotHistory, run_database.Unreadable when it is none or has no end; run_database.NoSandbox when it was not looked
-#   at; other OSError, sqlite3.Error. (``db`` is gone then.)
+# Errors: NotHistory, run_database.Unreadable when it is none or has no end; run_database.NoSandbox, Unfinished when
+#   that says nothing of it; other OSError, sqlite3.Error. (``db`` is gone then.)
 def _made_anew(db: Path) -> None:
     rows, new = (db.with_name(name) for name in ("rows.db", "new.db"))
     # (In a folder of its own, the only one that what reads it can write in, but for the new file's.)
@@ -354,7 +364,7 @@ def _made_anew(db: Path) -> None:
     except sqlite3.OperationalError as exc:
         if getattr(exc, "sqlite_errorcode", 0) != sqlite3.SQLITE_INTERRUPT:
             raise
-        raise NotHistory("it takes too long to copy") from None
+        raise run_database.Unfinished(errno.EIO, "it takes too long to copy") from None
     rows.unlink(missing_ok=True)
     os.replace(new, db)
 
@@ -369,7 +379,7 @@ def _rows_of(db: Path, rows: Path, was: Path | None = None, own: bool = False) -
 # Makes the new history ``new`` of the rows in ``rows``, a file of Haskap's own too. ``home``: they are those of the home's
 #   history, whose notes of the runs merged into it (MERGED) are kept.
 def _filled(new: Path, rows: Path, home: bool) -> None:
-    with contextlib.closing(_open(new, rows)) as con:
+    with contextlib.closing(_open(new)) as con:
         # (Nobody else sees it before it is whole, and on the disk: _put_back.)
         con.execute("PRAGMA journal_mode=OFF").fetchall()
         con.execute("PRAGMA synchronous=OFF")
@@ -451,9 +461,81 @@ def _put_back(own: Path, kept_db: Path) -> None:
     _into_place(ready, kept_db)
 
 
+# Keeps ``rows``, those of run ``run`` that ended (``last``: _merged), until they can be added to the home's history.
+def _wait(rows: Path, rooms: Path, run: str, last: int | None) -> None:
+    with contextlib.closing(_open(rows)) as con:
+        con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)", (OF_RUN, json.dumps([run, last])))
+    with open(rows, "rb+") as fh:
+        os.fsync(fh.fileno())
+    file_lock.replace(rows, anchored.folder(rooms, WAITING) / f"{time.time_ns()}.db")
+
+
+# Returns: What waits beside the home to be added to its history, the oldest first.
+def _waiting(rooms: Path) -> list[Path]:
+    return sorted((rooms / WAITING).glob("*.db"))
+
+
+# Adds to the home's history what waits for it (_wait), before anything else is done with it. (Wherever it is stopped:
+#   what was added already is not added again, by ADDED.)
+# Returns: What is to be said of it (_copy).
+def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
+    if not (waiting := _waiting(rooms)):
+        return []
+    done, added = [], []
+    with _copy(kept_db, rooms) as (own, left, _anew):
+        fresh = own.with_name("rows.db")
+        if own.is_file():
+            with contextlib.closing(_open(own)) as con:
+                found = con.execute(f"SELECT value FROM {META} WHERE key = ?", (ADDED,)).fetchone()
+                added = json.loads(found[0]) if found else []
+        for rows in waiting:
+            if rows.name in added:
+                done.append(rows)
+                continue
+            first = not own.is_file()
+            try:
+                # (A copy of its own, in the tables of this version: another one may have left them.)
+                _rows_of(rows, fresh)
+                with contextlib.closing(_open(fresh)) as con:
+                    run, last = json.loads(con.execute(f"SELECT value FROM {META} WHERE key = ?", (OF_RUN,)).fetchone()[0])
+                if first:
+                    _begun(own, fresh, run)
+                else:
+                    _merged(own, fresh, last, kept_db, run)
+            except run_database.NoSandbox:
+                raise
+            except (run_database.Unfinished, sqlite3.OperationalError) as exc:
+                if getattr(exc, "sqlite_errorcode", sqlite3.SQLITE_INTERRUPT) != sqlite3.SQLITE_INTERRUPT:
+                    raise
+                if first:
+                    own.unlink(missing_ok=True)
+                left.append("Sessions of earlier runs still wait to be added to its session history: "
+                            f"{getattr(exc, 'strerror', None) or exc}.")
+                break
+            except (run_database.Unreadable, sqlite3.IntegrityError, sqlite3.DataError, TypeError, ValueError) as exc:
+                # (It can never be added: it is not to hold up the others.)
+                if first:
+                    own.unlink(missing_ok=True)
+                aside = anchored.folder(rooms, ASIDE) / f"run {rows.name}"
+                file_lock.replace(rows, aside)
+                left.append("The sessions of an earlier run could not be added to its session history, and are kept in "
+                            f"{aside} ({getattr(exc, 'strerror', None) or exc}).")
+                continue
+            done.append(rows)
+        if done:
+            with contextlib.closing(_open(own)) as con:
+                con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)",
+                            (ADDED, json.dumps([rows.name for rows in done])))
+            _put_back(own, kept_db)
+    for rows in done:
+        rows.unlink()
+    return left
+
+
 # Returns: Whether the home of ``kept_db`` has a history, there or on its way there.
 def _has_one(kept_db: Path) -> bool:
-    return (os.path.lexists(kept_db) and not kept_db.is_symlink()) or (programs(kept_db.parent) / READY).is_file()
+    rooms = programs(kept_db.parent)
+    return (os.path.lexists(kept_db) and not kept_db.is_symlink()) or (rooms / READY).is_file() or bool(_waiting(rooms))
 
 
 # Moves ``ready`` to the place of ``kept_db`` in one step, once nothing is left that stood beside that.
@@ -490,18 +572,23 @@ def _into_place(ready: Path, kept_db: Path) -> None:
 # merge against when it ends (both copies of ``kept_db`` taken under its lock); nothing when the
 # home has none yet. Its earlier sessions work in ``workspace`` there (_as_history).
 # Returns: "", or, a line each, what was taken away beside the home's history, and where that was put because it could
-#   not be read (the run begins with none).
+#   not be read, or that it is kept and is tried again (the run begins with none).
 # Errors: run_database.NoSandbox when it was not looked at, for want of a sandbox: it stays as it is, and the run is not
 #   to begin without it; other OSError, sqlite3.Error for a fault that is none of its.
 def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | None = None) -> str:
+    base_db.unlink(missing_ok=True)
     if not _has_one(kept_db):
         return ""
-    with _locked(kept_db), _taken(kept_db) as (own, left, anew):
-        if not own.is_file():
-            return "\n".join(left)
-        copy_db(own, run_db, moved=not anew)
-        if anew:
-            _put_back(own, kept_db)
+    try:
+        with _locked(kept_db), _taken(kept_db) as (own, left, anew):
+            if not own.is_file():
+                return "\n".join(left)
+            copy_db(own, run_db, moved=not anew)
+            if anew:
+                _put_back(own, kept_db)
+    except run_database.Unfinished as exc:
+        return (f"Its earlier session history stays as it is in {kept_db}, but this run began without it: {exc.strerror}. "
+                "The next run tries again, and the sessions of this one are added to it then.")
     with contextlib.closing(_open(run_db)) as con:
         con.execute("BEGIN IMMEDIATE")
         con.execute(f"DELETE FROM main.{META} WHERE key LIKE 'haskap.%'")
@@ -636,8 +723,9 @@ def _without(con, sid: str) -> None:
 # Returns: {"sessions": rows the home gained, "messages": messages it gained}. ``said`` is given, a sentence each, what
 #   was taken away or put aside there (_taken). ``run`` names the run: one that was merged and went on has only what is
 #   new merged again.
+#   Where the home's history cannot be worked on now, they wait beside it, and that is said (_wait).
 # Errors: ValueError for what the run left that is no history (it can write there); run_database.Unreadable, which says
-#   why, for one that cannot be read, or has no end.
+#   why, for one that cannot be read, or has no end; other OSError, sqlite3.Error for a fault of the home's (a full disk).
 def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | None = None, run: str = "") -> dict:
     said = [] if said is None else said
     if not run_db.is_file():
@@ -648,6 +736,7 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
     rooms = programs(kept_db.parent)
     file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
     base = base_db if base_db is not None and base_db.is_file() and _has_one(kept_db) else None
+    run = run or f"once-{time.time_ns()}"
     # (Read before the lock is taken: however long that takes, no other run waits for it.)
     for old in rooms.glob(f"{READING}*"):
         with contextlib.suppress(OSError):
@@ -656,36 +745,54 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
     with tempfile.TemporaryDirectory(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
         rows = Path(room) / "rows.db"
         _rows_of(run_db, rows, base)
-        with _locked(kept_db), _taken(kept_db) as (own, left, _anew):
-            if own.is_file():
-                got = _merged(own, rows, base, kept_db, run)
-            else:
-                if base is not None:    # (It went meanwhile: what the run began with is not left out then.)
-                    _rows_of(run_db, rows)
-                _filled(own, rows, False)
-                with contextlib.closing(_open(own)) as con:
-                    _note_merged(con, run, "main")
-                    got = {"sessions": con.execute("SELECT count(*) FROM sessions").fetchone()[0], "messages": 0}
-            _put_back(own, kept_db)
-            said.extend(left)
+        last = None if base is None else _last_in(base)
+        try:
+            with _locked(kept_db), _taken(kept_db) as (own, left, _anew):
+                if own.is_file():
+                    got = _merged(own, rows, last, kept_db, run)
+                else:
+                    if base is not None:    # (It went meanwhile: what the run began with is not left out then.)
+                        _rows_of(run_db, rows)
+                        last = None
+                    got = _begun(own, rows, run)
+                _put_back(own, kept_db)
+        except (OSError, sqlite3.Error) as exc:
+            _wait(rows, rooms, run, last)
+            said.append("The sessions of this run are kept, and the next run adds them to its session history, which could "
+                        f"not be worked on now: {getattr(exc, 'strerror', None) or exc}.")
+            if not isinstance(exc, (run_database.NoSandbox, run_database.Unfinished)):
+                raise
+            return {"sessions": 0, "messages": 0}
+        said.extend(left)
     return got
 
 
-# Merges ``rows``, those of a run, into ``own``, the copy of the home's history. ``base``: what the run began with, whose
-#   unchanged rows are not among them; None when all are.
+# Returns: The id of the last message in ``base``, what a run began with.
+def _last_in(base: Path) -> int:
+    with contextlib.closing(sqlite3.connect(base)) as was:
+        return was.execute(f"SELECT coalesce(max(id), 0) FROM {MESSAGES}").fetchone()[0]
+
+
+# Makes the home's first history, ``own``, of ``rows``, those of run ``run``.
 # Returns: What merge_back does.
-def _merged(own: Path, rows: Path, base: Path | None, kept_db: Path, run: str) -> dict:
-    con = _open(own, rows)
+def _begun(own: Path, rows: Path, run: str) -> dict:
+    _filled(own, rows, False)
+    with contextlib.closing(_open(own)) as con:
+        _note_merged(con, run, "main")
+        return {"sessions": con.execute("SELECT count(*) FROM sessions").fetchone()[0], "messages": 0}
+
+
+# Merges ``rows``, those of a run, into ``own``, the copy of the home's history. ``last``: the id of the last message the
+#   run began with, whose unchanged rows are not among them; None when all are.
+# Returns: What merge_back does.
+def _merged(own: Path, rows: Path, last: int | None, kept_db: Path, run: str) -> dict:
+    con = _open(own)
     try:
         con.execute("PRAGMA foreign_keys=OFF")
         con.execute("ATTACH DATABASE ? AS r", (str(rows),))
-        last = 0
-        if base is not None:
-            with contextlib.closing(sqlite3.connect(base)) as was:
-                last = was.execute(f"SELECT coalesce(max(id), 0) FROM {MESSAGES}").fetchone()[0]
         con.execute("BEGIN IMMEDIATE")
-        gained = {table: _merge_keyed(con, table, base is not None) for table in KEYED}
-        got = {"sessions": gained["sessions"], "messages": _merge_messages(con, last, _last_merged(con, run))}
+        gained = {table: _merge_keyed(con, table, last is not None) for table in KEYED}
+        got = {"sessions": gained["sessions"], "messages": _merge_messages(con, last or 0, _last_merged(con, run))}
         _note_merged(con, run, "r")
         con.executemany(f"INSERT OR REPLACE INTO main.{META} (key, value) VALUES (?, ?)", _goals(con))
         # What the person forgot stays forgotten, whatever the run still held.
@@ -717,7 +824,7 @@ _NUMBERED = re.compile(r"(.*?) #(\d{1,15})", re.DOTALL)
 
 # Gives each session in r whose title another has already, in the home or before it in r, the next in its lineage
 #   ("my session" -> "my session #2"), since titles are unique (Hermes's own next_title_in_lineage rule: the bare title
-#   counts as #1).
+#   counts as #1). One the home gave such a title before, as the run was merged the first time, keeps it.
 def _titled(con) -> None:
     con.execute("CREATE INDEX IF NOT EXISTS r.titles ON sessions (title)")
     same = con.execute("SELECT id, title FROM r.sessions AS x WHERE title IS NOT NULL AND ("
@@ -727,6 +834,11 @@ def _titled(con) -> None:
     for sid, title in same:
         numbered = _NUMBERED.fullmatch(title)
         stem = numbered[1] if numbered else title
+        had = con.execute("SELECT title FROM main.sessions WHERE id = ?", (sid,)).fetchone()
+        given = _NUMBERED.fullmatch(had[0] or "") if had else None
+        if given and given[1] == stem:
+            con.execute("UPDATE r.sessions SET title = ? WHERE id = ?", (had[0], sid))
+            continue
         if stem not in last:
             # (All that begin with it and " #": "$" is the sign after that one.)
             alike = [t for schema in ("main", "r") for t, in con.execute(

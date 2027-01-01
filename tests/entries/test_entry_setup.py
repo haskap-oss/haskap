@@ -117,10 +117,12 @@ def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
 def test_deleting_a_home_begins_with_what_waits_beside_it(home, monkeypatch):
     beside, gone = homes.closed(home), []
     (beside / homes.READY).write_text("the history")
+    (beside / homes.WAITING).mkdir()
+    (beside / homes.WAITING / "1.db").write_text("a run's")
     delete = setup.anchored.delete_tree
 
     def cut(path, **more):
-        assert not (beside / homes.READY).exists() and beside.is_dir()
+        assert not (beside / homes.READY).exists() and not (beside / homes.WAITING).exists() and beside.is_dir()
         gone.append(path)
         if len(gone) == 1:
             raise OSError(5, "Input/output error")

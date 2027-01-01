@@ -88,14 +88,29 @@ class NoSandbox(Unreadable):
     pass
 
 
+# Nor is this: it was not read to its end, for want of time or of memory.
+class Unfinished(Unreadable):
+    pass
+
+
 # It cannot be read, and trying again does not help.
 class _Never(Exception):
     pass
 
 
-# Nor does it help: the reader's sandbox did not start.
+# Nor does it help: the reader's sandbox did not start; it was ended before it was done.
 class _NoSandbox(_Never):
     pass
+
+
+class _Unfinished(_Never):
+    pass
+
+
+# Returns: What says of the database ``name`` that it could not be read, for ``exc``.
+def _said(name: str, exc: Exception) -> Unreadable:
+    kind = NoSandbox if isinstance(exc, _NoSandbox) else Unfinished if isinstance(exc, _Unfinished) else Unreadable
+    return kind(errno.EIO, f"{name} could not be read: {getattr(exc, 'strerror', None) or exc}")
 
 
 # A change to it was cut off, and is still to be taken back.
@@ -131,11 +146,11 @@ def rows(db: Path, of: str, query: str, values: tuple = (), most: int = 1, wait:
 #   Haskap's own, whose rows are left out where ``db`` has them unchanged. ``own``: ``db`` is a copy that is Haskap's own
 #   to change, beside which stands what a write that was cut off left: that is taken in, or back, first.
 # Returns: {table: how many rows were copied}, of those ``db`` has.
-# Errors: FileNotFoundError when there is no ``db``; Unreadable when it cannot be read (NoSandbox: it was not looked at);
+# Errors: FileNotFoundError when there is no ``db``; Unreadable when it cannot be read (NoSandbox, Unfinished: that says nothing of it);
 #   other OSError for a fault that is none of its (a full disk).
 def copied(db: Path, to: Path, made: str, was: Path | None = None, own: bool = False, wait: float = 5,
            short: dict[str, int] | None = None) -> dict[str, int]:
-    size = _held(db)
+    size = _held(db, own)
     given = {"into": str(to), "made": made, "was": str(was) if was else "", "own": own, "longest": LONGEST_COPIED, "short": short or {},
              "writes": 2 * size + (64 << 20)}
     ask = _Question("", "", (), 0, time.monotonic() + allowed_for(size), given)
@@ -144,8 +159,7 @@ def copied(db: Path, to: Path, made: str, was: Path | None = None, own: bool = F
     except sqlite3.OperationalError as exc:
         raise Unreadable(errno.EIO, str(exc)) from None
     except _Never as exc:
-        kind = NoSandbox if isinstance(exc, _NoSandbox) else Unreadable
-        raise kind(errno.EIO, f"{db.name} could not be read: {exc}") from None
+        raise _said(db.name, exc) from None
 
 
 # Returns: For how many seconds a database of ``size`` bytes is worked on, before it is given up.
@@ -153,19 +167,20 @@ def allowed_for(size: int) -> float:
     return min(SECONDS + size / SLOWEST, MOST_SECONDS)
 
 
-# Returns: How many bytes the database ``db`` and its log have on the disk (a file can say it is far longer).
-def _held(db: Path) -> int:
+# Returns: How many bytes the database ``db`` and its log have on the disk: a run can make a file that says it is far
+#   longer. Of ``own``, a copy Haskap wrote whole, what it says: some disks count what they hold late, or packed.
+def _held(db: Path, own: bool = False) -> int:
     size = 0
     for name in (db, db.with_name(db.name + "-wal")):
         with contextlib.suppress(FileNotFoundError):
             st = os.lstat(name)
-            size += min(st.st_size, getattr(st, "st_blocks", st.st_size) * 512)
+            size += st.st_size if own else min(st.st_size, getattr(st, "st_blocks", st.st_size) * 512)
     return size
 
 
 # Returns: What ``ask`` asks of the database ``db`` (rows, copied).
 def _tried(db: Path, ask: _Question, wait: float) -> list[tuple]:
-    start, tries, why, kind = time.monotonic(), 0, "", Unreadable
+    start, tries, why = time.monotonic(), 0, ""
     until = start + wait
     while tries < _TRIES or time.monotonic() < until:
         tries += 1
@@ -178,9 +193,7 @@ def _tried(db: Path, ask: _Question, wait: float) -> list[tuple]:
         except FileNotFoundError:
             raise
         except (_Never, anchored.UnsafePath) as exc:
-            why = getattr(exc, "strerror", None) or str(exc)
-            kind = NoSandbox if isinstance(exc, _NoSandbox) else Unreadable
-            break
+            raise _said(db.name, exc) from None
         except _CutOff as exc:
             # (Or a copy was made while the agent wrote: that is over in a moment.)
             why = str(exc)
@@ -189,7 +202,7 @@ def _tried(db: Path, ask: _Question, wait: float) -> list[tuple]:
         except OSError as exc:
             why = exc.strerror or str(exc)
         time.sleep(min(0.02 * tries, 0.2))
-    raise kind(errno.EIO, f"{db.name} could not be read: {why}")
+    raise Unreadable(errno.EIO, f"{db.name} could not be read: {why}")
 
 
 # Has run_database_read.py ask it of the database ``at``. ``wait``: for how long, in seconds, a lock is waited for.
@@ -226,7 +239,9 @@ def _answer(argv: list[str], request: dict, seconds: float) -> dict:
             finally:
                 _ended(going)
         if not in_time:
-            raise _Never("it takes too long" if "into" in request else f"it took longer than {SECONDS:g} seconds")
+            raise _Unfinished("it takes too long" if "into" in request else f"it took longer than {SECONDS:g} seconds")
+        if going.returncode in (-9, 128 + 9):
+            raise _Unfinished("the system ended its reading, as it does when memory is short")
         err.seek(0)
         if (why := err.read(300).decode("utf-8", "replace").strip()).startswith("bwrap: "):
             raise _NoSandbox(f"Haskap reads it only in a sandbox, which did not start ({why})")
@@ -283,7 +298,7 @@ def _rows_in(got: dict, ask: _Question, into: dict) -> list[tuple]:
         raise _Never(why)
     if ask.into:
         # (What it writes is Haskap's own: a fault there says nothing of what is read, but that it has no end.)
-        if ask.into["writes"] - _held(Path(into["into"])) < 1 << 20:
+        if ask.into["writes"] - _held(Path(into["into"]), True) < 1 << 20:
             raise _Never("what is in it is longer than the file it is in")
         if code & 0xff in (sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM):
             raise OSError(errno.ENOSPC if code & 0xff == sqlite3.SQLITE_FULL else errno.EIO, why)
@@ -447,7 +462,7 @@ def _copied(src: BinaryIO, dst: BinaryIO, name: str, end: float) -> None:
         if read > most:
             raise _Never(f"{name} is larger than the {most // 1_000_000} MB that can be copied")
         if time.monotonic() > end:
-            raise _Never(f"it took longer than {SECONDS:g} seconds")
+            raise _Unfinished(f"it took longer than {SECONDS:g} seconds")
     anchored.copy_open(src, dst, told)
 
 

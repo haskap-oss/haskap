@@ -514,6 +514,173 @@ def test_a_full_disk_puts_no_history_aside(three, tmp_path, monkeypatch):
     assert hermes._sessions_in(kept) == {"old": "a question"}
 
 
+# The home's history as it stands before, and what it says it holds, whatever is done with it: nothing of it is touched.
+def untouched(kept: Path, was: bytes) -> bool:
+    return kept.read_bytes() == was and beside(kept) == ["state.db"] and \
+        not (homes.programs(kept.parent) / "set-aside").exists()
+
+
+# How long the search index of a history takes to make is no fault of it: an honest one that is large, on a slow computer,
+# is given to the run however long that is.
+def test_a_large_history_is_given_to_the_run_however_long_its_index_takes(three, tmp_path, monkeypatch):
+    kept, _run, _mine = three
+    hermes._add_session(kept, "long", ["words and more words"] * 15_000)
+    filled = sessions._filled
+
+    def slowly(*given):
+        with monkeypatch.context() as m:
+            m.setattr(sessions.run_database, "allowed_for", lambda _size: 0)
+            filled(*given)
+
+    monkeypatch.setattr(sessions, "_filled", slowly)
+    assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
+    assert set(hermes._sessions_in(tmp_path / "copy.db")) == {"old", "long"} == set(hermes._sessions_in(kept))
+
+
+# One that is not read to its end is as good as any: it stays as it is, the run begins without it and says so, and what
+# that run and others leave waits for it. Once it can be read the next run has all of it, each thing once.
+@pytest.mark.parametrize("at", ["its rows", "its index"])
+def test_a_history_that_is_not_read_in_time_stays_and_what_runs_leave_waits_for_it(three, tmp_path, monkeypatch, at):
+    from harness.runtime import run_database
+
+    kept, run, _mine = three
+    was, copied, filled = kept.read_bytes(), run_database.copied, sessions._filled
+    copy, base = tmp_path / "copy.db", tmp_path / "base.db"
+    waiting = homes.programs(kept.parent) / homes.WAITING
+
+    def too_long(*given, **how):
+        if at == "its rows" and (given[4] if len(given) > 4 else how.get("own")):
+            raise run_database.Unfinished(errno.EIO, "state.db could not be read: it takes too long")
+        return copied(*given, **how)
+
+    def interrupted(new, rows, home):
+        if home:
+            exc = sqlite3.OperationalError("interrupted")
+            exc.sqlite_errorcode = sqlite3.SQLITE_INTERRUPT
+            raise exc
+        filled(new, rows, home)
+
+    with monkeypatch.context() as m:
+        m.setattr(run_database, "copied", too_long)
+        if at == "its index":
+            m.setattr(sessions, "_filled", interrupted)
+        base.write_bytes(b"of an earlier try")
+        said = sessions.start_copy(kept, copy, base)
+        assert str(kept) in said and "began without it" in said and "too long" in said
+        assert not copy.exists() and not base.exists() and untouched(kept, was)
+        hermes._add_session(tmp_path / "other.db", "other", ["of another run"], ddl=True)
+        # (The first is merged, goes on, and is merged again.)
+        for name, db in (("r1", run), ("r2", tmp_path / "other.db"), ("r1", run)):
+            told: list = []
+            assert sessions.merge_back(db, None, kept, told, name) == {"sessions": 0, "messages": 0}
+            assert len(told) == 1 and "are kept, and the next run adds them" in told[0] and untouched(kept, was)
+            if name == "r2":
+                hermes._add_session(run, "newer", ["one more"])
+        with pytest.raises(run_database.Unfinished):
+            sessions.forget(kept, "old")
+        assert untouched(kept, was) and len(list(waiting.iterdir())) == 3
+    # (Stopped before what was added is taken away: it is not added again.)
+    unlink = Path.unlink
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", lambda p, *a, **k: stop() if p.parent == waiting else unlink(p, *a, **k))
+        with pytest.raises(RuntimeError):
+            sessions.start_copy(kept, copy, base)
+    want = {"old": "a question", "new": "another", "newer": "one more", "other": "of another run"}
+    assert sessions.start_copy(kept, copy, base) == "" and not list(waiting.iterdir())
+    assert hermes._sessions_in(kept) == want == hermes._sessions_in(copy) and sound(kept)
+
+
+def stop():
+    raise RuntimeError("stopped here")
+
+
+# A home with no history, or whose history a fault kept from being worked on as a run ended (a full disk): the sessions of
+# that run are not lost, nor added twice; a forgotten one stays forgotten.
+@pytest.mark.parametrize("first", [True, False])
+def test_what_a_fault_kept_from_the_history_is_added_by_the_next_run(three, tmp_path, monkeypatch, first):
+    kept, run, _mine = three
+    copy, base, want = tmp_path / "copy.db", tmp_path / "base.db", {"new": "another"}
+    if first:
+        kept.unlink()
+    else:
+        run.unlink()
+        hermes._add_session(kept, "gone", ["never again"])
+        sessions.start_copy(kept, run, base)
+        hermes._add_session(run, "new", ["another"])
+        want["old"] = "a question"
+
+    def full(*_given):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    said: list = []
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", full)
+        with pytest.raises(OSError, match="No space"):
+            sessions.merge_back(run, base, kept, said, "r1")
+    assert "are kept, and the next run adds them" in said[0]
+    if not first:
+        assert sessions.forget(kept, "gone")
+    assert sessions.start_copy(kept, copy, base) == ""
+    assert hermes._sessions_in(kept) == want == hermes._sessions_in(copy) and sound(kept)
+    hermes._add_session(run, "later", ["went on"])
+    sessions.merge_back(run, None if first else base, kept, run="r1")
+    assert hermes._sessions_in(kept) == {**want, "later": "went on"}
+
+
+# What waits and can never be added holds up nothing: it is put aside, and that is said.
+def test_what_waits_and_is_no_history_is_put_aside(three, tmp_path):
+    kept, _run, _mine = three
+    waiting = homes.programs(kept.parent) / homes.WAITING
+    waiting.mkdir(parents=True)
+    (waiting / "1.db").write_bytes(b"no database at all\n" * 400)
+    said = sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    aside = homes.programs(kept.parent) / "set-aside" / "run 1.db"
+    assert str(aside) in said and aside.is_file() and not list(waiting.iterdir())
+    assert hermes._sessions_in(tmp_path / "copy.db") == {"old": "a question"} == hermes._sessions_in(kept)
+
+
+# What waits and is not read in time goes on waiting, and that is said: the run has the history as it is.
+def test_what_waits_and_is_not_read_in_time_holds_up_no_run(three, tmp_path, monkeypatch):
+    from harness.runtime import run_database
+
+    kept, run, _mine = three
+    waiting, copied = homes.programs(kept.parent) / homes.WAITING, run_database.copied
+    sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db")
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+        with pytest.raises(OSError, match="full"):
+            sessions.merge_back(run, None, kept)
+
+    def too_long(db, *given, **how):
+        if db.parent == waiting:
+            raise run_database.Unfinished(errno.EIO, "it takes too long")
+        return copied(db, *given, **how)
+
+    with monkeypatch.context() as m:
+        m.setattr(run_database, "copied", too_long)
+        assert "still wait" in sessions.start_copy(kept, tmp_path / "2.db", tmp_path / "base.db")
+    assert hermes._sessions_in(tmp_path / "2.db") == {"old": "a question"} == hermes._sessions_in(kept)
+    assert len(list(waiting.iterdir())) == 1
+    assert sessions.start_copy(kept, tmp_path / "3.db", tmp_path / "base.db") == "" and not list(waiting.iterdir())
+    assert hermes._sessions_in(tmp_path / "3.db") == {"old": "a question", "new": "another"}
+
+
+# A session whose title was another's already keeps the one the home gave it, however often its run is merged.
+def test_a_title_that_was_numbered_stays_as_the_run_goes_on(three, tmp_path):
+    kept, run, _mine = three
+    base = tmp_path / "base.db"
+    run.unlink()
+    sessions.start_copy(kept, run, base)
+    hermes._add_session(run, "mine", ["words"], title="Greeting")
+    hermes._add_session(kept, "other", ["words"], title="Greeting")
+    for n in range(3):
+        sessions.merge_back(run, base, kept, run="r1")
+        hermes._add_session(run, f"more-{n}", ["words"])
+        with contextlib.closing(sqlite3.connect(kept)) as con:
+            assert dict(con.execute("SELECT id, title FROM sessions WHERE title LIKE 'Greeting%'")) == {
+                "other": "Greeting", "mine": "Greeting #2"}
+
+
 # Without a sandbox to read it in the history is not looked at: it is neither put aside nor left out of a run unsaid, in
 # none of its forms, and what a run left stays where it is.
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="it is read in a jail on Linux")

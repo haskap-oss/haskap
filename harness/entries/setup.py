@@ -604,6 +604,7 @@ def delete_home(entry, *, running: bool = False) -> bool:
     # the home; then what is beside it, which says which of the home's things may be trusted.)
     if not beside.is_symlink():
         anchored.remove(beside, homes.READY)
+        anchored.remove(beside, homes.WAITING)
     if home.is_dir():
         # (One the person moved, with a link in its place, is emptied: the link is theirs.)
         anchored.delete_tree(home.resolve(), keep=home.is_symlink())
