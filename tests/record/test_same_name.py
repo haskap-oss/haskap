@@ -41,6 +41,16 @@ def test_numbered_uploads_make_room_for_two_digits():
     assert same_name.fit("c" * 150 + ".env.example", 120).endswith(".env.example")
 
 
+# A name whose number its rule would not find again (a line break, a space before it) has a free one too.
+@pytest.mark.parametrize("name", ["a\nb" + "c" * 30 + ".txt", "a" * 30 + " .txt", "a" * 30 + "\n", "\n" * 9])
+def test_a_long_name_with_a_line_break_gets_a_free_one(name):
+    taken: list[str] = []
+    for _ in range(12):
+        free = same_name.free_name(name, taken, limit=12)
+        assert free not in taken and len(free) <= 12
+        taken.append(free)
+
+
 def test_asking_about_a_same_named_upload_is_on_until_turned_off(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
     assert same_name.ask_on_upload() is True

@@ -24,9 +24,9 @@ import os
 import select
 import subprocess
 import time
-from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.providers.quota import QuotaError
 from harness.runtime.language import kept
 from harness.ui.words import saying
@@ -47,12 +47,7 @@ ARGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
         "--setting-sources", "", "--tools", "", "--strict-mcp-config",
         "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands", "--no-chrome"]
 REQUEST_ID = "haskap-usage-1"
-# Claude Code's window names (``/usage``: "Current session", "Current week
-# (all models)", "Current week (Sonnet only)").
-WINDOWS = (("five_hour", "5-hour window"), ("seven_day", "Weekly window"),
-           ("seven_day_opus", "Weekly window (Opus)"),
-           ("seven_day_sonnet", "Weekly window (Sonnet)"),
-           ("seven_day_oauth_apps", "Weekly window (apps)"))
+SAID = {"no_reading": saying("Claude Code reported no plan usage for this sign-in.")}
 
 
 # Claude Code's environment for this one read, before ``subprocess_env`` strips
@@ -219,72 +214,13 @@ def get_usage(timeout: float = 45.0) -> dict:
     return body
 
 
-# An ISO 8601 time with a zone as a Unix time; None without a zone or when invalid.
-def _epoch(iso) -> float | None:
-    if not isinstance(iso, str) or not iso:
-        return None
-    try:
-        dt = datetime.fromisoformat(iso)
-    except ValueError:
-        return None
-    return dt.timestamp() if dt.tzinfo else None
-
-
-# A number from 0 to 100 rounded to 0.1; None for anything else.
-def _pct(v) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not 0 <= float(v) <= 100:
-        return None
-    return round(float(v), 1)
-
-
-# ``get_usage``'s answer as the snapshot's reading: the windows in ``WINDOWS``, usage
+# ``get_usage``'s answer as the snapshot's reading: the windows, usage
 # credits as a balance and (when ``is_enabled`` is a boolean) a verified setting, the
 # subscription type as the tier, and a note plus ``earlier`` when the answer has windows
 # but no ``limits`` list (Claude Code's own saved reading, up to an hour old).
 # Errors: QuotaError ``no_reading`` without ``rate_limits``.
 def parse(body: dict) -> dict:
-    rl = body.get("rate_limits")
-    if not isinstance(rl, dict):
-        raise QuotaError("no_reading", saying("Claude Code reported no plan usage for this "
-                                              "sign-in."))
-    windows = []
-    for key, name in WINDOWS:
-        w = rl.get(key)
-        if not isinstance(w, dict):
-            continue
-        used = _pct(w.get("utilization"))
-        windows.append({"id": key, "name": name, "used_percent": used,
-                        "remaining_percent": round(100 - used, 1) if used is not None else None,
-                        "resets_at": _epoch(w.get("resets_at"))})
-    balances, settings = [], []
-    ex = rl.get("extra_usage")
-    if isinstance(ex, dict):
-        # A number as given, or None (booleans included).
-        def cents(v):
-            return v if isinstance(v, int | float) and not isinstance(v, bool) else None
-
-        balances.append({"id": "usage_credits", "kind": "credits", "name": "Usage credits",
-                         "used_cents": cents(ex.get("used_credits")),
-                         "monthly_limit_cents": cents(ex.get("monthly_limit")),
-                         "no_cap_of_its_own": ex.get("monthly_limit") is None,
-                         "used_percent": _pct(ex.get("utilization")),
-                         "currency": str(ex.get("currency") or "") or None})
-        if isinstance(ex.get("is_enabled"), bool):
-            settings.append({"id": "usage_credits", "name": "Usage credits can pay for requests",
-                             "state": "on" if ex["is_enabled"] else "off", "verified": True,
-                             "url": LIMITATION["url"]})
-    sub = str(body.get("subscription_type") or "")
-    notes = []
-    if windows and not isinstance(rl.get("limits"), list):
-        # Claude Code answers from its own saved reading (up to an hour old)
-        # when Anthropic's usage read fails, and that copy has no ``limits``
-        # (seen in Claude Code 2.1.285, @203922243): said, since it carries no date.
-        notes.append("Claude Code may have answered from its own earlier reading (up to an "
-                     "hour old).")
-    return {"tier": {"name": sub, "raw": sub} if sub else None, "windows": windows,
-            "balances": balances, "settings": settings, "notes": notes,
-            # The card marks such a reading as possibly out of date (quota.view).
-            "earlier": bool(notes)}
+    return native.part("quota").claude_reading(body, LIMITATION["url"])
 
 
 # The reading: ``claude auth status`` (tier, and that a Claude account is signed in),

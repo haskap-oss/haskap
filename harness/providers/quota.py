@@ -26,22 +26,22 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import json
 import os
-import tempfile
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.runtime import file_lock
+from harness.platform import native
+from harness.runtime import file_lock, provider_keys
 from harness.runtime.language import kept, shown
 from harness.ui.words import Said, saying, saying_text
+
+_RULES = native.part("quota")
 
 ROUTES = ("chatgpt", "claude-code", "kimi-code", "glm-coding", "copilot")
 # Two refreshes of one connection closer than this answer from the snapshot.
 MIN_INTERVAL_S = 30.0
-# A reading older than this is marked stale (usage moves with every request).
-STALE_AFTER_S = 15 * 60
+# A reading older than this is marked stale (usage moves with every request): the same in quota.rs.
+STALE_AFTER_S = _RULES.STALE_AFTER_S
 # A read takes at most this long; the lock is waited for at most this plus a margin.
 READ_TIMEOUT_S = 45.0
 LOCK_WAIT_S = READ_TIMEOUT_S + 15.0
@@ -76,27 +76,13 @@ def _path(route: str) -> Path:
 
 # The connection's snapshot, or {} when missing, unreadable or not an object.
 def _read(route: str) -> dict:
-    try:
-        data = json.loads(_path(route).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    return provider_keys._read_json(_path(route))
 
 
-# Writes the snapshot atomically (0600 temporary file, ``os.replace``).
-# Errors: Re-raises a write error after removing the temporary file.
+# Writes the snapshot as a private file, all of it or nothing (provider_keys._write_private).
+# Errors: OSError.
 def _write(route: str, data: dict) -> None:
-    d = _dir()
-    d.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=d)
-    try:
-        file_lock.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            json.dump({**data, "version": 1}, fh, indent=1, sort_keys=True)
-        file_lock.replace(tmp, _path(route))
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    provider_keys._write_private(_path(route), {**data, "version": 1})
 
 
 # Context manager holding this connection's refresh lock (``flock``, across threads
@@ -150,8 +136,6 @@ def account_key(route: str, cwd: Path | None = None) -> str:
             if acc is not None:
                 who = "account:" + str(acc.get("account") or "")
             else:
-                from harness.runtime import provider_keys
-
                 key, _ = provider_keys.effective_key(route)
                 who = "key:" + provider_keys.fingerprint(key) if key else ""
         elif route == "glm-coding":
@@ -324,14 +308,7 @@ def tier_choices(route: str) -> list[str]:
 # The {"tier", "at"} a person chose for the account ``route`` uses now, or None.
 def chosen_tier(route: str, cwd: Path | None = None) -> dict | None:
     who = account_key(route, cwd)
-    if not who:
-        return None
-    try:
-        data = json.loads(_tiers_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    rec = ((data.get(route) or {}) if isinstance(data, dict) else {}).get(who)
-    return dict(rec) if isinstance(rec, dict) and rec.get("tier") else None
+    return _RULES.chosen_tier(_tiers_path(), route, who) if who else None
 
 
 # Records which plan the account ``route`` uses now has (``""`` clears it). Only a
@@ -348,33 +325,14 @@ def set_tier(route: str, tier: str, cwd: Path | None = None) -> dict | None:
         raise QuotaError("not_connected",
                          saying("Connect it first: the plan is kept for that account."))
     with _locked("tiers", wait=10.0):
-        try:
-            data = json.loads(_tiers_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        data = data if isinstance(data, dict) else {}
-        mine = dict(data.get(route) or {})
-        if tier:
-            mine[who] = {"tier": tier, "at": time.time()}
-        else:
-            mine.pop(who, None)
-        data[route] = mine
-        d = _dir()
-        fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=d)
-        with os.fdopen(fd, "w") as fh:
-            json.dump(data, fh, indent=1, sort_keys=True)
-        os.chmod(tmp, 0o600)
-        file_lock.replace(tmp, _tiers_path())
+        _RULES.choose_tier(_tiers_path(), route, who, tier, time.time())
     return chosen_tier(route, cwd)
 
 
 # The tier the provider reported in the last valid reading for the account ``route``
 # uses now, or "".
 def reported_tier(route: str, cwd: Path | None = None) -> str:
-    snap = _read(route)
-    if not snap or snap.get("for") != account_key(route, cwd):
-        return ""
-    return str(((snap.get("ok") or {}).get("tier") or {}).get("name") or "")
+    return _RULES.reported_tier(_path(route), account_key(route, cwd))
 
 
 # The account's tier and where it comes from: {"name", "source": "provider" |
@@ -403,14 +361,6 @@ def tier(route: str, cwd: Path | None = None, *, recorded: str = "") -> dict:
 
 # ------------------------------------------------------------------ the view
 
-# A Unix time as ISO 8601 UTC text, or None when absent or invalid.
-def _iso(t) -> str | None:
-    try:
-        return datetime.fromtimestamp(float(t), UTC).isoformat().replace("+00:00", "Z") if t else None
-    except (TypeError, ValueError, OverflowError, OSError):
-        return None
-
-
 # What a provider does not report, and its one usage page (the reader's
 # ``LIMITATION``).
 # Errors: QuotaError through ``_reader`` for a route without a reader.
@@ -435,23 +385,8 @@ def used_up_reset(route: str, *, cwd: Path | None = None, now: float | None = No
                   since: float | None = None) -> dict | None:
     if route not in RESET_ROUTES:
         return None
-    now = time.time() if now is None else now
-    snap = _read(route)
-    who = account_key(route, cwd)
-    ok = snap.get("ok") if who and snap.get("for") == who else None
-    if not isinstance(ok, dict):
-        return None
-    read_at = float(ok.get("read_at") or 0)
-    if not (now - read_at <= STALE_AFTER_S or (since is not None and read_at >= since)):
-        return None
-    used = [w for w in ok.get("windows") or [] if isinstance(w, dict)
-            and w.get("kind") != "TIME_LIMIT"
-            and (w.get("over_limit") or float(w.get("used_percent") or 0) >= 100)
-            and w.get("resets_at") and float(w["resets_at"]) > now]
-    if not used:
-        return None
-    return {"reset_at": max(float(w["resets_at"]) for w in used), "read_at": read_at,
-            "windows": [str(w.get("name") or w.get("id") or "") for w in used]}
+    return _RULES.used_up_reset(_path(route), account_key(route, cwd),
+                                time.time() if now is None else now, since)
 
 
 # The kept reading of the account ``route`` uses now, from the local file only: read
@@ -460,39 +395,8 @@ def used_up_reset(route: str, *, cwd: Path | None = None, now: float | None = No
 # sentence (accounts.limit_reason) can read it while the connections are worked out.
 # Errors: ValueError or TypeError for a kept reading whose times are not numbers.
 def reading(route: str, *, cwd: Path | None = None, now: float | None = None) -> dict:
-    now = time.time() if now is None else now
-    snap = _read(route) if route in ROUTES else {}
-    who = account_key(route, cwd)
-    if snap.get("for") != who or not who:
-        snap = {}
-    ok, attempt = snap.get("ok"), snap.get("attempt") or {}
-    error = attempt.get("error") if isinstance(attempt.get("error"), dict) else None
-    out = {"read_at": None, "stale": False, "stale_reasons": [],
-           "windows": [], "balances": [], "settings": [], "tier": None, "via": "",
-           "attempted_at": attempt.get("at"), "error": error}
-    if isinstance(ok, dict):
-        read_at = float(ok.get("read_at") or 0)
-        reasons = []
-        if now - read_at > STALE_AFTER_S:
-            reasons.append("old")
-        if error and float(attempt.get("at") or 0) >= read_at:
-            reasons.append("refresh_failed")
-        if ok.get("earlier"):
-            # The runtime answered from its own earlier copy (Claude Code's, up
-            # to an hour old, with no date of its own).
-            reasons.append("earlier_reading")
-        windows = []
-        for w in ok.get("windows") or []:
-            reset = w.get("resets_at")
-            passed = bool(reset) and float(reset) <= now
-            if passed and "reset_passed" not in reasons:
-                reasons.append("reset_passed")
-            windows.append({**w, "resets_at": _iso(reset), "reset_passed": passed})
-        out.update(read_at=read_at, stale=bool(reasons), stale_reasons=reasons,
-                   windows=windows, balances=list(ok.get("balances") or []),
-                   settings=list(ok.get("settings") or []), tier=ok.get("tier"),
-                   via=str(ok.get("via") or ""), notes=list(ok.get("notes") or []))
-    return out
+    return _RULES.reading(_path(route) if route in ROUTES else None, account_key(route, cwd),
+                          time.time() if now is None else now)
 
 
 # The connection's snapshot as the card shows it, from the local file only: the kept

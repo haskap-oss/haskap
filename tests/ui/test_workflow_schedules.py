@@ -419,7 +419,12 @@ def _one_more_asks(w, row, words):
 
 
 def _schedule_changed(w, row, words):
-    store._change(row["id"], lambda r: r.update(model=OTHER))
+    from harness.runtime import private_json
+
+    path = private_json.config_dir() / store.NAME
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    next(r for r in doc["schedules"] if r["id"] == row["id"])["model"] = OTHER
+    path.write_text(json.dumps(doc), encoding="utf-8")
 
 
 def _steps_changed(w, row, words):

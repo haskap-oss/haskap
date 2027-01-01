@@ -10,9 +10,9 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.providers.quota import QuotaError
 from harness.runtime.language import kept
 from harness.ui.words import saying
@@ -30,18 +30,6 @@ LIMITATION = {
 }
 # A reading of the account this recent is not read again.
 FRESH_S = 30.0
-# What each quota the client reports is called on the card; another one keeps its own name.
-NAMES = {"premium_interactions": "Premium requests", "chat": "Chat", "completions": "Code completions"}
-
-
-# Returns: An ISO 8601 date as Unix time, or None.
-def _epoch(text: str) -> float | None:
-    if not text:
-        return None
-    try:
-        return datetime.fromisoformat(str(text)).timestamp()
-    except ValueError:
-        return None
 
 
 # Reads the signed-in account's plan and usage into the shared snapshot shape.
@@ -66,33 +54,5 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
     rec = copilot_signin.account() or {}
     if rec.get("state") == "expired":
         raise QuotaError("expired", saying("The GitHub Copilot sign-in has ended; sign in again."))
-    credits = rec.get("billing") == "ai_credits"
-    windows, balances, settings, notes = [], [], [], []
-    for qid, q in sorted((rec.get("quota") or {}).items()):
-        name = NAMES.get(qid, qid)
-        if qid == "premium_interactions" and credits:
-            name = "AI credits"
-        if q.get("unlimited"):
-            balances.append({"id": qid, "kind": "unlimited", "name": name, "unlimited": True})
-            continue
-        left = q.get("remaining_percent")
-        if left is None:
-            notes.append(f"{name}: no share reported.")
-            continue
-        used = max(0.0, min(100.0, round(100.0 - float(left), 1)))
-        windows.append({"id": qid, "name": name, "used_percent": used,
-                        "remaining_percent": max(0.0, round(float(left), 1)),
-                        "over_limit": float(left) <= 0,
-                        "used": q.get("used"), "limit": q.get("entitlement"),
-                        "overage": q.get("overage"),
-                        "resets_at": _epoch(q.get("reset") or rec.get("quota_reset") or "")})
-        if qid == "premium_interactions":
-            settings.append({"id": "paid_usage", "name": "Paid usage past the plan",
-                             "state": bool(q.get("overage_allowed")), "verified": True,
-                             "url": copilot_signin.SETTINGS_URL,
-                             "note": "As GitHub reports it for this account."})
-    plan = copilot_signin.plan_name(rec)
-    return {"tier": {"name": plan, "raw": plan} if plan else None,
-            "windows": windows, "balances": balances, "settings": settings,
-            "via": "GitHub Copilot CLI: account.getQuota",
-            "notes": notes}
+    return native.part("quota").copilot_reading(rec, str(copilot_signin.plan_name(rec) or ""),
+                                                 copilot_signin.SETTINGS_URL)
