@@ -536,6 +536,7 @@ class _Runner:
                               *((model_file,) if model_file is not None else ()), *reads),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               data_root(ctx)),
+                          kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx),
                           hosts=tuple(dict.fromkeys(hosts)))
 
@@ -638,6 +639,7 @@ class _Runner:
             keys_outside="full" if point == "gateway" else "",
             ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent, *container.reads(image), *reads),
             rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, data_root(ctx), *writes),
+            kept_databases=(kept.database(sessions_db(ctx)),),
             sealed=(*sealed(ctx), start), hosts=tuple(dict.fromkeys(hosts)))
 
     # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
@@ -705,6 +707,7 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace, container_daemon=False,
                           ro=(ctx.install_dir, SHARED, ctx.workspace, *reads),
                           rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)),
+                          kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))
 
     def interpret(self, ctx, returncode, outputs, problems):

@@ -54,7 +54,7 @@ from pathlib import Path
 from adapters._shared import model_env, scanner
 from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
-from harness.entries.contract import LaunchPlan
+from harness.entries.contract import KeptDatabase, LaunchPlan
 from harness.entries.install import platform_key
 
 HERE = Path(__file__).resolve().parent
@@ -163,6 +163,11 @@ def _home(ctx) -> Path:
     home = homes.home(ctx.entry.id)
     home.mkdir(parents=True, exist_ok=True)
     return home
+
+
+# Returns: Its database of evals there, each with an id of its own.
+def _databases(ctx) -> tuple[KeptDatabase, ...]:
+    return (KeptDatabase(_home(ctx) / "promptfoo" / "promptfoo.db", {"evals": "id", "*": "eval_id"}),)
 
 
 # Returns: What its optional packages need in its jail: the pinned browser where Playwright
@@ -645,7 +650,7 @@ class _Runner:
         plan = scanner.plan(ctx, argv, env, ro=[SHIM.parent, INJAIL, *extra_ro],
                             chdir=ctx.scratch)
         return LaunchPlan(argv=plan.argv, env=plan.env, chdir=plan.chdir, ro=plan.ro,
-                          rw=(*plan.rw, _home(ctx)), hosts=hosts, host_patterns=patterns)
+                          rw=(*plan.rw, _home(ctx)), kept_databases=_databases(ctx), hosts=hosts, host_patterns=patterns)
 
     # Returns: The launch of its web viewer on VIEW_PORT, on the evals kept in its home; an eval
     #   made there runs its providers on their tool routes, as an eval's do.
@@ -665,7 +670,7 @@ class _Runner:
         from adapters._shared.injail import ollama_api
 
         return LaunchPlan(argv=plan.argv, env=plan.env, chdir=plan.chdir, ro=plan.ro,
-                          rw=(*plan.rw, _home(ctx)), hosts=hosts, host_patterns=patterns,
+                          rw=(*plan.rw, _home(ctx)), kept_databases=_databases(ctx), hosts=hosts, host_patterns=patterns,
                           # Haskap's Ollama API in its jail is not a page for the person.
                           preview_exclude=(ollama_api.PORT,))
 

@@ -841,6 +841,7 @@ class _Runner:
                               *((own_runs.TURNS.parent,) if own and not terminal else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
                               *((home,) if kept else ())),
+                          kept_databases=own_runs.databases(home) if kept else (),
                           hidden=(*repo_skill_folders(ctx.workspace),
                                   *(() if plugged is not None and plugged[3] else (own_skills,)),
                                   # Its own command rules: Haskap's check decides each command.

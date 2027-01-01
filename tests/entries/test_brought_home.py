@@ -1,0 +1,682 @@
+# tests/entries/test_brought_home.py
+# Purpose: Tests of what an entry keeps between its runs when one of them is on another machine: what other runs keep here
+#   meanwhile stays, and what the run there kept is here afterwards.
+# Covers: harness.entries.brought_home (send, changed, put_back), harness.entries.remote (Launch.shared), the jobs of
+#   harness.runtime.run_database_change for it, harness.entries.broker._kept_databases.
+
+import errno
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import threading
+from contextlib import closing, contextmanager, nullcontext, suppress
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import broker, brought_home, homes, remote
+from harness.entries.contract import KeptDatabase
+from harness.platform import native
+from harness.runtime import plain_copy
+from tests.entries import test_remote_entry as entry
+from tests.entries.test_run_entry import ECHO, RUNNER
+
+PLACES = native.part("places")
+KEEPER = ECHO + r'''
+home = os.environ["KEPT"]
+def put(rel, text):
+    os.makedirs(os.path.dirname(os.path.join(home, rel)), exist_ok=True)
+    open(os.path.join(home, rel), "w").write(text)
+put("sessions/there.jsonl", "a session there\n")
+open(os.path.join(home, "sessions/both.jsonl"), "a").write("gone on there\n")
+put("settings.txt", "set there")
+os.remove(os.path.join(home, "sessions/forgotten.jsonl"))
+os.remove(os.path.join(home, "sessions/forgotten-but-used.jsonl"))
+'''
+
+
+# A home here, sent with ``send`` to the folder ``there``, where a test changes it as a run would, and put ``back``.
+class Trip:
+
+    def __init__(self, home: Path, tmp: Path, databases=(), place: Path | None = None, without_keys=nullcontext) -> None:
+        self.home, self.there, self.old, self.tmp = home, tmp / "there", tmp / "old", tmp
+        self.old.mkdir()
+
+        def go(fh, digest):
+            with tarfile.open(fileobj=fh, mode="r:") as tar:
+                tar.extractall(tmp / "sent", filter="data")
+            assert remote.tree_digest(tmp / "sent" / "t") == digest
+            (tmp / "sent" / "t").rename(self.there)
+
+        self.sent = brought_home.send(home, place or home, databases, remote._pack, go, without_keys, home, self.old, None)
+
+    def back(self, covered=()) -> str:
+        got = self.tmp / "got"
+        plain_copy.copy_tree(self.there, got) if self.there.is_dir() else shutil.copy2(self.there, got)
+        made, gone = brought_home.changed(got, self.sent, covered)
+        return brought_home.put_back(got, self.sent, made, gone, "echo-agent")
+
+
+@pytest.fixture
+def home(tmp_path):
+    at = tmp_path / "home"
+    at.mkdir()
+    return at
+
+
+@pytest.fixture
+def trip(home, tmp_path):
+    n = []
+
+    def made(**how):
+        n.append(0)
+        (tmp_path / f"trip{len(n)}").mkdir()
+        return Trip(home, tmp_path / f"trip{len(n)}", **how)
+    return made
+
+
+# The files of ``at`` with what is in them, but the lock that is held when things are put back.
+def _files(at: Path) -> dict[str, str]:
+    return {p.relative_to(at).as_posix(): p.read_text() for p in at.rglob("*") if p.is_file() and p.name != "projects.lock"}
+
+
+# What other runs keep here while the run is there.
+def _meanwhile(home: Path) -> None:
+    (home / "sessions/here.jsonl").write_text("a session here\n")
+    for n in ("old", "both", "forgotten-but-used"):
+        with open(home / f"sessions/{n}.jsonl", "a") as out:
+            out.write("gone on here\n")
+    (home / "sessions/ended.jsonl").unlink()
+
+
+# ---- A whole run
+
+def test_a_run_on_a_machine_leaves_what_others_kept_here_meanwhile(tmp_path, monkeypatch):
+    monkeypatch.setattr(entry, "RUNNER", RUNNER
+                        .replace('"HOME": str(ctx.scratch)', '"HOME": str(ctx.scratch), "KEPT": str(HOME())')
+                        .replace("ctx.scratch))", "ctx.scratch, HOME()))")
+                        .replace("class _Runner", "def HOME():\n    from harness.entries import homes\n"
+                                 "    return homes.home('echo-agent')\n\nclass _Runner", 1))
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    home = homes.home("echo-agent")
+    (home / "sessions").mkdir()
+    for n in ("old", "both", "forgotten", "forgotten-but-used", "ended"):
+        (home / "sessions" / f"{n}.jsonl").write_text("as it was\n")
+    (home / "settings.txt").write_text("as it was")
+    fetch = remote.Machine.fetch
+
+    def fetched(*a, **k):
+        _meanwhile(home)
+        (home / "settings.txt").write_text("set here")
+        return fetch(*a, **k)
+    monkeypatch.setattr(remote.Machine, "fetch", fetched)
+    w, close = entry._world(tmp_path, monkeypatch, script=KEEPER, sandbox={"home": True})
+    try:
+        outcome = entry._run(w)
+    finally:
+        close()
+    assert outcome.status == "completed"
+    assert _files(home / "sessions") == {
+        "there.jsonl": "a session there\n", "here.jsonl": "a session here\n", "old.jsonl": "as it was\ngone on here\n",
+        "both.jsonl": "as it was\ngone on here\ngone on there\n",
+        "forgotten-but-used.jsonl": "as it was\ngone on here\n"}
+    assert (home / "settings.txt").read_text() == "set here"
+    [beside] = home.glob("from-machines/*/settings.txt")
+    assert beside.read_text() == "set there"
+    assert any("another run changed settings.txt" in p for p in outcome.problems), outcome
+
+
+# A machine that goes away before all of it came back.
+def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monkeypatch):
+    home = homes.home("gone-agent")
+    (home / "a.jsonl").write_text("here\n")
+    launch = SimpleNamespace(keys=None, entry_name="gone-agent", guard=None, shared=[home], sessions=[])
+    plan = remote._Plan(mounts=[], back=[("/there", home)], forwards=[])
+
+    class Gone:
+        def fetch(self, *_a):
+            raise remote.RemoteRefused("the connection was lost")
+    assert "lost" in remote._bring_back(Gone(), plan, launch, "/run", None)
+    assert _files(home) == {"a.jsonl": "here\n"}
+
+
+# ---- Files
+
+def test_only_what_the_run_there_changed_is_put_in_the_home(home, trip):
+    (home / "d/e").mkdir(parents=True)
+    for n in ("same", "changed", "d/e/gone", "program"):
+        (home / n).write_text(n)
+    was = (home / "same").stat()
+    t = trip()
+    (t.there / "changed").write_text("there")
+    (t.there / "new/deep").mkdir(parents=True)
+    (t.there / "new/deep/er").write_text("new")
+    os.utime(t.there / "new/deep/er", (1_700_000_000, 1_700_000_000))
+    os.symlink("deep/er", t.there / "new/link")
+    (t.there / "program").chmod(0o755)
+    shutil.rmtree(t.there / "d")
+    assert t.back() == ""
+    assert _files(home) == {"same": "same", "changed": "there", "new/deep/er": "new", "new/link": "new", "program": "program"}
+    assert (home / "program").stat().st_mode & 0o111 and not (home / "d").exists()
+    assert os.readlink(home / "new/link") == "deep/er" and (home / "new/deep/er").stat().st_mtime == 1_700_000_000
+    now = (home / "same").stat()
+    assert (now.st_ino, now.st_mtime_ns) == (was.st_ino, was.st_mtime_ns)
+
+
+def test_a_folder_the_run_there_took_away_stays_with_what_came_in_it_here(home, trip):
+    (home / "d").mkdir()
+    (home / "d/old").write_text("old")
+    t = trip()
+    shutil.rmtree(t.there / "d")
+    (home / "d/new").write_text("new")
+    assert t.back() == ""
+    assert _files(home) == {"d/new": "new"}
+
+
+def test_a_file_in_a_folders_place_and_a_folder_in_a_files(home, trip):
+    (home / "d").mkdir()
+    (home / "d/x").write_text("x")
+    (home / "f").write_text("f")
+    t = trip()
+    shutil.rmtree(t.there / "d")
+    (t.there / "d").write_text("a file now")
+    (t.there / "f").unlink()
+    (t.there / "f").mkdir()
+    (t.there / "f/y").write_text("y")
+    assert t.back() == ""
+    assert _files(home) == {"d": "a file now", "f/y": "y"}
+
+
+def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
+    (home / "d").mkdir()
+    (home / "d/x").write_text("x")
+    (home / "f").write_text("f")
+    t = trip()
+    shutil.rmtree(t.there / "d")
+    (t.there / "d").write_text("a file now")
+    (t.there / "f").write_text("there")
+    (home / "d/x").write_text("used here")
+    (home / "f").unlink()
+    (home / "f").mkdir()
+    (home / "f/z").write_text("here")
+    said = t.back()
+    files = _files(home)
+    assert files.pop("d/x") == "used here" and files.pop("f/z") == "here"
+    assert sorted((n.rpartition("/")[2], v) for n, v in files.items()) == [("d", "a file now"), ("f", "there")]
+    assert all(n.startswith("from-machines/") for n in files)
+    assert "d" in said and str(home / "from-machines") in said
+
+
+def test_a_file_of_lines_that_grew_on_both_sides_has_the_lines_of_both(home, trip):
+    (home / "s.jsonl").write_text('{"n": 1}\n')
+    (home / "cut.jsonl").write_text('{"n": 1}\n{"n": 2}\n')
+    t = trip()
+    for name, n in (("s.jsonl", 2), ("new.jsonl", 3)):
+        with open(t.there / name, "a") as out:
+            out.write(f'{{"there": {n}}}\n')
+        with open(home / name, "a") as out:
+            out.write(f'{{"here": {n}}}\n')
+    (t.there / "cut.jsonl").write_text('{"n": 1}\n')
+    (home / "cut.jsonl").write_text('{"n": 1}\n{"n": 2}\n{"n": 3}\n')
+    assert "cut.jsonl" in t.back()
+    assert (home / "s.jsonl").read_text() == '{"n": 1}\n{"here": 2}\n{"there": 2}\n'
+    assert (home / "new.jsonl").read_text() == '{"here": 3}\n{"there": 3}\n'
+    assert (home / "cut.jsonl").read_text() == '{"n": 1}\n{"n": 2}\n{"n": 3}\n'
+
+
+# A run here has the file open to go on with, unchanged as it is: its next lines are not written in a file without a name.
+def test_lines_are_added_to_the_file_a_run_here_has_open(home, trip):
+    (home / "s.jsonl").write_text("1\n")
+    t = trip()
+    with open(home / "s.jsonl", "a") as held:
+        with open(t.there / "s.jsonl", "a") as out:
+            out.write("there\n")
+        assert t.back() == ""
+        held.write("here\n")
+    assert (home / "s.jsonl").read_text() == "1\nthere\nhere\n"
+
+
+# A full disk here: what came back is not lost.
+def test_what_finds_no_room_here_is_kept_where_it_came(tmp_path, monkeypatch, trip, home):
+    (home / "a").write_text("a")
+    t = trip()
+    (t.there / "a").write_text("there")
+    monkeypatch.setattr(remote, "spool_dir", lambda: str(tmp_path))
+
+    def full(*_a, **_k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(brought_home.anchored, "put_file", full)
+    plan = remote._Plan(mounts=[], back=[("/there", home)], forwards=[], sent={0: t.sent})
+    machine = SimpleNamespace(fetch=lambda _paths, into: plain_copy.copy_tree(t.there, into / "0"))
+    said = remote._bring_back(machine, plan, SimpleNamespace(keys=None, entry_name="Echo", guard=None), "/run", None)
+    assert (home / "a").read_text() == "a" and "No space left" in said
+    [there] = tmp_path.glob("hx-kept-*/0")
+    assert str(there) in said and (there / "a").read_text() == "there"
+
+
+def test_a_json_file_changed_on_both_sides_has_the_changes_of_both(home, trip):
+    (home / "c.json").write_text(json.dumps({"a": 1, "b": {"x": 1}, "gone": 1, "used": 1}))
+    (home / "broken.json").write_text("{}")
+    t = trip()
+    (t.there / "c.json").write_text(json.dumps({"a": 1, "b": {"x": 1, "there": 2}}))
+    (home / "c.json").write_text(json.dumps({"a": 3, "b": {"x": 1, "here": 2}, "gone": 1, "used": 2}))
+    (t.there / "broken.json").write_text("{")
+    (home / "broken.json").write_text('{"a": 1}')
+    assert "broken.json" in t.back()
+    assert json.loads((home / "c.json").read_text()) == {"a": 3, "b": {"x": 1, "here": 2, "there": 2}, "used": 2}
+    assert (home / "broken.json").read_text() == '{"a": 1}'
+
+
+# A run here puts a link where the run there kept something: nothing outside the home is written or deleted.
+def test_no_link_in_the_home_is_followed(home, trip, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.jsonl").write_text("the person's\n")
+    (home / "d").mkdir()
+    (home / "d/x.jsonl").write_text("a\n")
+    (home / "d/gone").write_text("a\n")
+    (outside / "gone").write_text("a\n")
+    t = trip()
+    (t.there / "d/x.jsonl").write_text("a\nb\n")
+    (t.there / "d/gone").unlink()
+    (t.there / "d/deep").mkdir()
+    (t.there / "d/deep/new").write_text("new")
+    shutil.rmtree(home / "d")
+    os.symlink(outside, home / "d")
+    os.symlink(outside, home / "from-machines")
+    t.back()
+    assert _files(outside) == {"x.jsonl": "the person's\n", "gone": "a\n"}
+
+
+def test_a_pipe_in_the_homes_place_does_not_make_it_wait(home, trip):
+    (home / "x.jsonl").write_text("a\n")
+    t = trip()
+    (t.there / "x.jsonl").write_text("a\nb\n")
+    (home / "x.jsonl").unlink()
+    os.mkfifo(home / "x.jsonl")
+    assert "x.jsonl" in t.back()
+
+
+def test_what_the_run_there_could_not_change_is_left_alone(home, trip):
+    (home / "skills").mkdir()
+    (home / "skills/a").write_text("a")
+    t = trip()
+    shutil.rmtree(t.there / "skills")
+    (t.there / "skills").mkdir()
+    assert t.back(covered=["skills"]) == ""
+    assert (home / "skills/a").read_text() == "a"
+
+
+def test_a_single_file_and_a_folder_of_the_home_are_put_back_as_the_home_is(home, trip):
+    (home / "d").mkdir()
+    (home / "d/log.jsonl").write_text("a\n")
+    (home / "one.jsonl").write_text("a\n")
+    folder, file = trip(place=home / "d"), trip(place=home / "one.jsonl")
+    for at in (folder.there / "log.jsonl", file.there, home / "d/log.jsonl", home / "one.jsonl"):
+        with open(at, "a") as out:
+            out.write("here\n" if home in at.parents else "there\n")
+    assert folder.back() == file.back() == ""
+    assert _files(home) == {"d/log.jsonl": "a\nhere\nthere\n", "one.jsonl": "a\nhere\nthere\n"}
+
+
+def test_two_runs_on_two_machines_at_once_both_keep_theirs(home, trip):
+    (home / "list.jsonl").write_text("0\n")
+    (home / "c.json").write_text("{}")
+    a, b = trip(), trip()
+    for t, n in ((a, "a"), (b, "b")):
+        (t.there / f"{n}.jsonl").write_text(n)
+        with open(t.there / "list.jsonl", "a") as out:
+            out.write(f"{n}\n")
+        (t.there / "c.json").write_text(json.dumps({n: 1}))
+    both = [threading.Thread(target=t.back) for t in (a, b)]
+    for x in both:
+        x.start()
+    for x in both:
+        x.join()
+    assert sorted((home / "list.jsonl").read_text().split()) == ["0", "a", "b"]
+    assert json.loads((home / "c.json").read_text()) == {"a": 1, "b": 1}
+    assert (home / "a.jsonl").exists() and (home / "b.jsonl").exists()
+
+
+# A key taken out of what is sent is no change of the run's, and is not lost from the file it was in.
+def test_an_account_key_taken_out_on_the_way_is_no_change(home, trip):
+    (home / "c.json").write_text('{"key": "SECRET-KEY-1"}')
+    (home / "s.jsonl").write_text("SECRET-KEY-1\n")
+    keys = SimpleNamespace(replacing=lambda: {"SECRET-KEY-1": "placeholder-1"})
+    t = trip(without_keys=lambda p: remote._without_keys(p, keys))
+    assert "SECRET" not in "".join(_files(t.there).values())
+    (t.there / "other").write_text("x")
+    assert t.back() == ""
+    assert _files(home) == {"c.json": '{"key": "SECRET-KEY-1"}', "s.jsonl": "SECRET-KEY-1\n", "other": "x"}
+
+
+# ---- Databases
+
+SESSIONS = "sessions/s.db"
+
+
+def _how(home: Path, **how) -> KeptDatabase:
+    return KeptDatabase(db=home / SESSIONS, columns={"sessions": "id", "*": "session_id"}, counted=("messages",), **how)
+
+
+RENAMED = {"sessions": ("id",), "*": ("session_id",)}
+
+
+# The database of an entry without sessions: each row has an id of its own, but those of "parts", which are only counted.
+def _rows_db(home: Path) -> None:
+    (home / "sessions").mkdir()
+    with closing(sqlite3.connect(home / SESSIONS)) as b:
+        b.executescript("CREATE TABLE scans (id TEXT PRIMARY KEY, state TEXT); CREATE TABLE plain (x TEXT);"
+                        "CREATE TABLE places (id TEXT PRIMARY KEY, path TEXT UNIQUE);"
+                        "CREATE TABLE parts (id INTEGER PRIMARY KEY AUTOINCREMENT, scan TEXT, UNIQUE (scan));"
+                        "INSERT INTO scans VALUES ('same', 'a'), ('there', 'a'), ('here', 'a'), ('gone', 'a'), ('used', 'a');"
+                        "INSERT INTO parts (scan) VALUES ('same'), ('gone'); INSERT INTO plain VALUES ('a'), (NULL);")
+
+
+def _done(home: Path, sql: str) -> None:
+    with closing(sqlite3.connect(home / SESSIONS)) as b:
+        b.executescript(sql)
+
+
+def _all(home: Path, table: str, what: str = "*") -> list[tuple]:
+    with closing(sqlite3.connect(home / SESSIONS)) as b:
+        return b.execute(f"SELECT {what} FROM {table} ORDER BY 1").fetchall()
+
+
+def _db(home: Path, *ids: str) -> None:
+    (home / "sessions").mkdir()
+    with closing(sqlite3.connect(home / SESSIONS)) as b:
+        b.execute("PRAGMA journal_mode=WAL")
+        b.executescript("CREATE TABLE sessions (id TEXT PRIMARY KEY, updated_at INTEGER);"
+                        "CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, text TEXT);")
+        b.commit()
+    for i in ids:
+        _say(home, i, "first", 1)
+
+
+def _say(home: Path, session: str, text: str, at: int) -> None:
+    with closing(sqlite3.connect(home / SESSIONS)) as b, b:
+        b.execute("INSERT INTO sessions VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET updated_at=excluded.updated_at", (session, at))
+        b.execute("INSERT INTO messages (session_id, text) VALUES (?, ?)", (session, text))
+
+
+def _forget(home: Path, session: str) -> None:
+    with closing(sqlite3.connect(home / SESSIONS)) as b, b:
+        b.execute("DELETE FROM messages WHERE session_id = ?", (session,))
+        b.execute("DELETE FROM sessions WHERE id = ?", (session,))
+
+
+def _said(home: Path) -> dict[str, list[str]]:
+    with closing(sqlite3.connect(home / SESSIONS)) as b:
+        assert b.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        return {i: [x for (x,) in b.execute("SELECT text FROM messages WHERE session_id = ? ORDER BY id", (i,))]
+                for (i,) in b.execute("SELECT id FROM sessions")}
+
+
+# An agent at work here, a program of its own that has the database open. Yields: what makes the session "later" in it, and
+#   returns how many it then has.
+@contextmanager
+def _agent(home: Path):
+    program = ("import sqlite3, sys\nb = sqlite3.connect(sys.argv[1])\n"
+               "n = lambda: print(b.execute('SELECT count(*) FROM sessions').fetchone()[0], flush=True)\nn()\n"
+               "for _ in sys.stdin:\n    b.execute(\"INSERT INTO sessions VALUES ('later', 9)\")\n    b.commit()\n    n()\n")
+    with subprocess.Popen([sys.executable, "-c", program, str(home / SESSIONS)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as going:
+        going.stdout.readline()
+
+        def later() -> int:
+            going.stdin.write("\n")
+            going.stdin.flush()
+            return int(going.stdout.readline())
+        yield later
+        going.stdin.close()
+
+
+@pytest.mark.parametrize("open_here", [False, True])
+def test_a_database_changed_on_both_sides_has_the_sessions_of_both(home, trip, open_here):
+    _db(home, "same", "there", "here", "both", "gone", "gone-but-used")
+    with _agent(home) if open_here else nullcontext():
+        t = trip(databases=[_how(home, links=RENAMED)])
+        _say(t.there, "there", "on there", 2)
+        _say(t.there, "both", "on there", 2)
+        _say(t.there, "new-there", "first", 2)
+        _forget(t.there, "gone")
+        _forget(t.there, "gone-but-used")
+        _say(home, "here", "on here", 2)
+        _say(home, "both", "on here", 3)
+        _say(home, "new-here", "first", 2)
+        _say(home, "gone-but-used", "on here", 2)
+        assert t.back() == ""
+    said = _said(home)
+    [renamed] = [i for i in said if i.startswith("both-")]
+    assert said.pop(renamed) == ["first", "on there"]
+    assert said == {"same": ["first"], "there": ["first", "on there"], "here": ["first", "on here"],
+                    "both": ["first", "on here"], "new-there": ["first"], "new-here": ["first"],
+                    "gone-but-used": ["first", "on here"]}
+    assert not (home / "from-machines").exists()
+
+
+# An agent here has the database open all the while, and goes on writing in it afterwards.
+def test_a_database_open_here_goes_on(home, trip):
+    _db(home, "a")
+    with _agent(home) as later:
+        t = trip(databases=[_how(home)])
+        _say(t.there, "there", "first", 2)
+        assert t.back() == ""
+        assert later() == 3
+    assert set(_said(home)) == {"a", "there", "later"}
+
+
+def test_a_database_nobody_used_here_meanwhile_is_what_came_back(home, trip):
+    _db(home, "a", "b")
+    t = trip(databases=[_how(home)])
+    with closing(sqlite3.connect(t.there / SESSIONS)) as held:
+        held.execute("SELECT count(*) FROM sessions").fetchone()
+        _say(t.there, "a", "on there", 2)
+        _forget(t.there, "b")
+        # (What it wrote is in the log beside it still.)
+        assert (t.there / (SESSIONS + "-wal")).stat().st_size
+        assert t.back() == ""
+    assert _said(home) == {"a": ["first", "on there"]}
+
+
+# One that is open here is not replaced under the program that has it, also where no agent says how it is put together.
+def test_a_database_open_here_is_not_replaced(home, trip):
+    _db(home, "a")
+    with _agent(home) as later:
+        t = trip()
+        _say(t.there, "a", "on there", 2)
+        assert SESSIONS in t.back()
+        assert later() == 2
+    assert set(_said(home)) == {"a", "later"}
+
+
+# What a program that was ended left beside it says nothing of one at work.
+def test_a_database_a_program_was_ended_with_is_replaced(home, trip):
+    _db(home, "a")
+    (home / (SESSIONS + "-shm")).write_bytes(b"\0" * 32768)
+    t = trip()
+    (t.there / (SESSIONS + "-shm")).unlink()
+    _say(t.there, "a", "on there", 2)
+    assert t.back() == ""
+    assert _said(home) == {"a": ["first", "on there"]}
+
+
+def test_a_database_without_sessions_has_the_rows_of_both(home, trip):
+    _rows_db(home)
+    t = trip(databases=[KeptDatabase(home / SESSIONS, counted=("parts",))])
+    _done(t.there, "UPDATE scans SET state = 'b' WHERE id = 'there'; DELETE FROM scans WHERE id IN ('gone', 'used');"
+                   "INSERT INTO scans VALUES ('new there', 'a'); DELETE FROM parts WHERE scan = 'gone';"
+                   "INSERT INTO parts (scan) VALUES ('new there'); INSERT INTO plain VALUES ('b')")
+    _done(home, "UPDATE scans SET state = 'b' WHERE id IN ('here', 'used'); INSERT INTO scans VALUES ('new here', 'a');"
+                "INSERT INTO parts (scan) VALUES ('new here')")
+    assert t.back() == ""
+    assert dict(_all(home, "scans")) == {"same": "a", "there": "b", "here": "b", "used": "b", "new there": "a", "new here": "a"}
+    assert _all(home, "parts", "scan") == [("new here",), ("new there",), ("same",)]
+    assert _all(home, "plain") == [(None,), ("a",), ("b",)]
+
+
+# A row that was changed on both sides, and one that cannot be beside another: nothing of it is put in, and all of it is kept.
+@pytest.mark.parametrize("there, here", [
+    ("UPDATE scans SET state = 'b' WHERE id = 'same'", "UPDATE scans SET state = 'c' WHERE id = 'same'"),
+    ("INSERT INTO parts (scan) VALUES ('x'); INSERT INTO places VALUES ('there', '/p')", "INSERT INTO places VALUES ('here', '/p')")])
+def test_rows_that_cannot_both_be_there_are_kept_beside(home, trip, there, here):
+    _rows_db(home)
+    t = trip(databases=[KeptDatabase(home / SESSIONS, counted=("parts",))])
+    _done(t.there, there)
+    _done(home, here)
+    was = {n: _all(home, n) for n in ("scans", "parts", "plain", "places")}
+    assert SESSIONS in t.back()
+    assert {n: _all(home, n) for n in was} == was
+    [beside] = home.glob("from-machines/*")
+    assert _all(beside, "parts") == _all(t.there, "parts") and _all(beside, "scans") == _all(t.there, "scans")
+
+
+# A newer version of a program changed the tables there: what it wrote is not put in tables it does not know.
+def test_databases_of_two_versions_are_not_put_together(home, trip):
+    _db(home, "a")
+    t = trip(databases=[_how(home)])
+    _done(t.there, "ALTER TABLE sessions ADD COLUMN more TEXT; INSERT INTO sessions VALUES ('there', 2, 'x')")
+    _say(home, "a", "on here", 2)
+    assert SESSIONS in t.back()
+    assert _said(home) == {"a": ["first", "on here"]}
+
+
+# One no agent says how to put together, and one whose sessions cannot have another id.
+@pytest.mark.parametrize("known", [False, True])
+def test_a_database_that_cannot_be_put_together_is_kept_beside(home, trip, known):
+    _db(home, "a")
+    t = trip(databases=[_how(home)] if known else ())
+    _say(t.there, "a", "on there", 2)
+    _say(t.there, "there", "first", 2)
+    _say(home, "a", "on here", 3)
+    said = t.back()
+    assert "sessions/s.db" in said
+    assert _said(home) == {"a": ["first", "on here"], **({"there": ["first"]} if known else {})}
+    [beside] = home.glob("from-machines/*")
+    assert _said(beside)["a"] == ["first", "on there"]
+
+
+# A run here that never rests: what is sent is one state of each file and database all the same.
+def test_a_database_that_is_written_all_the_while_is_sent_whole(home, trip, monkeypatch):
+    monkeypatch.setattr(brought_home, "PAUSE", 0.01)
+    _db(home, "a")
+    # (A program of its own, as any agent is: a process that opens the file too would take its locks from it.)
+    writes = ("import itertools, sqlite3, sys, time\nb = sqlite3.connect(sys.argv[1], timeout=60)\n"
+              "for n in itertools.count(2):\n    with b:\n        b.execute('INSERT INTO sessions VALUES (?, ?)', (f's{n}', n))\n"
+              "        b.execute('INSERT INTO messages (session_id, text) VALUES (?, ?)', (f's{n}', 'x' * 3000))\n"
+              "    if n == 2:\n        print('on', flush=True)\n    time.sleep(0.002)\n")
+    with subprocess.Popen([sys.executable, "-c", writes, str(home / SESSIONS)], stdout=subprocess.PIPE) as agent:
+        try:
+            agent.stdout.readline()
+            t = trip(databases=[_how(home)])
+            _say(t.there, "there", "first", 2)
+            assert t.back() == "" and agent.poll() is None
+        finally:
+            agent.kill()
+    said = _said(home)
+    assert said["there"] == ["first"] and len(said) > 2 and all(len(v) == 1 for v in said.values())
+
+
+# A database a run there built to harm: the one here stays as it is.
+def test_a_damaged_database_changes_nothing_here(home, trip):
+    _db(home, "a")
+    t = trip(databases=[_how(home)])
+    for more in ("-wal", "-shm"):
+        (t.there / (SESSIONS + more)).unlink(missing_ok=True)
+    (t.there / SESSIONS).write_bytes(b"SQLite format 3\0" + b"\xff" * 5000)
+    _say(home, "a", "on here", 2)
+    assert "sessions/s.db" in t.back()
+    assert _said(home) == {"a": ["first", "on here"]}
+
+
+# ---- The databases of the agents, as their pinned sources make them
+
+UPSTREAM = Path(__file__).resolve().parents[2] / "catalog_upstream"
+CODEX = {"state_5": "migrations", "logs_2": "logs_migrations", "thread_history_1": "thread_history_migrations",
+         "goals_1": "goals_migrations", "queue_1": "queue_migrations", "memories_1": "memory_migrations",
+         "memories_v2_1": "memory_migrations"}
+
+
+# Returns: {each database of ``agent``, by its name in the home: the SQL that makes it}, and what its adapter says of them.
+def _made_by(agent: str, home: Path) -> tuple[dict[str, str], tuple[KeptDatabase, ...]]:
+    if agent == "codex":
+        from adapters.codex_adapter import own_runs
+
+        at = UPSTREAM / "codex/codex-rs/state"
+        return ({f"{n}.sqlite": "".join(p.read_text() + ";\n" for p in sorted((at / d).glob("*.sql"))) for n, d in CODEX.items()},
+                own_runs.databases(home))
+    if agent == "goose":
+        from adapters.goose_adapter import kept
+
+        text = (UPSTREAM / "goose/crates/goose/src/session/session_manager.rs").read_text()
+        made = re.findall(r"CREATE TABLE IF NOT EXISTS \w+ \(.*?\n\s*\)(?=\s*\"|,)", text, re.DOTALL)
+        return {"s.db": ";\n".join(made)}, (kept.database(home / "s.db"),)
+    from adapters.opencode_adapter import own_runs
+
+    text = (UPSTREAM / "opencode/packages/core/src/database/schema.gen.ts").read_text()
+    return ({"opencode/opencode.db": ";\n".join(s.replace("\\`", "`") for s in re.findall(
+        r"`\s*(CREATE (?:UNIQUE )?(?:TABLE|INDEX) (?:\\`|[^`])*?);?\s*`", text))}, own_runs.databases(home))
+
+
+# Gives each table of ``db`` whose rows are a session's one for session ``sid``, every value in it its own.
+# Returns: The tables that have one (one whose row must fit some rule has none).
+def _fill(db: Path, of: dict[str, str], sid: str, seed: int) -> set[str]:
+    out = set()
+    with closing(sqlite3.connect(db)) as b, b:
+        for (table,) in b.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            rows = b.execute(f'PRAGMA table_info("{table}")').fetchall()
+            column = of.get(table, of["*"])
+            if column not in [r[1] for r in rows]:
+                continue
+            row = {r[1]: sid if r[1] == column else seed if "INT" in r[2].upper() else json.dumps(f"{table}-{r[1]}-{seed}")
+                   for r in rows if not (r[5] and r[2].upper() == "INTEGER")}
+            with suppress(sqlite3.IntegrityError):
+                b.execute(f'INSERT INTO "{table}" ({", ".join(chr(34) + c + chr(34) for c in row)}) VALUES '
+                          f'({", ".join("?" * len(row))})', tuple(row.values()))
+                out.add(table)
+    return out
+
+
+@pytest.mark.parametrize("agent", ["codex", "goose", "opencode"])
+def test_each_agents_sessions_of_both_sides_are_there(home, trip, agent):
+    made, how = _made_by(agent, home)
+    assert {d.db.relative_to(home).as_posix() for d in how} == set(made)
+    tables = {}
+    for name, sql in made.items():
+        (home / name).parent.mkdir(exist_ok=True)
+        with closing(sqlite3.connect(home / name)) as b:
+            b.executescript(f"PRAGMA journal_mode=WAL; {sql}")
+        of = next(d.columns for d in how if d.db == home / name)
+        tables[name] = of, _fill(home / name, of, "old", 1)
+        assert tables[name][1], name
+    t = trip(databases=how)
+    for at, sid, seed in ((t.there, "there", 2), (home, "here", 3)):
+        for name, (of, _) in tables.items():
+            _fill(at / name, of, sid, seed)
+    assert t.back() == ""
+    for name, (of, filled) in tables.items():
+        with closing(sqlite3.connect(home / name)) as b:
+            assert b.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            for table in filled:
+                ids = [i for (i,) in b.execute(f'SELECT "{of.get(table, of["*"])}" FROM "{table}" ORDER BY 1')]
+                assert ids == ["here", "old", "there"], (name, table)
+
+
+# ---- What a plan may name
+
+def test_only_a_database_of_the_entrys_own_home_is_taken():
+    at = homes.home("echo-agent")
+    me = SimpleNamespace(id="echo-agent", manifest=SimpleNamespace(name="Echo", sandbox=SimpleNamespace(home=True)))
+    row = {"db": str(at / "s.db"), "columns": {"*": "session_id"}}
+    assert [s.db for s in broker._kept_databases(me, [row])] == [at.resolve() / "s.db"]
+    for bad in ({"db": str(at.parent / "other/s.db")}, {"db": str(at / "../other/s.db")}, {"columns": {'a" x': "id"}},
+                {"columns": ["id"]}, {"more": 1}):
+        with pytest.raises(broker.Refused):
+            broker._kept_databases(me, [{**row, **bad}])

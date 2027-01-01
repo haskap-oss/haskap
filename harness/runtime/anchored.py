@@ -1,6 +1,6 @@
 # harness/runtime/anchored.py
 # Purpose: Reads, writes and deletes files inside a tree that agent code can change, never through a symlink.
-# Used by: harness.checks.efficacy, harness.entries.{broker,homes,packs,rendered_skills,run,run_links,vendor_signins},
+# Used by: harness.checks.efficacy, harness.entries.{broker,brought_home,homes,packs,rendered_skills,run,run_links,vendor_signins},
 #   harness.host.{deliverables,extracted,graph,run_key_files}, harness.record.reclaim,
 #   harness.runtime.{browser_relay,jail,podman_engine}, harness.subscription.signin_home;
 #   the adapters that write in a home kept between runs, or keep or
@@ -285,6 +285,23 @@ def rewrite(root: Path | str, rel: str, change, *, mode: int = 0o666) -> None:
             fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=d)
             with os.fdopen(fd, "ab") as out:
                 out.write(more)
+
+
+# Adds data to the end of the file at rel inside root, where it ends at that moment.
+# Errors: UnsafePath for a link anywhere on the path, or an entry that is not a regular file; FileNotFoundError when
+#   nothing is there; other OSError.
+def append(root: Path | str, rel: str, data: bytes) -> None:
+    with parent_of(root, rel) as (d, name):
+        if not stat.S_ISREG(lstat_at(d, name).st_mode):
+            raise UnsafePath(errno.EINVAL, f"{rel} is not a regular file")
+        if _win is not None:
+            fd = _win.open_file(name, dir_fd=d, write=True)
+            os.lseek(fd, 0, os.SEEK_END)
+        else:
+            fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=d)
+        with os.fdopen(fd, "ab") as out:
+            _regular(fd, rel)
+            out.write(data)
 
 
 # Replaces a file's content inside root with data, creating missing parents.

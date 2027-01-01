@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import dataclasses
 import importlib.util
 import json
 import os
@@ -1198,6 +1199,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             if plan.swapped else {}),
                          **({"own_folders": [[str(o), str(d)] for o, d in plan.own_folders]}
                             if plan.own_folders else {}),
+                         **({"kept_databases": [{**dataclasses.asdict(s), "db": str(s.db)}
+                                               for s in plan.kept_databases]}
+                            if plan.kept_databases else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({"exec_check_marked": True} if plan.exec_check_marked else {}),
                          # (The host agents an orchestrator runs in its own jail.)

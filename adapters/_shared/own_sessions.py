@@ -442,11 +442,11 @@ def shared_again(mine: Path, shared: Path, rel: str) -> None:
 
 # Returns: The JSON value ``now`` with what was changed in a copy of it made when it was ``was`` and is
 #   ``mine`` now: each key of an object and each item of a list by itself, so that what others added
-#   since stays.
+#   since stays, and so does what was taken out of that copy and changed since.
 def merged(was, mine, now):
     if isinstance(mine, dict) and isinstance(now, dict):
         was = was if isinstance(was, dict) else {}
-        out = {k: v for k, v in now.items() if k in mine or k not in was}
+        out = {k: v for k, v in now.items() if k in mine or k not in was or was[k] != v}
         for k, v in mine.items():
             if k not in now:
                 if k not in was or was[k] != v:

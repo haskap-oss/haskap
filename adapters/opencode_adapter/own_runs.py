@@ -35,6 +35,7 @@ import uuid
 from pathlib import Path
 
 from adapters._shared import own_sessions
+from harness.entries.contract import KeptDatabase
 from harness.runtime import anchored, run_database, run_database_change
 
 TERMINAL, WEB = "terminal", "web"
@@ -287,6 +288,12 @@ def _row(data: Path, query: str, values: tuple):
     if unread:
         raise ValueError(f"OpenCode's sessions cannot be read now: {unread}")
     return None
+
+
+# Returns: What the databases of its data folder ``data`` hold (the one it makes at its first start too), for what a run on a
+#   machine brings back.
+def databases(data: Path) -> tuple[KeptDatabase, ...]:
+    return tuple(KeptDatabase(db, _OF) for db in sorted({*_databases(data), data / "opencode" / "opencode.db"}))
 
 
 # Returns: Where the databases of its data folder ``data`` are.

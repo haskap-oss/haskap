@@ -2478,7 +2478,7 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     launch = SimpleNamespace(
         spec=SimpleNamespace(mounts=[("--bind", str(here), str(here)),
                                      ("--ro-bind", str(here / "conf"), str(here / "conf"))]),
-        writable=[here], risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
+        writable=[here], shared={}, risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
     shipped = []
     m = SimpleNamespace(sh=lambda *_a: None, _ship=lambda sent, d, there: shipped.append(there))
     plan = remote._map_mounts(m, launch, "/run")

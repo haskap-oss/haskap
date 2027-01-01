@@ -59,7 +59,7 @@ from adapters.codex_adapter.runner import (
     WINDOWS_SETTINGS,
     helper_python,
 )
-from harness.entries.contract import LaunchPlan
+from harness.entries.contract import KeptDatabase, LaunchPlan
 from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
@@ -615,6 +615,9 @@ class _Runner:
                           ro=(ctx.install_dir, ctx.workspace, HERE / "shim", shared,
                               *git_folder(), *(host_agents._windows_ro() if secrets else ())),
                           rw=(ctx.outputs_dir, ctx.scratch, _state(ctx).parent, *private),
+                          # (Its history of scans; three of its tables count their rows.)
+                          kept_databases=(KeptDatabase(_state(ctx) / "workbench.sqlite3", counted=(
+                              "finding_locations", "finding_publications", "finding_issue_receipts")),),
                           hosts=hosts)
 
     def interpret(self, ctx, returncode, outputs, problems):

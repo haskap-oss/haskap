@@ -873,18 +873,18 @@ def test_nothing_is_added_to_what_is_put_there(home, tmp_path, monkeypatch):
     mine, person = home / "data", tmp_path / "person"
     _made(mine, 1).close()
     _made(person, "private").close()
-    was, added = _all_in(person), run_database_change._added
+    was, added = _all_in(person), run_database_change._told
 
-    def swapped(at, extra, anew, wait, same):
+    def swapped(at, what, wait, same):
         def then() -> bool:
             if not mine.is_symlink():
                 mine.rename(home / "aside")
                 mine.symlink_to(person)
             return same()
-        return added(at, extra, anew, wait, then)
+        return added(at, what, wait, then)
 
     with monkeypatch.context() as m:
-        m.setattr(run_database_change, "_added", swapped)
+        m.setattr(run_database_change, "_told", swapped)
         with suppress(OSError):
             run_database_change.add(_extra(tmp_path, 7), mine / "s.db", wait=0.2)
     assert _all_in(person) == was
