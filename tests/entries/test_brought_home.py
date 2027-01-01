@@ -193,7 +193,7 @@ def test_what_a_packs_scripts_keep_is_kept_from_a_run_on_a_machine(tmp_path, mon
 
 # A key or a sign-in the pack's own files hold stays here, whatever its adapter names so: the run there has none of it, is
 # said to go without, and what it makes of it there is not put here; its other files go and come back. A folder that is not
-# sent at all does not come back either.
+# sent at all does not come back either. Where only part of a file goes, that is what the run there has, and all of it stays here.
 def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     script = ("import json, os, pathlib\nhome = pathlib.Path(os.environ['HOME'])\nseen = {}\n"
               "for top in ('.cache/kp', 'models'):\n    for p in sorted((home / top).rglob('*')):\n"
@@ -206,8 +206,10 @@ def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     keep = (".cache/kp", "models")
 
-    def stays(rel: str, at: Path) -> bool:
+    def stays(rel: str, at: Path) -> bool | bytes:
         assert os.path.lexists(at), at
+        if rel == ".cache/kp/part":
+            return b"7"
         return rel in ("models", ".cache/kp/token.json", ".cache/kp/more") or rel.startswith((".cache/kp/more/", "models/"))
 
     monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
@@ -223,7 +225,7 @@ def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
     mine = homes.home("key-pack") / "by-project/app-1"
     had = {".cache/kp/token.json": "kept-secret-5f1c", ".cache/kp/more/a.json": "kept-secret-5f1c", ".cache/kp/list": "here", ".cache/kp/both": "here",
-           "models/m": "kept-secret-5f1c model"}
+           ".cache/kp/part": "7, kept-secret-5f1c", "models/m": "kept-secret-5f1c model"}
     for rel, text in had.items():
         (mine / rel).parent.mkdir(parents=True, exist_ok=True)
         (mine / rel).write_text(text)
@@ -252,7 +254,8 @@ def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     finally:
         close()
     assert outcome.status == "completed", outcome
-    assert json.loads((w["run"] / "out/report.md").read_text()) == {".cache/kp/list": "here", ".cache/kp/both": "here"}
+    assert json.loads((w["run"] / "out/report.md").read_text()) == {
+        ".cache/kp/list": "here", ".cache/kp/both": "here", ".cache/kp/part": "7"}
     assert sent and not any(b"kept-secret-5f1c" in s for s in sent)
     assert _files(mine) == {**had, ".cache/kp/new.json": "made there", ".cache/kp/both": "meanwhile"}
     assert "goes without what Key pack's own files hold on this computer: Acme." in outcome.detail

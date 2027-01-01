@@ -141,26 +141,42 @@ def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
 
 # ---- To the machine
 
-# Returns: Those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
-#   such a file (a hard link).
-def _left(real: Path, names: list[str], stays: Callable[[str], bool]) -> frozenset[str]:
-    left = {r for r in names if stays(r)}
+# Returns: (those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
+#   such a file (a hard link); {another one of them: what is sent of it, where that is not all}).
+def _left(real: Path, names: list[str], stays: Callable[[str], bool | bytes]) -> tuple[frozenset[str], dict[str, bytes]]:
+    said = {r: how for r in names if (how := stays(r)) is not False}
     linked = {r: (st.st_dev, st.st_ino) for r in names if stat.S_ISREG((st := (real / r).lstat()).st_mode) and st.st_nlink > 1}
-    secret = {linked[r] for r in left if r in linked}
-    return frozenset(left | {r for r, file in linked.items() if file in secret})
+    secret = {linked[r] for r in said if r in linked}
+    left = {r for r, how in said.items() if how is True} | {r for r, file in linked.items() if file in secret}
+    return frozenset(left), {r: how for r, how in said.items() if r not in left}
+
+
+# Yields: ``it``, a place as it may be sent, with ``instead`` ({a file in it: what is sent of it}): itself without any, else a
+#   copy. ``spool``: where that is meanwhile.
+@contextlib.contextmanager
+def _with(it: Path, instead: dict[str, bytes], spool: str | None) -> Iterator[Path]:
+    if not instead:
+        yield it
+        return
+    with file_lock.temporary_folder(prefix="hx-some-", dir=spool) as room:
+        copy = Path(room) / "t"
+        plain_copy.copy_tree(it, copy, leave_out=[os.fsdecode(n) for n in SKIP])
+        for rel, data in instead.items():
+            (copy / rel).write_bytes(data)
+        yield copy
 
 
 # Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty, and
 #   without those it is told to leave out; ``go`` sends that, with the tree's digest. ``without_keys`` gives a place as it
 #   may be sent, without account keys (a context manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
 #   long as the run; ``spool``: where a large file may be meanwhile. ``stays``: whether a file (its name in the home, where
-#   it is) stays here: a key or a sign-in that is kept in one. ``name``: whose home it is.
+#   it is) stays here, a key or a sign-in that is kept in one, or what is sent of it. ``name``: whose home it is.
 # Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
 # Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
 def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
          pack: Callable[[Path, IO[bytes], frozenset[str], frozenset[str]], None],
          go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None,
-         stays: Callable[[str, Path], bool] = lambda _rel, _at: False, name: str = "") -> Sent:
+         stays: Callable[[str, Path], bool | bytes] = lambda _rel, _at: False, name: str = "") -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
     for rel in {db.rpartition("/")[0] for db in which}:
@@ -179,8 +195,8 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
                         own.pop(one, None)
                         if one in here:
                             own[one] = here[one]
-                left = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
-                with without_keys(real) as it:
+                left, instead = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
+                with without_keys(real) as safe, _with(safe, instead, spool) as it:
                     digest, was = _PLACES.seen(it, list(left))
                     pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0), left)
                 settled = last or _PLACES.mark(place) == mark

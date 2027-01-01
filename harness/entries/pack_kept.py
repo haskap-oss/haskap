@@ -256,15 +256,16 @@ def _noted(mine: Path) -> dict:
 
 
 # Returns: What tells whether a file of the home of ``entry`` (its name there, where it is) stays on this computer when a run
-#   on another machine is sent the rest: an adapter's ``stays`` says so of the folders it names.
+#   on another machine is sent the rest, or what is sent of it: an adapter's ``stays`` says so of the folders it names.
 def staying(entry):
     rules = [(f"/{k}/", r.stays) for r in _of(entry)[0] if hasattr(r, "stays") for k in r.BY_PROJECT]
 
-    def stays(rel: str, at: Path) -> bool:
+    def stays(rel: str, at: Path) -> bool | bytes:
         # (It may be in a project's folder, which may have any name, and in a home of one's own there.)
         parts = rel.split("/")
         whole = f"/{'/'.join(parts[2:] if parts[0] == FOLDER else parts)}/"
-        return any((i := whole.find(top)) >= 0 and says(whole[i + 1:-1], at) for top, says in rules)
+        said = [says(whole[i + 1:-1], at) for top, says in rules if (i := whole.find(top)) >= 0]
+        return True in said or next((s for s in said if isinstance(s, bytes)), False)
 
     return stays
 

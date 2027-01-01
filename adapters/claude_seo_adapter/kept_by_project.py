@@ -110,18 +110,64 @@ KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f f
 
 # ---- A run on another machine
 
-# What of the settings' folder is sent there as it is: what DataForSEO cost, which its script alone writes. All else stays
-# here, whatever it is called (a service account's file may have any name), but for settings that hold nothing but what
-# Haskap knows to be no key (_is_plain).
-SENT = (LEDGER, LEDGER_LOCK)
+# What of the settings' folder is sent there: settings that hold nothing but what Haskap knows to be no key (_is_plain),
+# and of what DataForSEO cost the amounts, each with when and for what (_entry_there). All else stays here, whatever it
+# is called: a service account's file may have any name.
 # What a site, a property or a folder's name is written with: no name and password in an address.
 _NAME = re.compile(r"[\w.:/~ -]{0,300}")
+# An endpoint of DataForSEO's, and a time, as they go there: no key passes for one.
+_ENDPOINT = re.compile(r"/?[a-z][a-z0-9]{0,15}(?:[_/][a-z0-9]{1,16}){0,9}")
+_WHEN = re.compile(r"\d{4}-\d\d-\d\d(?:[T ][\d:.]{0,15}(?:Z|[+-]\d\d:?\d\d)?)?")
+# In the project's folder, given to no run: what the ledger says here alone, by what of it goes to another machine.
+SAYS_HERE = "haskap-ledger-here.json"
 
 
 # Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
-#   one.
-def stays(rel: str, at: Path) -> bool:
-    return rel.startswith(f"{CONFIG}/") and rel not in SENT and not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
+#   one; or what is sent of it, where that is not all.
+def stays(rel: str, at: Path) -> bool | bytes:
+    if not rel.startswith(f"{CONFIG}/"):
+        # (Its scripts give no file another name; one that has may be a sign-in's.)
+        return rel.startswith(f"{CACHE}/") and at.is_file() and at.lstat().st_nlink > 1
+    if rel == LEDGER_LOCK:
+        return b"" if at.stat().st_size else False
+    if rel != LEDGER:
+        return not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
+    doc = _ledger(at.parent, at.name)
+    there = {"entries": [_entry_there(e) for e in doc["entries"] if _cost(e) is not None]} if doc else None
+    return True if there is None else False if there == doc else json.dumps(there, indent=2).encode()
+
+
+# Returns: What another machine is told of line ``entry`` of the ledger: its note is an agent's words.
+def _entry_there(entry: dict) -> dict:
+    when, what = _WHEN.match(entry["timestamp"]), entry.get("endpoint")
+    return {"timestamp": when[0] if when else "", "cost": entry["cost"],
+            "endpoint": what if isinstance(what, str) and _ENDPOINT.fullmatch(what) else "another"}
+
+
+# Keeps in the project's folder ``mine`` what its ledger says that no other machine is told, for when it comes back.
+def _keep_here(mine: Path) -> None:
+    doc, here = _ledger(mine, LEDGER) or {}, {}
+    for e in (e for e in doc.get("entries", ()) if _cost(e) is not None):
+        if (told := _entry_there(e)) != e:
+            here.setdefault(json.dumps(told, sort_keys=True), []).append(e)
+    if here or _is_there(mine / SAYS_HERE):
+        _write(mine, SAYS_HERE, {"lines": here, "also": {k: v for k, v in doc.items() if k != "entries"}})
+
+
+# Puts that back in the ledger, where it came back without.
+def _put_here(mine: Path) -> None:
+    kept = _read(mine, SAYS_HERE, 2 * LEDGER_MOST) or {}
+    if not kept.get("lines") and not kept.get("also"):
+        return
+    with _ledger_held(mine):
+        doc = _ledger(mine, LEDGER)
+        if not doc:
+            return
+        lines = [kept["lines"].get(json.dumps(e, sort_keys=True)) for e in doc["entries"]]
+        now = {**kept["also"], **doc, "entries": [(had.pop(0) if len(had) > 1 else had[0]) if had else e
+                                                  for had, e in zip(lines, doc["entries"], strict=True)]}
+        if now != doc:
+            _write(mine, LEDGER, now)
 
 
 # Returns: Whether the file ``at``, ``name`` in the settings' folder, holds nothing but which sites and properties, and how
@@ -154,6 +200,7 @@ def _is_plain(name: str, at: Path) -> bool:
 
 # Returns: What the person is told of a run on the project with folder ``mine`` that goes without those there.
 def left_here(mine: Path, name: str) -> list[str]:
+    _keep_here(mine)
     docs = {f: _read(mine, f"{CONFIG}/{f}") or {} for f in SETTINGS}
     there = [s.name for s in SERVICES if any(docs[s.file].get(k) for k in s.fields)
              or any(_is_there(mine / CONFIG / f) for f in s.files)]
@@ -164,6 +211,10 @@ def left_here(mine: Path, name: str) -> list[str]:
                  and not ((doc := _read(mine, f"{CONFIG}/{f}")) and set(doc) <= keys)]:
         said.append(f"This run also goes without the other settings in {', '.join(other)} of {name}'s: a file that holds a "
                     "key, or what Haskap does not know to be none, stays on this computer whole.")
+    if twins := sum(stays(f"{CACHE}/{f}", at) for top, _dirs, names in os.walk(mine / CACHE) for f in names
+                    if os.path.lexists(at := Path(top, f))):
+        said.append(f"It goes without {twins} stored page{'' if twins == 1 else 's'} of {name}'s too: each is also there under "
+                    "another name, which may be that of a sign-in.")
     return said
 
 
@@ -288,6 +339,7 @@ def _limit_words(loose: dict) -> str:
 
 # Makes the settings of the project's folder ``mine`` ready for a run (harness.entries.pack_kept.before).
 def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
+    _put_here(mine)
     note, said, name = _note(mine), [], entry.manifest.name
     ours = {s.name for s in SERVICES if _given(s, entry, given)}
     said += _told_once(mine, note, name, ours)
@@ -324,6 +376,7 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
 # Looks at the project's folder ``mine`` once a run on it, the one in ``run_dir``, ended.
 # Returns: What the person is told of the question it asked.
 def after(mine: Path, run_dir: Path | None, entry) -> list[str]:
+    _put_here(mine)
     _seen_spent(mine)
     return [*_reached(mine, entry.manifest.name), *_asked(mine, run_dir, entry)]
 

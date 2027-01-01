@@ -334,7 +334,7 @@ class Launch:
     apart: bool = False
     # Those of them with a lock of their own all the same.
     locked: tuple[Path, ...] = ()
-    # {one of them: what tells of a file in it whether it stays here (harness.entries.pack_kept.staying)}; and whose it is,
+    # {one of them: what tells of a file in it whether it stays here, or what is sent of it (harness.entries.pack_kept.staying)}; and whose it is,
     # where that is not the entry's.
     staying: dict[Path, object] = field(default_factory=dict)
     names: dict[Path, str] = field(default_factory=dict)
@@ -1007,7 +1007,7 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
             there = f"{run_dir}/places/{i}"
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
             if home and home != src and src.is_dir() and home in launch.staying \
-                    and launch.staying[home](src.relative_to(home).as_posix(), src):
+                    and launch.staying[home](src.relative_to(home).as_posix(), src) is True:
                 # (All of it stays here: the run there has an empty one for itself.)
                 m.sh(f"mkdir -m 700 -- {shlex.quote(there)}")
                 plan.mounts.append((op, there, *group[2:]))

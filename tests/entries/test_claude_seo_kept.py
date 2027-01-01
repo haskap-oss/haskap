@@ -717,6 +717,47 @@ def test_a_key_in_an_unknown_place_keeps_its_file_here(home, name, text):
     assert not stays(rel, at) and pack_kept.left_here(entry, "p-1") == []
 
 
+# Another machine is told when DataForSEO cost how much for what, so that its daily limit holds there; whatever else its
+# ledger says stays here, and is in it again once the run is over, beside what that run there cost.
+def test_only_what_it_cost_goes_to_another_machine(home):
+    entry, now = pack._entry(), datetime.now().isoformat()
+    mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
+    at, rel = mine / kept.LEDGER, f"by-project/p-1/{kept.LEDGER}"
+    lines = [{"timestamp": now, "endpoint": "backlinks_summary", "cost": 1, "note": "used key S3CRET"},
+             {"timestamp": f"{now} S3CRET", "endpoint": "serp_google_images_live_regular", "cost": 2},
+             {"timestamp": now, "endpoint": "S3CRET", "cost": 3, "more": ["S3CRET"]},
+             {"timestamp": now, "endpoint": "/v3/serp/google/organic/live/advanced", "cost": 0.5}]
+    _settings(mine, {at.name: {"entries": lines, "token": "S3CRET"}})
+    at.with_suffix(".lock").write_text("S3CRET")
+    assert pack_kept.left_here(entry, "p-1") == [] and stays(f"by-project/p-1/{kept.LEDGER_LOCK}", at.with_suffix(".lock")) == b""
+    there = stays(rel, at)
+    assert b"S3CRET" not in there and [e["cost"] for e in json.loads(there)["entries"]] == [1, 2, 3, 0.5]
+    at.write_bytes(there)
+    assert _costs("p-1", "today")["total_usd"] == 6.5
+    _costs("p-1", "log", "backlinks_summary", "0.25")
+    pack_kept.after(entry, "p-1", None)
+    doc = _doc(mine, at.name)
+    assert doc["entries"][:4] == lines and doc["entries"][4]["cost"] == 0.25 and doc["token"] == "S3CRET"
+    # One that says no more than that goes as it is.
+    _settings(mine, {at.name: {"entries": [{k: v for k, v in e.items() if k != "note"} for e in (lines[0], lines[3])]}})
+    assert stays(rel, at) is False
+    at.write_text("{")
+    assert stays(rel, at) is True
+
+
+# A stored page that has another name may be a sign-in's file, whose own folder is looked at apart: it stays here, and is said to.
+@pytest.mark.skipif(os.name == "nt", reason="a run there makes none")
+def test_a_sign_in_under_another_name_among_the_pages_stays_here(home):
+    entry = pack._entry()
+    mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
+    _settings(mine, {"oauth-token.json": {"refresh_token": "S"}})
+    (mine / kept.CACHE).mkdir(parents=True, exist_ok=True)
+    (mine / kept.CACHE / "own.html").write_text("x")
+    os.link(mine / kept.CONFIG / "oauth-token.json", mine / kept.CACHE / "page.html")
+    assert [stays(f"by-project/p-1/{kept.CACHE}/{n}.html", mine / kept.CACHE / f"{n}.html") for n in ("page", "own")] == [True, False]
+    assert any("1 stored page" in s for s in pack_kept.left_here(entry, "p-1"))
+
+
 # In Haskap's Linux VM, and on a saved machine from Windows (without a checkout), the guest looks at it, where nobody can be
 # asked: what was stored is said to be there.
 def test_the_guest_says_it(home, tmp_path, monkeypatch, capsys):
