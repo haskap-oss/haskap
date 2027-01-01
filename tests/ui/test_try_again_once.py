@@ -131,3 +131,48 @@ def test_rust_tests_that_could_not_run_or_failed_are_named():
     (got,) = hints(passed=False, failing_tests=("rust/tests/a.rs::b",))
     assert "tests of its Rust code did not pass" in got
     assert not hints(passed=True)
+
+
+# The card of a run that had no session to go on with names the place its project may have been at; pressing that it
+# was starts one new round, with that project's name. A place Haskap did not offer is refused.
+def test_the_card_offers_the_project_that_was_elsewhere(tmp_path, monkeypatch):
+    from harness.entries import project_names
+    from harness.host import cli
+
+    runs, was, now = tmp_path / "runs", tmp_path / "was" / "app", tmp_path / "now" / "app"
+    state = SimpleNamespace(host_runs_root=str(runs))
+    for p in (runs, now):
+        p.mkdir(parents=True)
+    monkeypatch.setattr(cli, "runs_root", lambda given="": runs)
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "homes")
+    for rid, repo, at in (("host-20261122-111256-9f66f3", was, "2026-12-30"), (OLD, now, "2026-12-31")):
+        (runs / rid / "host").mkdir(parents=True)
+        (runs / rid / "host" / "run.json").write_text(json.dumps({
+            "repo": str(repo), "started": at, "project": project_names.of(repo), project_names.RECORDED: 3}))
+    (runs / OLD / "host" / "workflow.json").write_text("{}")
+    view = {"state": "ended", "outcome": "external_blocker", "detail": "Qwen Code cannot run this"}
+    # (What the step's agent printed calls up no question; only what Haskap's own refusal noted does.)
+    view["detail"] += ": " + project_names.command(str(was), str(now))
+    step = {"event": "host_step", "node": "run", "node_type": "entry", "outcome": "failed", "detail": view["detail"]}
+    for more in ({}, {"moved_from": str(tmp_path / "other")}):
+        (runs / OLD / "audit.jsonl").write_text(json.dumps({**step, **more}) + "\n")
+        assert run_finish.failure_of(runs / OLD, view)["moved"] is None
+    (runs / OLD / "audit.jsonl").write_text(json.dumps({**step, "moved_from": str(was)}) + "\n")
+    asked = run_finish.failure_of(runs / OLD, view)["moved"]
+    assert asked["place"] == str(was) and "it may be a copy" in asked["words"] and "not connected" in asked["words"]
+    # (A note that cannot be read breaks no page, and is no "none".)
+    note = tmp_path / "homes" / project_names.PLACES
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("[]")
+    assert run_finish.failure_of(runs / OLD, view)["moved"] is None
+    code, said = run_finish.act(state, OLD, {"action": "moved", "from": str(was)})
+    assert code == 409 and str(note) in said["error"] and note.read_text() == "[]"
+    note.unlink()
+    started = []
+    monkeypatch.setattr(run_finish, "relaunch", lambda st, rid, **_kw: started.append(rid) or (202, {"run_id": "new"}))
+    assert run_finish.act(state, OLD, {"action": "moved", "from": str(tmp_path / "other")})[0] == 409 and not started
+    assert project_names.named(now) == project_names.of(now)
+    assert run_finish.act(state, OLD, {"action": "moved", "from": str(was)})[0] == 202 and started == [OLD]
+    assert project_names.named(now) == project_names.of(was)
+    monkeypatch.setattr(run_finish, "live_again", lambda st, rid: "new")
+    assert run_finish.act(state, OLD, {"action": "moved", "from": str(was)})[1]["repeated"]

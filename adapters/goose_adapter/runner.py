@@ -177,8 +177,9 @@ def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
             kept.fetch(at, own_sessions.own_folder(at), "/".join(_data()), which)
             rows = named()
     if not rows:
-        raise ValueError("goose has no session to resume" + ("" if which.lower() == "last"
-                                                             else f" named {which!r}"))
+        if which.lower() == "last":
+            raise own_sessions.NoSession("goose has no session to resume")
+        raise ValueError(f"goose has no session to resume named {which!r}")
     sid, data = rows[0]
     try:
         saved = (json.loads(data or "{}").get("enabled_extensions.v0") or {}).get(

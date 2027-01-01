@@ -633,6 +633,11 @@ def _run(args) -> int:
     except (OSError, ValueError) as exc:
         print(f"not running: its modifiers: {exc}", file=sys.stderr)
         return 2
+    try:
+        project = project_names.named(args.repo)
+    except project_names.NoteUnread as exc:
+        print(f"not running: {exc}", file=sys.stderr)
+        return 2
     root = runs_root(args.runs_root)
     run_id = args.run_id or time.strftime("host-%Y%m%d-%H%M%S-") + secrets.token_hex(3)
     run_dir = root / run_id
@@ -724,7 +729,9 @@ def _run(args) -> int:
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 # What its entries keep between runs is this project's (harness.entries.project_names):
                 # named here, before any step runs, by the person's own folder.
-                "project": project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
+                "project": project, project_names.RECORDED: project_names.FORM,
+                # (That folder itself: known again by it where the person has moved it to.)
+                "repo_ident": project_names.ident(args.repo),
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),

@@ -53,7 +53,7 @@ from pathlib import Path
 
 from harness.platform import native
 from harness.record.jsonl import MAX_ARTIFACT, run_steps
-from harness.ui.words import _WORDS, N_, tr
+from harness.ui.words import _WORDS, N_, saying_text, tr
 
 SETTINGS = "finish.json"
 INTENT = "finish.json"
@@ -589,7 +589,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
-#   Fix it and try again), "model", "hints" (harness.ui.fix_hints)}, or None.
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (None, or when it asked for the last
+#   session of a project that has none: {"place" that project may have been at before, "words" for the person})}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -597,8 +598,18 @@ def failure_of(folder: Path, v: dict) -> dict | None:
                           _language() == "en")
     if out is None:
         return None
+    from harness.entries import project_names
     from harness.ui import fix_hints
 
+    repo = str((_read(Path(folder) / "host" / "run.json") or {}).get("repo") or "")
+    place, out["moved"] = out["moved"], None
+    if place and repo:
+        with contextlib.suppress(project_names.NoteUnread):
+            same = project_names.gone(repo).get(place)
+            out["moved"] = None if same is None else {"place": place, "words": saying_text(project_names.found(place, same))}
+    if out["moved"]:
+        # (What follows its first sentence says the same.)
+        out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
     # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
     out["hints"] = fix_hints.hints(out)
     return out
@@ -1482,6 +1493,21 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         _set_intent(state, rid, left_at=_now())
         _unschedule(state, rid)
         return 200, {"ok": True, "words": tr("Left as it is.")}
+    if action == "moved":
+        # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on.
+        from harness.entries import project_names
+
+        folder = _folder(state, rid)
+        repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
+        try:
+            known = bool(repo) and str(body.get("from") or "") in project_names.gone(repo)
+            if known:
+                project_names.moved(str(body["from"]), repo)
+        except project_names.NoteUnread as exc:
+            return 409, {"error": saying_text(exc.say)}
+        if not known and not live_again(state, rid):   # (Pressed twice: the round that goes on.)
+            return 409, {"error": tr("Choose what to do.")}
+        action = "rerun"
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
         with _run_lock(rid):

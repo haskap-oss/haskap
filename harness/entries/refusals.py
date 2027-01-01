@@ -12,7 +12,9 @@ from harness.ui.words import Said
 
 # What a catalog entry was asked to do (its Setup, or a run of it) cannot be done (a ValueError).
 class EntryRefused(Said, ValueError):
-    pass
+
+    # Where the project of the run's folder may have been before, when that is why (harness.entries.project_names.was_at).
+    moved_from = ""
 
 
 # Returns: An EntryRefused that says what another refusal says (an error, or a reason a check

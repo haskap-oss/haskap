@@ -136,7 +136,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> list[str]:
     if given.pop("--continue") is not None or "last" in (named, fork):
         sid = own_sessions.last(at, _ID)
         if not sid:
-            raise ValueError("there is no earlier session of pi to go on with")
+            raise own_sessions.NoSession("there is no earlier session of pi to go on with")
         named, fork = (None, sid) if fork else (sid, None)
     if not named and not fork:
         return []

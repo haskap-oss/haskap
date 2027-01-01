@@ -761,6 +761,8 @@ class _Runner:
             at = own_sessions.place(ctx)
             home = own_runs.kept_home(at)
             own_runs.fetch(at, options.resume or options.fork)
+            if (options.resume or options.fork).lower() == "last" and not own_runs.rollouts(home):
+                raise own_sessions.NoSession("Codex has no earlier session to go on with")
         else:
             home = ctx.scratch / "codex-home"
         home.mkdir(parents=True, exist_ok=True)

@@ -186,7 +186,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given) -> tuple[list[str
     if last or (named or "").lower() in ("", "last", "latest"):
         named = own_sessions.last(at, ID)
         if not named:
-            raise ValueError("there is no earlier session of Gemini CLI to go on with")
+            raise own_sessions.NoSession("there is no earlier session of Gemini CLI to go on with")
     if not ID.fullmatch(named.lower()):
         raise ValueError(f"{named!r} is no session's id (its terminal lists them: /resume)")
     named = named.lower()
