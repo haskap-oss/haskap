@@ -1895,12 +1895,14 @@ class Handler(BaseHTTPRequestHandler):
                     and not self._caller().sandboxed)
 
     # Returns which process connected (harness.access.peers.of_connection), looked up once
-    # per connection and only when asked.
+    # per connection and only when asked; again the next time when it could not look at all there is.
     def _caller(self):
         if getattr(self, "_peer", None) is None:
             from harness.access import peers
 
-            self._peer = peers.of_connection(self.connection)
+            who = peers.of_connection(self.connection)
+            self._peer = None if who.hurried else who
+            return who
         return self._peer
 
     # Tells whether any proxy forwarding header is present (the HTTPS gateway connects over

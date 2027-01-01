@@ -25,10 +25,15 @@
 # long as a sandbox of this user's is running. What is the person's own and cannot
 # be looked into either (the end of an SSH tunnel, a program with rights of its
 # own) is therefore taken for a sandboxed one while a run works; a browser can be
-# looked into. With no sandbox running it is SAME.
+# looked into. With no sandbox running it is SAME. Such a one has a name of its own ("pidns:?"),
+# never that of a sandbox, so that what the sandbox does is not counted against the person.
+# The sandboxes are listed before the holder is looked for, and the kernel is asked once more
+# at the end: a sandbox that ends meanwhile is not missed. All of it is held to a time, and an
+# answer for which that was not enough is not to be kept (Caller.hurried).
 # What another user's process connected cannot be looked into at all, and is SAME when that
 # user has processes outside sandboxes, as root always has (a gateway that runs as root).
-# A container that root runs on this computer's own network looks the same as that.
+# A container on this computer's own network counts as elsewhere when it can be seen that it holds
+# the connection, and as the person's when that is hidden.
 #
 # macOS has no pid namespaces; a run is confined by Seatbelt instead
 # (harness.platform.macos.macos_seatbelt), so the same question is answered from the
@@ -41,8 +46,9 @@
 # of the owner is. Such a process is Caller("seatbelt:<pid>", True), the pid being
 # the outermost confined ancestor (the run's own sandbox), so one run's failed
 # sign-ins fill that run's bucket only and its forwarding headers are not believed.
-# A process found but not shown unconfined (a failed check) counts as confined; one
-# that is not found is SAME there.
+# A process found but not shown unconfined (a failed check) counts as confined. What macOS
+# cannot tell: one that is not found (another user's, as a gateway may be, or one that hides
+# what it holds) is SAME there; only a connection that is closed already is a sandboxed one's.
 # Elsewhere (Windows) every caller is SAME.
 
 from __future__ import annotations
@@ -54,7 +60,7 @@ import socket
 import struct
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from harness.platform import native
 
@@ -77,6 +83,8 @@ class Caller:
     # bubblewrap sandbox), or it could not be shown that it was not, or the
     # caller may be in one.
     sandboxed: bool = False
+    # The time was not enough to look at all there is: asked again, the answer may be another.
+    hurried: bool = field(default=False, compare=False)
 
 
 SAME = Caller()
@@ -252,21 +260,31 @@ def caller(peer: tuple, server: tuple, *, budget: float = BUDGET_SECONDS) -> Cal
             return SAME
         return mac_namespace_of(pid) if pid else SAME
     try:
-        found = native.part("peers").caller((peer[0], int(peer[1])), (server[0], int(server[1])), budget)
+        found, whole = native.part("peers").caller((peer[0], int(peer[1])), (server[0], int(server[1])), budget)
     except (TypeError, ValueError, IndexError, OverflowError):
         return SAME
-    return Caller(*found) if found else SAME
+    return Caller(*(found or ("", False)), hurried=not whole)
+
+
+# Returns: Whether the other end closed the TCP connection ``conn``, as macOS tells it (the state that TCP_CONNECTION_INFO
+#   begins with: 4 while it stands); False where it does not.
+def _mac_closed(conn: socket.socket) -> bool:
+    try:
+        return conn.getsockopt(socket.IPPROTO_TCP, 0x106, 256)[0] > 4
+    except (OSError, IndexError):
+        return False
 
 
 # Returns: caller() for an accepted connection's peer and local addresses; when they
-#   cannot be read, since the other end closed it at once, GONE (Linux) or SAME.
+#   cannot be read, since the other end closed it at once, GONE (Linux and macOS) or SAME.
 def of_connection(conn: socket.socket) -> Caller:
     if sys.platform == "darwin" and conn.family == socket.AF_UNIX:
         pid = unix_peer_pid(conn)
         return mac_namespace_of(pid) if pid else SAME
     try:
-        return caller(conn.getpeername(), conn.getsockname())
+        who = caller(conn.getpeername(), conn.getsockname())
+        return GONE if sys.platform == "darwin" and who == SAME and _mac_closed(conn) else who
     except AttributeError:
         return SAME
     except OSError:
-        return GONE if sys.platform == "linux" else SAME
+        return GONE if sys.platform in ("linux", "darwin") else SAME

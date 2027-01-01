@@ -9,10 +9,12 @@ import socket
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
 from harness.access import peers
+from harness.ui import server as server_module
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="reads Linux's /proc")
 CLIENT = ("import socket, sys; s = socket.create_connection((sys.argv[1], int(sys.argv[2]))); "
@@ -26,6 +28,8 @@ WAYS = {
     "leaves it in a message": "a, b = socket.socketpair(); socket.send_fds(b, [b'q'], [s.fileno()]); s.close(); time.sleep(9)",
     "ends its first thread": "threading.Thread(target=s.recv, args=(1,)).start(); ctypes.CDLL(None).syscall(syscall_exit, 0)",
     "has files of a thread": "t = threading.Thread(target=alone); t.start(); time.sleep(9)",
+    "is bound to a device": "s.recv(1)",
+    "is bound to a device and not to be looked into": "ctypes.CDLL(None).prctl(4, 0, 0, 0, 0); s.recv(1)",
     "waits on a closed one": "threading.Thread(target=s.recv, args=(1,)).start(); time.sleep(0.2); os.close(s.fileno()); time.sleep(9)",
 }
 HIDES = """
@@ -37,7 +41,10 @@ def alone():
     s.sendall(b"x")
     s.recv(1)
 if sys.argv[3] != "has files of a thread":
-    s = socket.create_connection((sys.argv[1], int(sys.argv[2])))
+    s = socket.socket(socket.AF_INET6 if ":" in sys.argv[1] else socket.AF_INET)
+    if "device" in sys.argv[3]:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, sys.argv[4].encode())
+    s.connect((sys.argv[1], int(sys.argv[2])))
     s.sendall(b"x")
 """
 SANDBOX = ["bwrap", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-pid"]
@@ -49,14 +56,17 @@ def _sandboxes() -> bool:
 
 
 # Returns: Who peers says connected when ``wrap`` runs a program that connects to ``address``; ``way``: one of WAYS, if it
-#   hides, and it is asked a moment later.
-def _who(wrap: list[str], address: str, family: int, way: str = "") -> peers.Caller:
-    program = [HIDES + WAYS[way], address] if way else [CLIENT, address]
+#   hides, and it is asked a moment later; ``device``: the network device it then may bind its end to; ``to``: the address
+#   it calls, where that is not the server's.
+def _who(wrap: list[str], address: str, family: int, way: str = "", device: str = "lo", to: str = "") -> peers.Caller:
+    program = [HIDES + WAYS[way] if way else CLIENT, to or address]
     with socket.socket(family) as server:
         server.settimeout(20)
+        if address == "::":
+            server.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
         server.bind((address, 0))
         server.listen()
-        with subprocess.Popen([*wrap, sys.executable, "-c", *program, str(server.getsockname()[1]), way]) as client:
+        with subprocess.Popen([*wrap, sys.executable, "-c", *program, str(server.getsockname()[1]), way, device]) as client:
             conn, _ = server.accept()
             with conn:
                 with contextlib.suppress(ConnectionError):
@@ -69,14 +79,16 @@ def _who(wrap: list[str], address: str, family: int, way: str = "") -> peers.Cal
                     client.wait(20)
 
 
-@pytest.mark.parametrize(("address", "family"), [("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)])
-def test_a_program_in_a_sandbox_is_told_from_one_outside(address, family):
+# (The last is an IPv4 caller at a server that listens on every address of either kind, which names it in the IPv6 form.)
+@pytest.mark.parametrize(("address", "family", "to"), [("127.0.0.1", socket.AF_INET, ""), ("::1", socket.AF_INET6, ""),
+                                                       ("::", socket.AF_INET6, "127.0.0.1")])
+def test_a_program_in_a_sandbox_is_told_from_one_outside(address, family, to):
     if family == socket.AF_INET6 and not socket.has_dualstack_ipv6():
         pytest.skip("no IPv6 here")
-    assert _who([], address, family) == peers.SAME
+    assert _who([], address, family, to=to) == peers.SAME
     if not _sandboxes():
         pytest.skip("bubblewrap cannot start a sandbox here")
-    inside = _who(SANDBOX, address, family)
+    inside = _who(SANDBOX, address, family, to=to)
     assert inside.sandboxed and inside.namespace.startswith("pidns:")
 
 
@@ -86,6 +98,86 @@ def test_a_program_in_a_sandbox_cannot_hide_that_it_is_the_caller(way):
     if not _sandboxes():
         pytest.skip("bubblewrap cannot start a sandbox here")
     who = _who(SANDBOX, "127.0.0.1", socket.AF_INET, way)
+    assert who.sandboxed and who.namespace.startswith("pidns:")
+    if "looked into" in way:
+        assert who == peers.GONE, "one that hides is not counted as the sandbox there is"
+
+
+# A sandbox that ends while its program is looked for (here slowly: another program has very many open files) was there.
+def test_a_sandbox_that_ends_during_the_search_is_not_missed():
+    if not _sandboxes():
+        pytest.skip("bubblewrap cannot start a sandbox here")
+    crowd = ("import os, resource as r; most = r.getrlimit(r.RLIMIT_NOFILE)[1]; r.setrlimit(r.RLIMIT_NOFILE, (most, most))\n"
+             "for _ in range(min(most, 200_000) - 50): os.dup(0)\n"
+             "print('there', flush=True); input()")
+    hides = HIDES + "ctypes.CDLL(None).prctl(4, 0, 0, 0, 0); s.sendall(b'y'); time.sleep(float(sys.argv[4])); os._exit(0)"
+    with subprocess.Popen([sys.executable, "-c", crowd], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as other, \
+            socket.socket() as server:
+        assert other.stdout.readline() == b"there\n"
+        server.settimeout(20)
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        for wait in (0.001, 0.01, 0.03, 0.06, 0.1, 0.2):
+            program = [sys.executable, "-c", hides, "127.0.0.1", str(server.getsockname()[1]), "ends", str(wait)]
+            with subprocess.Popen([*SANDBOX, *program]) as client:
+                conn, _ = server.accept()
+                with conn:
+                    assert conn.recv(2, socket.MSG_WAITALL) == b"xy"
+                    assert peers.of_connection(conn).sandboxed, wait
+                client.wait(20)
+        other.stdin.close()
+
+
+# Time that runs out says so: whoever that is taken for a sandboxed one is asked again, and not for good.
+def test_an_answer_in_haste_is_not_kept(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server, \
+            subprocess.Popen([sys.executable, "-c", CLIENT, "127.0.0.1", str(server.getsockname()[1])]):
+        conn, _ = server.accept()
+        with conn:
+            who = peers.caller(conn.getpeername(), conn.getsockname(), budget=0)
+            assert who.sandboxed and who.hurried
+            whole = peers.of_connection(conn)
+            assert whole == peers.SAME and not whole.hurried
+            answers = [who, whole]
+            monkeypatch.setattr(peers, "of_connection", lambda _conn: answers.pop(0))
+            handler = types.SimpleNamespace(connection=conn)
+            assert [server_module.Handler._caller(handler) for _ in range(3)] == [who, whole, whole]
+
+
+
+
+# Returns: (device, address) of each network of this computer.
+def _networks() -> list[tuple[str, str]]:
+    import fcntl
+    import struct
+
+    found = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for _number, name in socket.if_nameindex():
+            with contextlib.suppress(OSError):    # (One without an address. 0x8915: SIOCGIFADDR.)
+                got = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name.encode()[:15]))
+                if name != "lo":
+                    found.append((name, socket.inet_ntoa(got[20:24])))
+    return found
+
+
+# A program in a sandbox that binds its end to a network device, where the kernel finds it only when asked for that device, is
+# not taken for another computer, by whichever address it calls. One outside is still told apart.
+@pytest.mark.parametrize("way", ["is bound to a device", "is bound to a device and not to be looked into"])
+@pytest.mark.parametrize("at", ["::1", "127.0.0.1", "::ffff:127.0.0.1", "the network"])
+def test_a_program_bound_to_a_device_is_no_other_computer(at, way):
+    networks = _networks()
+    if at == "the network" and not networks:
+        pytest.skip("this computer has no network")
+    if at != "the network" and not socket.has_dualstack_ipv6():
+        pytest.skip("no IPv6 here")
+    device, address = networks[0] if at == "the network" else ("lo", at if at == "::1" else "::")
+    asked = (address, socket.AF_INET6 if ":" in address else socket.AF_INET, way, device, "" if at == "the network" else at)
+    if "looked into" not in way:
+        assert _who([], *asked) == peers.SAME
+    if not _sandboxes():
+        pytest.skip("bubblewrap cannot start a sandbox here")
+    who = _who(SANDBOX, *asked)
     assert who.sandboxed and who.namespace.startswith("pidns:")
 
 

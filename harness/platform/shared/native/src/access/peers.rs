@@ -8,7 +8,7 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, ErrorKind};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, SocketAddr, SocketAddrV6, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -29,18 +29,15 @@ fn forms(ip: &str, port: u16) -> Vec<String> {
             .map(|b| format!("{:08X}", u32::from_ne_bytes(*b)))
             .collect()
     };
-    if let Ok(v4) = ip.parse::<Ipv4Addr>() {
-        let mapped = v4.to_ipv6_mapped().octets();
-        return vec![
+    // (A server that listens on [::] names an IPv4 caller in the IPv6 form, whose own end is in the table in the other.)
+    match address(ip) {
+        Some(IpAddr::V4(v4)) => vec![
             format!("{}:{port:04X}", hex(&v4.octets())),
-            format!("{}:{port:04X}", hex(&mapped)),
-        ];
+            format!("{}:{port:04X}", hex(&v4.to_ipv6_mapped().octets())),
+        ],
+        Some(IpAddr::V6(v6)) => vec![format!("{}:{port:04X}", hex(&v6.octets()))],
+        None => Vec::new(),
     }
-    let plain = ip.split('%').next().unwrap_or_default();
-    plain
-        .parse::<Ipv6Addr>()
-        .map(|v6| vec![format!("{}:{port:04X}", hex(&v6.octets()))])
-        .unwrap_or_default()
 }
 
 // Returns: The address ``ip`` names, without the network interface it may name too; an IPv4 address in its IPv6 form as
@@ -64,10 +61,14 @@ enum End {
 // The number of a connection's state while it stands (TCP_ESTABLISHED).
 const STANDS: u8 = 1;
 
+// The number of the loopback network device.
+const LOOPBACK: u32 = 1;
+
 // Returns: The TCP socket whose local end is ``here`` and whose remote end is ``there``, as the kernel answers for that
-//   one alone (sock_diag(7)), however many connections this computer has; None when it does not answer that.
+//   one alone (sock_diag(7)), however many connections this computer has; None when it does not answer that. One that is
+//   bound to a network device is found only when that is ``device``, one that is bound to none always.
 #[cfg(target_os = "linux")]
-fn asked(here: &(String, u16), there: &(String, u16)) -> Option<End> {
+fn asked(here: &(String, u16), there: &(String, u16), device: u32) -> Option<End> {
     use rustix::net::{self, AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType};
 
     const BY_FAMILY: u16 = 20; // SOCK_DIAG_BY_FAMILY
@@ -91,14 +92,14 @@ fn asked(here: &(String, u16), there: &(String, u16)) -> Option<End> {
         _ => return None,
     };
     let ends = [here.1.to_be_bytes(), there.1.to_be_bytes()].concat();
-    // struct inet_diag_req_v2: every state, the two ends, on any interface, whatever its cookie.
+    // struct inet_diag_req_v2: every state, the two ends, the device, whatever its cookie.
     let family = u8::try_from(family.as_raw()).ok()?;
     let mut question = vec![family, TCP, 0, 0];
     question.extend(u32::MAX.to_ne_bytes());
     question.extend(&ends);
     question.extend(wide(from));
     question.extend(wide(to));
-    question.extend([0; 4]);
+    question.extend(device.to_ne_bytes());
     question.extend([0xff; 8]);
     let mut message = u32::try_from(HEADER + question.len())
         .ok()?
@@ -135,26 +136,73 @@ fn asked(here: &(String, u16), there: &(String, u16)) -> Option<End> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn asked(_: &(String, u16), _: &(String, u16)) -> Option<End> {
+fn asked(_: &(String, u16), _: &(String, u16), _: u32) -> Option<End> {
     None
+}
+
+// Returns: The numbers of this computer's network devices, the loopback one first.
+fn devices() -> Vec<u32> {
+    let all = names("/sys/class/net").unwrap_or_default();
+    let number = |name: OsString| {
+        let path = Path::new("/sys/class/net").join(name).join("ifindex");
+        fs::read_to_string(path).ok()?.trim().parse().ok()
+    };
+    let others = all.into_iter().filter_map(number);
+    std::iter::once(LOOPBACK)
+        .chain(others.filter(|n| *n != LOOPBACK))
+        .collect()
+}
+
+// Returns: Whether ``ip`` is an address of this computer: a socket can be bound to it. In doubt it is.
+fn is_ours(ip: &str) -> bool {
+    let Some(ip) = address(ip) else {
+        return true;
+    };
+    let bound = |scope: u32| {
+        let at: SocketAddr = match ip {
+            IpAddr::V4(ip) => (ip, 0).into(),
+            IpAddr::V6(ip) => SocketAddrV6::new(ip, 0, 0, scope).into(),
+        };
+        UdpSocket::bind(at).map_or_else(|why| why.kind() != ErrorKind::AddrNotAvailable, |_| true)
+    };
+    match ip {
+        // (Such an address is one of a device, and names which.)
+        IpAddr::V6(ip) if ip.is_unicast_link_local() => devices().into_iter().any(bound),
+        _ => bound(0),
+    }
 }
 
 // Returns: The socket whose local end is ``here`` and whose remote end is ``there``. (The tables list every connection of
 //   this computer: with many thousands, which any program here can make, reading them takes longer than a lookup may.
-//   So the kernel is asked for this one first.)
-fn end(here: &(String, u16), there: &(String, u16)) -> End {
-    asked(here, there).unwrap_or_else(|| listed(here, there))
+//   So the kernel is asked for this one first: also for one its program bound to a network device, which anyone may.)
+fn end(here: &(String, u16), there: &(String, u16), deadline: Instant) -> End {
+    match asked(here, there, LOOPBACK) {
+        Some(End::Absent) => {
+            let others = devices().into_iter().skip(1);
+            let found = others.map(|device| asked(here, there, device));
+            let mut found = found.filter(|found| *found != Some(End::Absent));
+            found.next().map_or(End::Absent, |found| {
+                found.unwrap_or_else(|| listed(here, there, deadline))
+            })
+        }
+        found => found.unwrap_or_else(|| listed(here, there, deadline)),
+    }
 }
 
-// Returns: The socket whose local end is ``here`` and whose remote end is ``there`` in the kernel's tables.
-fn listed(here: &(String, u16), there: &(String, u16)) -> End {
+// Returns: The socket whose local end is ``here`` and whose remote end is ``there`` in the kernel's tables, read until
+//   ``deadline``.
+fn listed(here: &(String, u16), there: &(String, u16), deadline: Instant) -> End {
     let (local, remote) = (forms(&here.0, here.1), forms(&there.0, there.1));
     let mut tells = false;
     for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let Ok(table) = File::open(table) else {
             continue;
         };
-        for line in BufReader::new(table).lines().skip(1).map_while(Result::ok) {
+        let lines = BufReader::new(table).lines().skip(1).map_while(Result::ok);
+        for (n, line) in lines.enumerate() {
+            if n % 256 == 255 && Instant::now() > deadline {
+                return End::Unknown;
+            }
             // (Tables that tell anything have this server's own sockets.)
             tells = true;
             let fields: Vec<&str> = line.split_ascii_whitespace().take(10).collect();
@@ -304,6 +352,42 @@ fn elsewhere(pid: u32, depth: usize) -> Option<Elsewhere> {
     Some((named(at), true))
 }
 
+// The processes of this computer as they are before the holder of a socket is looked for. (What is in a sandbox could end
+// while it is looked for, and then nothing would tell of it.)
+struct All {
+    here: Vec<u32>,
+    // Those in another pid namespace.
+    there: Vec<u32>,
+    // Those of which it cannot be read: another user's, and what forbids to be looked into.
+    closed: Vec<u32>,
+    // Whether one of ``there`` is in a sandbox.
+    boxed: bool,
+}
+
+// Returns: The processes; None when they could not all be listed before ``deadline``.
+fn all(mine: Option<&str>, depth: usize, deadline: Instant) -> Option<All> {
+    let mut all = All {
+        here: Vec::new(),
+        there: Vec::new(),
+        closed: Vec::new(),
+        boxed: false,
+    };
+    for pid in numbers("/proc") {
+        if Instant::now() > deadline {
+            return None;
+        }
+        match namespace(pid) {
+            Some(space) if Some(space.as_str()) == mine => all.here.push(pid),
+            Some(_) => {
+                all.boxed = all.boxed || elsewhere(pid, depth).is_some_and(|(_, boxed)| boxed);
+                all.there.push(pid);
+            }
+            None => all.closed.push(pid),
+        }
+    }
+    Some(all)
+}
+
 // Who holds a socket: a process here, one elsewhere, or none whose open files show it.
 enum Holder {
     Here,
@@ -311,24 +395,16 @@ enum Holder {
     Hidden,
 }
 
-// Returns: Who holds the socket ``wanted``, looked for until ``deadline`` among the processes of this server's namespace
-//   (this one first, then the one found last) and for ``more`` after that among the others: one in a sandbox that holds
-//   it too is the one that is told.
-fn holder(wanted: &Path, depth: usize, deadline: Instant, more: Duration) -> Holder {
-    let (me, last) = (std::process::id(), LAST.load(Relaxed));
-    let mine = namespace(me);
-    let (here, there): (Vec<_>, Vec<_>) = numbers("/proc")
-        .into_iter()
-        .filter_map(|pid| Some((pid, Some(namespace(pid)?) == mine)))
-        .partition(|(_, same)| *same);
-    let mut here: Vec<u32> = here.into_iter().map(|(pid, _)| pid).collect();
-    here.sort_by_key(|pid| (*pid != me, *pid != last));
-    let held = here
-        .into_iter()
+// Returns: Who of ``all`` holds the socket ``wanted``, looked for until ``deadline`` among the processes of this server's
+//   namespace and for ``more`` after that among the others: one in a sandbox that holds it too is the one that is told.
+fn holder(wanted: &Path, all: &All, depth: usize, deadline: Instant, more: Duration) -> Holder {
+    let held = all
+        .here
+        .iter()
         .take_while(|_| Instant::now() <= deadline)
-        .find(|pid| holds(*pid, wanted, deadline));
-    let (until, mut other) = (Instant::now() + more, None);
-    for (pid, _) in there {
+        .find(|pid| holds(**pid, wanted, deadline));
+    let (until, mut other) = (deadline + more, None);
+    for pid in all.there.iter().copied() {
         if Instant::now() <= until
             && holds(pid, wanted, until)
             && let Some(at) = elsewhere(pid, depth)
@@ -340,67 +416,102 @@ fn holder(wanted: &Path, depth: usize, deadline: Instant, more: Duration) -> Hol
         }
     }
     if let Some(pid) = held {
-        LAST.store(pid, Relaxed);
+        LAST.store(*pid, Relaxed);
         return Holder::Here;
     }
     other.map_or(Holder::Hidden, Holder::There)
 }
 
-// Returns: Where a caller is that no open file shows, by the ``user`` who made its socket (None: not known): in a sandbox
-//   if it can be in one. What runs in one has many ways to hide what it holds (it forbids to be looked into, leaves the
-//   socket in a message nobody took, waits on one it closed, takes up the time), so as long as a sandbox of this
-//   server's user is there, it is in that one. Another user's processes are hidden always (root's, as a gateway is): it is one
-//   of them unless none is here.
-fn hidden(user: Option<u32>, depth: usize) -> Option<Elsewhere> {
-    let me = *process(std::process::id())?.users.get(1)?;
-    let of = user.unwrap_or(me);
-    let (mut boxes, mut outside) = (Vec::new(), false);
-    for pid in numbers("/proc") {
-        if process(pid).is_some_and(|one| one.users.contains(&of) && !one.ended) {
-            match elsewhere(pid, depth) {
-                Some((name, true)) => boxes.push(name),
-                _ => outside = true,
+// Returns: Where a caller is that no open file shows, by the ``user`` who made its socket (``me``: this server's): in a
+//   sandbox if it can be in one; and whether that is sure. What runs in one has many ways to hide what it holds (it forbids
+//   to be looked into, leaves the socket in a message nobody took, waits on one it closed, takes up the time), so as long
+//   as a sandbox of this server's user is there, it may be in that one. (Which, is not told: what it does must not count
+//   against that one.) Another user's processes are hidden always (root's, as a gateway is): it is one of them unless none
+//   is here.
+fn hidden(user: u32, me: u32, all: &All, depth: usize) -> (Option<Elsewhere>, bool) {
+    if user != me {
+        let others = all.closed.iter().chain(&all.there).chain(&all.here);
+        let mut outside = others.filter(|pid| {
+            let is_its = process(**pid).is_some_and(|one| one.users.contains(&user) && !one.ended);
+            is_its && !elsewhere(**pid, depth).is_some_and(|(_, boxed)| boxed)
+        });
+        return (outside.next().is_none().then(somewhere), true);
+    }
+    let (mut boxed, mut ended) = (all.boxed, false);
+    for pid in all.closed.iter().take_while(|_| !all.boxed) {
+        match process(*pid) {
+            // (It was there when this began: it may have been one.)
+            None => ended = true,
+            Some(one) if one.users.contains(&me) => {
+                ended = ended || one.ended;
+                boxed = boxed || elsewhere(*pid, depth).is_some_and(|(_, boxed)| boxed);
             }
+            _ => (),
         }
     }
-    if of != me {
-        return (!outside).then(somewhere);
-    }
-    // (The only one there is, is named, so that what it does counts against it alone.)
-    boxes.dedup();
-    match boxes.as_slice() {
-        [] => None,
-        [one] => Some((one.clone(), true)),
-        _ => Some(somewhere()),
-    }
+    ((boxed || ended).then(somewhere), boxed || !ended)
+}
+
+// Returns: Whether the connection from ``there`` to this server's end ``here`` stands.
+fn stands(here: &(String, u16), there: &(String, u16), deadline: Instant) -> bool {
+    matches!(end(here, there, deadline), End::Here { stands: true, .. })
 }
 
 // Returns: Where the process is that connected from ``peer`` to ``server``; None when it is in this server's pid namespace,
-//   or on another computer. ``budget``: how long it is looked for.
+//   or on another computer; and whether all that was to be looked at was. ``budget``: how long it is looked for, all in all.
 fn whereabouts(
     peer: &(String, u16),
     server: &(String, u16),
     budget: Duration,
-) -> Option<Elsewhere> {
-    let deadline = Instant::now() + budget;
-    let depth = process(std::process::id())?.depth;
-    let (inode, user) = match end(peer, server) {
-        // It closed the connection or ended. Who it was cannot be told any more, and nobody waits for the answer.
-        End::Here { inode: 0, .. } => return Some(somewhere()),
-        End::Here { inode, user, .. } => (inode, user),
-        // (A connection that stands and has no other end here comes from another computer, or from Windows to the Linux in it.)
-        End::Absent => {
-            let stands = matches!(end(server, peer), End::Here { stands: true, .. });
-            return (!stands).then(somewhere);
-        }
-        End::Unknown => return hidden(None, depth),
+) -> (Option<Elsewhere>, bool) {
+    let start = Instant::now();
+    let (until, more) = (start + budget, budget / 8);
+    let deadline = until - more;
+    let Some(one) = process(std::process::id()) else {
+        return (None, true);
     };
-    let wanted = PathBuf::from(format!("socket:[{inode}]"));
-    match holder(&wanted, depth, deadline, budget / 8) {
-        Holder::Here => None,
-        Holder::There(at) => Some(at),
-        Holder::Hidden => hidden(Some(user), depth),
+    let (depth, me) = (one.depth, one.users.get(1).copied().unwrap_or_default());
+    let mut tells = true;
+    let (wanted, user) = match end(peer, server, deadline) {
+        // It closed the connection or ended. Who it was cannot be told any more, and nobody waits for the answer.
+        End::Here { inode: 0, .. } => return (Some(somewhere()), true),
+        End::Here { inode, user, .. } => (Some(format!("socket:[{inode}]")), user),
+        End::Absent if !stands(server, peer, deadline) => return (Some(somewhere()), true),
+        // (By its address it has another end here, which hides: or it is Windows, which calls the Linux in it from that
+        // one's own address. Without one here it is on another computer.)
+        End::Absent if is_ours(&peer.0) => (None, me),
+        End::Absent => return (None, true),
+        End::Unknown => {
+            tells = false;
+            (None, me)
+        }
+    };
+    let wanted = wanted.map(PathBuf::from);
+    let mine = namespace(std::process::id());
+    if let Some(wanted) = &wanted {
+        // (This one and the one found last, before all are listed: a crowd of others does not keep them waiting.)
+        let first = [std::process::id(), LAST.load(Relaxed)];
+        let is_it = |pid: &u32| namespace(*pid) == mine && holds(*pid, wanted, deadline);
+        if mine.is_some() && first.iter().any(is_it) {
+            return (None, true);
+        }
     }
+    let Some(all) = all(mine.as_deref(), depth, deadline) else {
+        return (Some(somewhere()), false);
+    };
+    let found = wanted.map_or(Holder::Hidden, |wanted| {
+        holder(&wanted, &all, depth, deadline, more)
+    });
+    let (found, is_sure) = match found {
+        Holder::Here => (None, true),
+        Holder::There(at) => (Some(at), true),
+        Holder::Hidden => match hidden(user, me, &all, depth) {
+            // (A sandbox that ended before all were listed: then the connection is closed.)
+            (None, _) if tells && !stands(server, peer, until) => (Some(somewhere()), true),
+            found => found,
+        },
+    };
+    (found, is_sure && Instant::now() <= deadline)
 }
 
 #[pymodule(name = "peers")]
@@ -408,15 +519,15 @@ pub mod part {
     use super::*;
 
     // Returns: Where the process is that connected from ``peer`` to ``server`` (address and port), as (the name of its pid
-    //   namespace, whether it is in a sandbox, or may be); None when it is in this server's pid namespace. The open files of
-    //   the processes are looked through for ``budget`` seconds at most.
+    //   namespace, whether it is in a sandbox, or may be), None when it is in this server's pid namespace; and whether the
+    //   ``budget`` in seconds was enough to look at all there is: what is told in haste may be otherwise the next time.
     #[pyfunction]
     fn caller(
         py: Python<'_>,
         peer: (String, u16),
         server: (String, u16),
         budget: f64,
-    ) -> Option<Elsewhere> {
+    ) -> (Option<Elsewhere>, bool) {
         let budget = Duration::try_from_secs_f64(budget).unwrap_or_default();
         py.detach(|| whereabouts(&peer, &server, budget))
     }
@@ -430,6 +541,8 @@ mod tests {
     // The kernel's own answer is what its tables say, for either kind of address; a closed or unknown one has none.
     #[test]
     fn the_answer_is_what_the_tables_say() {
+        let long = Duration::from_secs(9);
+        let later = Instant::now() + long;
         let named = |a: std::net::SocketAddr| (a.ip().to_string(), a.port());
         for (bound, to) in [
             ("127.0.0.1:0", "127.0.0.1"),
@@ -451,7 +564,7 @@ mod tests {
                 named(client.local_addr().unwrap()),
                 named(client.peer_addr().unwrap()),
             );
-            let found = listed(&plain.0, &plain.1);
+            let found = listed(&plain.0, &plain.1, later);
             let held = |end: &End| {
                 matches!(
                     end,
@@ -463,18 +576,21 @@ mod tests {
                 )
             };
             assert!(held(&found), "{bound}: {found:?}");
-            assert_eq!(asked(&ends.0, &ends.1), Some(found), "{bound}");
-            let long = Duration::from_secs(9);
-            assert_eq!(whereabouts(&ends.0, &ends.1, long), None, "{bound}");
+            assert_eq!(listed(&ends.0, &ends.1, later), found, "{bound}");
+            assert_eq!(asked(&ends.0, &ends.1, LOOPBACK), Some(found), "{bound}");
+            assert_eq!(whereabouts(&ends.0, &ends.1, long), (None, true), "{bound}");
             drop(client);
-            let gone = Some(somewhere());
+            let gone = (Some(somewhere()), true);
             assert_eq!(whereabouts(&ends.0, &ends.1, long), gone, "{bound}");
         }
+        for (ip, ours) in [("127.0.0.9", true), ("192.0.2.1", false), ("", true)] {
+            assert_eq!(is_ours(ip), ours, "{ip}");
+        }
         let (peer, server) = (("127.0.0.1".into(), 1), ("127.0.0.1".into(), 2));
-        assert_eq!(asked(&peer, &server), Some(End::Absent));
-        assert_eq!(listed(&peer, &server), End::Absent);
+        assert_eq!(asked(&peer, &server, LOOPBACK), Some(End::Absent));
+        assert_eq!(listed(&peer, &server, later), End::Absent);
         for odd in ["", "no address", "127.0.0.1%lo%", "::1"] {
-            let found = asked(&(odd.into(), 1), &server);
+            let found = asked(&(odd.into(), 1), &server, LOOPBACK);
             assert!(
                 matches!(found, None | Some(End::Absent)),
                 "{odd}: {found:?}"
