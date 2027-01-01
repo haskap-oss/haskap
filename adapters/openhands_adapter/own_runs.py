@@ -71,16 +71,24 @@ def _summaries(model: dict) -> list:
     return got if isinstance(got, list) else []
 
 
+# Returns: Whether what its Tom agent knows by ``doc`` can be written again: one may be read deeper than that.
+def _fits(doc: dict) -> bool:
+    try:
+        return bool(json.dumps(doc, indent=2))
+    except RecursionError:
+        return False
+
+
 # Gives every project's runs what this one's changed in what its Tom agent knows of the person, and this
 #   one's what the others' did (own_sessions.merged). What each conversation was stays its project's.
 def person(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
     what = "What OpenHands' Tom agent knows of you"
-    model = own_sessions.remembering(at.home, MODEL)
+    model = own_sessions.remembering(at.home, MODEL, _fits)
     knows = passed_on.Words(what, lambda room: passed_on.texts(
         {k: v for k, v in model().items() if k != SUMMARIES}, room))
     with own_sessions.alone(at), passed_on.around(at, knows):
-        read = [own_sessions.remembered(home, MODEL) for home in (at.home, mine)]
+        read = [own_sessions.remembered(home, MODEL, _fits) for home in (at.home, mine)]
         if read[0] is None:
             passed_on.note(at, f"{what} was not given to this run: Haskap cannot read it, or it is too much. It stays kept.")
         if read[1] is None:
@@ -91,10 +99,11 @@ def person(at: own_sessions.Place) -> None:
         a, b = ({k: v for k, v in doc.items() if k != SUMMARIES} for doc in (theirs, ours))
         try:
             known = own_sessions.merged(_doc(mine, GIVEN), b, a) if theirs and ours else a or b
-        except RecursionError:
-            return      # (Nothing it writes is that deep.)
-        texts = [json.dumps(new, indent=2) if (new := {**known, SUMMARIES: _summaries(doc)}) != doc else ""
-                 for doc in (theirs, ours)]
+            texts = [json.dumps(new, indent=2) if (new := {**known, SUMMARIES: _summaries(doc)}) != doc else ""
+                     for doc in (theirs, ours)]
+        except RecursionError:      # (Nothing it writes is that deep.)
+            passed_on.note(at, f"{what} was not taken over from this run: Haskap cannot read it, or it is too much.")
+            return
         if not all(own_sessions.readable(text.encode()) for text in texts):
             # (Neither of them, nor GIVEN: what the one has not would be taken for what its run took away.)
             passed_on.note(at, f"{what} from this project stays with this project: with what was known already it is too "
