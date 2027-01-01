@@ -237,3 +237,14 @@ def test_the_page_says_a_run_may_start_soon(monkeypatch):
     assert host_runs._where("start") == asked[0] and host_runs._where("resume")["env"][registry.GOING] == "1"
     # (Where runs are started some other way there is nothing to load.)
     assert host_runs.ahead(SimpleNamespace(host_spawn=lambda *a, **k: None))[0] == 200 and len(asked) == 1
+
+
+# A program a run starts is not told to do without plugins of its own.
+def test_plugins_are_looked_for_again_once_a_run_is_loaded(monkeypatch):
+    monkeypatch.delenv("PYDANTIC_DISABLE_PLUGINS", raising=False)
+    with forker._no_plugins():
+        assert os.environ["PYDANTIC_DISABLE_PLUGINS"] == "__all__"
+    assert "PYDANTIC_DISABLE_PLUGINS" not in os.environ
+    monkeypatch.setenv("PYDANTIC_DISABLE_PLUGINS", "one")
+    with forker._no_plugins():
+        assert os.environ["PYDANTIC_DISABLE_PLUGINS"] == "one"

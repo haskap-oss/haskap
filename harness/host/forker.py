@@ -293,14 +293,30 @@ def _stamp(files: str) -> int:
     return hash(tuple(out))
 
 
+# While it lasts, pydantic (LangChain is made with it) does not look through every installed package for plugins of its
+#   own: Haskap has none, and on a hard disk that took a second and more.
+@contextlib.contextmanager
+def _no_plugins():
+    name = "PYDANTIC_DISABLE_PLUGINS"
+    if name in os.environ:
+        yield
+        return
+    os.environ[name] = "__all__"
+    try:
+        yield
+    finally:
+        del os.environ[name]
+
+
 # Loads what a run loads, then forks one for each request on ``sock`` until this window is gone and
 #   the last run it started has ended, or there was none for IDLE_SECONDS.
 # Returns: The arguments of the run this process now is (in a fork of it), or None (it is done).
 def _serve(sock: socket.socket) -> list[str] | None:
-    for name in MODULES:
-        importlib.import_module(name)
-    # (Making it loads each command's own module.)
-    importlib.import_module("harness.cli").build_parser()
+    with _no_plugins():
+        for name in MODULES:
+            importlib.import_module(name)
+        # (Making it loads each command's own module.)
+        importlib.import_module("harness.cli").build_parser()
     # (And the accounts entries know, which are read when they are first asked for.)
     from harness.entries import accounts, intercept
 
