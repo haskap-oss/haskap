@@ -670,16 +670,21 @@ impl Cleaner {
         let errorish = ERROR_CONTEXT.find(&was, 0).is_some();
         let of = Subject::new(text);
         let mut n = 0;
-        // (The line that the last ones were on, whose ends are not looked for again.)
+        // (The line that the last ones were on, whose ends are not looked for again, and where what is in it
+        // begins and ends without the spaces around it.)
         let (mut from, mut to) = (0, 0);
+        let (mut first, mut last) = (0, 0);
         let (new, _) = CODE_GROUP.sub(&of, |m| {
             let (start, end) = (of.byte(m.start()), of.byte(m.end()));
             if to == 0 || end > to {
                 from = memchr::memrchr(b'\n', &text[..start]).map_or(0, |i| i + 1);
                 to = memchr::memchr(b'\n', &text[end..]).map_or(text.len(), |i| end + i);
+                let line = &text[from..to];
+                first = to - chars::lstrip(line, chars::is_space).len();
+                last = from + chars::rstrip(line, chars::is_space).len();
             }
             let (before, after) = (&text[from..start], &text[end..to]);
-            let own_line = chars::strip(before).is_empty() && chars::strip(after).is_empty();
+            let own_line = first >= start && last <= end;
             if !(cue || own_line)
                 || keeps_digits(&text[start..end], before, after, errorish, own_line)
             {
