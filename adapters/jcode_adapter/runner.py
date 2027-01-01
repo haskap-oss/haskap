@@ -920,7 +920,7 @@ def home_listing(home: Path) -> dict:
 
     kept = Path(home) / HOME_DIR
     return {"memory": sorted(p.relative_to(home).as_posix() for p in kept.rglob("*.md")
-                             if p.is_file() and not p.is_symlink())[:200],
+                             if p.is_file() and not p.is_symlink()),
             "schedules": wakes.jobs(kept)}
 
 

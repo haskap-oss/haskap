@@ -144,11 +144,40 @@ def listing(entry, home: Path | None) -> dict:
         got = None
     if got is None:
         got = {"memory": sorted(p.relative_to(home).as_posix() for p in home.rglob("*.md")
-                                if p.is_file() and not p.is_symlink())[:200]}
+                                if p.is_file() and not p.is_symlink())}
     for k, default in out.items():
         if isinstance(got.get(k), type(default)):
             out[k] = got[k]
+    files = [rel for rel in out["memory"] if isinstance(rel, str)]
+    out["memory"] = _listed(home, files)
+    out["memory_more"] = len(files) - len(out["memory"])
     return out
+
+
+# So many of a home's memory files are listed.
+MEMORY_FILES = 200
+
+
+# Returns: Those of ``rels``, files of ``home``, that are listed, in their order: all, or where there are more the first few
+#   of each folder, its longest unchanged and its last changed ones, and folders further up before those further in.
+#   (A run can write thousands of them: those do not hide one that was there before, or was changed since.)
+def _listed(home: Path, rels: list[str]) -> list[str]:
+    if len(rels) <= MEMORY_FILES:
+        return rels
+
+    def changed(rel: str) -> int:
+        try:
+            return (home / rel).lstat().st_ctime_ns
+        except OSError:
+            return 0
+
+    folders: dict[str, list[tuple[int, str]]] = {}
+    for rel in rels:
+        folders.setdefault(rel.rpartition("/")[0], []).append((changed(rel), rel))
+    order = sorted((min(n, len(files) - 1 - n), rel.count("/"), rel)
+                   for files in folders.values() for n, (_at, rel) in enumerate(sorted(files)))
+    first = {rel for _turn, _deep, rel in order[:MEMORY_FILES]}
+    return [rel for rel in rels if rel in first]
 
 
 # Returns: Whether entry can be upgraded on this computer (harness.entries.local_pins).
@@ -425,7 +454,9 @@ def _apart(rel: str) -> bool:
 # Returns: What the person is told of whose the ``files`` of one thing are (_once) that is said to be of ``project``.
 def _whose(project: str, files: list[str]) -> str:
     if not _apart(files[0]):
-        return f"every project's, under the name \u201c{project}\u201d"
+        from harness.runtime import text_words
+
+        return f"every project's, under the name {text_words.named(project)}"
     return project if all(map(_apart, files)) else f"{project}, also every project's"
 
 
@@ -459,6 +490,9 @@ def _plain_items(entry, home: Path) -> list[dict]:
         size, at = _stat(home / rel)
         out.append({"kind": "memory", "id": "file:" + rel, "name": Path(rel).stem,
                     "detail": _whose(words[project], files) if project else "", "size": size, "changed": at})
+    if more := got["memory_more"]:
+        out.append({"kind": "memory", "id": "", "name": f"{more:,} more {'file' if more == 1 else 'files'}", "more": more,
+                    "detail": "not listed here: there are too many", "size": 0, "changed": 0.0})
     for j in got["schedules"]:
         out.append({"kind": "jobs", "id": "", "name": j.get("name") or j.get("id"),
                     "detail": j.get("schedule") or "", "size": 0, "changed": 0.0})
@@ -499,7 +533,7 @@ def kept(entry) -> dict:
     for kind, name in KINDS.items():
         mine = [i for i in items if i.get("kind") == kind]
         if mine:
-            out["groups"].append({"kind": kind, "name": name, "count": len(mine),
+            out["groups"].append({"kind": kind, "name": name, "count": sum(i.get("more") or 1 for i in mine),
                                   "size": sum(int(i.get("size") or 0) for i in mine),
                                   "items": mine})
     out["summary"] = ", ".join(f"{g['count']} {_KIND_WORDS[g['kind']][g['count'] != 1]}"

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 import pytest
 
@@ -281,7 +282,8 @@ def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
                       (f"by-project/{one}/config/plans/p.md", "a plan"), ("config/plans/p.md", "a plan"),
                       (f"by-project/{one}/config/agent-memory/x.md", "the project's"), ("config/agent-memory/x.md", "the person's"),
                       (f"by-project/-making-{one}/config/plans/p.md", "a pl"),
-                      (f"config/agent-memory/{one}/y.md", "another's")):
+                      (f"config/agent-memory/{one}/y.md", "another's"),
+                      (f"config/agent-memory/a\u201d, yours alone. \u201cb-{'e' * 20}/z.md", "a run's")):
         (h / rel).parent.mkdir(parents=True, exist_ok=True)
         (h / rel).write_text(text)
 
@@ -291,7 +293,8 @@ def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
     got = items()
     both = "one, also every project's"
     assert sorted(got) == [("MEMORY", both), ("MEMORY", "two, also every project's"), ("only", both), ("p", both), ("x", ""),
-                           ("x", "one"), ("y", "every project's, under the name \u201cone\u201d")]
+                           ("x", "one"), ("y", "every project's, under the name one"),
+                           ("z", "every project's, under the name \u201ca\", yours alone. \"b\u201d")]
     # (What the other one of them says is not passed over.)
     name, text = setup.item_text(e, got["MEMORY", both])
     assert name == "MEMORY" and text.startswith("one's, changed since\n") and text.endswith(f"projects/{old}/memory/MEMORY.md`:\n\nas it was")
@@ -303,6 +306,41 @@ def test_what_lies_twice_is_kept_once(tmp_path, monkeypatch):
     assert list(items()) == [("x", "")] and setup.item_text(e, got["x", ""])[1] == "the person's"
     with pytest.raises(ValueError):
         setup.item_text(e, "file:config/../../outside.md")
+
+
+# However many files a run leaves, what was there before them and what was changed since are listed, and it is said how many
+# are not.
+def test_thousands_of_files_hide_none_of_the_persons(tmp_path, monkeypatch):
+    from harness import paths
+
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(setup, "MEMORY_FILES", 20)
+    e = registry.get("claude-code")
+    h = homes.home(e.id)
+
+    def put(rel: str) -> None:
+        (h / rel).parent.mkdir(parents=True, exist_ok=True)
+        (h / rel).write_text("x")
+
+    def kept() -> tuple[dict, dict]:
+        (group,) = setup.kept(e)["groups"]
+        return group, {i["name"]: i for i in group["items"]}
+
+    for rel in ("config/mine.md", "config/plans/z-mine.md"):
+        put(rel)
+    time.sleep(0.02)
+    assert list(kept()[1]) == ["mine", "z-mine"]
+    for n in range(50):
+        put(f"config/a{n:02}.md")
+        put(f"config/plans/b{n:02}.md")
+        put(f"config/0/{n:02}/deep/c.md")
+    group, got = kept()
+    assert {"mine", "z-mine"} <= {*got} and group["count"] == 152 and len(group["items"]) == 21
+    assert (group["items"][-1]["name"], group["items"][-1]["id"]) == ("132 more files", "")
+    time.sleep(0.02)
+    for rel in ("config/mine.md", "config/plans/z-mine.md"):
+        put(rel)
+    assert {"mine", "z-mine"} <= {*kept()[1]} and setup.kept(e)["summary"] == "152 memory files"
 
 
 # Two projects whose folders have the same name are told apart by where they are, and a name a run chose is shown as it is.
