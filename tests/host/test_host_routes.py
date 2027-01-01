@@ -14,6 +14,7 @@ import pytest
 
 from harness.host import graph
 from harness.host import workflow as hw
+from harness.platform import native
 from harness.record import events
 from harness.runtime import pause_request
 from tests.host.host_world import CATALOG, World, _entry, _point, act
@@ -90,7 +91,7 @@ def test_routes_on_a_full_machine_take_turns(world, monkeypatch):
     assert sum(how == "waiting" for _r, how in said) == 1, said
     assert host_runs.event_words({"event": "host_route", "route": "a", "title": "API", "status": "waiting",
                                   "machine": "lab"}) == "API waits for room on lab: other steps are using it."
-    assert host_runs._route_states([{"event": "host_route", "node": "n", "route": "a", "status": "waiting"}],
+    assert native.part("run_graph").route_states([{"event": "host_route", "node": "n", "route": "a", "status": "waiting"}],
                                    True) == {("n", "a"): "working"}
 
 
@@ -198,7 +199,7 @@ def test_work_that_breaks_the_tests_together_is_put_right(world, mends):
     assert ("an agent put it right" if mends else "could not put it right") in detail
     rows = [e.model_dump(mode="json") | {"event": "host_route"} for e in world.events()
             if isinstance(e, events.HostRoute)]
-    assert host_runs._route_states(rows, True)[("both", "b")] == "completed"
+    assert native.part("run_graph").route_states(rows, True)[("both", "b")] == "completed"
     assert "b is not a" in " ".join(host_runs.event_words(r) for r in rows)
 
 

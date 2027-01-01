@@ -15,15 +15,19 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sqlite3
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
 
 from harness.haskap_agents import conversation, langmem_work, ledger, planner, recall
-from tests.support.memory_standin import MemoryStandin
+from harness.haskap_agents.archive import Archive
+from tests.support.memory_standin import SUMMARY_MARK, MemoryStandin
 
 CLAUDE = "claude-code/claude-haiku-5-5"
 DECISION = "We decided streaming stays off: the uploads go in batches."
@@ -82,6 +86,100 @@ def test_the_older_messages_fold_into_a_summary_kept_and_extended_with_only_new_
     block = recall.summary_block(conv)
     assert block.startswith(f"[Summary of the earlier conversation: its first {s2['folded']} "
                             "messages") and DECISION in block
+
+
+# A turn in a session that is open waits for no summary: it is written beside the conversation after the answer, and a
+#   conversation deleted for good meanwhile comes back in no file.
+def test_no_turn_waits_for_a_summary_and_a_deleted_conversation_gets_none(tmp_path):
+    conv, root = _long(tmp_path, 3), tmp_path / "c"
+    go, st = threading.Event(), MemoryStandin()
+
+    def opener(**kw):
+        if SUMMARY_MARK in str(kw.get("instructions")):
+            assert go.wait(60)
+        return st.open(**kw)
+
+    # Returns: The threads that fold, after ``n`` more messages and a turn.
+    def after(n: int) -> list[threading.Thread]:
+        with conv.mu:
+            conv.doc["messages"] += [{"who": "person", "text": f"Later message {k}.", "at": 1.0} for k in range(n)]
+        assert planner.say(conv.id, "Go on", root=root, opener=opener)["messages"][-1]["text"] == "Noted."
+        return [t for t in threading.enumerate() if t.name == f"fold-{conv.id}"]
+
+    planner.say(conv.id, "Start", root=root, opener=opener)
+    conv = conversation.open_now(conv.id)
+    (fold,) = after(100)
+    assert recall.summary(conv.id, root=root)["text"] == ""
+    go.set()
+    fold.join(60)
+    assert DECISION in recall.summary(conv.id, root=root)["text"]
+    # The next waits for FOLD_EVERY more, and is going on as the conversation is deleted.
+    assert after(0) == []
+    go.clear()
+    (fold,) = after(60)
+    conversation.delete(conv.id, root=root)
+    go.set()
+    fold.join(60)
+    assert [p.name for p in root.iterdir() if conv.id in p.name] == []
+    assert recall.search(conv.id, "streaming", scope="all", root=root) == []
+
+
+# Deleted for good, nothing brings a conversation back: not its save, a run of it still going on, its ledger or its archive;
+#   one whose record could not be deleted goes on as before.
+def test_nothing_brings_back_a_conversation_deleted_for_good(tmp_path, monkeypatch):
+    conv, root = _long(tmp_path, 3), tmp_path / "c"
+    other = _long(tmp_path, 3)
+    run = {"run_id": "r1", "state": "completed", "steps": [{"entry": "aider", "state": "done"}],
+           "deliverables": [{"id": "d", "name": "Marzipan", "version": 1}]}
+
+    # Everything that is kept of conversation ``c`` as it goes on.
+    def go_on(c) -> None:
+        c.add("person", "The launch name is Marzipan")
+        c.save()
+        ledger.update(c.id, {"kind": "decision", "text": "Call it Marzipan", "by": "person"}, root=root)
+        recall.archive_run(c.id, run, root=root)
+        recall.archive(c.id, "summary", "rolling", "Marzipan", root=root)
+        recall.archive_new(c)
+
+    go_on(conv)
+    refused = Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda p, **k: (_ for _ in ()).throw(PermissionError(13, "no")))
+    with pytest.raises(PermissionError):
+        conversation.delete(conv.id, root=root)
+    monkeypatch.setattr(Path, "unlink", refused)
+    go_on(conv)
+    assert planner.get(conv.id, root=root)["messages"][-1]["text"] == "The launch name is Marzipan"
+    assert recall.search(conv.id, "Marzipan", root=root)
+    conversation.delete(conv.id, root=root)
+    go_on(conv)
+    recall._archive(root).rest()
+    assert [p.name for p in root.iterdir() if conv.id in p.name] == []
+    assert all(b"Marzipan" not in p.read_bytes() for p in root.rglob("*") if p.is_file())
+    assert recall.search(conv.id, "Marzipan", scope="all", root=root) == [] or all(
+        h["cid"] == other.id for h in recall.search(conv.id, "Marzipan", scope="all", root=root))
+    go_on(other)
+    assert recall.search(other.id, "Marzipan", root=root)
+
+
+# Cut off after the answer and before that summary: the conversation is saved, and the next start makes the summary from it
+#   before the first turn of the new session, which is given it.
+def test_a_summary_cut_off_after_the_answer_is_made_at_the_next_start(tmp_path, monkeypatch):
+    conv, root = _long(tmp_path, 3), tmp_path / "c"
+    st = MemoryStandin()
+    planner.say(conv.id, "Start", root=root, opener=st.open)
+    live = conversation.open_now(conv.id)
+    live.doc["messages"] += [{"who": "person", "text": f"Later message {k}.", "at": 1.0} for k in range(100)]
+    monkeypatch.setattr(recall, "fold_behind", lambda *_a: None)
+    planner.say(conv.id, "Go on", root=root, opener=st.open)
+    assert recall.summary(conv.id, root=root)["text"] == "" and DECISION not in st.texts[-1]
+    live.close()
+    monkeypatch.setattr(conversation, "_LIVE", type(conversation._LIVE)())
+    planner.say(conv.id, "And on", root=root, opener=st.open)
+    assert DECISION in recall.summary(conv.id, root=root)["text"] and DECISION in st.texts[-1]
+    # (Nor is anything missing from the archive: what the saved conversation has is added to it.)
+    with recall._archive(root).held() as db:
+        kept = recall._archive(root).search(db, ("haskap", conv.id, "message"), None, limit=500)
+    assert sum("Later message" in k.value["content"] for k in kept) == 100
 
 
 def test_nothing_is_sent_while_a_turn_would_not_be(tmp_path, monkeypatch):
@@ -216,6 +314,50 @@ def test_the_archive_keeps_every_message_and_search_memory_finds_an_old_decision
     db = tmp_path / "c" / "archive.sqlite3"
     if os.name != "nt":  # Windows has no permission bits: its access lists decide
         assert stat.S_IMODE(db.stat().st_mode) == 0o600
+
+
+# The archive stays open between its uses, so that none waits for the disk: what is kept is there for every reader at once,
+#   it is closed once nobody used it for a while, and a file put in its place is the one used from then on.
+def test_the_archive_stays_open_and_follows_its_file(tmp_path):
+    a = Archive(tmp_path / "a.sqlite3")
+    with a.held() as db:
+        a.put(db, ("haskap", "c", "message"), "1", {"content": "first"})
+        # (Each write waits until the disk has it.)
+        assert db.execute("PRAGMA synchronous").fetchone() == (2,)
+    journal = tmp_path / "a.sqlite3-wal"
+    # Cut off now, the file and its journal have all that was kept.
+    for p in (a.path, journal):
+        shutil.copy(p, tmp_path / p.name.replace("a.", "cut."))
+    assert _keys(tmp_path / "cut.sqlite3") == ["1"]
+    (tmp_path / "cut.sqlite3").unlink()
+    a.rest(60)
+    assert journal.exists() and _keys(a.path) == ["1"]
+    a.rest()
+    assert not journal.exists() and _keys(a.path) == ["1"]
+    with pytest.raises(sqlite3.OperationalError), a.held() as db:
+        a.put(db, ("haskap", "c", "message"), "2", {"content": "not kept"})
+        db.execute("no such thing")
+    assert _keys(a.path) == ["1"]
+    a.forget(("haskap", "c"))
+    with a.held() as db:
+        assert a.search(db, ("haskap",), None) == []
+    assert all(b"first" not in p.read_bytes() for p in tmp_path.iterdir())
+    if os.name != "nt":    # (Windows lets no file be removed that is open.)
+        for p in tmp_path.iterdir():
+            p.unlink()
+        Archive(a.path).rest()
+        with a.held() as db:
+            a.put(db, ("haskap", "c", "message"), "3", {"content": "in the new one"})
+        assert _keys(a.path) == ["3"]
+
+
+# Returns: The keys another reader finds in the archive at ``path``, newest first.
+def _keys(path: Path) -> list[str]:
+    a = Archive(path)
+    with a.held() as db:
+        found = [k.key for k in a.search(db, ("haskap",), None)]
+    a.rest()
+    return found
 
 
 def test_the_archive_store_is_a_langgraph_store(tmp_path):

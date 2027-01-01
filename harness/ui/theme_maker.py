@@ -41,19 +41,20 @@
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
+
+from harness.platform import native
+from harness.ui.words import _WORDS, N_
 
 ROOT = Path(__file__).resolve().parent
 COLORS = ("background", "ink", "accent", "panel", "dim", "border")
 # The colours of graphs and running steps (page/appearance_studio.js GRAPH_COLORS): how a step is going, then
 # what a step is part of. A theme that names none of a scheme's, or whose are too alike, has the page pick them.
 GRAPH_COLORS = ("working", "done", "waiting", "failed", "split", "team", "loop", "step")
-# How far apart two of them must look at least (_apart), to anyone and to red-green colour blind people.
-APART, APART_BLIND = 0.07, 0.035
-# And an ordinary step's from those of the other ways: it is drawn fainter too, so it may be a quiet grey.
-APART_STEP = 0.05
+# How far apart two of them must look at least (their distance in OKLab): to anyone, to red-green colour blind people, and
+# an ordinary step's from those of the other ways (it is drawn fainter too, so it may be a quiet grey).
+APART = (0.07, 0.035, 0.05)
 MATERIALS = ("opal", "flat", "solid", "outlined")
 CORNERS = ("sharp", "slight", "rounded", "pill")
 BORDERS = ("none", "subtle", "strong")
@@ -63,12 +64,9 @@ WEIGHTS = (400, 500, 600, 700, 800)
 # The ready-made backgrounds a described theme may name (page/ambient_background.js READY, with
 # "off" for none); a background of its own is a shader instead (below).
 EFFECTS = ("off", "aurora", "silk", "tide", "fog", "clouds", "northern")
-REQUIRED = {"name", "light", "dark", "material", "corners", "borders", "shadows", "density",
-            "body_font", "heading_font", "heading_weight", "background"}
-HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
-# A background's name: at most this long. A shader has no length limit; the page asks for one
-# over LONG_SHADER characters to be made shorter (the optimize pass), and keeps it either way.
-MAX_NAME, LONG_SHADER = 40, 30000
+# A shader has no length limit; the page asks for one over LONG_SHADER characters to be made shorter (the optimize pass),
+# and keeps it either way.
+LONG_SHADER = 30000
 # The largest describe request the server reads (harness.ui.server reads it for these routes in
 # place of its usual 64 KiB): a bound for the server's performance, never a refusal of a shader.
 MAX_REQUEST = 1024 * 1024
@@ -85,10 +83,51 @@ ANSWER_TOKENS = 6000
 ROLE, STAGE = "designer", "spec"
 MAX_DESCRIPTION = 400
 MAX_ERROR = 2000
-# The uniforms and functions the page gives every shader (page/ambient_background.js PROVIDED
-# and the pinned noise3D.glsl).
+# The uniforms the page gives every shader (page/ambient_background.js PROVIDED).
 PROVIDED = ("u_res", "u_time", "u_bg", "u_ink", "u_accent", "u_panel")
-NOISE_NAMES = ("snoise", "mod289", "permute", "taylorInvSqrt")
+# What is said of an answer that is no theme, and of a colour that was changed (harness/platform/shared/native/src/ui/theme.rs
+# says which when).
+SAID = {
+    "not_json": N_("the answer was not JSON"),
+    "not_one": N_("the answer was not one JSON object"),
+    "left_out": N_("it left out {keys}"),
+    "extra": N_("it added keys Haskap does not use: {keys}"),
+    "name": N_("its name was not a short text"),
+    "colours_keys": N_("its {scheme} colours were not exactly {keys}"),
+    "colour_hex": N_("its {scheme} {key} was not a #RRGGBB colour"),
+    "light_is_dark": N_("its light colours had a dark background"),
+    "dark_is_light": N_("its dark colours had a light background"),
+    "choice": N_("its {key} {value} is not one of {choices}"),
+    "font": N_("its {key} {value} is not a bundled font"),
+    "weight": N_("its heading weight was not 400, 500, 600, 700 or 800"),
+    "background_extra": N_("its background added keys Haskap does not use: {keys}"),
+    "background_no_shader": N_("its background left out shader"),
+    "background_name": N_("its background name was not a short text"),
+    "shader_no_text": N_("its background shader was not text"),
+    "shader_control": N_("its background shader held control characters"),
+    "shader_no_main": N_("its background shader had no main function"),
+    "shader_directive": N_("its background shader used a #version, #extension or #include line"),
+    "shader_texture": N_("its background shader read a texture, and a background has none"),
+    "shader_mouse": N_("its background shader reacted to the mouse, and a background never does"),
+    "shader_defines": N_("its background shader defined {name}, which Haskap already gives it"),
+    "light": N_("Light{#colour scheme}"),
+    "dark": N_("Dark{#colour scheme}"),
+    "fixed_text": N_("{scheme} text {old} → {new}"),
+    "fixed_dim": N_("{scheme} secondary text {old} → {new}"),
+    "fixed_accent": N_("{scheme} accent {old} → {new}"),
+    "fixed_step": N_("{scheme} ordinary step {old} → {new}"),
+    "fixed_alike": N_("{scheme} graph colours were too alike: Haskap picked them"),
+}
+_native = native.part("theme_maker")
+# Reads an answer: is_background(answer), background(answer), theme(answer, fonts), shader_text(text), told_apart(colours);
+# each raises ThemeError, in the person's language, naming the first thing that is not allowed.
+ANSWERS = _native.Themes(native.part("words").Sentences(SAID, _WORDS), {
+    "colors": COLORS, "graph": GRAPH_COLORS, "weights": WEIGHTS, "apart": APART,
+    "choices": (("material", MATERIALS), ("corners", CORNERS), ("borders", BORDERS), ("shadows", SHADOWS),
+                ("density", DENSITY), ("background", EFFECTS))})
+# contrast(a, b): the WCAG 2.x contrast ratio of two "#RRGGBB" colours; on_accent(accent): the text colour the page puts on it.
+contrast, on_accent = _native.contrast, _native.on_accent
+shader_text, told_apart = ANSWERS.shader_text, ANSWERS.told_apart
 
 
 class ThemeError(ValueError):
@@ -209,282 +248,6 @@ def background_instructions() -> str:
         "Do not name or imitate any company or product.")
 
 
-# Returns: ``text`` as a background shader the page may compile: stripped, plain characters only
-#   (tabs and new lines allowed), with a main function and no directive, texture or mouse. Its
-#   length is never refused.
-# Errors: ThemeError naming the first thing that is not allowed.
-def shader_text(text) -> str:
-    from harness.ui.words import tr
-
-    if not isinstance(text, str) or not text.strip():
-        raise ThemeError(tr("its background shader was not text"))
-    src = text.strip("\n\r ")
-    if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in src):
-        raise ThemeError(tr("its background shader held control characters"))
-    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.DOTALL)
-    if not re.search(r"\bvoid\s+main\s*\(", code) and not re.search(r"\bmainImage\s*\(", code):
-        raise ThemeError(tr("its background shader had no main function"))
-    if re.search(r"^\s*#\s*(version|extension|include)\b", code, re.MULTILINE):
-        raise ThemeError(tr("its background shader used a #version, #extension or #include line"))
-    if re.search(r"\b(sampler2D|samplerCube|texture2D|textureCube|texture)\s*[\(\w]", code):
-        raise ThemeError(tr("its background shader read a texture, and a background has none"))
-    if re.search(r"mouse|touch", code, re.IGNORECASE):
-        raise ThemeError(tr("its background shader reacted to the mouse, and a background never "
-                            "does"))
-    for name in NOISE_NAMES:
-        if re.search(rf"\b(?:float|vec[234]|void)\s+{name}\s*\(", code):
-            raise ThemeError(tr("its background shader defined {name}, which Haskap already "
-                                "gives it", name=name))
-    return src
-
-
-# Returns: ``doc`` (the model's background object) as {name, source}; ``fallback`` names it when
-#   the model did not.
-# Errors: ThemeError naming the first thing that is not allowed.
-def background_of(doc, fallback: str = "") -> dict:
-    from harness.ui.words import tr
-
-    if not isinstance(doc, dict):
-        raise ThemeError(tr("its background was not an object"))
-    if extra := set(doc) - {"name", "shader"}:
-        raise ThemeError(tr("its background added keys Haskap does not use: {keys}",
-                            keys=", ".join(sorted(extra))))
-    if "shader" not in doc:
-        raise ThemeError(tr("its background left out shader"))
-    name = doc.get("name", fallback)
-    name = " ".join(name.split()) if isinstance(name, str) else ""
-    if not name or len(name) > MAX_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
-        raise ThemeError(tr("its background name was not a short text"))
-    return {"name": name, "source": shader_text(doc["shader"])}
-
-
-# Checks a background alone (one asked for in Describe a theme, or a fix). Returns: {name, source}.
-# Errors: ThemeError naming the first thing that is not allowed.
-def parse_background(answer: str) -> dict:
-    return background_of(_json_of(answer))
-
-
-# Returns: Whether ``doc`` (the model's answer to a theme request) is a background alone: a
-#   shader and perhaps its name, none of a theme's keys.
-def is_background(doc) -> bool:
-    return isinstance(doc, dict) and "shader" in doc and set(doc) <= {"name", "shader"}
-
-
-def _lum(hex_: str) -> float:
-    v = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    v = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
-    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
-
-
-# Returns: The WCAG 2.x contrast ratio of two "#RRGGBB" colours.
-def contrast(a: str, b: str) -> float:
-    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
-
-
-def _mix(a: str, b: str, t: float) -> str:
-    x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
-    y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(p + (q - p) * t):02X}" for p, q in zip(x, y))
-
-
-# Returns: The text colour the page puts on ``accent`` (page/appearance_studio.js onAccent).
-def on_accent(accent: str) -> str:
-    return "#111111" if _lum(accent) > 0.179 else "#FFFFFF"
-
-
-# Returns: ``fg`` moved toward black or white (whichever reads better on every ``grounds``)
-#   until it reads at ``target`` on all of them; ``fg`` itself when it already does.
-def readable(fg: str, grounds: list[str], target: float = 4.5) -> str:
-    if all(contrast(fg, g) >= target for g in grounds):
-        return fg
-    best, best_step = fg, 21
-    for end in ("#000000", "#FFFFFF"):
-        for step in range(1, 21):
-            c = _mix(fg, end, step / 20)
-            if all(contrast(c, g) >= target for g in grounds):
-                if best == fg or step < best_step:
-                    best, best_step = c, step
-                break
-    return best
-
-
-# Fixes the palette ``p`` of scheme ``label`` in place so every text pair reads at 4.5 to 1.
-# Returns: what was fixed, each in plain words.
-def fix_contrast(p: dict, label: str) -> list[str]:
-    from harness.ui.words import tr
-
-    fixed = []
-    for key, grounds in (("ink", ("background", "panel")), ("dim", ("background",))):
-        new = readable(p[key], [p[g] for g in grounds])
-        if new != p[key]:
-            fixed.append(tr("{scheme} text {old} → {new}", scheme=label, old=p[key], new=new)
-                         if key == "ink" else
-                         tr("{scheme} secondary text {old} → {new}", scheme=label, old=p[key],
-                            new=new))
-            p[key] = new
-    accent = p["accent"]
-    if contrast(accent, p["background"]) < 4.5 or contrast(on_accent(accent), accent) < 4.5:
-        for step in range(1, 21):
-            for end in (("#000000", "#FFFFFF") if _lum(p["background"]) > 0.4 else ("#FFFFFF", "#000000")):
-                c = _mix(accent, end, step / 20)
-                if contrast(c, p["background"]) >= 4.5 and contrast(on_accent(c), c) >= 4.5:
-                    accent = c
-                    break
-            else:
-                continue
-            break
-        fixed.append(tr("{scheme} accent {old} → {new}", scheme=label, old=p["accent"],
-                        new=accent))
-        p["accent"] = accent
-    if GRAPH_COLORS[0] in p:
-        for key in GRAPH_COLORS:
-            p[key] = readable(p[key], [p["background"], p["panel"]])
-        *others, step = (p[k] for k in GRAPH_COLORS)
-        if told_apart(others) and not told_apart([*others, step]):
-            p["step"] = readable(p["dim"], [p["background"], p["panel"]])
-            fixed.append(tr("{scheme} ordinary step {old} → {new}", scheme=label, old=step, new=p["step"]))
-        if not told_apart([p[k] for k in GRAPH_COLORS]):
-            for key in GRAPH_COLORS:
-                del p[key]
-            fixed.append(tr("{scheme} graph colours were too alike: Haskap picked them", scheme=label))
-    return fixed
-
-
-# Returns: "#RRGGBB" as linear light (r, g, b), 0 to 1.
-def _linear(hex_: str) -> list[float]:
-    v = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
-    return [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
-
-
-# How a colour is seen with no red cones and with no green ones (Vienot, Brettel and Mollon 1999, on
-# linear light).
-_NO_RED = ((0.11238, 0.88762, 0.0), (0.11238, 0.88762, 0.0), (0.00401, -0.00401, 1.0))
-_NO_GREEN = ((0.29275, 0.70725, 0.0), (0.29275, 0.70725, 0.0), (-0.02234, 0.02234, 1.0))
-
-
-# Returns: How different linear colours a and b look: their distance in OKLab.
-def _apart(a: list[float], b: list[float]) -> float:
-    def lab(c):
-        r, g, bl = (max(0.0, x) for x in c)
-        lms = [x ** (1 / 3) for x in (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl,
-                                      0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl,
-                                      0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl)]
-        return (0.2104542553 * lms[0] + 0.7936177850 * lms[1] - 0.0040720468 * lms[2],
-                1.9779984951 * lms[0] - 2.4285922050 * lms[1] + 0.4505937099 * lms[2],
-                0.0259040371 * lms[0] + 0.7827717662 * lms[1] - 0.8086757660 * lms[2])
-    return sum((x - y) ** 2 for x, y in zip(lab(a), lab(b), strict=True)) ** 0.5
-
-
-# Returns: Whether graph colours ``colours`` (GRAPH_COLORS' order) are told apart: the states from each
-#   other and the lines from each other, by anyone and with red-green colour blindness; and the states that
-#   colour a card (all but done, which is a mark on it) from the lines', whose cards have them too. (A state
-#   also has its mark and word, so that need not hold with colour blindness.) The last, an ordinary
-#   step's, needs only to look different from the other lines (APART_STEP); it may be left out.
-def told_apart(colours: list[str]) -> bool:
-    def seen(m, c):
-        return [sum(k * x for k, x in zip(row, c, strict=True)) for row in m]
-
-    if any(_apart(_linear(step), _linear(c)) < APART_STEP for step in colours[7:] for c in colours[4:7]) or any(
-            _apart(_linear(state), _linear(c)) < APART for state in (colours[0], *colours[2:4]) for c in colours[4:7]):
-        return False
-    for group in (colours[:4], colours[4:7]):
-        rgb = [_linear(c) for c in group]
-        for i, a in enumerate(rgb):
-            for b in rgb[i + 1:]:
-                if _apart(a, b) < APART or min(_apart(seen(m, a), seen(m, b))
-                                              for m in (_NO_RED, _NO_GREEN)) < APART_BLIND:
-                    return False
-    return True
-
-
-# Returns: The JSON object in the model's answer: the whole answer, or the one object inside a
-#   code fence or prose around it.
-# Errors: ThemeError when there is none.
-def _json_of(answer: str) -> dict:
-    from harness.ui.words import tr
-
-    text = answer.strip()
-    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
-    if fence:
-        text = fence.group(1)
-    elif not text.startswith("{"):
-        start, end = text.find("{"), text.rfind("}")
-        text = text[start:end + 1] if start >= 0 and end > start else ""
-    try:
-        doc = json.loads(text)
-    except ValueError:
-        raise ThemeError(tr("the answer was not JSON")) from None
-    if not isinstance(doc, dict):
-        raise ThemeError(tr("the answer was not one JSON object"))
-    return doc
-
-
-# Checks the model's answer and turns it into a theme record the page can show.
-# Returns: (theme, fixed): {name, colors: {light, dark}, style, text, background}, and the
-#   colour fixes made for readability. The background is {effect} for a ready-made one or
-#   {effect: "shader", name, source} for one written for the theme.
-# Errors: ThemeError naming the first thing that is not allowed.
-def parse(answer: str) -> tuple[dict, list[str]]:
-    from harness.ui.words import tr
-
-    doc = _json_of(answer)
-    keys = set(doc)
-    if missing := REQUIRED - keys:
-        raise ThemeError(tr("it left out {keys}", keys=", ".join(sorted(missing))))
-    if extra := keys - REQUIRED:
-        raise ThemeError(tr("it added keys Haskap does not use: {keys}",
-                            keys=", ".join(sorted(extra))))
-    name = doc["name"]
-    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 40:
-        raise ThemeError(tr("its name was not a short text"))
-    colors = {}
-    for scheme in ("light", "dark"):
-        pal = doc[scheme]
-        # (The graph colours all or none: the page picks them for a theme without.)
-        if not isinstance(pal, dict) or set(pal) not in (set(COLORS), {*COLORS, *GRAPH_COLORS}):
-            raise ThemeError(tr("its {scheme} colours were not exactly {keys}", scheme=scheme,
-                                keys=", ".join((*COLORS, *GRAPH_COLORS))))
-        for k, v in pal.items():
-            if not isinstance(v, str) or not HEX.match(v):
-                raise ThemeError(tr("its {scheme} {key} was not a #RRGGBB colour", scheme=scheme,
-                                    key=k))
-        colors[scheme] = {k: pal[k].upper() for k in (*COLORS, *GRAPH_COLORS) if k in pal}
-    if _lum(colors["light"]["background"]) < 0.35:
-        raise ThemeError(tr("its light colours had a dark background"))
-    if _lum(colors["dark"]["background"]) > 0.2:
-        raise ThemeError(tr("its dark colours had a light background"))
-    for key, allowed in (("material", MATERIALS), ("corners", CORNERS), ("borders", BORDERS),
-                         ("shadows", SHADOWS), ("density", DENSITY), ("background", EFFECTS)):
-        if key == "background" and isinstance(doc[key], dict):
-            continue
-        if not isinstance(doc[key], str) or doc[key] not in allowed:
-            raise ThemeError(tr("its {key} {value} is not one of {choices}", key=key,
-                                value=repr(doc[key]), choices=", ".join(allowed)))
-    fonts = font_ids()
-    for key in ("body_font", "heading_font"):
-        if doc[key] not in fonts:
-            # Joined, not str.replace: the UI's read-only AST test takes any .replace() call
-            # for Path.replace.
-            raise ThemeError(tr("its {key} {value} is not a bundled font",
-                                key=" ".join(key.split("_")), value=repr(doc[key])))
-    if doc["heading_weight"] not in WEIGHTS or isinstance(doc["heading_weight"], bool):
-        raise ThemeError(tr("its heading weight was not 400, 500, 600, 700 or 800"))
-    if isinstance(doc["background"], dict):
-        background = {"effect": "shader", **background_of(doc["background"], name.strip())}
-    else:
-        background = {"effect": doc["background"]}
-    fixed = fix_contrast(colors["light"], tr("Light{#colour scheme}")) \
-        + fix_contrast(colors["dark"], tr("Dark{#colour scheme}"))
-    theme = {"name": name.strip(), "colors": colors,
-             "style": {"material": doc["material"], "corners": doc["corners"],
-                       "borders": doc["borders"], "shadows": doc["shadows"]},
-             "text": {"bodyFont": doc["body_font"], "displayFont": doc["heading_font"],
-                      "displayWeight": doc["heading_weight"], "density": doc["density"]},
-             "material": {}, "background": background}
-    return theme, fixed
-
-
 # Returns: The connection Haskap's planner uses (harness.ui.one_request.connection).
 def connection(state) -> tuple[str, str]:
     from harness.ui import one_request
@@ -540,19 +303,19 @@ def make(state, description, *, shader: str = "", post=None) -> tuple[int, dict]
     if status:
         return status, got
     try:
-        alone = is_background(_json_of(got["answer"]))
+        alone = ANSWERS.is_background(got["answer"])
     except ThemeError:
         alone = False
     if alone:
         try:
-            background = parse_background(got["answer"])
+            background = ANSWERS.background(got["answer"])
         except ThemeError as exc:
             return 422, {"error": tr("The answer was not a background Haskap can use: {error}. "
                                      "Try again, perhaps with a different description.",
                                      error=exc), "model": got["model"]}
         return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
     try:
-        theme, fixed = parse(got["answer"])
+        theme, fixed = ANSWERS.theme(got["answer"], font_ids())
     except ThemeError as exc:
         return 422, {"error": tr("The answer was not a theme Haskap can use: {error}. Try "
                                  "again, perhaps with a different description.", error=exc),
@@ -592,7 +355,7 @@ def fix(state, description, shader, error, *, reason: str = "", ms=0, post=None)
     if status:
         return status, got
     try:
-        background = parse_background(got["answer"])
+        background = ANSWERS.background(got["answer"])
     except ThemeError as exc:
         return 422, {"error": tr("The answer was not a background Haskap can use: {error}.",
                                  error=exc), "model": got["model"]}

@@ -22,6 +22,8 @@
 #   fold(conv, opener=None, force=)  folds what slid out of the recent window into the summary
 #                                    (with ``force`` all of it now; else only once FOLD_EVERY
 #                                    messages wait); returns the summary. Never raises.
+#   fold_behind(conv, opener=None)   the same beside the conversation, once FOLD_EVERY messages wait
+#   rest(idle)                       closes the archives nobody used for ``idle`` seconds
 #   summary_block(conv)              the summary as text for a new session ("" when none)
 #   archive_new(conv)                archives the conversation's messages not archived yet
 #   archive(cid, kind, key, text, meta=None, root=None)   archives one record (idempotent)
@@ -52,7 +54,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from harness.haskap_agents import langmem_work, ledger, tools
+from harness.haskap_agents import keeping, langmem_work, ledger, tools
 from harness.haskap_agents.archive import Archive
 from harness.runtime import file_lock
 
@@ -118,15 +120,24 @@ def archive(cid: str, kind: str, key: str, text: str, meta: dict | None = None, 
     _archive_all(cid, [(kind, key, text)], meta, root)
 
 
-# Archives ``records`` [(kind, key, text)] of conversation ``cid`` (see archive), in one write of the file.
+# Archives ``records`` [(kind, key, text)] of conversation ``cid`` (see archive), in one write of the file; nothing of one
+#   deleted for good.
 def _archive_all(cid: str, records: list[tuple[str, str, str]], meta: dict | None, root: Path | None) -> None:
     kept = _archive(root)
-    with kept.held() as db:
+    with contextlib.suppress(keeping.Deleted), keeping.kept(cid, root), kept.held() as db:
         for kind, key, text in records:
             at = float((meta or {}).get("at") or time.time())
             kept.put(db, ("haskap", cid, kind), str(key), {
                 "content": str(text or ""), "kind": kind, "cid": cid, "at": at,
                 "said": ledger.said(at), **{k: v for k, v in (meta or {}).items() if k != "at"}})
+
+
+# Closes the archives nobody has used for ``idle`` seconds.
+def rest(idle: float = 0.0) -> None:
+    with _MU:
+        kept = list(_ARCHIVES.values())
+    for archive_ in kept:
+        archive_.rest(idle)
 
 
 def _meta_get(cid: str, root: Path | None) -> dict:
@@ -155,7 +166,7 @@ def archive_new(conv) -> int:
             "said": ledger.said(at), "who": who}))
     if len(msgs) - 1 > done:
         kept = _archive(conv.root)
-        with kept.held() as db:
+        with contextlib.suppress(keeping.Deleted), keeping.kept(conv.id, conv.root), kept.held() as db:
             for key, value in new:
                 kept.put(db, ("haskap", conv.id, "message"), key, value)
             kept.put(db, ("haskap-meta", conv.id), "archived", {"through": len(msgs) - 1}, index=False)
@@ -189,6 +200,7 @@ def archive_run(cid: str, ev: dict, *, root: Path | None = None) -> None:
 #   deliverable summaries in the archive, and the folder of its ledger and rolling summary.
 def forget(cid: str, *, root: Path | None = None) -> None:
     there = ledger.folder(cid, root)
+    keeping.delete(cid, root)
     for namespace in (("haskap", cid), ("haskap-meta", cid)):
         _archive(root).forget(namespace)
     if there.is_dir() and not there.is_symlink():
@@ -325,6 +337,27 @@ def fold(conv, opener=None, *, force: bool = False) -> dict:
             return summary(conv.id, root=conv.root)
 
 
+# As fold, on a thread of its own once FOLD_EVERY messages wait: no turn waits for a summary only a new session is given.
+# Returns: The thread, or None when nothing is to be folded.
+def fold_behind(conv, opener=None) -> threading.Thread | None:
+    from harness.haskap_agents import conversation
+
+    through = summary(conv.id, root=conv.root)["through"]
+    older = _spoken(conv)[:-conversation.HANDOFF_MESSAGES]
+    if sum(1 for i, _m in older if i > through) < FOLD_EVERY:
+        return None
+
+    # (A turn in a new session waits for the summary, so the summary never waits for the turn: only its numbers do.)
+    def work() -> None:
+        fold(conv, opener)
+        with contextlib.suppress(OSError):
+            conversation.await_requests(conv)
+
+    thread = threading.Thread(target=work, daemon=True, name=f"fold-{conv.id}")
+    thread.start()
+    return thread
+
+
 def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
     from harness.haskap_agents import conversation, hosting
 
@@ -342,7 +375,8 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
         left = None if conv.on_plan() else max(conv.request_allowance()
                                                - conv.requests_used() - used["requests"], 1)
         r = session.turn(text=text, images=[], output_schema=None, effort=None,
-                         timeout=FOLD_SECONDS, cancelled=lambda: False, max_requests=left)
+                         timeout=FOLD_SECONDS, cancelled=lambda: keeping.gone(conv.id, conv.root),
+                         max_requests=left)
         r = r if isinstance(r, dict) else {}
         used["requests"] += int(r.get("requests") or 0)
         if r.get("status") != "completed" or not str(r.get("text") or "").strip():
@@ -354,11 +388,12 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
         nonlocal kept
         if name == "model":
             return ask(given["text"])
-        _save_summary(conv.id, {
-            "version": 1, "text": given["text"], "through": given["through"],
-            "folded": sum(1 for i, _m in spoken if i <= given["through"]),
-            "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
-            "updated": time.time()}, conv.root)
+        with keeping.kept(conv.id, conv.root):
+            _save_summary(conv.id, {
+                "version": 1, "text": given["text"], "through": given["through"],
+                "folded": sum(1 for i, _m in spoken if i <= given["through"]),
+                "folds": kept["folds"] + 1, "requests": kept["requests"] + used["requests"],
+                "updated": time.time()}, conv.root)
         kept = summary(conv.id, root=conv.root)
         return True
 
@@ -372,13 +407,8 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
             with contextlib.suppress(Exception):    # closing never fails the conversation
                 session.close()
         if used["requests"]:
-            with conv.mu:
-                usage = conv.doc.setdefault("usage", {})
-                usage["requests"] = int(usage.get("requests") or 0) + used["requests"]
-                usage["summary_requests"] = (int(usage.get("summary_requests") or 0)
-                                             + used["requests"])
             with contextlib.suppress(OSError):
-                conv.save()
+                conversation.count_requests(conv, used["requests"])
     if kept["text"]:
         archive(conv.id, "summary", "rolling", kept["text"], {"who": "Haskap"}, root=conv.root)
     return summary(conv.id, root=conv.root)

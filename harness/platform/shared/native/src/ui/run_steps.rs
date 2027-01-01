@@ -20,6 +20,7 @@ use super::data::{
     text,
 };
 use super::plan_graph::routes;
+use super::races::{self, Tries};
 use super::run_events::Events;
 use crate::copied::copied;
 use crate::py::{self, Text};
@@ -349,14 +350,12 @@ impl<'py> Look<'py> {
         Ok(0)
     }
 
-    // Returns: ``rows`` with those of an attempt at a step said as its step's (race_view.folded).
+    // Returns: ``rows`` with those of an attempt at a step said as its step's.
     fn folded(&self, rows: Vec<Dict<'py>>, wf: &Any<'py>) -> PyResult<Vec<Dict<'py>>> {
         if self.flow.tries.bind(self.py).is_empty() {
             return Ok(rows);
         }
-        let races = self.py.import("harness.ui.race_view")?;
-        let folded = races.call_method1("folded", (PyList::new(self.py, rows)?, wf))?;
-        folded.try_iter()?.map(|r| Ok(r?.cast_into()?)).collect()
+        races::folded(&rows, &Tries::of(wf.cast()?)?)
     }
 
     // Returns: The step the run's status names, where it names one.
@@ -591,10 +590,7 @@ impl Steps {
             let race = races.get_item(&id)?;
             let mut now = s.state;
             let raced = |race: &Any<'py>| -> PyResult<bool> {
-                Ok(is_text(
-                    &race_view.call_method1("step_state", (race,))?,
-                    "waiting",
-                ))
+                Ok(races::step_state(race.cast()?)? == "waiting")
             };
             if state == "waiting" && id == waits {
                 now = "waiting";

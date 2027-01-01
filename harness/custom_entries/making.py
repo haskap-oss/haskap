@@ -480,7 +480,7 @@ def usual_usd(state) -> float:
     from harness.ui import host_runs
 
     root = host_runs.root_of(state)
-    for r in runs.list_runs(root)[:20]:
+    for r in runs.list_runs(root, 20):
         got = host_runs._read(root / host_runs.UI_DIR / r["run_id"] / "started.json")
         usd = got.get("max_usd") if isinstance(got, dict) and not got.get("purpose") else None
         if isinstance(usd, (int, float)) and 0 < usd <= host_runs.MAX_USD:

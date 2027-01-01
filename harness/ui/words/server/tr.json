@@ -2044,7 +2044,6 @@
  "its background shader used a #version, #extension or #include line": "arka plan gölgelendiricisi bir #version, #extension veya #include satırı kullandı",
  "its background shader read a texture, and a background has none": "arka plan gölgelendiricisi bir doku okudu, ama arka planın dokusu yoktur",
  "its background shader reacted to the mouse, and a background never does": "arka plan gölgelendiricisi fareye tepki verdi, ama bir arka plan asla tepki vermez",
- "its background was not an object": "arka planı bir nesne değildi",
  "its background added keys Haskap does not use: {keys}": "arka planı, Haskap'ın kullanmadığı anahtarlar ekledi: {keys}",
  "its background left out shader": "arka planı gölgelendiriciyi dışarıda bıraktı",
  "its background name was not a short text": "arka plan adı kısa bir metin değildi",

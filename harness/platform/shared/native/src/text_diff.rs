@@ -150,7 +150,7 @@ fn named(range: Range<usize>) -> String {
 
 // Returns: The lines of the unified diff of ``a`` and ``b``, called ``from`` and ``to``, with ``around`` lines around each
 //   change (difflib.unified_diff with no line ends); none when both are the same.
-fn unified(a: &[u8], b: &[u8], from: &Text, to: &Text, around: usize) -> Vec<Text> {
+pub fn unified(a: &[u8], b: &[u8], from: &Text, to: &Text, around: usize) -> Vec<Text> {
     let (a, b): (Vec<_>, Vec<_>) = (chars::lines(a).collect(), chars::lines(b).collect());
     let mut numbers: HashMap<&[u8], u64> = HashMap::new();
     for line in a.iter().chain(&b) {

@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "배경 셰이더가 #version, #extension 또는 #include 줄을 사용했습니다",
  "its background shader read a texture, and a background has none": "배경 셰이더가 텍스처를 읽었지만 배경에는 텍스처가 없습니다",
  "its background shader reacted to the mouse, and a background never does": "배경 셰이더가 마우스에 반응했지만 배경은 절대 반응하지 않습니다",
- "its background was not an object": "배경이 객체가 아니었습니다",
  "its background added keys Haskap does not use: {keys}": "배경에 Haskap이 사용하지 않는 키가 추가되었습니다: {keys}",
  "its background left out shader": "배경에 shader가 빠져 있었습니다",
  "its background name was not a short text": "배경 이름이 짧은 텍스트가 아니었습니다",

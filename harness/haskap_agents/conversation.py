@@ -58,7 +58,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.haskap_agents import activity, declined, drafts, hosting, tools
+from harness.haskap_agents import activity, declined, drafts, hosting, keeping, tools
 from harness.platform import native
 from harness.record import redaction
 from harness.runtime.data_copy import deepcopy
@@ -85,6 +85,8 @@ IDLE_SECONDS = 30 * 60
 REAP_SECONDS = 60.0
 # The longest a turn asked for while the reaper closes its session waits for the close.
 REAP_WAIT = 120.0
+# How often the requests of a summary wait for the turn that goes on to have saved them.
+BESIDE_SECONDS = 0.5
 _HEADS = native.part("heads")
 _ID = re.compile(r"^[a-z]{1,10}-[0-9a-f]{16}$")
 _log = logging.getLogger(__name__)
@@ -275,12 +277,14 @@ def drop_stop(cid: str) -> None:
 # Deletes conversation ``cid``'s record file, its workspace (Haskap's own folder of files,
 #   harness.haskap_agents.workspace, with what is kept of it), and its ledger, its summary and
 #   its messages in the searchable archive (harness.haskap_agents.recall.forget): a permanent
-#   deletion, from Trash.
+#   deletion, from Trash. From its start on nothing of the conversation is kept any more
+#   (harness.haskap_agents.keeping), whatever still goes on for it.
 # Used by: harness.ui.conversation_care (Delete forever), so the UI itself writes nothing.
 # Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
 def delete(cid: str, root: Path | None = None) -> dict:
     from harness.haskap_agents import recall, workspace
 
+    keeping.delete(cid, root)
     try:
         had = workspace.remove(cid, root)
     except (OSError, ValueError):
@@ -296,6 +300,9 @@ def delete(cid: str, root: Path | None = None) -> dict:
         return {"conversation": True, "workspace": had}
     except FileNotFoundError:
         return {"conversation": False, "workspace": had}
+    except OSError:
+        keeping.back(cid, root)      # (it is still there, and may still be used)
+        raise
 
 
 # Returns: Whether session ``s`` was ended for good (its ``cut``: its connection was turned off
@@ -345,6 +352,9 @@ class Conversation:
         self.opened = 0.0          # when its session opened (_clock), for the idle reaper
         self._this_turn: dict = {}
         self.given = Given()       # what its session was given
+        self._counted = 0          # the requests made beside it (keeping) its record has
+        with contextlib.suppress(keeping.Deleted), keeping.kept(self.id, self.root) as kept:
+            self._counted = kept.written
 
     # ---- the record
 
@@ -369,13 +379,16 @@ class Conversation:
         conv.save()
         return conv
 
-    # Writes the record (0600, atomically).
+    # Writes the record (0600, atomically); nothing of a conversation deleted for good.
     def save(self) -> None:
-        from harness.runtime import private_json
-
         with self.mu:
             self.doc["updated"] = _now()
-            private_json.write_json(self.root / f"{self.id}.json", self.doc)
+            if not self._write():
+                return
+        self._written()
+
+    # What follows a write of the record: its ledger, and its crew's members.
+    def _written(self) -> None:
         self._sync_ledger()
         if self.doc.get("crew"):
             # A crew's conversation hosted here: what changed goes to its members
@@ -385,6 +398,29 @@ class Conversation:
             with self.mu:
                 doc = deepcopy(self.doc)
             hooks.saved(doc, self.root)
+
+    # Returns: Whether the record was written: not when the conversation was deleted for good.
+    def _write(self) -> bool:
+        from harness.runtime import private_json
+
+        with self.mu:
+            try:
+                with keeping.kept(self.id, self.root) as kept:
+                    self.count_beside()
+                    private_json.write_json(self.root / f"{self.id}.json", self.doc)
+                    kept.written = self._counted
+            except keeping.Deleted:
+                return False
+        return True
+
+    # Adds to this record the model requests made beside the conversation (its summaries) that it has not yet.
+    def count_beside(self) -> None:
+        with self.mu, contextlib.suppress(keeping.Deleted), keeping.kept(self.id, self.root) as kept:
+            more, self._counted = kept.asked - self._counted, kept.asked
+            if more:
+                usage = self.doc.setdefault("usage", {})
+                for name in ("requests", "summary_requests"):
+                    usage[name] = int(usage.get(name) or 0) + more
 
     # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
     #   a ledger that cannot be written never fails the conversation.
@@ -397,13 +433,13 @@ class Conversation:
     # Returns: What a turn is given before anything else: the ledger (what changed in it, once the
     #   session was given it whole), then (for a new session,
     #   ``fresh``) the kept summary of the older conversation. Archives what was said and brings
-    #   the ledger up to the plan's runs first, and folds the older messages into the summary
-    #   when it is due (all of them for a new session). None of it ever fails the turn.
+    #   the ledger up to the plan's runs first, and for a new session folds the older messages into
+    #   the summary (memory_after does it for the others). None of it ever fails the turn.
     def memory_head(self, fresh: bool, opener=None) -> str:
         from harness.haskap_agents import ledger, recall
 
         for step in (lambda: recall.archive_new(self), lambda: ledger.sync_runs(self),
-                     lambda: recall.fold(self, opener, force=fresh)):
+                     lambda: fresh and recall.fold(self, opener, force=True)):
             with contextlib.suppress(Exception):
                 step()
         head = ""
@@ -414,6 +450,14 @@ class Conversation:
             with contextlib.suppress(Exception):
                 head += recall.summary_block(self)
         return head
+
+    # After a turn's answer: the older messages go into the kept summary when it is due, beside the
+    #   conversation, as only a new session is given it.
+    def memory_after(self, opener=None) -> None:
+        from harness.haskap_agents import recall
+
+        with contextlib.suppress(Exception):
+            recall.fold_behind(self, opener)
 
     # Returns: What this turn is told just before the person's words about their standing
     #   requests (by subclass); "" when nothing.
@@ -910,6 +954,7 @@ class Conversation:
                 self._stopped(self._stop("stopped", sent=False), text, images)
             while True:
                 fresh = self._open_or_fall_back(opener, tried, stop_ev, text, images)
+                session = self.session
                 spoken = [m for m in self.doc["messages"] if not m.get("stop")]
                 first = fresh and len(spoken) > 1
                 cards = self.unseen_cards()
@@ -925,6 +970,13 @@ class Conversation:
                     crew_note = crew_planning.note(self.doc)
                 except Exception:  # noqa: BLE001 - a note that cannot be made is left out
                     crew_note = ""
+                # (What the person said is on the disk before the archive has it, and before a summary that may take
+                # minutes is written for a new session.)
+                with self.mu:
+                    self.doc["pending"] = {"prompt": text, "images": list(images or []),
+                                           "at": _now()}
+                    self.doc["updated"] = _now()
+                    self._write()
                 prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
                           + (cards + "\n\n" if cards else "") + self.turn_note()
                           + self.memory_note() + crew_note + crew_chat.prompt_text(text)
@@ -935,21 +987,30 @@ class Conversation:
                 if stop_ev.is_set():
                     # Stopped while the session opened: nothing is sent.
                     self._stopped(self._stop("stopped", sent=False), text, images)
-                with self.mu:
-                    self.doc["pending"] = {"prompt": text, "images": list(images or []),
-                                           "at": _now()}
-                self.save()
+                if fresh:
+                    self.save()
+                else:
+                    self._written()
+                if session is None or self.session is not session:
+                    # Closed before anything was sent (the person chose another model, or gave it files to read): the
+                    # turn goes on in a new session, as the next one would.
+                    held = self._held(stop_ev.is_set())
+                    if held is not None:
+                        self._stopped(held, text, images)
+                    if self.doc["connection"] != tried[-1]:
+                        tried.append(str(self.doc["connection"]))
+                    continue
                 done = threading.Event()
-                threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
+                threading.Thread(target=self._stop_watch, args=(stop_ev, done, session), daemon=True,
                                  name=f"stop-{self.id}").start()
                 # (A model tried after another failed writes its own reply from the start.)
                 draft.reset()
                 try:
-                    r = self.session.turn(text=prompt, images=list(images or []),
-                                          output_schema=None,
-                                          effort=self.doc.get("effort") or None,
-                                          timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
-                                          max_requests=left, on_text=draft)
+                    r = session.turn(text=prompt, images=list(images or []),
+                                     output_schema=None,
+                                     effort=self.doc.get("effort") or None,
+                                     timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
+                                     max_requests=left, on_text=draft)
                 except Exception as exc:  # noqa: BLE001 - every failure is recorded and said
                     r = {"status": "failed",
                          "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
@@ -972,6 +1033,10 @@ class Conversation:
                     break
                 # (A turn that completed as Stop was pressed keeps its answer.)
                 stop = self._stop_of(r, stop_ev.is_set())
+                if stop["kind"] == "failed" and self.session is not session:
+                    # (Closed while it answered: no failure of its model's, which stays the one the person chose.)
+                    self._stopped(self._stop("failed", sent=True, why="its session was closed while it answered. "
+                                             "Your message is kept."), text, images)
                 if to is not None:
                     # (Its provider gave no words to keep: what happened is said in their place.)
                     if declined.of(r) is not None:
@@ -997,6 +1062,7 @@ class Conversation:
             turned.back()
             self._end_turn("done")
             self.save()
+            self.memory_after(opener)
             return self.view()
         finally:
             # (Finished, failed or stopped: no draft outlives its turn.)
@@ -1010,13 +1076,12 @@ class Conversation:
     #   interrupt the turn (the session's ``cancelled``); a turn still running STOP_GRACE
     #   seconds later (a runtime that missed the interrupt, as one sent while its turn was
     #   starting) has its session's runtime ended, which ends the turn. Returns once ``done``.
-    def _stop_watch(self, stop_ev: threading.Event, done: threading.Event) -> None:
+    def _stop_watch(self, stop_ev: threading.Event, done: threading.Event, s) -> None:
         while not done.is_set():
             if stop_ev.wait(0.2):
                 break
         if done.is_set() or done.wait(STOP_GRACE):
             return
-        s = self.session
         with contextlib.suppress(Exception):   # ending it never fails the conversation
             (s.cut if hasattr(s, "cut") else s.close)()
 
@@ -1086,13 +1151,58 @@ def load(cls, cid: str, root: Path | None = None) -> Conversation:
     if not isinstance(cid, str) or not _ID.match(cid) or not cid.startswith(cls.KIND + "-"):
         raise AgentError(f"{cid!r} is not a {cls.KIND} conversation")
     path = store(root) / f"{cid}.json"
+    # (Nobody writes the record between its reading and what it is said to hold: Conversation._counted.)
+    with contextlib.suppress(keeping.Deleted), keeping.kept(cid, root):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise AgentError(f"conversation {cid} cannot be read: {exc}") from None
+        if not isinstance(doc, dict) or doc.get("id") != cid or doc.get("kind") != cls.KIND:
+            raise AgentError(f"conversation {cid} is not one this version reads")
+        return cls(doc, root)
+    raise AgentError(f"conversation {cid} cannot be read: it was deleted")
+
+
+# Counts ``n`` model requests made beside conversation ``conv`` (its summary's) in its record as it is now: ``conv`` may
+#   be closed, and its record an old one, which is never written. A turn that goes on has them in what it saves.
+def count_requests(conv: Conversation, n: int) -> None:
+    with contextlib.suppress(keeping.Deleted, AgentError):
+        with keeping.kept(conv.id, conv.root) as kept:
+            kept.asked += n
+        for one in {conv, _LIVE.get(conv.id) or conv}:
+            one.count_beside()
+        _keep_requests(conv)
+
+
+# Writes the requests counted beside conversation ``conv`` in its record, unless a turn goes on, which saves them.
+# Returns: Whether they are on the disk.  Errors: keeping.Deleted; AgentError for a record that cannot be read.
+def _keep_requests(conv: Conversation) -> bool:
+    cid, root = conv.id, conv.root
+    with keeping.kept(cid, root) as kept:
+        if kept.written >= kept.asked:
+            return True
+    lock = _lock(cid)
+    if not lock.reap():
+        return False
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise AgentError(f"conversation {cid} cannot be read: {exc}") from None
-    if not isinstance(doc, dict) or doc.get("id") != cid or doc.get("kind") != cls.KIND:
-        raise AgentError(f"conversation {cid} is not one this version reads")
-    return cls(doc, root)
+        live = _LIVE.get(cid)
+        if live is not None:
+            live._write()
+        else:
+            # (Without a session it is read, changed and written in one go.)
+            with keeping.kept(cid, root):
+                load(type(conv), cid, root)._write()
+    finally:
+        lock.unreap()
+    return True
+
+
+# Returns once the requests counted beside conversation ``conv`` are on the disk, whoever wrote them: a turn may have been
+#   about to end as they came. (For a thread of its own.)
+def await_requests(conv: Conversation) -> None:
+    with contextlib.suppress(keeping.Deleted, AgentError):
+        while not _keep_requests(conv):
+            time.sleep(BESIDE_SECONDS)
 
 
 # Returns: Every saved conversation of ``kind`` (newest first): id, kind, title, state,
@@ -1200,7 +1310,10 @@ class Reaper:
     def _loop(self) -> None:
         while not self._stop.wait(self.every):
             try:
+                from harness.haskap_agents import recall
+
                 close_idle()
+                recall.rest(REAP_SECONDS)
             except Exception:  # noqa: BLE001 - the next pass tries again
                 _log.debug("idle-session reaper pass failed", exc_info=True)
 

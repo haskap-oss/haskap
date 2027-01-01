@@ -24,6 +24,7 @@ import contextlib
 import time
 from pathlib import Path
 
+from harness.platform import native
 from harness.ui.words import said_error_text, tr
 
 ATTEMPTS = "attempts.json"
@@ -46,19 +47,9 @@ def _names(wf: dict) -> dict[str, str]:
 # Returns: The steps of a run that finished, with each time they did: {step: [visit]}, from its records
 #   ``rows``; {} while the run, now in ``state``, is at work. An attempt at a step two agents try (of its
 #   workflow ``wf``) is no step of its own.
+#   (Rust: harness/platform/shared/native/src/ui/run_graph.rs.)
 def offered(rows: list[dict], state: str, wf: dict | None = None) -> dict[str, list[int]]:
-    from harness.host import workflow as hw
-
-    out: dict[str, list[int]] = {}
-    tries = hw.attempts(wf or {})
-    if state not in STILL:
-        return out
-    for r in rows:
-        if r.get("event") == "host_step" and r.get("node_type") != "end" and r.get("node") not in tries:
-            seen = out.setdefault(str(r.get("node")), [])
-            if int(r.get("visit") or 0) not in seen:
-                seen.append(int(r.get("visit") or 0))
-    return out
+    return native.part("run_graph").offered(rows, state in STILL, wf or {})
 
 
 # Returns: What the run's page says of going back: {"steps" (offered), "from" (where this run went back

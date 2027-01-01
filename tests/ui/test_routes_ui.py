@@ -21,6 +21,7 @@ import pytest
 
 from harness.haskap_agents import catalog_view, planner
 from harness.host import workflow as hw
+from harness.platform import native
 from harness.runtime import confine
 from harness.ui import host_runs, run_finish
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
@@ -202,7 +203,7 @@ def test_a_live_run_says_where_each_route_stands(tmp_path):
         driver.wait()
     # Stopped, a route that was under way is not said to work any more.
     (d / "host" / "live.json").unlink()
-    assert host_runs._route_states([{"event": "host_route", "node": "n", "route": "r",
+    assert native.part("run_graph").route_states([{"event": "host_route", "node": "n", "route": "r",
                                      "status": "started"}], False) == {}
 
 

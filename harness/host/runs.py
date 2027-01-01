@@ -26,7 +26,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 
 from harness.platform import native
@@ -58,20 +57,9 @@ def describe(run_dir: Path) -> dict | None:
     return _native.describe(run_dir, run_dir.name, _alive)
 
 
-# Returns: The instant run_files._now recorded with its local offset. Runs without a
-#   readable start time sort after all dated runs.
-def _started(text: str) -> float:
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except (ValueError, OverflowError, OSError):
-        return float("-inf")
-
-
-# Returns: Every host run under root (default: harness.host.cli.runs_root()), newest first
-#   (by run.json's time, then folder name), each as describe() gives it.
-def list_runs(root: Path | None = None) -> list[dict]:
+# Returns: Every host run under root (default: harness.host.cli.runs_root()), or the ``most`` started last, newest first
+#   (by run.json's time, then folder name; one with no readable time after all others), each as describe() gives it.
+def list_runs(root: Path | None = None, most: int | None = None) -> list[dict]:
     from harness.host import cli
 
-    base = Path(root) if root is not None else cli.runs_root()
-    out = _native.listed(base, _alive)
-    return sorted(out, key=lambda r: (_started(r["started"]), r["run_id"]), reverse=True)
+    return _native.listed(Path(root) if root is not None else cli.runs_root(), most, _alive)

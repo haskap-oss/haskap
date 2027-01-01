@@ -88,7 +88,7 @@ def at_work(state) -> dict[str, list[dict]]:
 
     out: dict[str, list[dict]] = {}
     root = host_runs.root_of(state)
-    for r in host_runs_list.list_runs(root)[:50]:
+    for r in host_runs_list.list_runs(root, 50):
         if r.get("state") != "running":
             continue
         folder = Path(r["folder"])

@@ -30,17 +30,31 @@
 
 from __future__ import annotations
 
-import contextlib
-import functools
 import threading
 import time
 from pathlib import Path
 
-from harness.host import refusals, step_time
-from harness.ui.words import tr
+from harness.platform import native
+from harness.ui.words import _WORDS, N_, tr
 
-# The workflow nodes that are steps with details of their own.
-STEP_KINDS = ("entry", "extracted", "agent")
+# What a step's details are said with (harness/platform/shared/native/src/ui/step_details.rs, which puts them on the
+# cards of a run's graph; what things are called is said here).
+DETAIL_WORDS = {
+    # What its tool does now.
+    "now_search": N_("searching the web"),
+    "now_fetch": N_("reading a web page"),
+    "now_browser": N_("using its browser"),
+    "now_tool": N_("running {tool}"),
+    # How far it is.
+    "made_of": N_("{count} of {expected} {name} made"),
+    "steps_now": N_("{done} of {total} steps done, now {step}"),
+    "steps_done": N_("{done} of {total} steps done"),
+    "agent_from": N_("{agent}, from {name}"),
+    # What it takes.
+    "your_request": N_("Your request"),
+    "what_made": N_("What “{name}” made"),
+}
+DETAILS = native.part("step_details").Details(native.part("words").Sentences(DETAIL_WORDS, _WORDS))
 # How long a plan's usage reading is kept before it is read again.
 LIMIT_TTL_S = 10.0
 
@@ -155,12 +169,6 @@ def billing(ref: str) -> str:
     return estimate.billing_of(ref) if ref else ""
 
 
-# Returns: What the step is doing now, said of the tool it used last (``tool``).
-def _now(tool: str) -> str:
-    return {"search": tr("searching the web"), "fetch": tr("reading a web page"),
-            "browser": tr("using its browser")}.get(tool) or tr("running {tool}", tool=tool)
-
-
 # ------------------------------------------------------------------ the steps
 
 def _manifest(entry: str):
@@ -173,12 +181,6 @@ def _manifest(entry: str):
     except ValueError:
         e = None
     return e.manifest if e is not None else None
-
-
-def _mod(mods: list, kind: str, step: str) -> dict:
-    own = next((m for m in mods if isinstance(m, dict) and m.get("kind") == kind
-                and m.get("step") == step), None)
-    return (own or {}).get("settings") or {}
 
 
 # Returns: The plan steps of conversation ``cid``'s ledger, by the node each runs as (the
@@ -203,163 +205,5 @@ def ledger_steps(cid: str) -> dict[str, dict]:
         return {}
 
 
-# Returns: Step ``nid``'s name as a person knows it: its entry's name, its extracted agent's, or
-#   its host agent's turn's label.
-def _name(n: dict, m) -> str:
-    if n.get("type") == "extracted":
-        return str(n.get("agent") or "") or (m.name if m else str(n.get("entry") or ""))
-    if n.get("type") == "agent":
-        return str(n.get("label") or n.get("agent") or n.get("id") or "")
-    return m.name if m is not None else str(n.get("label") or n.get("entry") or "")
-
-
-# Returns: Its progress in words, where its records say it: what it is making against what is
-#   expected ("3 of 6 slides made"), else how many of its entry's own steps are done ("2 of 5
-#   steps done, now Review").
-def _progress(nid: str, step_live: dict, makes: list[dict], own_labels: dict[str, str],
-              working: bool) -> str:
-    for d in makes:
-        if d["in_progress"] and d["expected"]:
-            return tr("{count} of {expected} {name} made", count=d["count"],
-                      expected=d["expected"], name=d["name"])
-    own = step_live.get("own") or {}
-    # (Steps nothing could show are not counted: the number would be wrong.)
-    if own_labels and "not_seen" not in own.values():
-        done = sum(1 for k in own_labels if own.get(k) == "completed")
-        cur = step_live.get("current") or ""
-        if working and cur in own_labels:
-            return tr("{done} of {total} steps done, now {step}", done=done,
-                      total=len(own_labels), step=own_labels[cur])
-        return tr("{done} of {total} steps done", done=done, total=len(own_labels))
-    return ""
-
-
-# Adds "details" to each step card of run graph ``g`` (see the header) and to its "takes".
-# Inputs: ``folder`` the run's folder; ``wf`` its workflow; ``audit`` its records; ``live``
-#   harness.entries.signals.now of it; ``states`` each workflow node's state; ``groups``
-#   its deliverables by step (harness.host.deliverables.of_run); ``cid`` the conversation whose
-#   plan started it ("" for none); ``root`` the host runs folder (for the usual times).
-def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, states: dict,
-        groups: list[dict], cid: str = "", root: Path | None = None) -> None:
-    from harness import providers
-
-    folder = Path(folder)
-    by_id = {str(n.get("id")): n for n in wf.get("nodes") or [] if isinstance(n, dict)}
-    settings = {}
-    with contextlib.suppress(Exception):
-        from harness.host import run_files
-
-        got = run_files.read_json(folder / run_files.HOST_DIR / "run.json")
-        settings = got if isinstance(got, dict) else {}
-    mods = [m for m in settings.get("modifiers") or [] if isinstance(m, dict)]
-    runs, on = step_time.runs_by_node(audit), refusals.models_now(audit)
-    try:
-        spent = spend(folder, runs)
-    except Exception:  # noqa: BLE001 - spend that cannot be read is not shown
-        spent = {}
-    plan = ledger_steps(cid)
-    made = {gr.get("node"): gr.get("deliverables") or [] for gr in groups or []}
-    now = time.time()
-    # (A run's steps are mostly on the same few models.)
-    named = functools.cache(model_name)
-    cards = {str(c.get("id")): c for c in g.get("nodes") or []}
-    views: dict[str, dict] = {}
-    for nid, n in by_id.items():
-        if n.get("type") not in STEP_KINDS:
-            continue
-        entry = str(n.get("entry") or "")
-        m = _manifest(entry) if n.get("type") != "agent" else None
-        rs = runs.get(nid) or []
-        # (Done again and not begun again yet: its earlier time is not this one's.)
-        last = rs[-1] if rs and states.get(nid, "planned") != "planned" else None
-        from harness.entries.manifest import calls_model
-
-        calls = not (m is not None
-                     and not calls_model(m, str(n.get("entry_point") or "")
-                                         or (m.entry_points[0].id if m.entry_points else "")))
-        # Its model: what its entry was started on, or moved to since, else what the run will start it on.
-        planned = _mod(mods, "model", nid).get("model") or str(n.get("model") or "") \
-            or str(settings.get("model") or "")
-        ref = on.get(nid) or planned
-        ref = ref if calls else ""
-        route = providers.split(ref)[0] if ref else ""
-        # Its machine: where its entry was started, else where the run will start it.
-        if last is not None:
-            mid = last["machine"]
-        else:
-            mid = str(_mod(mods, "machine", nid).get("machine") or n.get("machine")
-                      or settings.get("machine") or "")
-        state = states.get(nid, "planned")
-        start, end = (last or {}).get("start", ""), (last or {}).get("end", "")
-        a, b = step_time.epoch(start), step_time.epoch(end)
-        working = state == "working" or (bool(start) and not end)
-        elapsed = (b - a) if a is not None and b is not None else (
-            now - a if a is not None and working else None)
-        p = plan.get(nid) or plan.get("entry:" + entry) or {}
-        asked = [{"id": str(x.get("id") or ""), "text": str(x.get("text") or ""),
-                  "said": str(x.get("said") or "")}
-                 for x in p.get("asked") or [] if isinstance(x, dict) and x.get("said")]
-        sp = spent.get(nid) if rs else None
-        bill = billing(ref)
-        makes = [{"name": str(d.get("name") or ""),
-                  "made": bool(d.get("items")) and not d.get("in_progress"),
-                  "in_progress": bool(d.get("in_progress")), "count": len(d.get("items") or []),
-                  "expected": (d.get("progress") or {}).get("expected")}
-                 for d in made.get(nid, [])]
-        own_labels = {x["id"]: str(x["label"]) for x in (cards.get("wf:" + nid) or {}).get("own") or []}
-        step_live = (live.get("steps") or {}).get(nid) or {}
-        using = None
-        if m is not None:
-            tool = live["used"].get(nid, "") if working else ""
-            using = {"name": m.name, "version": m.upstream.tag or m.upstream.commit[:12],
-                     "progress": _progress(nid, step_live, makes, own_labels, working),
-                     "now": _now(tool) if tool else ""}
-        agent = ""
-        if n.get("type") == "extracted":
-            agent = tr("{agent}, from {name}", agent=n.get("agent"), name=m.name) \
-                if m is not None else str(n.get("agent"))
-        elif n.get("type") == "agent":
-            agent = str(n.get("label") or n.get("agent") or "")
-        elif m is not None and calls:
-            agent = m.name
-        views[nid] = {
-            "node": nid, "name": _name(n, m), "kind": str(n.get("type")), "state": state,
-            "start": start, "end": end,
-            "elapsed_s": round(elapsed, 1) if elapsed is not None else None,
-            "usual": step_time.expected(
-                root, folder.name, entry or str(n.get("agent") or ""),
-                str(n.get("entry_point") or (last or {}).get("entry_point") or ""), ref,
-                n.get("minutes"), m) if m is not None or n.get("minutes") else None,
-            "machine": {"id": "" if mid == "local" else mid, "name": machine_name(mid)},
-            "asked": asked, "agent": agent, "calls_model": calls,
-            "model": {"ref": ref, "name": named(ref)} if ref else {},
-            "connection": {"id": route, "name": connection_name(route)} if route else {},
-            "spread": bool(p.get("spread")),
-            "model_why": str(p.get("model_why") or "") if p.get("spread") and ref == planned else "",
-            "billing": bill,
-            "requests": sp["requests"] if sp else None, "usd": sp["usd"] if sp else None,
-            "limit": plan_limit(route) if working and bill == "plan" else None,
-            "using": using, "makes": makes}
-        # What it takes: your request, and what each earlier step it uses made.
-        takes = [tr("Your request")]
-        for i in n.get("inputs") or []:
-            src = by_id.get(i)
-            if src is not None and src.get("type") in STEP_KINDS:
-                takes.append(tr("What “{name}” made",
-                                name=_name(src, _manifest(str(src.get("entry") or "")))))
-        views[nid]["takes"] = takes
-    for c in g.get("nodes") or []:
-        cid_ = str(c.get("id") or "")
-        v = views.get(cid_[3:])
-        if v is None:
-            continue
-        c["details"] = {k: x for k, x in v.items() if k != "takes"}
-        c |= {k: v[k] for k in ("start", "end", "elapsed_s")}
-        if v["usual"]:
-            c["seconds"] = v["usual"]["seconds"]
-        have = [t for t in c.get("takes") or [] if isinstance(t, str)]
-        c["takes"] = have + [t for t in v["takes"] if t not in have]
-
-
-__all__ = ("add", "billing", "connection_name", "ledger_steps", "machine_name", "model_name",
+__all__ = ("DETAILS", "billing", "connection_name", "ledger_steps", "machine_name", "model_name",
            "plan_limit", "spend")

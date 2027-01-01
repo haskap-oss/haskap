@@ -62,7 +62,8 @@ def localise(html: bytes, code: str) -> bytes:
     if not _PAGE.any(WORDS, code):
         return html
     attrs = f'<html lang="{code}"' + (' dir="rtl"' if code in RTL else "") + ">"
-    return html.replace(b'<html lang="en">', attrs.encode(), 1)
+    before, found, after = html.partition(b'<html lang="en">')
+    return before + attrs.encode() + after if found else html
 
 
 # Returns: The script that gives the page the catalogue of language code, as window.HASKAP_WORDS: it runs before the
