@@ -11,6 +11,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from harness.ui import host_runs, run_finish
 
 OLD = "host-20261123-111256-9f66f3"
@@ -159,20 +161,72 @@ def test_the_card_offers_the_project_that_was_elsewhere(tmp_path, monkeypatch):
         assert run_finish.failure_of(runs / OLD, view)["moved"] is None
     (runs / OLD / "audit.jsonl").write_text(json.dumps({**step, "moved_from": str(was)}) + "\n")
     asked = run_finish.failure_of(runs / OLD, view)["moved"]
+    assert asked["now"] == project_names.of(now)
     assert asked["place"] == str(was) and "it may be a copy" in asked["words"] and "not connected" in asked["words"]
     # (A note that cannot be read breaks no page, and is no "none".)
     note = tmp_path / "homes" / project_names.PLACES
     note.parent.mkdir(exist_ok=True)
     note.write_text("[]")
     assert run_finish.failure_of(runs / OLD, view)["moved"] is None
-    code, said = run_finish.act(state, OLD, {"action": "moved", "from": str(was)})
+    yes = {"action": "moved", "from": str(was), "now": asked["now"]}
+    code, said = run_finish.act(state, OLD, yes)
     assert code == 409 and str(note) in said["error"] and note.read_text() == "[]"
     note.unlink()
     started = []
     monkeypatch.setattr(run_finish, "relaunch", lambda st, rid, **_kw: started.append(rid) or (202, {"run_id": "new"}))
-    assert run_finish.act(state, OLD, {"action": "moved", "from": str(tmp_path / "other")})[0] == 409 and not started
+    assert run_finish.act(state, OLD, {**yes, "from": str(tmp_path / "other")})[0] == 409 and not started
+    # (A page that is older than what is in the folder now, or that says nothing of it.)
+    for other in ("", "app-00000000000000000000"):
+        for action in ("moved", "apart"):
+            assert run_finish.act(state, OLD, {**yes, "action": action, "now": other})[0] == 409 and not started
     assert project_names.named(now) == project_names.of(now)
-    assert run_finish.act(state, OLD, {"action": "moved", "from": str(was)})[0] == 202 and started == [OLD]
+    assert run_finish.act(state, OLD, yes)[0] == 202 and started == [OLD]
     assert project_names.named(now) == project_names.of(was)
     monkeypatch.setattr(run_finish, "live_again", lambda st, rid: "new")
-    assert run_finish.act(state, OLD, {"action": "moved", "from": str(was)})[1]["repeated"]
+    assert run_finish.act(state, OLD, yes)[1]["repeated"]
+
+
+# The question on a run's page is about the project of that run: answered on an old page, when another folder has come
+# there since, it gives that one nothing; pressed twice it is said twice, and nothing is tried again.
+def test_an_old_page_answers_for_no_other_folder(tmp_path, monkeypatch):
+    from harness.entries import project_names
+    from harness.host import cli
+
+    runs, at = tmp_path / "runs", tmp_path / "app"
+    state = SimpleNamespace(host_runs_root=str(runs))
+    monkeypatch.setattr(cli, "runs_root", lambda given="": runs)
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "homes")
+    monkeypatch.setattr(run_finish, "relaunch", lambda *_a, **_kw: pytest.fail("nothing is tried again"))
+
+    def run(n: int) -> str:
+        if at.exists():
+            at.rmdir()
+            time.sleep(0.01)
+        at.mkdir(parents=True)
+        folder = runs / f"host-20261122-11125{n}-9f66f3"
+        (folder / "host").mkdir(parents=True)
+        (folder / "host" / "run.json").write_text(json.dumps({
+            "repo": str(at), "started": f"2026-12-3{n}", "project": project_names.begins(at),
+            "repo_ident": project_names.ident(at), project_names.RECORDED: 3}))
+        return folder.name
+
+    one, two = run(0), run(1)
+    first, second = (json.loads((runs / r / "host/run.json").read_text())["project"] for r in (one, two))
+    yes, no = ({"action": a, "from": str(at), "stay": True} for a in ("moved", "apart"))
+    assert run_finish.replaced_of(runs / one, None) is None
+    assert run_finish.replaced_of(runs / two, None) == {"place": str(at), "how": "open"}
+    assert run_finish.act(state, one, yes)[0] == 409 and run_finish.act(state, two, {**yes, "from": "/"})[0] == 409
+    for _ in range(2):
+        code, out = run_finish.act(state, two, yes)
+        assert code == 200 and "From the next run on" in out["words"] and project_names.named(at) == first
+    assert run_finish.replaced_of(runs / two, None) == {"place": str(at), "how": "same"}
+    for _ in range(2):
+        code, out = run_finish.act(state, two, no)
+        assert code == 200 and "a project of its own" in out["words"] and project_names.named(at) == second
+    assert run_finish.replaced_of(runs / two, None) is None and run_finish.act(state, two, yes)[0] == 409
+    three = run(2)
+    assert run_finish.replaced_of(runs / three, None)["how"] == "open" and run_finish.replaced_of(runs / two, None) is None
+    for press in (yes, no):
+        code, out = run_finish.act(state, two, press)
+        assert code == 409 and "The page shows how it is" in out["error"]
+    assert run_finish.replaced_of(runs / three, None)["how"] == "open" and project_names.named(at) not in (first, second)

@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "Apakah ini proyek itu? Jika Anda menjawab ya, folder ini mendapat percakapan proyek itu.",
  "Yes, it is that project": "Ya, ini proyek itu",
  "No, it is another project": "Tidak, ini proyek lain",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap pernah mengerjakan proyek di {place}, dan folder yang ada di sana sekarang adalah folder lain: apakah itu proyek tersebut?"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap pernah mengerjakan proyek di {place}, dan folder yang ada di sana sekarang adalah folder lain.",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "Anda mengatakan bahwa folder di {place} adalah proyek yang pernah dikerjakan Haskap. Yang dikatakan di sana sementara itu, seperti dalam proses jalan ini, disisihkan. “{button}” mengembalikannya."
 }

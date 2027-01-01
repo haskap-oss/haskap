@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "そのプロジェクトですか？「はい」と答えると、そのプロジェクトの会話がこのフォルダーに引き継がれます。",
  "Yes, it is that project": "はい、そのプロジェクトです",
  "No, it is another project": "いいえ、別のプロジェクトです",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap は以前 {place} のプロジェクトで作業しましたが、今そこにあるのは別のフォルダーです。これはそのプロジェクトですか？"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap は以前 {place} のプロジェクトで作業しましたが、今そこにあるのは別のフォルダーです。",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "{place} のフォルダーは Haskap が以前作業したプロジェクトだと回答しました。この実行のように、その間にそこで話された内容は脇に置かれています。「{button}」で元に戻せます。"
 }

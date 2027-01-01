@@ -5817,5 +5817,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "Est-ce ce projet ? Si vous dites oui, il reçoit les conversations de ce projet.",
  "Yes, it is that project": "Oui, c’est ce projet",
  "No, it is another project": "Non, c’est un autre projet",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap a déjà travaillé sur un projet dans {place}, et le dossier qui s’y trouve maintenant en est un autre : est-ce ce projet ?"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Haskap a déjà travaillé sur un projet dans {place}, et le dossier qui s’y trouve maintenant en est un autre.",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "Vous avez dit que le dossier dans {place} est le projet sur lequel Haskap a travaillé avant. Ce qui y a été dit entre-temps, comme dans cette exécution, est mis de côté. « {button} » le ramène."
 }

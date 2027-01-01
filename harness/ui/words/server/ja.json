@@ -3379,5 +3379,6 @@
  "Changed {when}. Before: {before}. Now: {now}.": "{when} に変更されました。変更前: {before}。現在: {now}。",
  "The job “{job}” was taken away {when}. It was: {before}.": "ジョブ「{job}」は {when} に取り除かれました。内容: {before}。",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "この評価が使うモデル（{what}）は、このプロジェクトの以前の実行がダウンロードしたものかもしれません。その実行のコードがモデルを変え、この結果も変えた可能性があります。",
- "From the next run on, this folder has that project’s conversations.": "次の実行から、このフォルダーはそのプロジェクトの会話を引き継ぎます。"
+ "From the next run on, this folder has that project’s conversations.": "次の実行から、このフォルダーはそのプロジェクトの会話を引き継ぎます。",
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "何も変更されていません。すでに回答済みか、今そこに別のフォルダーがあります。現在の状態はページに表示されています。"
 }

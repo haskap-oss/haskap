@@ -427,11 +427,15 @@ takes it for another project until you say so: it begins with nothing, and what 
 kept. The page of every run there asks whether it is that project until you answer, and the run goes on
 meanwhile. **Yes, it is that project** gives the folder the conversations of the project that was there
 last, from the next run on. After **No, it is another project** you can still say where the earlier project
-went. A project's own folder that comes back to its place is known without asking. On the command line, `harness entries moved` in the folder asks the same, with the
-command for each answer. Haskap tells the folders apart by when they were made, where the disk says
-it, from the first run after this version on. In Haskap's own folder it still can after that folder was
-renamed or moved on the same disk. After a move to another disk, where every folder is made anew, a
-project folder that was replaced between the move and the next run there is taken for the project itself.
+went. After **Yes** the page of a run that began with nothing says that what was said in it is set aside,
+and **No** brings it back. A project's own folder that comes back to its place is known without asking. On
+the command line, `harness entries moved` in the folder asks the same, with the command for each answer.
+
+Haskap tells the folders apart by when they were made, where the disk says it, from the first run after
+this version on. On another disk every folder is made anew. When Haskap's own folder goes to one, Haskap
+notes the project folders in it again at its first start there. A project folder that was replaced after its
+last run and before that first start is taken for the project itself, with its conversations and scheduled
+jobs.
 
 Some other entries keep what they learned or found between runs, and there too each project has its own
 (promptfoo's evals, for example). What such an entry had kept while all projects shared it goes to a project

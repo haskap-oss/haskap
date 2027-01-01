@@ -3379,5 +3379,6 @@
  "Changed {when}. Before: {before}. Now: {now}.": "已更改：{when}。之前：{before}。现在：{now}。",
  "The job “{job}” was taken away {when}. It was: {before}.": "任务“{job}”已被移除：{when}。原内容：{before}。",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "此评估使用的模型（{what}）可能是此项目之前的某次运行下载的。那次运行的代码可能更改了该模型，从而也改变了此结果。",
- "From the next run on, this folder has that project’s conversations.": "从下一次运行起，此文件夹拥有那个项目的对话。"
+ "From the next run on, this folder has that project’s conversations.": "从下一次运行起，此文件夹拥有那个项目的对话。",
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "没有任何更改：这个问题已经回答过，或者那里现在是另一个文件夹。页面显示当前的情况。"
 }

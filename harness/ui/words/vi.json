@@ -5802,5 +5802,6 @@
  "Is it that project? If you say yes, it gets that project’s conversations.": "Đây có phải là dự án đó không? Nếu bạn trả lời có, thư mục này nhận các cuộc trò chuyện của dự án đó.",
  "Yes, it is that project": "Đúng, đây là dự án đó",
  "No, it is another project": "Không, đó là dự án khác",
- "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Trước đây Haskap đã làm việc trên một dự án ở {place}, và thư mục hiện có ở đó là một thư mục khác: đó có phải là dự án ấy không?"
+ "Haskap worked on a project in {place} before, and the folder there now is another one.": "Trước đây Haskap đã làm việc trên một dự án ở {place}, và thư mục hiện có ở đó là một thư mục khác.",
+ "You said that the folder in {place} is the project Haskap worked on before. What was said there in between, as in this run, is set aside. “{button}” brings it back.": "Bạn đã nói rằng thư mục ở {place} là dự án mà Haskap từng làm việc trước đây. Những gì được nói ở đó trong thời gian ấy, như trong lần chạy này, được để riêng. “{button}” sẽ đưa chúng trở lại."
 }

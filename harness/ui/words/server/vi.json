@@ -3379,5 +3379,6 @@
  "Changed {when}. Before: {before}. Now: {now}.": "Đã thay đổi {when}. Trước: {before}. Bây giờ: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "Công việc “{job}” đã bị gỡ {when}. Trước đó là: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Mô hình mà lượt đánh giá này dùng ({what}) có thể do một lần chạy trước của dự án này tải về. Mã của lần chạy đó có thể đã thay đổi mô hình, và cùng với nó là kết quả này.",
- "From the next run on, this folder has that project’s conversations.": "Từ lần chạy tiếp theo, thư mục này có các cuộc trò chuyện của dự án đó."
+ "From the next run on, this folder has that project’s conversations.": "Từ lần chạy tiếp theo, thư mục này có các cuộc trò chuyện của dự án đó.",
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Không có gì thay đổi: câu này đã được trả lời, hoặc hiện có một thư mục khác ở đó. Trang hiển thị tình trạng hiện tại."
 }
