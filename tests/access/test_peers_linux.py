@@ -10,10 +10,12 @@ import subprocess
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
 from harness.access import peers
+from harness.runtime import memory_limit, sandbox
 from harness.ui import server as server_module
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="reads Linux's /proc")
@@ -144,6 +146,57 @@ def test_an_answer_in_haste_is_not_kept(monkeypatch):
             assert [server_module.Handler._caller(handler) for _ in range(3)] == [who, whole, whole]
 
 
+
+
+# A program of the person's that nobody can look into (an SSH tunnel's end is one) is told by its control group while a
+# sandbox runs in another one. A sandbox that has a group of its own is still one.
+def test_a_program_that_cannot_be_looked_into_is_told_by_its_control_group(monkeypatch):
+    if memory_limit.problem() or not _sandboxes():
+        pytest.skip(memory_limit.problem() or "bubblewrap cannot start a sandbox here")
+    for name, value in memory_limit.bus_env().items():
+        monkeypatch.setenv(name, value)
+    way = "is not to be looked into"
+    with subprocess.Popen([*SANDBOX, "--die-with-parent", "cat"], stdin=subprocess.PIPE) as other:
+        group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
+        assert _who(group, "127.0.0.1", socket.AF_INET, way) == peers.SAME
+        group = [*memory_limit.argv(256, memory_limit.unit_name("peers"))]
+        assert _who([*group, *SANDBOX], "127.0.0.1", socket.AF_INET, way) == peers.GONE
+        other.stdin.close()
+
+
+# What runs in one of Haskap's own sandboxes cannot leave its control group: the folders of this computer's groups are not there
+# to be written to, nor may it make a view of them of its own. (Only ever run in a sandbox: outside one it would move itself.)
+def test_a_program_in_a_sandbox_cannot_leave_its_control_group(tmp_path):
+    if not sandbox.available()[0]:
+        pytest.skip(sandbox.available()[1])
+    leaves = """
+import ctypes, os, pathlib, socket, sys
+s = socket.create_connection(("127.0.0.1", int(sys.argv[1])))
+ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)
+assert os.getpid() < 9, "in no sandbox"
+there = [str(p) for p in pathlib.Path("/sys/fs").rglob("cgroup.procs")]
+c = ctypes.CDLL(None, use_errno=True)
+c.unshare(0x10000000)                                       # CLONE_NEWUSER: with it, powers of its own
+made = c.unshare(0x20000 | 0x2000000) == 0                  # CLONE_NEWNS, CLONE_NEWCGROUP
+there += ["a view of its own"] * (made and c.mount(b"none", b"/tmp", b"cgroup2", 0, None) == 0)
+print("groups:", there, flush=True)
+s.sendall(b"x")
+s.recv(1)
+"""
+    private = tmp_path / "tmp"
+    private.mkdir()
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(60)
+        argv = sandbox.bwrap_argv(["/usr/bin/python3", "-I", "-c", leaves, str(server.getsockname()[1])],
+                                  sandbox.Binds(), private_tmp=private, cwd=Path("/tmp"))
+        argv[0] = shutil.which("bwrap") or argv[0]
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, text=True) as client:
+            conn, _ = server.accept()
+            with conn:
+                assert conn.recv(1) == b"x"
+                who = peers.of_connection(conn)
+            said = client.stdout.read()
+    assert who == peers.GONE and said == "groups: []\n", said
 
 
 # Returns: (device, address) of each network of this computer.

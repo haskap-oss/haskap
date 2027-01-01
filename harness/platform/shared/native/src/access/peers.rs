@@ -50,8 +50,14 @@ fn address(ip: &str) -> Option<IpAddr> {
 // What this computer has of one end of a connection.
 #[derive(Debug, PartialEq)]
 enum End {
-    // A socket: its inode (0: its process closed it, or ended), the user who made it, whether the connection stands.
-    Here { inode: u64, user: u32, stands: bool },
+    // A socket: its inode (0: its process closed it, or ended), the user who made it, whether the connection stands, and
+    // the number of the control group its process was in when it made it (0: not told).
+    Here {
+        inode: u64,
+        user: u32,
+        stands: bool,
+        group: u64,
+    },
     // None: its process is gone, or it is on another computer.
     Absent,
     // That cannot be asked here.
@@ -131,8 +137,26 @@ fn asked(here: &(String, u16), there: &(String, u16), device: u32) -> Option<End
         inode: number(HEADER + 68)?.into(),
         user: number(HEADER + 64)?,
         stands: *answer.get(HEADER + 1)? == STANDS,
+        group: group_of(answer.get(HEADER + 72..).unwrap_or_default()),
     };
     is_it.then_some(found)
+}
+
+// Returns: The number of the control group among the ``attributes`` the kernel gives a socket (struct nlattr: length, kind,
+//   then the value, each from a multiple of four on); 0 where it is not there.
+#[cfg(target_os = "linux")]
+fn group_of(mut attributes: &[u8]) -> u64 {
+    const GROUP: u16 = 21; // INET_DIAG_CGROUP_ID
+    while let [a, b, c, d, ..] = *attributes {
+        let length = usize::from(u16::from_ne_bytes([a, b]));
+        if u16::from_ne_bytes([c, d]) == GROUP {
+            let value = attributes.get(4..12).and_then(|v| v.try_into().ok());
+            return value.map_or(0, u64::from_ne_bytes);
+        }
+        let next = length.max(4).next_multiple_of(4);
+        attributes = attributes.get(next..).unwrap_or_default();
+    }
+    0
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -216,6 +240,7 @@ fn listed(here: &(String, u16), there: &(String, u16), deadline: Instant) -> End
                     inode,
                     user,
                     stands,
+                    group: 0,
                 };
             }
         }
@@ -388,6 +413,73 @@ fn all(mine: Option<&str>, depth: usize, deadline: Instant) -> Option<All> {
     Some(all)
 }
 
+// Where the kernel shows the control groups (cgroup v2).
+#[cfg(target_os = "linux")]
+const GROUPS: &str = "/sys/fs/cgroup";
+
+// Returns: The folder of control group ``number``, looked for until ``deadline``; None for the one all others are in (a
+//   kernel that does not keep a socket's group names that one), and where there are none.
+#[cfg(target_os = "linux")]
+fn group_at(number: u64, deadline: Instant) -> Option<PathBuf> {
+    use std::os::unix::fs::{DirEntryExt, MetadataExt};
+
+    if number == 0 || fs::metadata(GROUPS).ok()?.ino() == number {
+        return None;
+    }
+    let mut left = vec![PathBuf::from(GROUPS)];
+    while let Some(folder) = left.pop().filter(|_| Instant::now() <= deadline) {
+        for one in fs::read_dir(folder).into_iter().flatten().flatten() {
+            if one.file_type().is_ok_and(|t| t.is_dir()) {
+                if one.ino() == number {
+                    return Some(one.path());
+                }
+                left.push(one.path());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_at(_: u64, _: Instant) -> Option<PathBuf> {
+    None
+}
+
+// Returns: The processes in the control group at ``folder`` and in those in it (a sandbox may be let divide its own); None
+//   when one cannot be read.
+fn members(folder: &Path) -> Option<Vec<u32>> {
+    let mut all = Vec::new();
+    let mut left = vec![folder.to_path_buf()];
+    while let Some(folder) = left.pop() {
+        for pid in fs::read_to_string(folder.join("cgroup.procs"))
+            .ok()?
+            .lines()
+        {
+            // (0: one that is in no namespace to be seen from here.)
+            all.push(pid.parse().ok().filter(|pid| *pid != 0)?);
+        }
+        for one in fs::read_dir(folder).ok()?.flatten() {
+            if one.file_type().ok()?.is_dir() {
+                left.push(one.path());
+            }
+        }
+    }
+    Some(all)
+}
+
+// Returns: Whether it is shown by control group ``number``, in which the caller's socket was made, that none in a sandbox
+//   made it: there are processes in that group, and all are in this server's pid namespace (``depth`` deep). The kernel
+//   tells the group whatever a program forbids, and none in a sandbox can leave its own (but for one it makes in it).
+fn is_outside(number: u64, depth: usize, deadline: Instant) -> bool {
+    let all = group_at(number, deadline).and_then(|folder| members(&folder));
+    let Some(all) = all else {
+        return false;
+    };
+    let mut depths = all.into_iter().filter_map(|pid| Some(process(pid)?.depth));
+    let first = depths.next();
+    first.is_some_and(|n| n <= depth) && depths.all(|n| n <= depth && Instant::now() <= deadline)
+}
+
 // Who holds a socket: a process here, one elsewhere, or none whose open files show it.
 enum Holder {
     Here,
@@ -472,10 +564,16 @@ fn whereabouts(
     };
     let (depth, me) = (one.depth, one.users.get(1).copied().unwrap_or_default());
     let mut tells = true;
+    let mut made_in = 0;
     let (wanted, user) = match end(peer, server, deadline) {
         // It closed the connection or ended. Who it was cannot be told any more, and nobody waits for the answer.
         End::Here { inode: 0, .. } => return (Some(somewhere()), true),
-        End::Here { inode, user, .. } => (Some(format!("socket:[{inode}]")), user),
+        End::Here {
+            inode, user, group, ..
+        } => {
+            made_in = group;
+            (Some(format!("socket:[{inode}]")), user)
+        }
         End::Absent if !stands(server, peer, deadline) => return (Some(somewhere()), true),
         // (By its address it has another end here, which hides: or it is Windows, which calls the Linux in it from that
         // one's own address. Without one here it is on another computer.)
@@ -495,6 +593,10 @@ fn whereabouts(
         if mine.is_some() && first.iter().any(is_it) {
             return (None, true);
         }
+    }
+    // (One that ended meanwhile is in no group any more: then the connection is closed.)
+    if is_outside(made_in, depth, deadline) && stands(server, peer, deadline) {
+        return (None, true);
     }
     let Some(all) = all(mine.as_deref(), depth, deadline) else {
         return (Some(somewhere()), false);
@@ -577,7 +679,21 @@ mod tests {
             };
             assert!(held(&found), "{bound}: {found:?}");
             assert_eq!(listed(&ends.0, &ends.1, later), found, "{bound}");
-            assert_eq!(asked(&ends.0, &ends.1, LOOPBACK), Some(found), "{bound}");
+            let told = asked(&ends.0, &ends.1, LOOPBACK).map(|end| match end {
+                End::Here {
+                    inode,
+                    user,
+                    stands,
+                    ..
+                } => End::Here {
+                    inode,
+                    user,
+                    stands,
+                    group: 0,
+                },
+                end => end,
+            });
+            assert_eq!(told, Some(found), "{bound}");
             assert_eq!(whereabouts(&ends.0, &ends.1, long), (None, true), "{bound}");
             drop(client);
             let gone = (Some(somewhere()), true);

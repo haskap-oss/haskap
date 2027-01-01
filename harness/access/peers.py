@@ -30,6 +30,10 @@
 # The sandboxes are listed before the holder is looked for, and the kernel is asked once more
 # at the end: a sandbox that ends meanwhile is not missed. All of it is held to a time, and an
 # answer for which that was not enough is not to be kept (Caller.hurried).
+# Before any of that the kernel is asked in which control group the caller's socket was made,
+# which it tells of every program: where all in that group are in this server's pid namespace,
+# none in a sandbox made it, and it is SAME. A program of the person's that was started from the
+# same terminal or service as a run shares its group, and then the above holds.
 # What another user's process connected cannot be looked into at all, and is SAME when that
 # user has processes outside sandboxes, as root always has (a gateway that runs as root).
 # A container on this computer's own network counts as elsewhere when it can be seen that it holds
