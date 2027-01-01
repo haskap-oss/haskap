@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import random
 import subprocess
 
 import pytest
@@ -174,6 +175,25 @@ def test_a_program_is_always_shown(repo):
     assert [p for p in ("t.js", "start", "data.bin", "m.cpython-312.pyc") if f"The file '{p}' was added." in told] == [
         "data.bin", "m.cpython-312.pyc"]
     assert [(f.kind, f.file) for f in secrets.scan_change(d)] == [("aws_access_key_id", "m.cpython-312.pyc")]
+
+
+# A text of two bytes a character is shown as what it says in every language; a script that only calls itself one is shown
+# by its bytes too; and of a long file that is hardly text, whatever its name, only what can be read.
+def test_what_can_be_read_is_shown_once_and_readably(repo):
+    said = {"zh.md": "\u4f60\u597d\uff0c\u4e16\u754c\u3002\n\u4ee5\u4e0a\n", "ru.ps1": "\u041f\u0440\u0438\u0432\u0435\u0442\n\u043c\u0438\u0440\n",
+            "ja.txt": "\u3053\u308c\u306f\u65e5\u672c\u8a9e\u306e\u305f\u3081\u306e\u3082\u306e\u3067\u3059\n"}
+    noise = bytes(random.Random(7).randbytes(2 << 20))
+    a = repo({"a.txt": b"x\n"})
+    d = git_ops.diff_between(repo.at, a, repo({
+        **{n: ("\ufeff" + t).encode("utf-16-le") for n, t in said.items()},
+        "go.sh": b"\xff\xfe\n" + bytes([1, 2]) * 900 + b"\nrm -rf x\n",
+        "film.ts": noise[:1 << 20] + b"\nrun_this_one(now);\n" + noise[1 << 20:] + b"\0" + KEY.encode() + b"\0"}))
+    by = dict(blind.split_patch_by_file(d.patch))
+    for name, text in said.items():
+        assert by[name].endswith("".join(f"+{x}\n" for x in text.splitlines())), by[name]
+    assert "\n+rm -rf x\n" in by["go.sh"] and "\n+run_this_one(now);\n" in by["film.ts"]
+    assert "bytes here that are hardly text.]\n" in by["film.ts"] and by["film.ts"].count("\n") < 300
+    assert [(f.kind, f.file) for f in secrets.scan_change(d)] == [("aws_access_key_id", "film.ts")]
 
 
 # The settings of the repository itself cannot hide a file either, nor change how a path is written.

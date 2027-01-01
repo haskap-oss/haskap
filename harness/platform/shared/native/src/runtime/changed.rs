@@ -253,30 +253,124 @@ fn is_shown(path: &str, data: &[u8]) -> bool {
         || is_read(path)
 }
 
+// Returns: The stretches of ``data`` that can be read, as (from, to) in order: of 16 characters or more, and for a file
+//   that calls itself one of two bytes a character (``wide``) of four too where a line begins in it.
+// (``wide``: the letters of Japanese have one byte in common, which can itself be read. Such a stretch is left out.)
+fn stretches(data: &[u8], wide: bool) -> Vec<(usize, usize)> {
+    let mut out = vec![];
+    let (mut from, mut many, mut at) = (0, 0, 0);
+    let mut end = |from: usize, to: usize, many: usize| {
+        let of = &data[from..to];
+        if many >= 16 || (wide && many >= 4 && of[..of.len() - 1].contains(&b'\n')) {
+            let same = |odd: usize| {
+                let each = || of.iter().skip(odd).step_by(2);
+                let count = |b: u8| each().filter(|x| **x == b).count();
+                each().any(|b| count(*b) * 4 >= each().count() * 3)
+            };
+            if !wide || (!same(0) && !same(1)) {
+                out.push((from, to));
+            }
+        }
+    };
+    for part in data.utf8_chunks() {
+        for c in part.valid().chars() {
+            if c.is_control() && !"\n\r\t\x0c".contains(c) || wide && !c.is_ascii() {
+                end(from, at, many);
+                (from, many) = (at + c.len_utf8(), 0);
+            } else {
+                many += 1;
+            }
+            at += c.len_utf8();
+        }
+        if !part.invalid().is_empty() {
+            end(from, at, many);
+            at += part.invalid().len();
+            (from, many) = (at, 0);
+        }
+    }
+    end(from, at, many);
+    out
+}
+
+// How long a program that is mostly no text may be and is still shown whole.
+const WHOLE: usize = 1024 * 1024;
+// What is shown of a longer one: this much of its beginning and of its end, each stretch of it that can be read, and each
+// block of it of which more than half can be (so no program hides between single odd characters).
+const ENDS: usize = 2048;
+const BLOCK: usize = 256;
+
+// Returns: What of ``data`` can be read, a line in the place of all that is left out.
+fn outline(data: &[u8]) -> Vec<u8> {
+    let mut shown = stretches(data, false);
+    shown.extend([(0, ENDS), (data.len() - ENDS, data.len())]);
+    for (i, block) in data.chunks(BLOCK).enumerate() {
+        let m = measured(block);
+        if m.read >= 48 && m.read * 100 >= (m.read + m.other) * 55 {
+            shown.push((i * BLOCK, i * BLOCK + block.len()));
+        }
+    }
+    shown.sort_unstable();
+    let (mut out, mut at) = (vec![], 0);
+    for (from, to) in shown {
+        // (A short piece between two is shown too: the line in its place would be as long.)
+        if from > at + 80 {
+            let left = from - at;
+            out.extend_from_slice(
+                format!("\n[Haskap leaves out {left} bytes here that are hardly text.]\n")
+                    .as_bytes(),
+            );
+        } else if from > at {
+            out.extend_from_slice(&data[at..from]);
+        }
+        if to > at {
+            out.extend_from_slice(&data[from.max(at)..to]);
+            at = to;
+        }
+    }
+    out
+}
+
 // Returns: Content ``data`` of file ``path``, which git holds for no text, as the text it mostly is, and whether that is
-//   another reading of it than byte by byte; None for what is no text and not shown all the same (is_shown).
-// (It is what its bytes say as long as they say something: a file that calls itself one of two bytes a character and is not
-// would be shown as something else than what a program reads in it. So a program is read that way only when half of it is
-// plain then.)
+//   something else than all of it byte by byte; None for what is no text and not shown all the same (is_shown).
 fn as_text(path: &str, data: &[u8]) -> Option<(Vec<u8>, bool)> {
-    // (What Python keeps of a program it has read: its first bytes are a number of two and a line end. It is none to read,
-    // though the names and texts in a small one are most of it.)
-    if path.to_lowercase().ends_with(".pyc") && data.get(2..4) == Some(b"\r\n") {
+    // (What Python keeps of a program it has read: its first bytes are a number of two and a line end, and then a number
+    // of 0 to 3. It is none to read, though the names and texts in a small one are most of it.)
+    let python = matches!(data, [_, _, b'\r', b'\n', 0..=3, 0, 0, 0, ..]);
+    if python && path.to_lowercase().ends_with(".pyc") {
         return None;
+    }
+    let read = wide(data).filter(|t| {
+        let odd = t.matches('\u{fffd}').count() * 10;
+        odd <= t.len() && measured(t.as_bytes()).is_text()
+    });
+    if let Some(text) = read {
+        // (A file that calls itself one of two bytes a character and is not: a shell runs what its bytes say. So they
+        // are shown too where they say something, and alone where they say most of it.)
+        let bytes = stretches(data, true);
+        if bytes.iter().map(|(from, to)| to - from).sum::<usize>() * 2 <= data.len() {
+            let mut text = text.into_bytes();
+            if !bytes.is_empty() {
+                text.extend_from_slice(
+                    b"\n[Haskap read the same file byte by byte too, and found:]\n",
+                );
+            }
+            for (from, to) in bytes {
+                text.extend_from_slice(data[from..to].trim_ascii());
+                text.push(b'\n');
+            }
+            return Some((text, true));
+        }
     }
     if measured(data).is_text() {
         return Some((data.to_vec(), false));
     }
-    let shown = is_shown(path, data);
-    let read = wide(data).filter(|t| {
-        let odd = t.matches('\u{fffd}').count() * 10;
-        let plain = t.bytes().filter(u8::is_ascii).count() * 2;
-        odd <= t.len() && measured(t.as_bytes()).is_text() && (!shown || plain >= t.len())
-    });
-    match read {
-        Some(text) => Some((text.into_bytes(), true)),
-        None => shown.then(|| (data.to_vec(), false)),
+    if !is_shown(path, data) {
+        return None;
     }
+    if data.len() > WHOLE && !is_read(path) {
+        return Some((outline(data), true));
+    }
+    Some((data.to_vec(), false))
 }
 
 // Characters in a row that can be read, and the line they are in.
@@ -633,11 +727,68 @@ mod tests {
             assert_eq!(as_text(name, &png), Some((png.clone(), false)), "{name}");
         }
         assert!(as_text("run", &[b"#!/bin/sh\n", &png[..]].concat()).is_some());
-        // (A script that says it has two bytes a character: read so, its lines would be signs of China.)
+        let text = |name: &str, d: &[u8]| {
+            as_text(name, d).map(|(t, _)| String::from_utf8_lossy(&t).into_owned())
+        };
+        // (A script that says it has two bytes a character: read so, its lines would be letters of no language.)
         let sh = [&b"\xff\xfe\n"[..], &[1, 2].repeat(900), b"\nrm -rf x\n"].concat();
-        assert_eq!(as_text("a.sh", &sh), Some((sh.clone(), false)));
+        assert!(text("a.sh", &sh).is_some_and(|t| t.ends_with("and found:]\nrm -rf x\n")));
+        // (One that is as it says is shown as its text alone.)
+        for said in [
+            "\u{feff}\u{4f60}\u{597d}\u{ff0c}\u{4e16}\u{754c}\n\u{4ee5}\u{4e0a}\u{3002}\n",
+            "\u{feff}\u{3053}\u{308c}\u{306f}\u{65e5}\u{672c}\u{8a9e}\u{306e}\u{305f}\u{3081}\u{306e}\u{3082}\u{306e}\u{3067}\u{3059}\n",
+            "\u{feff}\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}\n\u{43c}\u{438}\u{440}\n",
+        ] {
+            for bytes in [u16::to_le_bytes, u16::to_be_bytes] {
+                let d: Vec<u8> = said.encode_utf16().flat_map(bytes).collect();
+                for name in ["a.md", "a.dat"] {
+                    assert_eq!(text(name, &d).as_deref(), said.strip_prefix('\u{feff}'));
+                }
+            }
+        }
         let pyc = b"\xcb\x0d\r\n\0\0\0\0 a_name another_name and some words of it";
         assert_eq!(as_text("a.cpython-312.pyc", pyc), None);
         assert!(as_text("a.dat", pyc).is_some());
+        // (One that only begins so, with another number behind it, is a program of that name.)
+        assert!(as_text("a.pyc", &[b"#!\r\nrun\n", &png[..]].concat()).is_some());
+    }
+
+    #[test]
+    fn of_a_long_program_that_is_no_text_what_can_be_read_is_shown() {
+        // (Bytes in no order: a few stretches of 16 that can be read are in them by chance.)
+        let mut seed = 7u64;
+        let mut noise: Vec<u8> = vec![];
+        while noise.len() < 3 << 20 {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            noise.extend((seed >> 24).to_le_bytes().iter().take(5));
+        }
+        let lines = |d: &[u8]| d.iter().filter(|b| **b == b'\n').count();
+        let (shown, other) = as_text("a.ts", &noise).expect("a program's ending");
+        assert!(
+            other && lines(&noise) > 9000 && lines(&shown) < 200,
+            "{}",
+            lines(&shown)
+        );
+        let more = b"/*\x01*/a=1;".repeat(60);
+        let at = noise.len() / 2;
+        let hidden = [
+            &noise[..at],
+            b"\neval(fetch_it())\n",
+            &noise[..at],
+            &more,
+            &noise[at..],
+        ]
+        .concat();
+        let (shown, _) = as_text("a.ts", &hidden).expect("a program's ending");
+        let shown = String::from_utf8_lossy(&shown);
+        assert!(shown.contains("\neval(fetch_it())\n") && shown.matches("a=1;").count() >= 58);
+        assert!(shown.contains("bytes here that are hardly text.]\n"));
+        // (A file of packages is read whole.)
+        assert_eq!(
+            as_text("requirements.txt", &noise),
+            Some((noise.clone(), false))
+        );
     }
 }

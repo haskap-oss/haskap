@@ -373,6 +373,15 @@ def export_tree(git_dir: Path, sha: str, dest: Path, *, readable: Sequence[Path]
     return dest
 
 
+# Returns: The path of every file in commit ``sha``. ``confined``, ``readable`` and errors as diff_between's.
+def files_at(git_dir: Path, sha: str, *, confined: bool = False, readable: Sequence[Path] = ()) -> list[str]:
+    asked = ("ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", sha)
+    ran = (host_git.run_confined(git_dir, *asked, readable=readable) if confined else host_git.run(git_dir, *asked))
+    if ran.returncode != 0:
+        raise GitError(f"the files of {sha} could not be read: {(ran.stderr or '').strip()[:300]}")
+    return [p for p in ran.stdout.split("\0") if p]
+
+
 # Returns the change from base to sha as a Diff (patch, files, lines_changed; its sha256 is
 # the diff hash every approval compares). The one way Haskap reads a committed change.
 # Inputs: confined: git_dir is one an agent can write, so git runs confined there, given readable too to read

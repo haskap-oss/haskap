@@ -112,21 +112,37 @@ def canonical_path(path) -> str:
     return _RULES.canonical_path(str(path))
 
 
-# Returns: (file, protected entry) for each changed file that is a protected input or lies
-#   under a protected folder (Ticket.protected_files), both in canonical_path() spelling
+# Returns: (file, protected entry) for each changed file that is a protected input, lies
+#   under a protected folder, matches a protected glob (an entry with *, ? or [ in it, as
+#   "tests/**"; a file of just that name is protected too) or has a protected input under it
+#   (a link put in the place of its folder), both in canonical_path() spelling
 #   and compared without case: an entry spelled another way ("./Config//", "src/../config")
 #   still protects, and so does a file written in other letters (the same file on a
-#   case-insensitive disk). Literal comparison, not a glob. A deletion counts, and so does
+#   case-insensitive disk). A deletion counts, and so does
 #   a rename (diffs are taken with --no-renames, so a moved file appears as its old path
 #   deleted).
 def protected_hits(files: Iterable[str], protected: Iterable[str]) -> tuple[tuple[str, str], ...]:
     return tuple(_RULES.protected_hits([str(f) for f in files], [str(p) for p in protected]))
 
 
+# Returns: In words, which of ``protected`` nothing in ``files``, all files of a repository, is matched by: each protects
+#   nothing that is there now, as one with a slip of the pen does. "" when there is none.
+def unmatched(files: Iterable[str], protected: Iterable[str]) -> str:
+    files = list(files)
+    idle = [str(p) for p in protected if not protected_hits(files, [p])]
+    return (f"nothing in the project matches the protected {', '.join(map(repr, idle))}: no file there now is protected "
+            "by it" if idle else "")
+
+
 # Returns: The changed files the ticket neither creates nor names as files it works on
 #   (new_files, expected_files; a folder covers what is under it).
 def outside_declared(files: Iterable[str], declared: Iterable[str]) -> tuple[str, ...]:
     return tuple(_RULES.outside(list(files), list(declared)))
+
+
+# Returns: The name of file ``path`` on one line (one with a line end in it, as Python writes it).
+def _shown(path: str) -> str:
+    return path if path.isprintable() else repr(path)
 
 
 # Returns: (file, pattern) for each changed file matching a denylist glob (first match per file).
@@ -302,7 +318,7 @@ def evaluate(
             detail=(
                 "no denylisted paths touched"
                 if not hits
-                else "; ".join(f"{f} matches {p!r}" for f, p in hits)
+                else "; ".join(f"{_shown(f)} matches {p!r}" for f, p in hits)
             ),
         )
     )
@@ -316,7 +332,7 @@ def evaluate(
             check="protected_files", passed=not touched,
             detail=("no protected input changed (" + ", ".join(protected_files) + ")"
                     if not touched else
-                    "; ".join(f"{f} is protected by the task ({p})" for f, p in touched))))
+                    "; ".join(f"{_shown(f)} is protected by the task ({p})" for f, p in touched))))
 
     # 2c. Files outside what the task lists (Creates / Modifies). Shown, not
     # refused: the ticket's lists name the files a task is about, and a

@@ -1208,6 +1208,7 @@ def _check(run: HostRun, journal, node, visit: int, results: dict) -> dict:
               + (f"; reviewed by {review['reviewer']}: {review['status']}"
                  if review.get("status") in ("passed", "blocked") else "")
               + (f"; not reviewed: {not_reviewed}" if not_reviewed else "")
+              + (f"; {done['unprotected']}" if done.get("unprotected") else "")
               + (f"; {sum(q['quotes'] for q in quoted)} quotation(s) checked" if quoted else "")
               + (f"; measured {measured.get('measured')} against the claimed "
                  f"{measured.get('claimed')}" if measured.get("measured") is not None else "")

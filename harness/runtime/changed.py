@@ -26,7 +26,8 @@ PIECE = 1024 * 1024
 # The most of one content, and of all of a change together, that git calls binary and is shown as text all the same (what
 # is mostly text, a program, and what its name says is text): it is held in memory, and compared. What is longer is
 # looked through for keys as what is no text is, and its lines are counted. (A file of packages is read whatever its
-# length, as one without a NUL is.)
+# length, as one without a NUL is. Of a program over 1 MB that is hardly text, only what can be read is shown: a video
+# has the ending of one too.)
 MOST_SHOWN, MOST_TOGETHER = 16 * PIECE, 64 * PIECE
 
 
