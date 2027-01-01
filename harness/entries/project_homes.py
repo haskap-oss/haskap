@@ -12,7 +12,8 @@
 #     projects/<the project's name>/haskap-kept.json   Haskap's note of the first copy, or that it waits for the person
 #   What was kept while the home was every project's stays where it was, and only the entry's Setup looks at it. Any
 #   project's run may have written it, so it is copied to a project (harness.entries.pack_kept.copied) only when Haskap's
-#   records name no run of the entry on another one (pack_kept.only_on). Else the project begins with nothing, and the
+#   records name no run of the entry on another one, and to the runs on no project only when they name none on any
+#   (pack_kept.only_on). Else the project begins with nothing, and the
 #   person says in the entry's Setup whether it may be used there (waits, use, stays). The first run's end says which.
 # Used by: harness.entries.broker (given), harness.entries.run (before), harness.entries.setup and .schedules (views, use),
 #   harness.custom_entries.confined (Setup's hooks), tests/custom_entries/test_project_homes.py.

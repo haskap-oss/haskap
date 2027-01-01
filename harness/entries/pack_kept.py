@@ -115,10 +115,11 @@ def _holds(home: Path, rel: str) -> bool:
 
 
 # Returns: Whether what ``entry`` kept for every project can be of project ``name``'s runs alone, and of those on no
-#   project: Haskap's records name its runs, and none on another project. One they do not name cannot be told of.
+#   project: Haskap's records name its runs, and none on another project; for the runs on no project, none on any. An
+#   entry they do not name cannot be told of.
 def only_on(entry, name: str) -> bool:
     found = project_names.worked_on(entry.id)
-    return bool(found) and None not in found and len({*found, name} - {project_names.NONE}) < 2
+    return bool(found) and found <= {name, project_names.NONE}
 
 
 # Copies what ``entry`` kept for every project in those folders to project ``name`` after all, which began with nothing:
@@ -196,10 +197,11 @@ def told(entry, mine: Path) -> list[str]:
     name, where = entry.manifest.name, homes.home(entry.id)
     out = []
     if new:
-        out.append(f"Each project now has its own of what {name} keeps, and this one begins with nothing. Runs on other "
-                   f"projects may have written what {name} had kept until now, and it can say where {name} sends your "
-                   f"keys and what it starts. It is still in {where}. To have it on this project too, choose \u201cUse it "
-                   f"here\u201d under what {name} keeps, in its Setup.")
+        whose, by = ("runs on no project begin", "your") if mine.name == project_names.NONE else ("this one begins", "other")
+        out.append(f"Each project now has its own of what {name} keeps, and {whose} with nothing. Runs on {by} projects may "
+                   f"have written what {name} had kept until now, and it can say where {name} sends your keys and what it "
+                   f"starts. It is still in {where}. To have it here too, choose \u201cUse it here\u201d under what {name} "
+                   "keeps, in its Setup.")
     if had:
         out.append(f"Each project now has its own of what {name} keeps. What it had kept for every project until now was "
                    "copied to this one, as Haskap's records name no run of it on another project. All the same, a run on "

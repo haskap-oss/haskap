@@ -162,30 +162,31 @@ def test_what_was_kept_before_is_copied_once_and_said(jail, monkeypatch, tmp_pat
 
 # What a run on another project may have written sends no key until the person says so, and then once: theirs stays.
 @world.needs_sandbox
-@pytest.mark.parametrize("records", [(A,), (A, B), ()])
-def test_a_project_begins_with_nothing_of_what_another_may_have_written(jail, monkeypatch, records):
+@pytest.mark.parametrize(("project", "records"), [(B, (A,)), (B, (A, B)), (B, ()), ("", (A,)), ("", (A, "no-project"))])
+def test_a_project_begins_with_nothing_of_what_another_may_have_written(jail, monkeypatch, project, records):
     e = crm(monkeypatch)
     recorded(*records)
     home = homes.home(e.id)
     (home / "settings").write_text("THEIRS\n")
     (home / "memories").mkdir()
     (home / "memories/x.md").write_text("# Old\n")
-    said, got = ran(jail, B, 'ls -A "$2" > "$2/seen"; :')
-    mine = homes.programs(home) / "projects" / B / "home"
+    said, got = ran(jail, project, 'ls -A "$2" > "$2/seen"; :')
+    mine = homes.programs(home) / "projects" / (project or project_names.NONE) / "home"
     assert "THEIRS" not in said and (mine / "seen").read_text() == "seen\n"
-    assert "begins with nothing" in got.detail and str(home) in got.detail and "Use it here" in got.detail
-    _said, got = ran(jail, B, 'echo MINE > "$2/settings"')
-    assert "begins with nothing" not in got.detail
+    assert ("begins" if project else "begin") + " with nothing" in got.detail and str(home) in got.detail and "Use it here" in got.detail
+    _said, got = ran(jail, project, 'echo MINE > "$2/settings"')
+    assert "with nothing" not in got.detail
     # Its Setup offers it, says where it is and what is in it, and never while it runs.
     [item] = [i for g in setup.kept(e)["groups"] for i in g["items"] if i.get("use")]
-    assert item["id"] == f"{B}:haskap-before" and "Project app" in item["detail"]
+    assert item["id"] == f"{project or project_names.NONE}:haskap-before"
+    assert ("Project app" if project else "Runs on no project") in item["detail"]
     words = setup.item_text(e, item["id"])[1]
     assert str(home) in words and "- `settings`" in words and "- `memories/x.md`" in words
     with pytest.raises(ValueError, match="running"):
         setup.use_item(e, item["id"], running=True)
     setup.use_item(e, item["id"])
     assert (mine / "settings").read_text() == "MINE\n" and (mine / "memories/x.md").read_text() == "# Old\n"
-    _said, got = ran(jail, B)
+    _said, got = ran(jail, project)
     assert "1 files or folders were not copied" in got.detail and "may have written it" not in got.detail
     assert not [i for g in setup.kept(e)["groups"] for i in g["items"] if i.get("use")]
     with pytest.raises(ValueError):
@@ -407,7 +408,7 @@ def test_a_projects_scheduled_job_runs_with_what_is_kept_for_it(jail, monkeypatc
         return {"id": jid, "name": jid.title(), "enabled": True, "next": at, "next_run_at": at, **more}
 
     (home / "jobs.json").write_text(json.dumps([job("old")]))
-    recorded(A)
+    recorded(project_names.NONE)
     a = project_homes.given(e, A).mine
     (a / "jobs.json").write_text(json.dumps([job("old"), job("mine")]))
     ((_e, _p, jobs),) = schedules.due(1_800_000_000.0)
@@ -430,9 +431,9 @@ def test_a_projects_scheduled_job_runs_with_what_is_kept_for_it(jail, monkeypatc
         schedules.turn_job(e, "old", False)
 
 
-# Jobs of before that a run on another project may have set or changed wait for the person's yes, said once.
+# Jobs of before that a run on a project may have set or changed wait for the person's yes, said once.
 @world.needs_sandbox
-def test_jobs_of_before_wait_for_the_person_when_more_than_one_project_had_them(jail, monkeypatch):
+def test_jobs_of_before_wait_for_the_person_when_a_project_had_them(jail, monkeypatch):
     point = {"id": "cron", "summary": "Does its due jobs.", "argv": ["go"], "scheduled": True,
              "inputs": [{"name": "task", "kind": "task", "required": False}],
              "outputs": [{"name": "said", "kind": "document", "glob": "out.txt"}], "timeout_s": 120}
@@ -443,7 +444,7 @@ def test_jobs_of_before_wait_for_the_person_when_more_than_one_project_had_them(
     world.installed("custom-crm", monkeypatch)
     e = registry.get("custom-crm")
     at = datetime(2026, 1, 1, 8, tzinfo=UTC).isoformat()
-    recorded(A, B)
+    recorded(A)
     (homes.home(e.id) / "jobs.json").write_text(json.dumps([{"id": "old", "name": "Old", "enabled": True, "next": at}]))
     assert schedules.due(1_800_000_000.0) == schedules.due(1_800_000_000.0) == []
     view = schedules.jobs_view(None, e)
@@ -455,6 +456,25 @@ def test_jobs_of_before_wait_for_the_person_when_more_than_one_project_had_them(
     assert job["on"] and "waits for you" not in job["added"]
     ((_e, _p, jobs),) = schedules.due(1_800_000_000.0)
     assert [j["id"] for j in jobs] == ["no-project:old"]
+
+
+# A service, which does not end for long, says it while it goes on, once.
+def test_a_service_says_that_it_goes_on_without_what_was_kept(home, monkeypatch):
+    from harness.entries import services
+
+    e = crm(monkeypatch, install=False)
+    (homes.home(e.id) / "settings").write_text("OLD\n")
+    recorded(A)
+    project_homes.given(e, "")
+    doc = services._load(e.id, "serve")
+    for _ in range(2):
+        services._said_without(e, doc, "r-1", 1.0)
+    [event] = doc["events"]
+    assert "without what it had kept" in event["words"] and "Use it here" in event["words"]
+    setup.use_item(e, f"{project_names.NONE}:haskap-before")
+    other = services._load(e.id, "other")
+    services._said_without(e, other, "r-1", 1.0)
+    assert other["events"] == []
 
 
 # Its own adapter is told what the person was shown of a job they turn on, when it takes that.
