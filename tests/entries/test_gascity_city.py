@@ -111,8 +111,45 @@ def test_a_projects_beads_and_mail_are_kept(tmp_path, monkeypatch):
     s.keep_beads(tmp_path, "work", tmp_path / "kept")
     kept = (tmp_path / "kept" / "rig-beads.jsonl").read_text(encoding="utf-8")
     assert [json.loads(ln).get("id") for ln in kept.splitlines()] == ["w-1", "w-2", None]
-    assert s.bring_beads(tmp_path, "work", tmp_path / "kept") == 6
+    assert s.bring_beads(tmp_path, "work", tmp_path / "kept") == (6, 0)
     assert ran[-2][:4] == ["gc", "bd", "--rig", "work"] and ran[-1][:3] == ["gc", "bd", "import"]
+    assert json.loads((tmp_path / "kept" / s.TAKEN).read_text(encoding="utf-8")) == {"rig": [], "city": []}
+    # A city that has none left says so; one whose beads cannot be had leaves the file as it was.
+    rows.clear()
+    s.keep_beads(tmp_path, "work", tmp_path / "kept")
+    assert (tmp_path / "kept" / "rig-beads.jsonl").read_bytes() == b""
+    (tmp_path / "kept" / "rig-beads.jsonl").write_text("as it was", encoding="utf-8")
+    monkeypatch.setattr(s, "run", lambda argv, **k: SimpleNamespace(returncode=1, stderr="", stdout=""))
+    s.keep_beads(tmp_path, "work", tmp_path / "kept")
+    assert (tmp_path / "kept" / "rig-beads.jsonl").read_text(encoding="utf-8") == "as it was"
+
+
+# bd takes all beads of a file or none: the one it does not take is left out, and where it takes none, that is said.
+def test_one_bead_that_bd_does_not_take_keeps_no_other_out(tmp_path, monkeypatch):
+    s = _shim()
+    beads = [{"_type": "issue", "id": f"w-{i}", "title": "a\u2028b"} for i in range(9)] + [{"_type": "memory", "key": "k"}]
+    (tmp_path / "rig-beads.jsonl").write_text("".join(json.dumps(b, ensure_ascii=False) + "\n" for b in beads), encoding="utf-8")
+    there: set = set()
+
+    def run(argv, **k):
+        ids = {b.get("id", "k") for b in map(json.loads, filter(None, Path(argv[-1]).read_bytes().split(b"\n")))}
+        code = 124 if late else 1 if ids & bad else 0
+        there.update(ids if not code else ())
+        return SimpleNamespace(returncode=code, stdout="", stderr="")
+
+    def came(n: int, left: int, taken: dict) -> None:
+        there.clear()
+        assert s.bring_beads(tmp_path, "work", tmp_path) == (n, left)
+        assert json.loads((tmp_path / s.TAKEN).read_text(encoding="utf-8")) == {"city": [], **taken}
+
+    monkeypatch.setattr(s, "run", run)
+    bad, late = {"w-3", "k"}, False
+    came(8, 2, {"rig": ["bead:w-3", "memory:k"]})
+    assert there == {f"w-{i}" for i in range(9)} - bad and not (tmp_path / "rig-part.jsonl").exists()
+    bad = {"k", *(f"w-{i}" for i in range(9))}
+    came(0, 10, {})
+    late = True
+    came(0, 10, {})
 
 
 # Returns: A pack of a project's own in ``at``: an agent always at work, two orders and a formula
@@ -314,3 +351,51 @@ def test_a_person_opens_their_city(tmp_path, monkeypatch):
         for f in (tmp_path / "scratch" / "gascity").glob("*.log"):
             print(f"== {f.name}\n" + f.read_text(encoding="utf-8")[-6000:])
         print(page.outcome)
+
+
+# The project's beads as a real city has them: two that bd would not take keep no other out, and none of them is lost.
+@opens
+def test_a_city_takes_the_beads_that_can_be_taken(tmp_path, monkeypatch):
+    from adapters._shared import terminal
+    from adapters.gascity_adapter import kept_by_project as kept_of
+    from tests.support import preview_run
+    from tests.support.terminal_talk import talk
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws, log = tmp_path / "ws", tmp_path / "log"
+    ws.mkdir()
+    (ws / "README.md").write_text("A project.\n", encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "start"]):
+        subprocess.run([*git, *words], cwd=ws, check=True)
+    kept = tmp_path / "home" / "gascity" / "by-project" / "a-project-0123456789abcdef0123" / kept_of.CITY
+    kept.mkdir(parents=True)
+
+    def bead(name: str, **more) -> str:
+        return json.dumps({"_type": "issue", "id": f"work-{name}", "title": f"Bead {name}", "issue_type": "task",
+                           "status": "open", "priority": 2, "created_at": "2027-01-01T09:14:58Z",
+                           "updated_at": "2027-01-01T09:14:58Z", **more}, ensure_ascii=False) + "\n"
+
+    at = kept / kept_of.file_of("rig")
+    # (One with a time that is none, and one that only bd itself finds wrong.)
+    at.write_text(bead("aaa") + bead("bbb", description="é" * 1_900_000) + bead("ccc", created_at="nonsense")
+                  + bead("ddd", assignee="a" * 300) + bead("eee")
+                  + bead("fff", status="closed", closed_at="2027-01-01T10:00:00Z"), encoding="utf-8")
+    how = {"checker": Checker(), "provider": "anthropic", "named": "anthropic/claude-haiku-4-5"}
+    with preview_run.serving("gascity", "city", tmp_path, "agent: claude-code\n", terminal.PORT,
+                             runner=City(tmp_path, log), **how) as page:
+        talk(page, terminal.PORT, ((b"gastown.mayor 0:", b"\x02"), (b"", b"d"),
+                                   (b"gc> ", b"bd list --rig work --all\r"), (b"Bead aaa", b""),
+                                   (b"gc> ", b"bd close work-aaa --rig work\r"), (b"losed", b""),
+                                   (b"gc> ", b"bd create --rig work One-more\r"), (b"reated", b""),
+                                   (b"gc> ", b"exit\r")), wait=300)
+        page.run.join(240)
+    assert page.outcome.status == "completed", page.outcome
+    rows = {r["title"]: r for r in map(json.loads, filter(None, at.read_text(encoding="utf-8").split("\n")))}
+    assert set(rows) == {"Bead aaa", "Bead bbb", "Bead eee", "Bead fff", "One-more"}, page.outcome
+    assert rows["Bead aaa"]["status"] == "closed" and len(rows["Bead bbb"]["description"]) == 1_900_000
+    beside = (kept / kept_of.ASIDE.format(store="rig")).read_text(encoding="utf-8")
+    assert [json.loads(x)["title"] for x in beside.splitlines()] == ["Bead ccc", "Bead ddd"]
+    assert "2 of its beads and messages are of no use to another city" in page.outcome.detail
+    # (What was done in an earlier city is not said to be done in this one.)
+    assert "1 of 4 beads done" in page.outcome.detail

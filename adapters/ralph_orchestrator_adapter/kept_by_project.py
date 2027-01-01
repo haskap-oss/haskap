@@ -9,7 +9,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import stat
 from pathlib import Path
@@ -30,9 +32,14 @@ FILES = re.compile(r"current-events|current-loop-id|history\.jsonl|events(-[A-Za
 WORK = FOLDERS - {"debug", "diagnostics", "tui-exports"}
 PROJECTS = "project-files.json"
 # What Ralph writes as each loop ends, also of one whose agents did nothing.
-SAID = {"agent/summary.md"}
-# How many names are looked at for some work, how deep in folders, and how much of one file of events, in bytes.
-NAMES, DEEP, MOST = 20_000, 8, 16 << 20
+SAID = {"agent/summary.md", "agent/handoff.md"}
+# What an agent says as the loop is done, whether it did anything or not (shim/haskap_ralph_build.py COMPLETE).
+DONE = "LOOP_COMPLETE"
+# How much is looked at for some work: names, how deep in folders, bytes, and lines of its events; the longest of them.
+NAMES, DEEP, MOST, LINES, LONGEST = 20_000, 8, 32 << 20, 100_000, 1 << 20
+# Its note, beside its state, of a run's working copy while Ralph's state is in that (shim/haskap_ralph_build.py State), and the
+# longest one read, in bytes.
+OPEN, NOTE = "open.json", 4 << 20
 
 
 # Takes out of turn ``turn``, which the run about to start holds, all that is no record of the work.
@@ -46,41 +53,51 @@ def only_data(turn: Path) -> None:
         anchored.remove(turn, f"{STATE}/{EVENTS}")
 
 
-# Returns: Whether work is in the state of turn ``turn``: a plan, notes, tasks or memories of Ralph's with something in
-#   them, that are not the project's own files, or a step an agent reported as done.
+# Returns: The work in the state of turn ``turn``: the plans, notes, tasks and memories of Ralph's with something in them, by
+#   their size, that are not the project's own files, and how many steps its agents reported in each file of events.
 # Errors: OSError when it cannot be looked at.
-def worked(turn: Path) -> bool:
+def work(turn: Path) -> project_home.Work:
+    look, out = project_home.Look(turn, NAMES, MOST, LINES), {}
     try:
-        said = json.loads(anchored.read_bytes(turn, PROJECTS, 4 << 20) or b"[]")
-    except ValueError:
+        said = json.loads(look.read(PROJECTS) or b"[]")
+    except (ValueError, RecursionError):
         said = []
     mine = {x for x in said if isinstance(x, str)} if isinstance(said, list) else set()
-    todo, seen = [(name, 0) for name in sorted(WORK)], 0
-    while todo and seen < NAMES:
-        at, deep = todo.pop()
-        for name in anchored.names_in(turn, f"{STATE}/{at}"):
-            seen += 1
-            rel = f"{at}/{name}"
-            with anchored.parent_of(turn, f"{STATE}/{rel}") as (d, last):
-                st = anchored.lstat_at(d, last)
-            if stat.S_ISDIR(st.st_mode) and deep < DEEP:
-                todo.append((rel, deep + 1))
-            elif stat.S_ISREG(st.st_mode) and rel not in mine | SAID and (anchored.read_bytes(turn, f"{STATE}/{rel}", 4096) or b"").strip():
-                return True
-    return any(_reported(turn, name) for name in anchored.names_in(turn, STATE) if name.startswith("events"))
+    for folder in sorted(WORK):
+        for rel, size in look.files(f"{STATE}/{folder}", DEEP):
+            if rel.removeprefix(f"{STATE}/") not in mine | SAID and look.read(rel, 4096).strip():
+                out[rel] = size
+    for name in anchored.names_in(turn, STATE):
+        if name.startswith("events") and (n := sum(map(_reported, look.lines(look.read(f"{STATE}/{name}"), b'"topic"')))):
+            out[name] = n
+    return project_home.Work(out, look.whole)
 
 
-# Returns: Whether an agent reported something in the file of events ``name`` of turn ``turn``: Ralph's own rows say the
-#   iteration they are of.
-def _reported(turn: Path, name: str) -> bool:
-    for line in (anchored.read_bytes(turn, f"{STATE}/{name}", MOST) or b"").split(b"\n"):
+# Returns: Whether ``line`` of a file of events is what an agent reported of its work: Ralph's own say the iteration they are of.
+def _reported(line: bytes) -> bool:
+    try:
+        row = json.loads(line) if len(line) <= LONGEST else None
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(row, dict) and "iteration" not in row and row.get("topic") not in (None, DONE)
+
+
+# Returns: The turn in ``place`` of a run that was stopped while Ralph's state was in the working copy ``copy`` (copy_mark),
+#   where it still is; "" for none.
+def stopped_in(place: Path, copy: str) -> str:
+    for name in reversed(project_home.turns(place)):
         try:
-            row = json.loads(line)
-        except (ValueError, RecursionError):
+            doc = json.loads(anchored.read_bytes(place, f"{name}/{OPEN}", NOTE) or b"{}")
+        except (OSError, ValueError, RecursionError):
             continue
-        if isinstance(row, dict) and "topic" in row and "iteration" not in row:
-            return True
-    return False
+        if isinstance(doc, dict) and doc.get("of") == copy:
+            return name
+    return ""
 
 
-KIND = project_home.Kind(STATE, only_data, worked)
+# Returns: What tells working copy ``copy`` from every other.
+def copy_mark(copy: Path) -> str:
+    return hashlib.sha256(os.fsencode(copy)).hexdigest()
+
+
+KIND = project_home.Kind(STATE, only_data, work)

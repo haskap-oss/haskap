@@ -37,6 +37,7 @@
 #   Standard library only, run with the system python and -I.
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -995,7 +996,8 @@ def _bd(which: str, rig: str, *args: str) -> list[str]:
     return ["gc", "bd", *(["--rig", rig] if which == "rig" else []), *args]
 
 
-# Keeps the beads and mail of the city at ``city`` in ``kept``, for the next one.
+# Keeps the beads and mail of the city at ``city`` in ``kept``, for the next one: a file with nothing in it is a city that
+# has none; of one whose beads could not be had, the file stays as the city was given it.
 def keep_beads(city: Path, rig: str, kept: Path) -> None:
     for which in STORES:
         got = run(_bd(which, rig, "export", "--all"), cwd=city, check=False, quiet=True,
@@ -1006,6 +1008,8 @@ def keep_beads(city: Path, rig: str, kept: Path) -> None:
                 row = json.loads(line)
             except ValueError:
                 continue
+            except RecursionError:
+                row = {"_type": "memory"}
             # (A "memory" is what `bd remember` was told, theirs too.)
             if isinstance(row, dict) and (row.get("_type") == "memory" or (
                     row.get("issue_type") in KEPT_KINDS and not any(
@@ -1015,17 +1019,67 @@ def keep_beads(city: Path, rig: str, kept: Path) -> None:
             write_text_safe(kept / f"{which}-beads.jsonl", "".join(r + "\n" for r in rows))
 
 
-# Gives the city at ``city`` the beads and mail of the project's last one, from ``kept``.
-# Returns: how many.
-def bring_beads(city: Path, rig: str, kept: Path) -> int:
-    n = 0
+# What became of the beads a city was given, in ``kept``: {store: what each bead is called (bead_name) that bd did not take}.
+# A store that is not in it is one whose beads are not in the city.
+TAKEN = "taken.json"
+# How long bd may take over the beads of one store, in seconds.
+TAKE_S = 300
+
+
+# Returns: What the bead or memory ``row`` is called.
+def bead_name(row: dict) -> str:
+    return f"memory:{row.get('key')}" if row.get("_type") == "memory" else f"bead:{row.get('id')}"
+
+
+# Gives the city at ``city`` the beads and mail of the project's last one, from ``kept``, and says in TAKEN what came of them.
+# bd takes all of a file or nothing, for one bead it does not take: that one is looked for, and the others are taken.
+# Returns: (how many it took, how many not).
+def bring_beads(city: Path, rig: str, kept: Path) -> tuple[int, int]:
+    n, left, taken = 0, 0, {}
     for which in STORES:
         path = kept / f"{which}-beads.jsonl"
-        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-        if lines and run(_bd(which, rig, "import", str(path)), cwd=city, check=False,
-                         timeout=300).returncode == 0:
-            n += len(lines)
-    return n
+        lines = [x for x in path.read_bytes().split(b"\n") if x] if path.is_file() else []
+        refused = _taken(city, which, rig, lines, kept) if lines else []
+        left += len(lines if refused is None else refused)
+        if refused is not None:
+            n += len(lines) - len(refused)
+            taken[which] = [bead_name(json.loads(x)) for x in refused]
+        write_text_safe(kept / TAKEN, json.dumps(taken))
+    return n, left
+
+
+# Returns: Those of ``lines`` that bd does not take in store ``which`` of the city, which has the others; None where it took
+#   none, or had not the time.
+def _taken(city: Path, which: str, rig: str, lines: list[bytes], kept: Path) -> list[bytes] | None:
+    end, part = time.monotonic() + TAKE_S, kept / f"{which}-part.jsonl"
+
+    def took(some: list[bytes]) -> bool | None:
+        left = end - time.monotonic()
+        part.unlink(missing_ok=True)
+        with open(part, "xb") as f:
+            f.write(b"\n".join(some) + b"\n")
+        code = run(_bd(which, rig, "import", str(part)), cwd=city, check=False, timeout=left).returncode if left > 0 else 124
+        return None if code == 124 else code == 0
+
+    try:
+        todo, good, refused = [lines], [], []
+        while todo:
+            some = todo.pop()
+            ok = took(some)
+            if ok is None:
+                return None
+            if ok:
+                good += some
+            elif len(some) == 1:
+                refused += some
+            else:
+                todo += [some[len(some) // 2:], some[:len(some) // 2]]
+        # (Once more together: a bead that stands on one of another part is told so only when both are there.)
+        if refused and good:
+            took(good)
+        return refused if good else None
+    finally:
+        part.unlink(missing_ok=True)
 
 
 # Gas City's own commands that mean nothing in this sandbox, and what to do instead.
@@ -1061,6 +1115,10 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
 
     say("Waiting for the Mayor")
+    # (What earlier cities of the project closed is not this one's work.)
+    before: set[str] = set()
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        before.update(k for k, b in task_beads(city, a.rig).items() if b["status"] == "closed")
     text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
@@ -1082,7 +1140,7 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
                 beads = task_beads(city, a.rig)
                 say_hands(seen, beads, record["agents"])
                 seen.update(beads)
-                record["beads"] = list(seen.values())
+                record["beads"] = [b for k, b in seen.items() if k not in before or b["status"] != "closed"]
                 merges.bring()
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 say(f"looking at the city: {exc}")
@@ -1199,8 +1257,10 @@ def main() -> int:
         sup = city_start(city, rig, a, work)
         rig_tree = tree_of(rig)
         if a.open and a.kept:
-            n = bring_beads(city, a.rig, Path(a.kept))
+            n, left = bring_beads(city, a.rig, Path(a.kept))
             say(f"{n} beads and messages of your last city are here" if n else "A new city")
+            if left:
+                say(f"{left} of your last city could not be read here: they stay kept beside this one")
         if a.open:
             merges = Merges(bare, record["base"], ws)
             open_city(city, work, task, a, meter, merges, record)

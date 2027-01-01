@@ -1,15 +1,15 @@
 # adapters/mutmut_adapter/shim/haskap_mutmut.py
 # Purpose: Runs mutmut's own commands, in one process inside the entry's jail, in the copy of
-#   the project its adapter made, with the records of its last run on the project in it
-#   (mutants/*.meta: ../kept_by_project.py), so it re-tests only what changed: `mutmut
-#   run` (the mutants the task chose, or all; two test workers unless the task says; its
+#   the project its adapter made: `mutmut run` (the mutants the task chose, or all; two test workers unless the task says; its
 #   progress goes to the run's log), then `mutmut export-cicd-stats`, `mutmut badge`, `mutmut
 #   results --all true`, and `mutmut show` and `mutmut tests-for-mutant` for each mutant the
 #   tests did not catch; and writes what they said: mutation.json (its counts, the score its
 #   own badge command computes, each mutant's status), mutation-badge.json (its badge) and
 #   mutation-report.md (the score, each surviving mutant's diff and the tests that cover it).
-#   Its records are kept again afterwards, by its adapter. With "apply_to" (the apply entry point):
-#   the mutants made anew from the source as it is now (--make), then `mutmut apply <mutant>` in the copy, then each source file it changed copied into the working copy.
+#   Its records are kept afterwards, by its adapter. With "apply_to" (the apply entry point; those of
+#   the last score are in the copy, mutants/*.meta: ../kept_by_project.py): the mutants made anew from
+#   the source as it is now (--make), then `mutmut apply <mutant>` in the copy, then each source file
+#   it changed copied into the working copy.
 #   With "browse" (the browse entry point): `mutmut browse` (its own command, in the copy) in
 #   the terminal its adapter names, until the person leaves it or the run is stopped, each source
 #   file a mutant it applied changed copied into the working copy.

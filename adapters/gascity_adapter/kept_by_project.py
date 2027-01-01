@@ -4,8 +4,11 @@
 #   it exported as it closed is put with what is there by then (``brought``): a bead that only another city of the project
 #   changed meanwhile stays as that one left it. The files are written by programs of a run, and Gas City acts by itself on
 #   some of a bead's fields (a step's check script, its folder, its formula), so a bead is taken in, both ways, only as a
-#   person's task or message, made anew from the fields a person fills in (``plain``). Where the project's own beads
-#   cannot be read no city is opened on them, and what cannot be read of a city's, or is not there, replaces nothing.
+#   person's task or message, made anew from the fields a person fills in (``plain``).
+#   No bead is lost for another: one that bd would not take, or that is too long, is left out and put beside the others
+#   (ASIDE), for the person to look at; where bd took none of them, or what the city left cannot be read or is not there,
+#   nothing that is kept is replaced, and what the city did is put beside it. The person is told of each (``brought``).
+#   Where the project's own beads cannot be read no city is opened on them.
 # Used by: harness.entries.pack_kept, adapters/gascity_adapter/runner.py, tests/entries/test_kept_by_name.py.
 
 from __future__ import annotations
@@ -13,9 +16,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
-from adapters.gascity_adapter.shim.haskap_gascity_collaborate import KEPT_KINDS, STORES
+from adapters.gascity_adapter.shim.haskap_gascity_collaborate import (
+    KEPT_KINDS,
+    STORES,
+    TAKEN,
+    bead_name,
+)
 
 ENTRY, CITY = "gascity", "city"
 BY_PROJECT = (CITY,)
@@ -34,9 +45,26 @@ LISTS = {"dependencies": ("issue_id", "depends_on_id", "type", "created_at", "cr
          "comments": ("id", "issue_id", "author", "text", "created_at")}
 MEMORY = ("_type", "key", "value")
 FIELDS = {"_type", *TEXTS, *WHOLE, *YES, *LISTS, "labels", "metadata"}
+# What bd takes of those: a time, how a bead stands (its own, of bd 1.3.2), and numbers from 0 up to.
+TIMES = {"created_at", "updated_at", "started_at", "closed_at", "due_at", "defer_until"}
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT([01]\d|2[0-3]):\d\d:\d\d([.,]\d+)?(Z|[+-]\d\d:\d\d)", re.ASCII)
+STATUSES = {"", "open", "in_progress", "blocked", "deferred", "closed", "pinned", "hooked"}
+UP_TO = {"priority": 4, "estimated_minutes": 2**31 - 1}
 # The longest file of them that is read, and the longest bead, in bytes.
 MOST, LONGEST = 64 << 20, 4 << 20
 LOCK = "city.lock"
+# What is put aside of a store, beside its beads: no city is given it.
+ASIDE = "{store}-left-out.jsonl"
+
+
+# The beads of one store: each line by what it is called; those left out of them, as they are, and what they are called; and
+#   whether there are more of which that is not known.
+@dataclass
+class Beads:
+    lines: dict[str, str] = field(default_factory=dict)
+    out: list[str] = field(default_factory=list)
+    names: set[str] = field(default_factory=set)
+    unknown: bool = False
 
 
 def file_of(store: str) -> str:
@@ -92,27 +120,51 @@ def _row(row) -> dict | None:
     return out
 
 
-# Returns: {what it is called: its line} of the beads in ``data`` (a line of JSON each) that are a person's, as they may be
-#   given to a city. (A "memory" is what `bd remember` was told, theirs too.)
-# Errors: ValueError for a line longer than any bead is.
-def plain(data: bytes) -> dict[str, str]:
-    out = {}
-    for line in data.split(b"\n"):
-        if len(line) > LONGEST:
-            raise ValueError("a bead is too long")
+# Returns: Whether bd takes what ``row``, made by _row, says of times, numbers and how it stands.
+def _sound(row: dict) -> bool:
+    def time(x: dict, name: str) -> bool:
+        if name not in x:
+            return True
         try:
-            row = _row(json.loads(line.decode("utf-8", "replace")))
-        except (ValueError, RecursionError):
+            return _TIME.fullmatch(x[name]) is not None and bool(datetime.fromisoformat(x[name]).astimezone(UTC))
+        except (ValueError, OverflowError):
+            return False
+
+    return all(time(row, k) for k in TIMES) and row.get("status", "") in STATUSES \
+        and all(0 <= row.get(k, 0) <= most for k, most in UP_TO.items()) \
+        and all(time(x, "created_at") for name in LISTS for x in row.get(name, ()))
+
+
+# Returns: The beads in ``data`` (a line of JSON each) that are a person's, as they may be given to a city. (A "memory" is what
+#   `bd remember` was told, theirs too.)
+def plain(data: bytes) -> Beads:
+    out = Beads()
+    for raw in data.split(b"\n"):
+        if not raw.strip():
             continue
-        if row is not None:
-            name = f"memory:{row['key']}" if row["_type"] == "memory" else f"bead:{row['id']}"
-            out[name] = json.dumps(row)
+        try:
+            if len(raw) > LONGEST:
+                raise ValueError("a bead is too long")
+            row = _row(json.loads(raw.decode("utf-8", "replace")))
+            line = json.dumps(row, ensure_ascii=False, allow_nan=False).encode("utf-8", "replace")
+        except (ValueError, RecursionError):
+            out.out.append(raw.decode("utf-8", "replace"))
+            out.unknown = True
+            continue
+        if row is None:
+            continue
+        # (Its length as it is written: that is what the next city's is read by.)
+        if len(line) > LONGEST or not _sound(row):
+            out.out.append(raw.decode("utf-8", "replace"))
+            out.names.add(bead_name(row))
+        else:
+            out.lines[bead_name(row)] = line.decode()
     return out
 
 
 # Returns: The beads of store ``store`` in folder ``at``, as ``plain``; None where there is no file of them.
 # Errors: OSError or ValueError when they cannot be read, or are more than is read of them.
-def _beads(at: Path, store: str) -> dict[str, str] | None:
+def _beads(at: Path, store: str) -> Beads | None:
     from harness.runtime import anchored
 
     data = anchored.read_bytes(at, file_of(store), MOST + 1)
@@ -136,9 +188,10 @@ def given(kept: Path, to: Path) -> dict[str, dict[str, bytes]]:
     from harness.runtime import anchored
 
     out = {}
+    anchored.remove(to, TAKEN)
     for store in STORES:
         try:
-            beads = _beads(kept, store) or {}
+            beads = (_beads(kept, store) or Beads()).lines
         except (OSError, ValueError) as exc:
             raise ValueError(f"what Gas City keeps for this project cannot be read ({exc}). It is in {kept}. To begin "
                              "without it, forget it in Gas City's Setup") from exc
@@ -147,37 +200,97 @@ def given(kept: Path, to: Path) -> dict[str, dict[str, bytes]]:
     return out
 
 
+# Returns: {store: what those of its beads are called that bd did not take}, for each store whose others are in the city, as
+#   it says in ``at`` (shim bring_beads).
+def _taken(at: Path) -> dict[str, set[str]]:
+    from harness.runtime import anchored
+
+    try:
+        said = json.loads(anchored.read_bytes(at, TAKEN, MOST) or b"{}")
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return {k: {x for x in v if isinstance(x, str)} for k, v in said.items() if isinstance(v, list)} \
+        if isinstance(said, dict) else {}
+
+
+# Puts ``lines`` beside the beads of store ``store`` in ``kept``, after those that are there; the oldest of too many go.
+def _aside(kept: Path, store: str, lines: list[str]) -> None:
+    from harness.runtime import anchored
+
+    name = ASIDE.format(store=store)
+    had = (anchored.read_bytes(kept, name, MOST) or b"").decode("utf-8", "replace").split("\n")
+    left, out = MOST, []
+    for line in reversed(list(dict.fromkeys(x for x in (*had, *lines) if x))):
+        left -= len(line.encode("utf-8", "replace")) + 1
+        if left < 0:
+            break
+        out.append(line)
+    anchored.put_bytes(kept, name, "".join(f"{x}\n" for x in reversed(out)).encode("utf-8", "replace"), mode=0o600)
+
+
 # Puts what the city that was given ``had`` left in ``at`` in ``kept``: each bead as it left it, but for one it did not
-#   change, which stays as another city of the project has it by now. A store it left none of, or that cannot be read on
-#   either side, stays as it is: a city whose export failed has not thrown its beads away.
+#   change, which stays as another city of the project has it by now.
+# Returns: What the person is to know of it, in whole sentences.
 # Errors: OSError when it cannot be written.
-def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> None:
+def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> str:
     from harness.runtime import anchored, file_lock
 
-    def read(where: Path, store: str) -> dict[str, str] | None:
-        try:
-            return _beads(where, store)
-        except (OSError, ValueError):
-            return None
-
+    said, taken, beside = [], _taken(at), 0
     for store in STORES:
-        left, was = read(at, store), had.get(store)
-        if not left or was is None or {k: _mark(line) for k, line in left.items()} == was:
+        was, refused = had.get(store), taken.get(store)
+        if was is None:
+            continue
+        try:
+            left = _beads(at, store)
+        except (OSError, ValueError) as exc:
+            said.append(f"What this city did in its beads could not be kept: {exc}.")
+            continue
+        if left is None or not refused and not left.out and {k: _mark(line) for k, line in left.lines.items()} == was:
             continue
         fd = anchored.lock_file(kept, LOCK)
         try:
             file_lock.flock(fd, file_lock.LOCK_EX)
-            try:
-                now = _beads(kept, store) or {}
-            except (OSError, ValueError):
+            new = [line for k, line in left.lines.items() if _mark(line) != was.get(k)]
+            if was and refused is None:
+                said.append(f"The {len(was)} beads and messages of your last city could not be given to this one: they stay "
+                            f"as they were, and what this city did in its own is beside them, in {kept}.")
+                _aside(kept, store, [*new, *left.out])
                 continue
-            out = {}
-            for k in {**now, **left}:
-                mine = left.get(k)
-                line = mine if (_mark(mine) if mine is not None else None) != was.get(k) else now.get(k)
+            try:
+                now = _beads(kept, store) or Beads()
+            except (OSError, ValueError) as exc:
+                said.append(f"What this city did in its beads is beside those of before, which could not be read ({exc}), "
+                            f"in {kept}.")
+                _aside(kept, store, [*new, *left.out])
+                continue
+            out, aside = {}, [*now.out, *left.out]
+            for k in {**now.lines, **left.lines}:
+                mine, there = left.lines.get(k), now.lines.get(k)
+                mark = was.get(k) if k not in (refused or ()) else None
+                if mine is None and (left.unknown or k in left.names):
+                    line = there
+                else:
+                    line = mine if (_mark(mine) if mine is not None else None) != mark else there
+                if k in (refused or ()) and there is not None and _mark(there) == was.get(k):
+                    # (bd takes it in no city.)
+                    aside.append(there)
+                    line = mine
                 if line is not None:
                     out[k] = line
-            if len(data := _bytes(out)) <= MOST:
+            data = _bytes(out)
+            if len(data) > MOST:
+                said.append(f"What this city did in its beads is beside those of before, in {kept}: together they are more "
+                            f"than the {MOST >> 20} MB that are kept.")
+                _aside(kept, store, [*new, *left.out])
+                continue
+            if aside:
+                _aside(kept, store, aside)
+                beside += len(aside)
+            if out != now.lines or now.out:
                 anchored.put_bytes(kept, file_of(store), data, mode=0o600)
         finally:
             os.close(fd)
+    if beside:
+        said.append(f"{beside} of its beads and messages are of no use to another city (bd would not take them, or they are "
+                    f"too long): they are beside the others, in {kept}.")
+    return " ".join(said)

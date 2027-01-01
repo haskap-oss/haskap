@@ -117,4 +117,4 @@ def test_its_browse_serves_its_terminal_ui_and_applies_a_mutant(tmp_path, monkey
     assert after != before, after
     assert not (ws / "mutants").exists()
     kept = tmp_path / "home" / "mutmut" / "by-project" / "no-project" / "mutants"
-    assert (kept / "src" / "calc.py.meta").is_file(), list((tmp_path / "home").rglob("*"))[:20]
+    assert list(kept.glob("*/src/calc.py.meta")), list((tmp_path / "home").rglob("*"))[:20]
