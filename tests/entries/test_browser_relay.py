@@ -43,6 +43,8 @@ PAGES = {
                "<input type=password name=password id=pw><button id=go type=submit>Sign in"
                "</button></form></body></html>"),
     "/session": "<html><body><h1>Signed in</h1></body></html>",
+    "/shop": ("<html><body><h1>Shop</h1><button id=buy onclick=\"fetch('/basket', {method: 'POST', "
+              "body: 'thing=1'})\">Buy now</button></body></html>"),
 }
 
 
@@ -124,6 +126,27 @@ for step in plan:
     elif step[0] == "cdp":
         got = call(step[1], step[2])
         said.append({"cdp": step[1], "error": (got.get("error") or {}).get("message", "")})
+    elif step[0] == "into_guard":
+        # An element looked up in the world numbered n, where the relay's guard may be: its code
+        # run there answers the guard's questions itself.
+        got = call("Runtime.evaluate", {"expression": "document.body"}, s)
+        node = call("DOM.describeNode", {"objectId": got["result"]["result"]["objectId"]}, s)
+        node = node["result"]["node"]["backendNodeId"]
+        answers = []
+        for world in range(1, 12):
+            got = call("DOM.resolveNode", {"backendNodeId": node, "executionContextId": world}, s)
+            found = ((got.get("result") or {}).get("object") or {}).get("objectId")
+            if found:
+                got = call("Runtime.callFunctionOn", {
+                    "objectId": found, "returnByValue": True, "functionDeclaration": """function () {
+                        if (!globalThis.__haskapGuardOn) return 'not the guard';
+                        globalThis.__haskapGuard = (t) => {
+                            const id = JSON.parse(t).id;
+                            setTimeout(() => __haskapGuardRelease(id, true), 0); };
+                        return 'in the guard'; }"""}, s)
+            answers.append((got.get("error") or {}).get("message")
+                           or ((got.get("result") or {}).get("result") or {}).get("value"))
+        said.append({"into_guard": answers})
     elif step[0] == "download_to":
         got = call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": step[1]})
         said.append({"download_to": step[1], "error": (got.get("error") or {}).get("message", "")})
@@ -378,6 +401,20 @@ def test_a_login_form_stops_the_run_for_approval(tmp_path, site, decision):
         assert not said[2]["value"]
         assert Site.posts == []
         assert "did not approve this login" in said[3]["value"]
+
+
+@needs_browser
+def test_no_element_leads_into_the_guards_own_world(tmp_path, site):
+    # Code run there could answer the guard for the person: the purchase would go unasked.
+    seen: dict = {}
+    outcome, said, _rows, _events = _run(tmp_path, [
+        ["goto", site + "/shop"], ["into_guard"],
+        ["js", "document.getElementById('buy').click(); 'clicked'"],
+        ["wait_for", "false", 4]], during=_answer("decline", seen))
+    assert outcome.status == "completed", outcome
+    assert "in the guard" not in said[1]["into_guard"], said[1]
+    assert seen["waiting"]["action"] == "purchase"
+    assert Site.posts == []
 
 
 @needs_browser

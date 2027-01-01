@@ -18,6 +18,7 @@ use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString};
 use regex::Regex;
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::py::{self, is_space, loads, str_of};
@@ -972,29 +973,25 @@ impl Relay {
                     "that session is not this connection's"
                 }
             }
-            _ if method.starts_with("Runtime.") || method.starts_with("Debugger.") => {
-                let state = self.state()?;
-                let own = state.clients.get(&client);
-                let target = own.and_then(|c| c.sessions.get(sid)).cloned();
-                let target = target.unwrap_or_default();
-                let mut why = "";
-                for name in ["contextId", "executionContextId"] {
-                    if params.get(name).is_some()
-                        && state
-                            .guards
-                            .contains(&(target.clone(), params.whole(name)?))
-                    {
-                        why = OWN_CONTEXT;
-                    }
-                }
-                if state.guard_ids.contains(&params.text("uniqueContextId")) {
-                    why = OWN_CONTEXT;
-                }
-                why
-            }
+            _ if self.in_guard(client, sid, raw)? => OWN_CONTEXT,
             _ => "",
         };
         Ok((why.into(), sent))
+    }
+
+    // Returns: Whether a command's parameters ``raw`` name the relay's own world in the page of session ``sid``, as a
+    //   context or as an object of it: code run there could answer the guard for the person.
+    fn in_guard(&self, client: u64, sid: &str, raw: &str) -> PyResult<bool> {
+        let state = self.state()?;
+        let own = state.clients.get(&client);
+        let Some(target) = own.and_then(|c| c.sessions.get(sid)) else {
+            return Ok(false);
+        };
+        let named = serde_json::from_str(raw).map_or_else(|_| Vec::new(), |Places(named)| named);
+        Ok(named.iter().any(|place| match place {
+            Place::Context(n) => state.guards.contains(&(target.clone(), *n)),
+            Place::Unique(id) => state.guard_ids.contains(id),
+        }))
     }
 
     // Returns: A download setting held to the run's folder: "deny" kept, anything else saved by guid in the
@@ -1080,6 +1077,70 @@ impl Relay {
             json(&method)
         );
         Ok(vec![Act::Forward(n, message.into_bytes())])
+    }
+}
+
+// A context a command names: by its number, or by its unique id.
+enum Place {
+    Context(i64),
+    Unique(String),
+}
+
+// Every context the parameters of a command name, at any depth, also one named twice: itself, or as the one an object
+// is of (V8's object ids are "<isolate>.<context>.<number>").
+struct Places(Vec<Place>);
+
+impl<'de> Deserialize<'de> for Places {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Within;
+
+        impl<'de> Visitor<'de> for Within {
+            type Value = Places;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list or an object")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Places, A::Error> {
+                let mut found = Vec::new();
+                while let Some(raw) = seq.next_element::<&RawValue>()? {
+                    found.extend(within(raw));
+                }
+                Ok(Places(found))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Places, A::Error> {
+                let mut found = Vec::new();
+                while let Some(name) = map.next_key::<String>()? {
+                    let raw = map.next_value::<&RawValue>()?;
+                    if name == "contextId" || name == "executionContextId" {
+                        // (A number may be written as 3.0 or 3e0.)
+                        let n = raw.get().parse::<f64>().ok();
+                        found.extend(n.map(|n| Place::Context(n as i64)));
+                    } else if name == "uniqueContextId" {
+                        found.push(Place::Unique(word(raw.get()).into()));
+                    } else if name.ends_with("bjectId") {
+                        let context = word(raw.get())
+                            .split('.')
+                            .nth(1)
+                            .and_then(|n| n.parse().ok());
+                        found.extend(context.map(Place::Context));
+                    }
+                    found.extend(within(raw));
+                }
+                Ok(Places(found))
+            }
+        }
+
+        // What is in a value: nothing in a word, a number, true, false or null.
+        fn within(raw: &RawValue) -> Vec<Place> {
+            if !raw.get().starts_with(['[', '{']) {
+                return Vec::new();
+            }
+            serde_json::from_str(raw.get()).map_or_else(|_| Vec::new(), |Places(found)| found)
+        }
+
+        from.deserialize_any(Within)
     }
 }
 
