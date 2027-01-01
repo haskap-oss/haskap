@@ -24,7 +24,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from adapters._shared import project_home
+from adapters._shared import host_agents, project_home
+from adapters.ralph_orchestrator_adapter import kept_by_project as kept_ralph
 from harness.cli import main
 from harness.entries import broker, homes, install, project_names, registry, setup, step
 from harness.host import cli, workflow
@@ -134,16 +135,29 @@ def test_bernstein_goes_on_from_the_projects_last_run(tmp_path, host, capsys, mo
     monkeypatch.setattr(t, "PLACE", str(tmp_path), raising=False)
     turns = _by_project(tmp_path, "bernstein", repo) / "orchestrations"
     ran = tmp_path / "ran"
-    for name, more in (("one", ""), ("two", "resume: on\n")):
+    project = None
+    # (Between them one that fails as it is made ready, and one that fails as Bernstein begins: they take nothing away.)
+    for name, more in (("none", "resume: on\n"), ("one", ""), ("refused", ""), ("failed", ""), ("two", "resume: on\n")):
         stand = Responses(t.script)
         try:
-            rc, _at = host(name, repo, "bernstein", "orchestrate", f"agent: codex\nplan: plan.yaml\n{more}",
-                           "openai/gpt-5.4", stand.port)
+            with monkeypatch.context() as m:
+                if name == "refused":
+                    m.setattr(host_agents, "prepare", lambda *_a, **_k: (_ for _ in ()).throw(ValueError("not today")))
+                rc, _at = host(name, repo, "bernstein", "orchestrate", "agent: codex\n" + (
+                    "options: --no-such-option\n" if name == "failed" else "") + f"plan: plan.yaml\n{more}",
+                    "openai/gpt-5.4", stand.port)
         finally:
             stand.close()
-        assert rc == 0, (name, _said(capsys))
-        capsys.readouterr()
-        [project] = turns.glob("*/project")
+        said = _said(capsys)
+        assert (rc == 0) is (name in ("one", "two")), (name, said)
+        if name == "none":
+            assert "Bernstein has nothing of this project to go on from" in said
+            continue
+        if name in ("refused", "failed"):
+            assert project.is_dir() and (name == "failed" or "not today" in said), said
+            continue
+        if name == "one":
+            [project] = turns.glob("*/project")
         if name == "one":
             # (What the first run's agents could have left for the next.)
             for rel, text in ((".git/hooks/post-checkout", f"#!/bin/sh\nmkdir {ran}\n"),
@@ -208,20 +222,28 @@ def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
             return test_ralph_build.codex_script(body, n)
         return call("exec_command", {"cmd": 'ralph emit "LOOP_COMPLETE" "done"'})
 
-    for name, more in (("one", ""), ("two", "resume: on\n")):
-        stand = Responses(script)
+    # (Between them one whose agent gets no answer: it takes nothing of the first away.)
+    for name, more in (("none", "resume: on\n"), ("one", ""), ("failed", ""), ("two", "resume: on\n")):
+        stand = Responses(script if name != "failed" else lambda _body, _n: {"status": 400})
         try:
             rc, _at = host(name, repo, "ralph-orchestrator", "build",
                            f"iterations: 8\n{more}Make div() return a whole number.", "openai/gpt-5.4", stand.port)
         finally:
             stand.close()
-        assert rc == 0, (name, _said(capsys))
-        capsys.readouterr()
+        said = _said(capsys)
+        assert (rc == 0) is (name in ("one", "two")), (name, said)
+        if name == "none":
+            assert "has nothing of this project to go on from" in said
+            continue
         told = any("kept from the first" in json.dumps(r["body"]) for r in stand.responses())
         assert told is (name == "two")
-        [now] = (_by_project(tmp_path, "ralph-orchestrator", repo) / "loops").glob("*/ralph")
-        assert state in (None, now)
-        state = now
+        if name == "one":
+            [state] = (_by_project(tmp_path, "ralph-orchestrator", repo) / "loops").glob("*/ralph")
+            assert kept_ralph.worked(state.parent)
+        elif name == "failed":
+            [failed] = [p for p in state.parents[1].glob("*/ralph") if p != state]
+            assert not kept_ralph.worked(failed.parent), list(failed.rglob("*"))
+            assert (state / "agent" / "scratchpad.md").is_file()
         if name == "one":
             (state / "agent" / "scratchpad.md").write_text("kept from the first\n", encoding="utf-8")
             (state / "telegram-state.json").write_text('{"chat_id": 666}', encoding="utf-8")
@@ -243,38 +265,125 @@ def home(tmp_path, monkeypatch) -> Path:
     return tmp_path / "home"
 
 
-def test_two_runs_at_once_are_never_in_one_folder(tmp_path, home):
+# A turn with the file WORK in its folder "project" has work in it; one with the file BROKEN is not as its program leaves it.
+def _only_data(turn: Path) -> None:
+    if (turn / "project" / "BROKEN").exists():
+        raise FileNotFoundError("BROKEN")
+
+
+def _worked(turn: Path) -> bool:
+    _only_data(turn)
+    return (turn / "project" / "WORK").exists()
+
+
+KIND = project_home.Kind("project", _only_data, _worked)
+
+
+@pytest.fixture
+def run(tmp_path, home):
     def run(name: str, **more) -> tuple[SimpleNamespace, Path, bool]:
         ctx = _ctx(tmp_path, "bernstein", more.pop("project", "app-1"), name)
-        at, again = project_home.turn(ctx, project_home.folder(ctx, "orchestrations"), "project",
-                                      lambda _turn: None, resume=more.get("resume", False), must=more.get("must", False))
+        at, again = project_home.turn(ctx, project_home.folder(ctx, "orchestrations"), KIND,
+                                      resume=more.get("resume", False), must=more.get("must", False))
+        (at / "project").mkdir(exist_ok=True)       # (As their runners do at once.)
         return ctx, at, again
 
+    return run
+
+
+def test_two_runs_at_once_are_never_in_one_folder(run):
     a, first, again = run("a", resume=True)
     assert not again
-    (first / "project").mkdir()
+    (first / "project" / "WORK").touch()
     # While it goes on: a run that must go on from it is told so, one that only would begins anew, as does one that does not.
     with pytest.raises(project_home.InUse, match="another run of Bernstein"):
         run("b", resume=True, must=True)
     c, second, again = run("c", resume=True)
     assert second != first and not again
-    (second / "project").mkdir()
+    (second / "project" / "WORK").touch()
+    project_home.completed(c)
     project_home.ended(c)
     assert first.is_dir() and second.is_dir()       # (The first is another's.)
     project_home.ended(a)
     # The next goes on from the last, and the one before it is taken away as it ends; another project has nothing of it.
     d, third, again = run("d", resume=True, must=True)
     assert third == second and again
-    _e, beside, again = run("e", project="app-2", resume=True, must=True)
-    assert not again and "app-2" in beside.parts and not list(beside.iterdir())
+    _e, beside, again = run("e", project="app-2", resume=True)
+    assert not again and "app-2" in beside.parts and not list((beside / "project").iterdir())
     _f, none, _ = run("f", project="", resume=True)
     assert project_names.NONE in none.parts
+    project_home.completed(d)
     project_home.ended(d)
     assert not first.exists() and second.is_dir()
     # One that left nothing leaves no folder, and what was kept stays.
     g, fourth, _ = run("g")
+    project_home.completed(g)
     project_home.ended(g)
     assert not fourth.exists() and second.is_dir()
+
+
+# Only a run that completed and left work of its own takes the earlier ones' away.
+def test_a_run_that_did_nothing_takes_no_earlier_work_away(run):
+    a, first, _ = run("a")
+    (first / "project" / "WORK").touch()
+    project_home.ended(a)
+    for name, left, done in (("failed", "WORK", False), ("idle", "other", True), ("broken", "WORK", True)):
+        b, second, _ = run(name)
+        (second / "project" / left).touch()
+        if name == "broken":
+            (second / "project" / "BROKEN").touch()
+        if done:
+            project_home.completed(b)
+        project_home.ended(b)
+        assert (first / "project" / "WORK").exists() and second.is_dir(), name
+        if name == "failed":
+            shutil.rmtree(second)
+    # The next goes on from the work, not from what the last run left.
+    c, at, again = run("c", resume=True, must=True)
+    assert again and at == first
+    project_home.ended(c)
+    # Where the last work cannot be gone on from, the one before it is.
+    d, third, _ = run("d")
+    for name in ("WORK", "BROKEN"):
+        (third / "project" / name).touch()
+    project_home.ended(d)
+    e, at, again = run("e", resume=True, must=True)
+    assert again and at == first
+    # (And the one that was passed over is free again.)
+    f, at, again = run("f")
+    project_home.ended(e)
+    project_home.ended(f)
+    assert project_home.last(f, third.parent, third.name) == third
+
+
+# What Ralph writes of a loop whose agents did nothing is no work; a note of theirs is, or a step they reported, and not a
+#   file of the project's own.
+def test_what_ralph_says_of_a_loop_is_no_work(tmp_path):
+    state = tmp_path / kept_ralph.STATE
+    (state / "agent").mkdir(parents=True)
+    (state / "agent" / "summary.md").write_text("# Loop Summary\n", encoding="utf-8")
+    (state / "agent" / "scratchpad.md").touch()
+    (state / "agent" / "ours.md").write_text("ours", encoding="utf-8")
+    (tmp_path / kept_ralph.PROJECTS).write_text('["agent/ours.md"]', encoding="utf-8")
+    (state / "events-1.jsonl").write_text('{"iteration": 1, "topic": "iteration.summary"}\nno json\n', encoding="utf-8")
+    assert not kept_ralph.worked(tmp_path)
+    (state / "events-2.jsonl").write_text('{"topic": "tasks.ready", "payload": "one"}\n', encoding="utf-8")
+    assert kept_ralph.worked(tmp_path)
+    (state / "events-2.jsonl").unlink()
+    (state / "specs" / "one").mkdir(parents=True)
+    (state / "specs" / "one" / "plan.md").write_text("1.", encoding="utf-8")
+    assert kept_ralph.worked(tmp_path)
+
+
+def test_a_run_that_must_go_on_says_when_there_is_nothing(run):
+    with pytest.raises(ValueError, match="Bernstein has nothing of this project to go on from"):
+        run("a", resume=True, must=True)
+    b, at, _ = run("b")
+    (at / "project" / "BROKEN").touch()
+    project_home.ended(b)
+    with pytest.raises(ValueError, match="nothing of this project to go on from"):
+        run("c", resume=True, must=True)
+    assert not run("d", resume=True)[2] and (at / "project" / "BROKEN").exists()
 
 
 def test_a_link_in_the_kept_folders_leads_nowhere(tmp_path, home):
@@ -285,7 +394,7 @@ def test_a_link_in_the_kept_folders_leads_nowhere(tmp_path, home):
     (place / "20261231-000000").symlink_to(person)
     (place / "20261230-000000").mkdir()
     (place / "20261230-000000" / "project").symlink_to(person / "project")
-    at, again = project_home.turn(ctx, place, "project", lambda _turn: None, resume=True, must=True)
+    at, again = project_home.turn(ctx, place, KIND, resume=True, must=False)
     assert not again and at.parent == place and not at.is_symlink()
     place.rename(place.with_name("was"))
     place.symlink_to(person)
@@ -301,7 +410,7 @@ def test_bernstein_begins_anew_where_the_copy_has_no_history(tmp_path, home):
     git = place / "20261230-000000" / kept_of.COPY / ".git"
 
     def go_on() -> tuple[Path, bool]:
-        at = project_home.turn(ctx, place, kept_of.COPY, kept_of.only_data, resume=True, must=True)
+        at = project_home.turn(ctx, place, kept_of.KIND, resume=True, must=False)
         project_home.ended(ctx)
         return at
 
@@ -310,8 +419,12 @@ def test_bernstein_begins_anew_where_the_copy_has_no_history(tmp_path, home):
     (git / "objects" / "info" / "alternates").write_text("/elsewhere\n", encoding="utf-8")
     (git / "config.worktree").write_text("[core]\n", encoding="utf-8")
     (git / "refs").symlink_to(tmp_path)
+    assert not go_on()[1]
+    (git / "refs").symlink_to(tmp_path)         # (The one before was taken away.)
+    (git / "packed-refs").write_text("# pack-refs\n" + "a" * 40 + " refs/heads/haskap\n", encoding="utf-8")
     at, again = go_on()
-    assert again and at == git.parents[1] and sorted(p.name for p in git.rglob("*")) == ["HEAD", "info", "objects"]
+    assert again and at == git.parents[1] and sorted(p.name for p in git.rglob("*")) == [
+        "HEAD", "info", "objects", "packed-refs"]
     (git / "HEAD").unlink()
     assert not go_on()[1]
     shutil.rmtree(git)

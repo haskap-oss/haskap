@@ -575,8 +575,8 @@ class _Runner:
                 raise ValueError(f"there is no {asked[key]!r} in the working copy")
         program = install.program(ctx.entry, ctx.install_dir)
         bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
-        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.STATE,
-                                        kept_by_project.only_data, resume=asked["resume"], must=asked["must"])
+        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.KIND,
+                                        resume=asked["resume"], must=asked["must"])
         hosted, names, conns = [], {}, []
         # (Its built-in collection of a Claude model per hat keeps them where the plan's own
         # Claude Code runs; everywhere else every agent uses the run's model.)
@@ -752,6 +752,7 @@ class _Runner:
             record = _record(ctx.scratch / "build.json")
             its = record.get("iterations") or []
             if returncode == 0 and not problems:
+                project_home.completed(ctx)
                 said = (f"Ralph's terminal was closed: {len(record.get('commands') or [])} "
                         f"command(s), {len(its)} iteration(s) of its loop."
                         if ctx.entry_point.id == "terminal" else

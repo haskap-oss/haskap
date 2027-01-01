@@ -3,8 +3,9 @@
 #   the home Haskap keeps for it (harness.entries.pack_kept; the adapter's kept_by_project.py names the folder), so the
 #   next run on the same project finds it, in whatever working copy it works, and no run on another does.
 #   Where its program works in that folder itself, each run has one of its own there, named by when it began ("turn"),
-#   held by a lock its jail cannot reach until the run is over: a later run goes on in the last one (``last``), never
-#   while another run uses it, and the ones before it are taken away once it has made its own. Two runs at once on one
+#   held by a lock its jail cannot reach until the run is over: a later run goes on in the last one that has work in it
+#   (``turn``), never while another run uses it. The ones before a turn are taken away only once the run in it completed
+#   and left work of its own there to go on from, so a run that fails takes nothing away. Two runs at once on one
 #   project are so never in one folder. Where it keeps only a few files, a run has copies, and the adapter puts them back.
 #   What is kept was written by earlier runs: each adapter takes from it only what its program reads as data (its own
 #   kept_by_project.py or runner), before anything of the run starts.
@@ -19,6 +20,7 @@ import contextlib
 import os
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -32,14 +34,26 @@ _BY_COPY = re.compile(r"[0-9a-f]{16}")
 SHOWN, NAMES = 64 << 10, 200
 
 
-# One turn a run holds: its lock's descriptor, the folder it is in, and what is in one that a later run can go on from.
+# What an adapter says of a turn of its own. ``holds``: the folder in it that a later run goes on from. ``only_data`` takes
+#   out of a turn what a later run is not to have of it, and raises OSError where what is left is not what its program
+#   leaves. ``worked``: whether there is work of a run in it that a later one can go on from, more than what each run
+#   begins with; it takes nothing away.
+@dataclass(frozen=True)
+class Kind:
+    holds: str
+    only_data: Callable[[Path], None]
+    worked: Callable[[Path], bool]
+
+
+# One turn a run holds: its lock's descriptor, the folder it is in, its kind (None: every turn there stays), and whether
+#   the run completed.
 @dataclass
 class _Held:
     fd: int
     place: Path
     name: str
-    holds: str
-    only_last: bool
+    kind: Kind | None = None
+    completed: bool = False
 
 
 # What each run now going on holds, by its private folder.
@@ -77,9 +91,8 @@ def turns(place: Path, holds: str = "") -> list[str]:
     return sorted(n for n in pack_kept.names(place.parent, place.name) if ours(n))
 
 
-# Returns: A new turn in ``place``, which ``ctx``'s run holds. ``holds``: the folder in it that a later run can go on
-#   from, once it is there; ``only_last``: the turns before it are then taken away.
-def new(ctx, place: Path, holds: str = "", only_last: bool = True) -> Path:
+# Returns: A new turn in ``place``, which ``ctx``'s run holds.
+def new(ctx, place: Path, kind: Kind | None = None) -> Path:
     from harness.entries import homes, pack_kept
 
     at = datetime.now(UTC)
@@ -87,51 +100,72 @@ def new(ctx, place: Path, holds: str = "", only_last: bool = True) -> Path:
         while os.path.lexists(place / (name := at.strftime("%Y%m%d-%H%M%S"))):
             at += timedelta(seconds=1)
         made = anchored.folder(place, name, mode=0o700)
-        _hold(ctx, place, name, holds, only_last)
+        _hold(ctx, place, name, kind)
     return made
 
 
-# Returns: The last turn in ``place`` that holds ``holds`` (or the one called ``name``), which ``ctx``'s run holds now;
-#   None when there is none.
+# Returns: The last turn in ``place`` (or the one called ``name``), which ``ctx``'s run holds now; None when there is none.
 # Errors: InUse while another run uses it.
-def last(ctx, place: Path, holds: str = "", name: str = "", only_last: bool = True) -> Path | None:
+def last(ctx, place: Path, name: str = "", kind: Kind | None = None) -> Path | None:
     from harness.entries import homes, pack_kept
 
     with pack_kept.alone(homes.home(ctx.entry.id)):
-        found = [n for n in turns(place, holds) if not name or n == name]
+        found = [n for n in turns(place) if not name or n == name]
         if not found:
             return None
-        if not _hold(ctx, place, found[-1], holds, only_last):
+        if not _hold(ctx, place, found[-1], kind):
             raise InUse(f"another run of {ctx.entry.manifest.name} on this project is using what it kept: run this "
                         "again when that one ends")
     return place / found[-1]
 
 
-# Returns: (the turn ``ctx``'s run works in; whether it goes on from what ``holds`` names there). ``resume``: it goes on in
-#   the last one, if there is one; ``must``: the task asks for that itself. Where it does not and another run uses the
-#   last one, this run begins anew, beside it. ``only_data`` takes out of that turn what a run is not to have of it; where
-#   it raises OSError (what was left is not what its program leaves), this run begins anew too.
-# Errors: InUse where it must and cannot.
-def turn(ctx, place: Path, holds: str, only_data, *, resume: bool, must: bool) -> tuple[Path, bool]:
+# Returns: (the turn ``ctx``'s run works in; whether it goes on from what an earlier one left there). ``resume``: it goes on
+#   in the last one with work in it, or else in the last one its program left as it does; ``must``: the task asks for
+#   that itself. Where it does not and there is none, or another run uses that one, this run begins anew, beside it.
+# Errors: where it must and cannot: InUse, or ValueError saying that there is nothing to go on from.
+def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Path, bool]:
+    found = turns(place, kind.holds)[::-1] if resume else []
+    # (Sorted once more, each part still newest first.)
+    for name in sorted(found, key=lambda n: not _worked(kind, place / n)):
+        try:
+            at = last(ctx, place, name, kind)
+        except InUse:
+            if must:
+                raise
+            break
+        if at is None:
+            continue
+        try:
+            kind.only_data(at)
+            return at, True
+        except OSError:
+            _let_go(ctx, place, name)
+    if must:
+        raise ValueError(f"resume: on, but {ctx.entry.manifest.name} has nothing of this project to go on from")
+    return new(ctx, place, kind), False
+
+
+def _worked(kind: Kind, at: Path) -> bool:
     try:
-        found = last(ctx, place, holds) if resume else None
-        if found is not None:
-            only_data(found)
-            return found, True
-    except InUse:
-        if must:
-            raise
+        return kind.worked(at)
     except OSError:
-        pass
-    return new(ctx, place, holds), False
+        return False
 
 
 # Returns: Whether ``ctx``'s run holds turn ``name`` of ``place`` now: nobody else did.
-def _hold(ctx, place: Path, name: str, holds: str, only_last: bool) -> bool:
+def _hold(ctx, place: Path, name: str, kind: Kind | None) -> bool:
     fd = _free(place, name)
     if fd is not None:
-        _HELD.setdefault(str(ctx.scratch), []).append(_Held(fd, place, name, holds, only_last))
+        _HELD.setdefault(str(ctx.scratch), []).append(_Held(fd, place, name, kind))
     return fd is not None
+
+
+# Lets go of turn ``name`` of ``place``, which ``ctx``'s run holds and will not work in.
+def _let_go(ctx, place: Path, name: str) -> None:
+    mine = _HELD.get(str(ctx.scratch), [])
+    for one in [h for h in mine if (h.place, h.name) == (place, name)]:
+        mine.remove(one)
+        os.close(one.fd)
 
 
 # Returns: A descriptor with the lock of turn ``name``, None while a run has it.
@@ -145,22 +179,39 @@ def _free(place: Path, name: str) -> int | None:
         return None
 
 
-# Lets go of what ``ctx``'s run held, once it is over however it ended (Runner.ended): a turn it left empty is taken
-#   away, and where it left something to go on from, the turns before it that no run uses are (``only_last``).
+# ``ctx``'s run completed (its adapter says so as it reads how it ended).
+def completed(ctx) -> None:
+    for one in _HELD.get(str(ctx.scratch), []):
+        one.completed = True
+
+
+# Lets go of what ``ctx``'s run held, once it is over however it ended (Runner.ended). A turn with nothing in it is taken
+#   away. The turns before it that no run uses are only where the run completed, and left work of its own that a later
+#   run can go on from.
 def ended(ctx) -> None:
     from harness.entries import homes, pack_kept
 
     for one in _HELD.pop(str(ctx.scratch), []):
         try:
             with pack_kept.alone(homes.home(ctx.entry.id)):
-                if not pack_kept.names(one.place, one.name):
+                if _empty(one):
                     anchored.remove(one.place, one.name)
-                elif one.only_last and one.name in turns(one.place, one.holds):
+                elif one.completed and one.kind is not None and _worked(one.kind, one.place / one.name):
                     for name in turns(one.place):
                         if name < one.name:
                             _forget(one.place, name)
         finally:
             os.close(one.fd)        # (Which releases its lock.)
+
+
+# Returns: Whether the turn holds nothing, or only the empty folder its adapter made for its program.
+def _empty(one: _Held) -> bool:
+    from harness.entries import pack_kept
+
+    found = pack_kept.names(one.place, one.name)
+    return not found or one.kind is not None and found == [one.kind.holds] \
+        and stat.S_ISDIR(os.lstat(one.place / one.name / one.kind.holds).st_mode) \
+        and not anchored.names_in(one.place, f"{one.name}/{one.kind.holds}")
 
 
 # Takes away turn ``name`` of ``place`` and its lock, unless a run uses it. Returns: whether it did.

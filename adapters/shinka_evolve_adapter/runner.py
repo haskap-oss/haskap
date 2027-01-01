@@ -253,8 +253,8 @@ class _Runner:
             raise ValueError(f"resume: ShinkaEvolve has no run {again} of this task; it has "
                              + ", ".join(runs[-5:]))
         # (Every run of the project's stays, for its viewer.)
-        results = project_home.last(ctx, kept, name=again if isinstance(again, str) else "", only_last=False) if again \
-            else project_home.new(ctx, kept, only_last=False)
+        results = project_home.last(ctx, kept, name=again if isinstance(again, str) else "") if again \
+            else project_home.new(ctx, kept)
         # The ensemble its evolution draws from (the run's one model without a "models:" line) and
         # the models it adds to the run's grant beyond the run's own, each itself on the run's
         # connection; the bandit that selects among them (its own default without a "bandit:" line).

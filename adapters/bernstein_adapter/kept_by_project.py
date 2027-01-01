@@ -14,6 +14,7 @@ from __future__ import annotations
 import stat
 from pathlib import Path
 
+from adapters._shared import project_home
 from harness.runtime import anchored
 
 ENTRY, TURNS, COPY = "bernstein", "orchestrations", "project"
@@ -31,6 +32,12 @@ DATA = {
                      "retrospective.md", "scratchpad", "server.log", "session.json", "spawner.log", "summary.md",
                      "task_graph.json", "tasks.jsonl", "wal"},
 }
+# What its history says of each run before any work is in it (shim/haskap_bernstein_run.py), and the longest one read, in
+# bytes, how many branches' are, and how deep in folders.
+BEGINS = {"start", "the working copy as given"}
+MOST, BRANCHES, DEEP = 4 << 20, 2000, 6
+# The branch the work is merged on (shim/haskap_bernstein_run.py).
+BRANCH = "refs/heads/haskap"
 # Where git would look for more objects.
 ELSEWHERE = {"alternates", "http-alternates"}
 
@@ -41,8 +48,46 @@ def only_data(turn: Path) -> None:
     def plain(st) -> bool:
         return stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode)
 
+    # (Before anything is made or taken away there.)
     if anchored.read_bytes(turn, f"{COPY}/.git/HEAD", 400) is None:
         raise FileNotFoundError(f"{COPY}/.git/HEAD")
     for rel, data in DATA.items():
         anchored.swept(turn, f"{COPY}/{rel}", lambda name, st, data=data: name not in data or not plain(st))
     anchored.swept(turn, f"{COPY}/.git/objects/info", lambda name, st: name in ELSEWHERE or not plain(st))
+    _history(turn)
+
+
+# Errors: OSError when turn ``turn`` holds no history to go on from, no link gone through.
+def _history(turn: Path) -> None:
+    if anchored.read_bytes(turn, f"{COPY}/.git/HEAD", 400) is None:
+        raise FileNotFoundError(f"{COPY}/.git/HEAD")
+    packed = (anchored.read_bytes(turn, f"{COPY}/.git/packed-refs", MOST) or b"").decode("utf-8", "replace").split("\n")
+    if anchored.read_bytes(turn, f"{COPY}/.git/{BRANCH}", 400) is None and not any(
+            x.rstrip().endswith(f" {BRANCH}") for x in packed):
+        raise FileNotFoundError(f"{COPY}/.git/{BRANCH}")
+
+
+# Returns: Whether work is in the copy of turn ``turn``: a commit on one of its branches that is not what each run begins
+#   with (merged, or an agent's own that no run merged yet), by git's own log of each branch.
+# Errors: OSError when it cannot be looked at, or holds no history to go on from.
+def worked(turn: Path) -> bool:
+    _history(turn)
+    todo, seen = [(f"{COPY}/.git/logs/refs/heads", 0)], 0
+    while todo and seen < BRANCHES:
+        at, deep = todo.pop()
+        for name in anchored.names_in(turn, at):
+            seen += 1
+            try:
+                log = anchored.read_bytes(turn, f"{at}/{name}", MOST)
+            except OSError:         # (A folder: a branch's name can have parts.)
+                if deep < DEEP:
+                    todo.append((f"{at}/{name}", deep + 1))
+                continue
+            for line in (log or b"").decode("utf-8", "replace").split("\n"):
+                what, _, said = line.partition("\t")[2].partition(": ")
+                if what.startswith(("commit", "merge", "cherry-pick", "rebase", "pull", "revert")) and said not in BEGINS:
+                    return True
+    return False
+
+
+KIND = project_home.Kind(COPY, only_data, worked)

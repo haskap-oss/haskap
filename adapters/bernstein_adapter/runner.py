@@ -358,8 +358,8 @@ class _Runner:
                              "tasks: give it a plan (\"plan: plan.yaml\")")
         bound = host_agents.meter_bound(ctx, [(h, ctx.connection) for h in hosts])
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.COPY,
-                                        kept_by_project.only_data, resume=asked["resume"], must=asked["must"])
+        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.KIND,
+                                        resume=asked["resume"], must=asked["must"])
         bin_dir, project = ctx.scratch / "bin", anchored.folder(kept, kept_by_project.COPY)
         hosted = []
         for h in hosts:
@@ -506,6 +506,7 @@ class _Runner:
         said = (f"{len(done)} of {len(rows)} tasks done, {len(files)} file(s) changed"
                 + (f"; not done: {', '.join(left[:10])}" if left else ""))
         if returncode == 0 and not problems:
+            project_home.completed(ctx)
             if ctx.entry_point.id == "terminal":
                 said = (f"its terminal was closed: {len(record.get('commands') or [])} "
                         f"command(s), {len(files)} file(s) changed")

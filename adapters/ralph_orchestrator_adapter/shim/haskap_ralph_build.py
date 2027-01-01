@@ -177,6 +177,8 @@ class State:
         elif self.own.is_dir():
             shutil.rmtree(self.kept, ignore_errors=True)
             shutil.move(str(self.own), str(self.kept))
+            # (Which of it is the project's own, so that it is not taken for work of Ralph's: ../kept_by_project.py.)
+            (self.kept.parent / "project-files.json").write_text(json.dumps([p.as_posix() for p in mine]), encoding="utf-8")
             for rel in mine:
                 if os.path.lexists(self.kept / rel):
                     _put(self.kept / rel, self.own / rel)
