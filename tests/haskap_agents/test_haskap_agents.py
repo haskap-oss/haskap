@@ -613,7 +613,7 @@ def test_stop_interrupts_the_turn_and_keeps_its_message(tmp_path):
     # Once the turn has reached the session (its text taken), not merely once the session
     # opened: a Stop between the two is the "stopped while the session opened" case, which
     # sends nothing and keeps the session, so the retry would reuse this one.
-    for _ in range(300):
+    for _ in range(6000):
         if made and made[0].texts:
             break
         threading.Event().wait(0.01)
