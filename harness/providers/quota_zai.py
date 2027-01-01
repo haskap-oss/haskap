@@ -22,12 +22,12 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+from harness.platform import native
 from harness.providers.quota import QuotaError, said_or
 from harness.runtime.language import kept
 from harness.ui.words import saying
@@ -56,7 +56,6 @@ LIMITATION = {
                         "page.")),
     "url": PAGES["global"]["usage"],
 }
-UNITS = {3: "hour", 5: "month", 6: "week"}
 
 
 # ``cn`` for a key saved for the China platform, else ``global``.
@@ -82,83 +81,20 @@ def _origin() -> str:
     return ORIGINS[_region()]
 
 
-# A finite number as a float; None for anything else (including booleans).
-def _num(v) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
-        return None
-    return float(v)
-
-
-# One ``limits`` item as a snapshot window: id and name from type, unit and number,
-# share used and left (a percentage outside 0 to 100 is unknown), amounts, reset time
-# in seconds (milliseconds converted), and ``remaining`` for TIME_LIMIT.
-# Returns: The window, or None for an unknown ``type``.
-def _window(item: dict) -> dict | None:
-    kind = str(item.get("type") or "")
-    unit, number = item.get("unit"), item.get("number")
-    used_pct = _num(item.get("percentage"))
-    if used_pct is not None and not 0 <= used_pct <= 100:
-        used_pct = None
-    reset = _num(item.get("nextResetTime"))
-    if kind == "TIME_LIMIT":
-        wid, name, what = "tools_month", "Monthly tool calls", "calls"
-    elif kind in ("TOKENS_LIMIT", "CREDIT_LIMIT"):
-        what = "credits" if kind == "CREDIT_LIMIT" else "tokens"
-        if unit == 3 and number == 5:
-            wid, name = "five_hour", "5-hour window"
-        elif unit == 6:
-            wid, name = "weekly", "Weekly window"
-        else:
-            n = number if isinstance(number, int) else None
-            span = UNITS.get(unit if isinstance(unit, int) else -1, "")
-            wid = f"{kind.lower()}_{unit}_{number}"
-            name = (f"{n}-{span} window" if n and span else "Plan window")
-    else:
-        return None
-    out = {"id": wid, "name": name, "kind": kind,
-           "used_percent": used_pct,
-           "remaining_percent": round(100 - used_pct, 1) if used_pct is not None else None,
-           "used": _num(item.get("currentValue")), "limit": _num(item.get("usage")),
-           "unit": what,
-           "resets_at": reset / 1000.0 if reset and reset > 1e11 else reset}
-    if kind == "TIME_LIMIT" and _num(item.get("remaining")) is not None:
-        out["remaining"] = _num(item.get("remaining"))
-    return out
-
-
-# Z.ai's quota answer as a reading: {tier, windows}.
+# What an answer that is no reading says (quota.rs fills them).
+SAID = {
+    "shape": saying("Z.ai's quota answer was not in the shape its own tool reads."),
+    "no_plan": saying("Z.ai says this key's account has no GLM Coding Plan."),
+    "refused_msg_code": saying("Z.ai did not return the plan's quota: {msg} (code {code})."),
+    "refused_msg": saying("Z.ai did not return the plan's quota: {msg}."),
+    "refused_code": saying("Z.ai did not return the plan's quota (code {code})."),
+    "refused": saying("Z.ai did not return the plan's quota."),
+    "no_data": saying("Z.ai's quota answer carried no data."),
+}
+# parse(data). Returns: Z.ai's quota answer as a reading: {tier, windows}.
 # Errors: QuotaError ``no_plan`` (the message says the account has no Coding Plan),
 #   ``refused`` (any other non-success code), ``malformed`` (not an object, or no data).
-def parse(data: object) -> dict:
-    if not isinstance(data, dict):
-        raise QuotaError("malformed", saying("Z.ai's quota answer was not in the shape its own "
-                                             "tool reads."))
-    code = data.get("code")
-    if data.get("success") is False or code not in (None, 0, 200):
-        msg = str(data.get("msg") or data.get("message") or "")[:200]
-        if "coding plan" in msg.lower() or "不存在coding plan" in msg.replace(" ", "").lower():
-            raise QuotaError("no_plan", saying("Z.ai says this key's account has no GLM Coding "
-                                               "Plan."))
-        if msg and code:
-            said = saying("Z.ai did not return the plan's quota: {msg} (code {code}).", msg=msg,
-                          code=code)
-        elif msg:
-            said = saying("Z.ai did not return the plan's quota: {msg}.", msg=msg)
-        elif code:
-            said = saying("Z.ai did not return the plan's quota (code {code}).", code=code)
-        else:
-            said = saying("Z.ai did not return the plan's quota.")
-        raise QuotaError("refused", said_or("Z.ai did not return the plan's quota"
-                                            + (f": {msg}" if msg else "")
-                                            + (f" (code {code})" if code else "") + ".", said))
-    body = data.get("data") if isinstance(data.get("data"), dict) else None
-    if body is None:
-        raise QuotaError("malformed", saying("Z.ai's quota answer carried no data."))
-    windows = [w for w in (_window(i) for i in body.get("limits") or [] if isinstance(i, dict))
-               if w is not None]
-    level = str(body.get("level") or "").strip()
-    return {"tier": {"name": level[:1].upper() + level[1:], "raw": level} if level else None,
-            "windows": windows}
+parse = native.part("quota").zai_reading
 
 
 # Reads the quota endpoint with the saved key: no ``Bearer``, no redirects, through

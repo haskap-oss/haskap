@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from harness.platform import native
 from harness.providers.quota import QuotaError
 from harness.runtime.language import kept
 from harness.ui.words import saying
@@ -57,37 +58,5 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
         level = kimi_signin.refresh_level()
     except Exception:  # noqa: BLE001 - the windows stand without the tier
         level = str((kimi_signin.account() or {}).get("level") or "")
-    u = ku.usage_view()
-    windows = []
-    for w in u.get("windows") or []:
-        # A share above 1 (passed on by the CLI) is a window used past its
-        # limit: shown as 100 % used, none left, and said (``over_limit``).
-        over = float(w["used_ratio"]) > 1
-        used = min(100.0, round(float(w["used_ratio"]) * 100, 1))
-        windows.append({"id": w["id"], "name": w["name"], "used_percent": used,
-                        "remaining_percent": 0.0 if over else round(100 - used, 1),
-                        "over_limit": over,
-                        "resets_at": ku._epoch(w["resets_at"]) if w.get("resets_at") else None})
-    balances = []
-    wallet = u.get("wallet")
-    if isinstance(wallet, dict):
-        cur = wallet.get("currency") or ""
-        balances.append({"id": "extra_usage_wallet", "kind": "wallet",
-                         "name": "Extra Usage wallet",
-                         "balance_cents": wallet.get("balance_cents"),
-                         "total_cents": wallet.get("total_cents"),
-                         "monthly_used_cents": wallet.get("monthly_used_cents"),
-                         "monthly_cap_cents": (wallet.get("monthly_charge_limit_cents")
-                                               if wallet.get("monthly_charge_limit_enabled")
-                                               else None),
-                         "monthly_cap_enabled": wallet.get("monthly_charge_limit_enabled"),
-                         "currency": cur})
-    links = ku.settings_links(cwd)
-    return {"tier": {"name": level, "raw": level} if level else None,
-            "windows": windows, "balances": balances,
-            "settings": [{"id": "extra_usage", "name": "Extra Usage", "state": None,
-                          "verified": False, "url": links.get("settings_url") or LIMITATION["url"],
-                          "note": "Kimi documents no way to read this setting."}],
-            "via": "Kimi Code CLI server: GET /api/v1/oauth/usage",
-            "notes": ([f"Not reported: {', '.join(u.get('missing') or [])}."]
-                      if u.get("missing") else [])}
+    return native.part("quota").kimi_reading(
+        ku.usage_view(), str(level or ""), ku.settings_links(cwd).get("settings_url") or LIMITATION["url"])

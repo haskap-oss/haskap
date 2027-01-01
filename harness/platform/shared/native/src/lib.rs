@@ -237,6 +237,10 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::fetch::part as fetch;
     #[pymodule_export]
+    use crate::providers::http_errors::part as http_errors;
+    #[pymodule_export]
+    use crate::providers::kimi_usage::part as kimi_usage;
+    #[pymodule_export]
     use crate::providers::limits::part as limits;
     #[pymodule_export]
     use crate::providers::local_models::part as local_models;
@@ -247,9 +251,15 @@ mod haskap_native {
     #[pymodule_export]
     use crate::providers::permissions::part as permissions;
     #[pymodule_export]
+    use crate::providers::plan_names::part as plan_names;
+    #[pymodule_export]
     use crate::providers::plans::part as plans;
     #[pymodule_export]
+    use crate::providers::quota::part as quota;
+    #[pymodule_export]
     use crate::providers::search::part as search;
+    #[pymodule_export]
+    use crate::providers::usage_windows::part as usage_windows;
     #[pymodule_export]
     use crate::providers::wire::part as wire;
     #[pymodule_export]
