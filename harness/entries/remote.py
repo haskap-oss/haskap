@@ -613,10 +613,15 @@ def covered_filter(covered: dict[int, list[str]] | None):
     return keep
 
 
-# Writes ``real`` to the open file ``fh`` as an archive.
-def _pack(real: Path, fh) -> None:
+# Writes ``real`` to the open file ``fh`` as an archive, its files ``empty`` (their names in it) without what is in them.
+def _pack(real: Path, fh, empty: frozenset[str] = frozenset()) -> None:
+    def each(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        if info.isreg() and info.name.partition("/")[2] in empty:
+            info.size = 0
+        return _shippable(info)
+
     with tarfile.open(fileobj=fh, mode="w") as tar:
-        tar.add(str(real), arcname="t", filter=_shippable)
+        tar.add(str(real), arcname="t", filter=each)
 
 
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,

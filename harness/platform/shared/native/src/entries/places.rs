@@ -4,7 +4,7 @@
 //   under a place the jail could not change) and put back on the person's own files.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/remote.py.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
@@ -227,11 +227,49 @@ fn digest(top: &Path) -> PyResult<String> {
 // file is, and its digest (of a link, what it leads to).
 type Seen = (&'static str, u64, Told);
 
-// Returns: (the digest of the tree at ``top``, {the name in it of every folder, file and link that is sent: what it is}).
-// Errors: OSError.
+// What SQLite keeps in memory of a database's log, in a file beside it that every program with the database open shares.
+const SHARED: &[u8] = b"-shm";
+
+// Makes what SQLite shares beside each database of ``all``, the tree at ``top``, an empty file. (It changes at any moment
+// without the file's times saying so, and SQLite makes it anew of the log, also in an empty one of a folder that cannot be
+// written, but not without one there.) A file that only has such a name stays as it is.
+fn without_shared(top: &Path, all: &mut [(Vec<u8>, Held)]) {
+    let files: HashSet<&[u8]> = all
+        .iter()
+        .filter(|(_, what)| matches!(what, Held::File(..)))
+        .map(|(rel, _)| rel.as_slice())
+        .collect();
+    let of_databases: Vec<usize> = (0..all.len())
+        .filter(|&i| {
+            let rel = all[i].0.as_slice();
+            let db = rel.strip_suffix(SHARED);
+            files.contains(rel)
+                && db.is_some_and(|db| files.contains(db) && is_database(&under(top, db)))
+        })
+        .collect();
+    for i in of_databases {
+        if let Held::File(_, long, digest) = &mut all[i].1 {
+            (*long, *digest) = (0, hash::hex(&hash::sha256(b"")));
+        }
+    }
+}
+
+// Returns: Whether the file at ``path`` is a SQLite database.
+fn is_database(path: &Path) -> bool {
+    let mut first = [0; 16];
+    fs::File::open(path).is_ok_and(|mut f| f.read_exact(&mut first).is_ok())
+        && &first == b"SQLite format 3\0"
+}
+
+// Returns: (the digest of the tree at ``top``, {the name in it of every folder, file and link that is sent: what it is}),
+//   what SQLite shares beside a database as the empty file that is sent of it. Errors: OSError.
 #[pyfunction]
 fn seen<'py>(py: Python<'py>, top: PathBuf) -> PyResult<(String, Bound<'py, pyo3::types::PyDict>)> {
-    let all = py.detach(|| held(&top))?;
+    let all = py.detach(|| {
+        let mut all = held(&top)?;
+        without_shared(&top, &mut all);
+        Ok::<_, PyErr>(all)
+    })?;
     let digest = digest_of(&all);
     let out = pyo3::types::PyDict::new(py);
     for (rel, what) in all {

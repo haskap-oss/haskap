@@ -57,7 +57,8 @@ TRIES, PAUSE = 4, 0.3
 MAX_JSON = 8 << 20
 # The most that is added to a file of lines, which is done at once, in bytes.
 MAX_MORE = 64 << 20
-# What SQLite keeps beside a database: what was not yet written in it, and its memory of that (never sent for a change).
+# What SQLite keeps beside a database: what was not yet written in it, and its memory of that, which is sent empty (_PLACES.seen)
+# and never for a change.
 LOGS, SHARED = ("-wal", "-journal"), "-shm"
 # One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
 # (of a link, what it leads to).
@@ -100,13 +101,13 @@ def _base(rel: str) -> str:
 
 # ---- To the machine
 
-# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive; ``go`` sends that, with the tree's
-#   digest. ``without_keys`` gives a place as it may be sent, without account keys (a context manager). ``lock``: the
-#   entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as long as the run;
-#   ``spool``: where a large file may be meanwhile.
+# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty; ``go``
+#   sends that, with the tree's digest. ``without_keys`` gives a place as it may be sent, without account keys (a context
+#   manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
+#   long as the run; ``spool``: where a large file may be meanwhile.
 # Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
 # Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
-def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Callable[[Path, IO[bytes]], None],
+def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Callable[[Path, IO[bytes], frozenset[str]], None],
          go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None) -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
@@ -126,7 +127,7 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
                             own[name] = here[name]
                 with without_keys(real) as it:
                     digest, was = _PLACES.seen(it)
-                    pack(it, fh)
+                    pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0))
                 settled = last or _PLACES.mark(place) == mark
             except (OSError, tarfile.TarError):
                 if last:

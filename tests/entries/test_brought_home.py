@@ -6,6 +6,7 @@
 
 import errno
 import json
+import mmap
 import os
 import re
 import shutil
@@ -20,12 +21,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import broker, brought_home, homes, remote
+from harness.entries import broker, brought_home, homes, remote, remote_agent
 from harness.entries.contract import KeptDatabase
 from harness.platform import native
 from harness.runtime import plain_copy
 from tests.entries import test_remote_entry as entry
-from tests.entries.test_run_entry import ECHO, RUNNER
+from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works
 
 PLACES = native.part("places")
 KEEPER = ECHO + r'''
@@ -798,6 +799,64 @@ def test_a_database_that_is_written_all_the_while_is_sent_whole(home, trip, monk
             agent.kill()
     said = _said(home)
     assert said["there"] == ["first"] and len(said) > 2 and all(len(v) == 1 for v in said.values())
+
+
+# Returns: The memory SQLite shares beside database ``db``, which a program that was ended had open, its pages written to, so
+#   that what is written in them from now on is in none of the file's times.
+def _shared_memory(db: Path) -> mmap.mmap:
+    last = ("import os, sqlite3, sys\nb = sqlite3.connect(sys.argv[1])\n"
+            "b.execute('CREATE TABLE IF NOT EXISTS extra (x)')\nb.commit()\nos._exit(0)")
+    subprocess.run([sys.executable, "-c", last, str(db)], check=True)
+    with open(f"{db}-shm", "r+b") as fh:
+        memory = mmap.mmap(fh.fileno(), 0)
+    memory[-1] = 1
+    return memory
+
+
+# What SQLite shares changes while it is read and packed, which no time of a file says: the archive is what its digest says.
+def test_what_sqlite_shares_of_a_database_may_change_while_it_is_sent(home, tmp_path):
+    _db(home, "a")
+    memory, old, sent = _shared_memory(home / SESSIONS), tmp_path / "old", []
+    old.mkdir()
+
+    def pack(real, fh, *more):
+        memory[-1] += 1
+        remote._pack(real, fh, *more)
+
+    def go(fh, digest):
+        with tarfile.open(fileobj=fh, mode="r:") as tar:
+            tar.extractall(tmp_path / "sent", filter="data")
+        sent.append((digest, remote_agent.tree_digest(tmp_path / "sent" / "t")))
+
+    brought_home.send(home, home, [_how(home)], pack, go, nullcontext, home, old, None)
+    assert len(sent) == 1 and sent[0][0] == sent[0][1]
+    assert _said(tmp_path / "sent" / "t") == {"a": ["first"]}
+
+
+# A file that only has such a name is sent as it is.
+def test_a_file_that_only_has_the_name_of_what_sqlite_shares_is_any_other(home, trip):
+    for name, said in {"notes": "text", "notes-shm": "mine", "alone-shm": "mine too"}.items():
+        (home / name).write_text(said)
+    t = trip()
+    assert (t.there / "notes-shm").read_text() == "mine" and (t.there / "alone-shm").read_text() == "mine too"
+    (t.there / "alone-shm").write_text("there")
+    assert t.back() == "" and (home / "alone-shm").read_text() == "there"
+
+
+# A run there that only reads the database changes nothing here; one in a place it cannot write reads it with its log too.
+@pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap")
+def test_a_database_sent_with_its_log_is_read_there_also_where_nothing_can_be_written(home, trip):
+    _db(home, "a")
+    _shared_memory(home / SESSIONS).close()
+    t = trip(databases=[_how(home)])
+    assert (t.there / (SESSIONS + "-wal")).stat().st_size
+    look = ("import sqlite3, sys\nprint(sqlite3.connect(sys.argv[1]).execute('SELECT count(*) FROM sessions, extra').fetchone(),"
+            " sqlite3.connect(sys.argv[1]).execute('SELECT id FROM sessions').fetchall())")
+    for how in ("--ro-bind", "--bind"):
+        out = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", how, str(t.there), str(t.there), sys.executable, "-c",
+                              look, str(t.there / SESSIONS)], capture_output=True, text=True, check=False)
+        assert (out.stdout.strip(), out.stderr) == ("(0,) [('a',)]", "")
+    assert t.back() == "" and _said(home) == {"a": ["first"]}
 
 
 # A database a run there built to harm: the one here stays as it is.
