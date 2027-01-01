@@ -220,7 +220,7 @@ def _sized(facts: dict, conf: dict) -> dict:
 def pin() -> dict:
     from harness.runtime import toolchains
 
-    return dict(toolchains.declared().get("linux_vm_image") or {})
+    return toolchains.declared_one("linux_vm_image")
 
 
 # Returns: Why /dev/kvm cannot be used by this user ("" when it can), in plain words (its

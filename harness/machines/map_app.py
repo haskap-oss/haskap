@@ -31,7 +31,7 @@ NOT_KEPT = (".gz", ".br", ".map")
 
 # Returns: The machine_map section of config/toolchains.yaml ({} when none).
 def declared() -> dict:
-    return toolchains.declared().get("machine_map") or {}
+    return toolchains.declared_one("machine_map")
 
 
 # Returns: The sha256 of the pin (``decl``, default the declared one) and LAYOUT.
