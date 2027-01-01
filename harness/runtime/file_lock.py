@@ -97,13 +97,120 @@ def read_text(path, encoding: str = "utf-8", errors: str | None = None) -> str:
     return _read(path, lambda: open(path, encoding=encoding, errors=errors))
 
 
-# Removes the folder ``path`` and everything in it (shutil.rmtree), ``ignore_errors`` as there.
+# Errors: ``e``, said of ``names`` in folder ``top``: by their whole path, where the system opens one so long.
+def _said(e: OSError, top: str, names: list[str]) -> OSError:
+    path = os.path.join(top, *names)
+    e.filename = path if len(os.fsencode(path)) < 4096 else names[-1]
+    return e
+
+
+# Removes all that is in the folder open as ``fd`` (POSIX; ``top``: its path, for what is said of it), never following a link.
+#   What is gone meanwhile is no error. An agent may have put folders in one another for ever: of those on the way only the
+#   names are kept and two are open at a time, the one it is at and the one above (shutil.rmtree keeps the whole path of
+#   each, which took gigabytes). One further up is opened again from the one below it, and known by its own number, so that
+#   a folder moved meanwhile leads to nothing else.
+# Errors: OSError for the first thing that cannot be removed; with ``ignore_errors`` none, and the rest is removed.
+def empty_folder(fd: int, top: str = "", ignore_errors: bool = False) -> None:
+    def number(at: int) -> tuple[int, int]:
+        st = os.fstat(at)
+        return st.st_dev, st.st_ino
+
+    # Removes the files of the folder open as ``at``. Returns: The names of the folders in it.
+    def folders_of(at: int) -> list[str]:
+        inside = []
+        try:
+            with os.scandir(at) as all_:
+                entries = list(all_)
+        except OSError as e:
+            if ignore_errors:
+                return []
+            raise _said(e, top, [name for name, _, _ in way] or ["."]) from None
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    inside.append(entry.name)
+                else:
+                    os.unlink(entry.name, dir_fd=at)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if not ignore_errors:
+                    raise _said(e, top, [*(name for name, _, _ in way), entry.name]) from None
+        return inside
+
+    # (Each folder on the way: its name, the number of the one it is in, the folders still to be removed beside it.)
+    way: list[tuple[str, tuple[int, int], list[str]]] = []
+    at, held = os.dup(fd), None
+    try:
+        left = folders_of(at)
+        while left or way:
+            if left:
+                name = left.pop()
+                try:
+                    below = os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW | os.O_CLOEXEC, dir_fd=at)
+                except OSError as e:
+                    if isinstance(e, FileNotFoundError) or ignore_errors:
+                        continue
+                    raise _said(e, top, [*(n for n, _, _ in way), name]) from None
+                if held is not None:
+                    os.close(held)
+                at, held = below, at
+                way.append((name, number(held), left))
+                left = folders_of(at)
+                continue
+            name, above, left = way.pop()
+            # (One that lets nobody go into it has no way up either: the one above is still held then.)
+            up = held if held is not None else os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=at)
+            os.close(at)
+            at, held = up, None
+            if number(at) != above:
+                raise OSError(errno.ESTALE, "a folder was moved while it was removed", name)
+            try:
+                os.rmdir(name, dir_fd=at)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                if not ignore_errors:
+                    raise _said(e, top, [*(n for n, _, _ in way), name]) from None
+    except OSError:
+        if not ignore_errors:
+            raise
+    finally:
+        os.close(at)
+        if held is not None:
+            os.close(held)
+
+
+# Removes the folder ``name`` in the folder open as ``dir_fd`` with all it holds (POSIX; empty_folder); ``top``: its path, for
+#   what is said of it.
+# Errors: empty_folder's; NotADirectoryError, or ELOOP, for what is no folder.
+def _rmtree_at(name: str, dir_fd: int | None, top: str, ignore_errors: bool) -> None:
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        try:
+            empty_folder(fd, top, ignore_errors)
+        finally:
+            os.close(fd)
+        os.rmdir(name, dir_fd=dir_fd)
+    except OSError as e:
+        if not ignore_errors:
+            e.filename = e.filename or top
+            raise
+
+
+# Removes the folder ``name`` in the folder open as ``dir_fd`` (POSIX). Errors: _rmtree_at's.
+def rmtree_at(name: str, dir_fd: int) -> None:
+    _rmtree_at(name, dir_fd, name, False)
+
+
+# Removes the folder ``path`` and everything in it (as shutil.rmtree), ``ignore_errors`` as there.
 #   On Windows a read-only file (git keeps its objects read-only) cannot be deleted, which
 #   rmtree there reports as access denied: such a file or folder is made writable and
 #   removed again; anything else refused stays an error (or is skipped with ignore_errors).
 def rmtree(path, ignore_errors: bool = False) -> None:
     if sys.platform != "win32":
-        shutil.rmtree(path, ignore_errors=ignore_errors)
+        path = os.fspath(path)
+        _rmtree_at(path, None, path, ignore_errors)
         return
 
     def again(func, p, exc):

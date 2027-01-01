@@ -419,11 +419,11 @@ def mkdir_at(fd: int, name: str) -> None:
 
 # Removes the entry ``name`` in the folder open as ``fd`` whatever it is, never following a
 #   link: a link (a junction too) or a file removed itself, a folder removed with all it holds
-#   (shutil.rmtree with dir_fd; on Windows windows_anchored.rmtree, each entry opened as itself
+#   (file_lock.rmtree_at; on Windows windows_anchored.rmtree, each entry opened as itself
 #   and a reparse point removed as an entry, never gone into). Nothing there is no error.
 # Errors: OSError when it cannot be removed.
 def remove_at(fd: int, name: str) -> None:
-    import shutil
+    from harness.runtime import file_lock
 
     try:
         st = lstat_at(fd, name)
@@ -433,7 +433,7 @@ def remove_at(fd: int, name: str) -> None:
         if _win is not None:
             _win.rmtree(name, dir_fd=fd)
         else:
-            shutil.rmtree(name, dir_fd=fd)
+            file_lock.rmtree_at(name, fd)
     elif _win is not None:
         _win.unlink(name, dir_fd=fd)
     else:
