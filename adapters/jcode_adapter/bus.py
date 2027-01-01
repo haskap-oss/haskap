@@ -19,6 +19,7 @@ import queue
 import re
 import secrets
 import threading
+import time
 
 PORTAL, PORTAL_AT = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop"
 SHORTCUTS, REQUEST = "org.freedesktop.portal.GlobalShortcuts", "org.freedesktop.portal.Request"
@@ -86,7 +87,8 @@ class Bus:
             self._conn.send(msg, serial=serial)
         return serial
 
-    # Calls ``member`` of ``interface`` at ``path`` of ``dest``.
+    # Calls ``member`` of ``interface`` at ``path`` of ``dest``. An answer counts from ``dest`` alone, or from the bus (which
+    #   says that nobody has that name): any program can send one under a number that it guessed, but under its own name.
     # Returns: What it answers. Errors: Refused, TimeoutError, OSError.
     def call(self, dest: str, path: str, interface: str, member: str, signature: str | None = None,
              body: tuple = (), wait: float = ANSWER_S) -> tuple:
@@ -97,8 +99,12 @@ class Bus:
             serial = next(self._serials)
             self._waiting[serial] = got
             self._conn.send(msg, serial=serial)
+        end = time.monotonic() + wait
         try:
-            reply = got.get(timeout=wait)
+            while (reply := got.get(timeout=max(0.0, end - time.monotonic()))) is not None:
+                one = reply.header.fields.get(lib.HeaderFields.sender)
+                if one in (DBUS, dest) or dest != DBUS and self._is_from(dest, one):
+                    break
         except queue.Empty:
             raise TimeoutError(f"{member} was not answered") from None
         finally:
