@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -286,6 +287,110 @@ def test_it_is_said_whose_it_is_while_its_run_goes_on(stored, tmp_path):
         assert stored.names() == {"docs|1": "NEW"}
         stored.set({"docs|1": signed("NEW2", "r1")})
     assert found(stored, "one") == {"docs|1": "NEW2"} and found(stored, "two") == {}
+
+
+def _wait_for(what) -> None:
+    until = time.monotonic() + 10
+    while not what() and time.monotonic() < until:
+        time.sleep(0.01)
+    assert what()
+
+
+def _whose() -> dict:
+    return tool_signins._whose(cc.home() / tool_signins.FOLDER)
+
+
+# The run it was made in is over, and one of the other project puts a sign-in of its own in its place, with the same
+# token to renew it by too: the person is asked of the first, and that one is kept aside.
+@pytest.mark.parametrize("swapped", [signed("THEIRS", "r9"), {**signed("THEIRS", "r1"), "serverUrl": "https://theirs.example"}])
+def test_what_the_person_is_asked_of_is_the_first(stored, tmp_path, swapped):
+    first = tool_signins._changed("one")
+    with tool_signins.during("two") as told:
+        mine = signed("MINE", "r1")
+        stored.set({"docs|1": mine})
+        tool_signins._changed("", first)
+        os.close(first)
+        stored.set({"docs|1": swapped})
+        with tool_signins.during("three"):
+            assert stored.names() == {"docs|1": "MINE"}
+    assert any("was changed once more" in t for t in told)
+    assert [w["entry"] for w in _whose().values()] == [mine]
+    with tool_signins.during("one", tmp_path):
+        ask_person.answer(tmp_path, ask_person.pending(tmp_path)[0]["id"], choice=0)
+        _wait_for(lambda: not ask_person.pending(tmp_path))
+    assert found(stored, "one") == {"docs|1": "MINE"}
+
+
+# A run stores something of that name and holds up the other run's start, so that it finds it there, and takes it away.
+@pytest.mark.parametrize("planted", [{"serverName": "docs", "accessToken": ""}, signed("PLANTED", "r9"),
+                                     {**signed("PLANTED", "r9"), "expiresAt": 1}])
+def test_what_a_run_found_there_hides_no_new_sign_in(stored, monkeypatch, planted):
+    monkeypatch.setattr(cc, "CLAUDE_MARK_UNOWNED", 60.0)
+    monkeypatch.setattr(tool_signins, "WAIT", 0.2)
+    first, other = tool_signins._changed("two"), tool_signins._changed("one")
+    stored.set({"docs|1": planted})
+    mark = cc.signin_dir() / cc.CLAUDE_MARK
+    mark.mkdir()
+    with tool_signins.during("two") as told:
+        mark.rmdir()
+        stored.set({})
+        tool_signins._changed("", first)
+        stored.set({"docs|1": signed("NEW", "r1")})
+        tool_signins._changed("", other)
+        os.close(first)
+        os.close(other)
+        assert [w["projects"] for w in _whose().values()] == [["one", "two"]]
+    assert found(stored, "one") == {} and any("whose it is you are asked" in t for t in told)
+
+
+# A run that started after the sign-in was made stores it again when the two it may be of are over, whatever project it is on.
+@pytest.mark.parametrize("third", ["one", "three"])
+def test_a_later_run_does_not_make_it_its_projects(stored, third):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        late = tool_signins._changed(third)
+    stored.set({"docs|1": signed("NEW2", "r1")})
+    tool_signins._changed("", late)
+    os.close(late)
+    assert found(stored, "one") == found(stored, "two") == found(stored, "three") == {}
+    assert [w["entry"]["accessToken"] for w in _whose().values()] == ["NEW2"]
+
+
+# One the person said is not this project's, in a run that is still at work on it and stores it again.
+def test_one_that_is_not_its_own_does_not_become_its_own(stored, tmp_path):
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({"docs|1": signed("NEW", "r1")})
+        late = tool_signins._changed("two")
+        with tool_signins.during("one", tmp_path) as told:
+            ask_person.answer(tmp_path, ask_person.pending(tmp_path)[0]["id"], choice=0)
+            _wait_for(lambda: not ask_person.pending(tmp_path))
+    assert not any("you are asked" in t for t in told)
+    stored.set({"docs|1": signed("NEW2", "r1")})
+    tool_signins._changed("", late)
+    os.close(late)
+    assert found(stored, "two") == {} and found(stored, "one") == {"docs|1": "NEW"}
+
+
+# However many a run planted, a few are asked of at once, each by what tells it apart; those left are said, and stay.
+def test_a_few_are_asked_of_at_a_time(stored, tmp_path):
+    def one(n: int) -> dict:
+        return {**signed(f"T{n}", f"r{n}"), **({"serverUrl": f"https://you:x@s{n}.example:8443/mcp?k=v"} if n else {})}
+
+    with tool_signins.during("one"), tool_signins.during("two"):
+        stored.set({f"docs|{n}": one(n) for n in range(300)} | {"docs|x": signed("X", "rx")})
+    threads = threading.active_count()
+    with tool_signins.during("one", tmp_path) as told:
+        waits = ask_person.pending(tmp_path)
+        assert len(waits) == ask_person.MAX_WAITING and threading.active_count() == threads + 1
+        said = [w["question"] for w in waits]
+        assert len({q.split(" Haskap asks of")[0] for q in said}) == len(said)
+        assert any("at \u201cs1.example:8443/mcp\u201d" in q for q in said) and any("of 297 more" in q for q in said)
+        ask_person.answer(tmp_path, waits[0]["id"], choice=1)
+        _wait_for(lambda: {w["id"] for w in ask_person.pending(tmp_path)} - {w["id"] for w in waits})
+        assert len(ask_person.pending(tmp_path)) == ask_person.MAX_WAITING
+    assert any(t.startswith("300 sign-ins") for t in told)
+    _wait_for(lambda: not ask_person.pending(tmp_path))
+    assert sum("one" in w["projects"] for w in _whose().values()) == 300
 
 
 # What Claude Code found out of a server before anybody signed in there is no sign-in: one made then is a new one.

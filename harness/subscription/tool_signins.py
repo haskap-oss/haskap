@@ -24,6 +24,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from harness.runtime import anchored, file_lock
 from harness.subscription import claude_code, signin_home
@@ -43,6 +44,8 @@ Tools = dict[str, dict[str, dict]]
 WAIT = 2 * claude_code.CLAUDE_MARK_OLDEST + 5
 # A sign-in is renewed when its access is over, or this close to it, in seconds.
 RENEWED_BEFORE = 600
+# What of a sign-in says which server it is to, and as which program: the same when it is renewed.
+OF_SERVER = ("serverName", "serverUrl", "clientId", "clientSecret")
 
 # What a run is told, by what was so.
 SAID = {
@@ -55,13 +58,18 @@ SAID = {
     "theirs": "The sign-in to {names} was made anew while this run was at work, and is another project's, which had one "
               "before. For one of this project's own, sign in while no run of that project is at work.",
     "either": "A sign-in to {names} was made while runs of several projects were at work, and Haskap cannot tell in which. "
-              "No project keeps it yet: Haskap asks in this project's next run whether it is this one's.",
+              "No project keeps it yet: whose it is you are asked on the page of this project's next run that has one.",
+    "changed": "The sign-in to {names}, which no project keeps yet, was changed once more, and Haskap cannot tell that it is "
+               "the same one renewed: it goes on with the first, and kept the other aside.",
     "gone": "The sign-in to {names} was signed out of while a run of another project was at work too. If that was not "
             "you, sign in again in this project's next run.",
 }
 # What the person is asked of one (_asked).
 QUESTION = ("A sign-in to {name} was made while runs of several projects were at work, this one's among them. Haskap cannot "
             "tell in which, so no project has it. Did you make it for this project?")
+MORE = " Haskap asks of {n} more after these."
+LEFT = ("{n} sign-ins to tool servers may be this project's, and you have not said of them whether they are: Haskap asks again "
+        "on the page of its next run.")
 CHOICES = [{"label": "Use it on this project", "detail": "From its next run on"},
            {"label": "Not this project's", "detail": "Its runs never get it"}]
 
@@ -96,6 +104,12 @@ def during(project: str, run_dir: Path | None = None):
             with contextlib.suppress(OSError, ValueError):
                 os.lseek(note, 0, os.SEEK_SET)
                 told = json.loads(os.read(note, 1 << 24)).get("said") or {}
+                open_still = [w for w in _whose(_folder()).values() if project in w["projects"]]
+                if "either" in told:
+                    # (Of one the person has spoken of since, nothing is asked any more.)
+                    told["either"] = [x for x in told["either"] if x in {_plain(w["kind"], w["name"]) for w in open_still}]
+                if run_dir is not None and len(open_still) > 1:
+                    said.append(LEFT.format(n=len(open_still)))
                 said += [SAID[k].format(names=", ".join(told[k])) for k in SAID if told.get(k)]
             os.close(note)
 
@@ -115,33 +129,51 @@ def forget() -> None:
 
 
 # Asks the person on the page of the run in ``run_dir``, which goes on meanwhile, of each sign-in that may be
-#   ``project``'s whether it is, until the run is ``over``; one they do not answer is asked of again in its next run.
+#   ``project``'s whether it is, a few at once (ask_person.MAX_WAITING), until the run is ``over``; one they do not answer is
+#   asked of again in its next run.
 def _asked(project: str, run_dir: Path | None, over: threading.Event) -> None:
     from harness.entries import ask_person
 
     folder = _folder()
     if run_dir is None or not any(project in w["projects"] for w in _whose(folder).values()):
         return
-
-    def wait(key: str, qid: str) -> None:
-        until, got, ended = time.monotonic() + ask_person.question_max_s(), None, False
-        while got is None and not ended:
-            ended = over.wait(1) or time.monotonic() > until
-            got = ask_person.take(run_dir, qid)
-        if got is not None:
-            with contextlib.suppress(OSError):
-                _is_of(folder, key, project, got.get("choice") == 0)
-        ask_person.finish(run_dir, qid, "answered" if got else "unanswered", got=got, why="" if got else "no answer came in time")
-
-    mine = _read(folder, project)
+    mine, waiting = _read(folder, project), []
     for key, one in _whose(folder).items():
         if project in one["projects"] and _signed(mine.get(one["kind"], {}).get(one["name"])):
             # (The person signed in again meanwhile.)
             _is_of(folder, key, project, False)
         elif project in one["projects"]:
-            q = ask_person.ask(run_dir, QUESTION.format(name=_plain(one["kind"], one["name"])), CHOICES, other=False,
-                               entry_id="claude-code", step="setup")
-            threading.Thread(target=wait, args=(key, q["id"]), name="haskap-ask-sign-in", daemon=True).start()
+            waiting.append((key, one))
+    words = [_plain(one["kind"], one["name"]) + _where(one["entry"]) for _key, one in waiting]
+    # (Of two that read alike also what Claude Code tells them apart by.)
+    asks = [(key, w if words.count(w) == 1 else f"{w}, \u201c{_word(one['name'].rpartition('|')[2])}\u201d")
+            for (key, one), w in zip(waiting, words, strict=True)]
+
+    def ask(key: str, word: str) -> tuple[str, str, float]:
+        question = QUESTION.format(name=word) + (MORE.format(n=len(asks)) if asks else "")
+        q = ask_person.ask(run_dir, question, CHOICES, other=False, entry_id="claude-code", step="setup")
+        return key, q["id"], time.monotonic() + ask_person.question_max_s()
+
+    def go_on(out: list[tuple[str, str, float]]) -> None:
+        while out:
+            ended = over.wait(1)
+            for row in list(out):
+                key, qid, until = row
+                got = ask_person.take(run_dir, qid)
+                if got is None and not ended and time.monotonic() < until:
+                    continue
+                out.remove(row)
+                with contextlib.suppress(OSError, ValueError):
+                    if got is not None:
+                        _is_of(folder, key, project, got.get("choice") == 0)
+                    ask_person.finish(run_dir, qid, "answered" if got else "unanswered", got=got,
+                                      why="" if got else "no answer came in time")
+                    if asks and not ended:
+                        out.append(ask(*asks.pop(0)))
+
+    first = [ask(*asks.pop(0)) for _ in range(min(len(asks), ask_person.MAX_WAITING))]
+    if first:
+        threading.Thread(target=go_on, args=(first,), name="haskap-ask-sign-in", daemon=True).start()
 
 
 # Keeps the sign-in ``key`` of WHOSE for ``project`` alone from now on, or (not ``its``) never for it. One that may be of
@@ -161,6 +193,9 @@ def _is_of(folder: Path, key: str, project: str, its: bool) -> None:
                 if alive and doc.get("either", {}).get(one["kind"], {}).pop(one["name"], None):
                     if doc["project"] == project:
                         doc["given"].setdefault(one["kind"], []).append(one["name"])
+                    else:
+                        # (It may store it again: it is no new one of its project's then.)
+                        _saw(doc, one["kind"], one["name"], one["entry"])
                     _write(file, doc)
         one["projects"].remove(project)
         if its or not one["projects"]:
@@ -227,9 +262,11 @@ def _changed(starting: str, ending: int | None = None) -> int | None:
             # (A renewal is under way: what it stores is not to be written over. What is there is of others.)
             if starting:
                 stored, own = signin_home.tools(home) or {}, _read(folder, starting)
-                doc = {"project": starting, "given": {}, "seen": {k: list(v) for k, v in stored.items()}}
+                doc = {"project": starting, "given": {}}
                 for kind, entries in stored.items():
                     for name, entry in entries.items():
+                        if _signed(entry):
+                            _saw(doc, kind, name, entry)
                         if _signed(entry) and own.get(kind, {}).get(name) != entry:
                             _tell([doc], "others", kind, name)
                 _write(note, doc)
@@ -256,7 +293,7 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
                 continue
             holders = [doc for _f, doc, _a in notes if name in doc["given"].get(kind, ())
                        and _signed(kept[doc["project"]].get(kind, {}).get(name))]
-            new = [doc for _f, doc, _a in notes if name not in doc.get("seen", {}).get(kind, ())]
+            new = [doc for _f, doc, _a in notes if _was_there(doc, kind, name, entry) is False]
             if not _goes_on(home, notes, kept, holders or new, bool(holders), kind, name, entry):
                 continue
             for doc in holders or new:
@@ -297,12 +334,21 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
 def _may_be_of_either(whose: dict[str, dict], notes: list, kept: dict[str, Tools], kind: str, name: str, entry: dict) -> bool:
     had = {doc["either"][kind][name] for _f, doc, _a in notes if name in doc.get("either", {}).get(kind, {})}
     for key in had & {*whose}:
-        whose[key]["entry"] = entry
+        first = whose[key]["entry"]
+        if entry == first:
+            continue
+        # (Only of a run that is over the person may say that it made it: whoever is at work now could have put another
+        # sign-in in its place.)
+        if _renewed(first, entry) and all(first.get(k) == entry.get(k) for k in OF_SERVER):
+            whose[key]["entry"] = entry
+        else:
+            _aside(claude_code.home(), {kind: {name: entry}})
+            _tell([doc for _f, doc, _a in notes if name in doc.get("either", {}).get(kind, {})], "changed", kind, name)
     if had:
         return True
     if not _signed(entry) or any(_signed(kept[doc["project"]].get(kind, {}).get(name)) for _f, doc, _a in notes):
         return False
-    new = [doc for _f, doc, _a in notes if name not in doc.get("seen", {}).get(kind, ())]
+    new = [doc for _f, doc, _a in notes if not _was_there(doc, kind, name, entry)]
     projects = sorted({doc["project"] for doc in new})
     if len(projects) < 2:
         return False
@@ -312,6 +358,20 @@ def _may_be_of_either(whose: dict[str, dict], notes: list, kept: dict[str, Tools
         doc.setdefault("either", {}).setdefault(kind, {})[name] = key
     _tell(new, "either", kind, name)
     return True
+
+
+# Notes in a run's note ``doc`` that the sign-in ``entry`` was stored when it started, and is not its project's.
+def _saw(doc: dict, kind: str, name: str, entry: dict) -> None:
+    doc.setdefault("seen", {}).setdefault(kind, {})[name] = entry
+
+
+# Returns: Whether ``entry``, stored now under ``name``, is one that the run of ``doc`` found there; None when it may be.
+def _was_there(doc: dict, kind: str, name: str, entry: dict) -> bool | None:
+    seen = (doc.get("seen") or {}).get(kind) or {}
+    if name not in seen:
+        return False
+    # (The note of an older Haskap's run has the names alone.)
+    return isinstance(seen, list) or seen[name] == entry or _renewed(seen[name], entry)
 
 
 # Returns: Whether ``entry`` is a sign-in (or what a plugin keeps), not only what Claude Code found out of a server.
@@ -381,10 +441,24 @@ def _tell(docs: list[dict], what: str, kind: str, name: str) -> None:
             told.append(word)
 
 
-# Returns: The entry ``name`` as the person and the steps after a run are told of it. A run may have chosen the name: it is
-#   one word, in quotes, and cannot pass for what Haskap says.
+# Returns: ``text``, which a run may have chosen, as one plain word: it cannot pass for what Haskap says.
+def _word(text: str, most: int = 40) -> str:
+    return "".join(c if c.isalnum() or c in "._@/-" else "_" for c in text.strip())[:most] or "_"
+
+
+# Returns: " at " and the address of the server of ``entry``, when it has one: its host, and its port and path.
+def _where(entry: dict) -> str:
+    try:
+        url = urlsplit(str(entry.get("serverUrl") or ""))
+        host, port = url.hostname, url.port
+    except ValueError:
+        return ""
+    return f" at \u201c{_word(host, 100)}{f':{port}' if port else ''}{_word(url.path) if url.path else ''}\u201d" if host else ""
+
+
+# Returns: The entry ``name`` as the person and the steps after a run are told of it, in quotes.
 def _plain(kind: str, name: str) -> str:
-    word = "".join(c if c.isalnum() or c in "._@/-" else "_" for c in name.partition("|")[0].strip())[:40] or "_"
+    word = _word(name.partition("|")[0])
     return f"the plugin \u201c{word}\u201d" if kind == "pluginSecrets" else f"\u201c{word}\u201d"
 
 
@@ -423,6 +497,10 @@ def _left(folder: Path, notes: list, starting: str, note: Path) -> Tools:
     if starting:
         given: dict[str, list[str]] = {}
         doc = {"project": starting, "given": given}
+        # (What is nobody's yet is there for this run too, and would be stored again by it.)
+        for _f, other, alive in notes:
+            for kind, ids in other.get("either", {}).items() if alive else ():
+                doc.setdefault("either", {}).setdefault(kind, {}).update({n: i for n, i in ids.items() if i in whose})
         for kind, entries in _read(folder, starting).items():
             here = out.setdefault(kind, {})
             for name, entry in entries.items():
