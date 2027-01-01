@@ -48,6 +48,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -574,6 +575,30 @@ def remote_asked(ctx) -> bool:
     return bool(re.search(REMOTE_ASKED, text, re.MULTILINE | re.IGNORECASE))
 
 
+# Returns: The config an eval is of: the one given, else the working copy's; None for none.
+def config_of(ctx) -> Path | None:
+    given = ctx.inputs.get("config")
+    return Path(given) if given is not None else next(
+        (ctx.workspace / c for c in CONFIGS if (ctx.workspace / c).is_file()), None)
+
+
+# Returns: What the person is told (sayings) where code of the project's is part of the eval, as far as it can be told:
+#   it runs in promptfoo's own process, which writes the result.
+def _own_code(ctx) -> tuple[dict, ...]:
+    from adapters.promptfoo_adapter import own_code
+    from harness.ui.words import saying
+
+    kind, where = own_code.part(config_of(ctx), scanner.task_options(ctx, "promptfoo"),
+                                ctx.entry_point.id == "eval" and replaces(ctx))
+    if kind == own_code.CODE:
+        return (saying("Code of your project is part of this eval ({what}) and runs inside promptfoo, so it could have "
+                       "changed this result.", what=where),)
+    if kind == own_code.UNSURE:
+        return (saying("Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could "
+                       "change this result.", what=where),)
+    return ()
+
+
 class _Runner:
 
     # Returns: The launch of the program in its mode.
@@ -612,9 +637,7 @@ class _Runner:
             argv += ["--root", str(root), "--rubric", str(task)]
             extra_ro += [Path(task), *((root,) if root != ctx.workspace else ())]
         else:
-            given = ctx.inputs.get("config")
-            config = Path(given) if given is not None else next(
-                (ctx.workspace / c for c in CONFIGS if (ctx.workspace / c).is_file()), None)
+            config = config_of(ctx)
             if config is None or not config.is_file():
                 raise ValueError("there is no promptfooconfig.yaml to evaluate")
             argv += ["--root", str(config.parent), "--config", str(config),
@@ -715,10 +738,13 @@ class _Runner:
             return scanner.interpret(ctx, returncode, outputs, problems, name="ModelAudit",
                                      noun="issues",
                                      failed_why={NONE: "ModelAudit could not scan"})
-        return scanner.interpret(ctx, returncode, outputs, problems, name="promptfoo",
-                                 noun="failed tests",
-                                 failed_why={NONE: "promptfoo could not evaluate",
-                                             NOTHING: "there was nothing to judge"})
+        got = scanner.interpret(ctx, returncode, outputs, problems, name="promptfoo",
+                                noun="failed tests",
+                                failed_why={NONE: "promptfoo could not evaluate",
+                                            NOTHING: "there was nothing to judge"})
+        if ctx.as_check and ctx.entry_point.id in ("eval", "redteam") and got.status == "completed":
+            got = dataclasses.replace(got, told=_own_code(ctx))
+        return got
 
 
 RUNNER = _Runner()

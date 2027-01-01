@@ -671,10 +671,11 @@ class _Runner:
                                 failed_why={1: "it could not read your cluster; its log says why"}
                                 if point == "k8s" else None)
         if point != "scan" and shared_cache(scanner.task_options(ctx, "trivy")):
-            got = dataclasses.replace(got, detail=f"{got.detail} Its --cache-backend keeps what Trivy finds in each "
-                                      "layer of an image for your later scans, by the digest the image itself names: an "
-                                      "image you do not trust can so have findings left out of them. Scan without that "
-                                      "option to be sure.".strip())
+            from harness.ui.words import saying
+
+            got = dataclasses.replace(got, told=(saying(
+                "Your --cache-backend option keeps what Trivy finds in the layers of an image for your later scans. An image "
+                "you do not trust could use that to hide findings from them. Scan without the option to be sure."),))
         missed = ctx.outputs_dir / REPORTS / cluster.MISSED
         if point == "k8s" and got.status == "completed" and missed.is_file():
             n = len(missed.read_text(encoding="utf-8").splitlines())

@@ -497,7 +497,7 @@ def test_an_image_hides_nothing_in_another(tmp_path, monkeypatch):
     assert n == 1 and "--cache-backend" not in said_
     # As the person asks: kept for the next scan, and they are told what that means.
     _n, said_ = found("hostile", "--cache-backend=fs")
-    assert "findings left out" in said_ and (home / "cache" / "fanal").is_dir()
+    assert "hide findings" in said_ and (home / "cache" / "fanal").is_dir()
     assert found("mine")[0] == 1 and (home / "cache" / "fanal").is_dir()
 
 

@@ -3229,5 +3229,8 @@
  "Install {name} first: {agent} in your project works with it.": "Önce {name} yükleyin: projenizdeki {agent} onunla çalışır.",
  "Agents of your project with a coding agent of their own: {agents}.": "Projenizin kendi kodlama ajanı olan ajanları: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} öğesinin sakladıkları {folder} içinde, ama orası şu anda yok: önce diskini bağlayın.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 veya 2.50 gibi bir sayı girin ya da boş bırakın."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: 10 veya 2.50 gibi bir sayı girin ya da boş bırakın.",
+ "Code of your project is part of this eval ({what}) and runs inside promptfoo, so it could have changed this result.": "Projenizin kodu bu değerlendirmenin bir parçası ({what}) ve promptfoo içinde çalışıyor; bu yüzden bu sonucu değiştirmiş olabilir.",
+ "Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could change this result.": "Haskap, projenizin kodunun bu değerlendirmenin bir parçası olup olmadığını anlayamıyor ({what}). Böyle bir kod bu sonucu değiştirebilir.",
+ "Your --cache-backend option keeps what Trivy finds in the layers of an image for your later scans. An image you do not trust could use that to hide findings from them. Scan without the option to be sure.": "--cache-backend seçeneğiniz, Trivy'nin bir imajın katmanlarında bulduklarını sonraki taramalarınız için saklar. Güvenmediğiniz bir imaj bunu, bulguları onlardan gizlemek için kullanabilir. Emin olmak için bu seçenek olmadan tarayın."
 }

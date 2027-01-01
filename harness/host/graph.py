@@ -752,7 +752,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         result["verdict"], result["note"] = _verdict(workspace, node.verdict_file)
         result["outcome"] = result["verdict"]
     if as_check is not None:
-        _decide_as_check(run, node, visit, point, result)
+        _decide_as_check(run, node, visit, point, result, [t for t in rec.get("told") or () if isinstance(t, dict)])
     journal.finish(oid, result)
     return result
 
@@ -815,8 +815,10 @@ def _copy_results(run: HostRun, of, results: dict, dest: Path) -> str:
 # manifest names (harness.checks.findings), at the node's threshold: its result's outcome
 # becomes passed or failed, with the findings and why; an entry that did not complete, or
 # findings that cannot be read, fail it. Records host_result_check (check findings).
-def _decide_as_check(run: HostRun, node, visit: int, point, result: dict) -> None:
+#   ``told``: what its entry tells the person of the run (sayings), which the check says after what was found.
+def _decide_as_check(run: HostRun, node, visit: int, point, result: dict, told: list[dict]) -> None:
     from harness.checks import findings as fnd
+    from harness.ui import words
 
     result["as_check"] = True
     fail_at = node.check.fail_at
@@ -844,12 +846,17 @@ def _decide_as_check(run: HostRun, node, visit: int, point, result: dict) -> Non
                    + (f"; {decided['unread']} were not read, so they count against it"
                       if decided.get("unread") else ""))
             result["findings"] = found[:200]
-    result.update(outcome=status, detail=why[:4000],
+    say = {}
+    if told:
+        why = why[:2000] + "."
+        say = {"detail_say": {"t": "{all}", "v": {"all": [words.known_saying(why), *told]}}}
+        why = words.saying_text(say["detail_say"], english=True)
+    result.update(outcome=status, detail=why[:4000], **say,
                   check={"fail_at": fail_at, **({k: decided[k] for k in ("counts", "unread")}
                                                 if decided else {}),
                          "failing": (decided.get("failing") or [])[:100]})
     run.record(events.HostResultCheck(
-        node=node.id, visit=visit, check="findings", status=status, detail=why[:4000],
+        node=node.id, visit=visit, check="findings", status=status, detail=why[:4000], **say,
         items=[{k: str(f.get(k) or "") for k in ("rule", "level", "where", "message")}
                for f in (decided.get("failing") or [])[:100]]))
 

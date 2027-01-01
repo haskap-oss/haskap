@@ -1470,11 +1470,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
-        if kept_said:
+        if kept_said or outcome.told:
             # What was done with what its scripts keep, before it started, and what is still asked of it.
             from dataclasses import replace as _replace_kept
 
-            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *kept_said]))
+            from harness.ui import words
+
+            told = (*outcome.told, *(words.known_saying(s) for s in kept_said))
+            outcome = _replace_kept(outcome, told=told, detail="\n".join(
+                [*([outcome.detail] if outcome.detail else []), *(words.saying_text(s, english=True) for s in told)]))
         if asking.reported:
             from dataclasses import replace as _replace_cannot
 
@@ -1496,7 +1500,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # (An adapter may have cut them in the middle of one.)
     hide = redaction.hiding(ends=True)
     outcome = _replace_words(outcome, **{k: redaction.hidden_in(getattr(outcome, k), hide)
-                                         for k in ("detail", "said", "problems", "cannot")})
+                                         for k in ("detail", "said", "problems", "cannot", "told")})
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),

@@ -733,7 +733,8 @@ class HostResultCheck(AuditEvent):
     review by another model family, the quote check of a report, an entry's findings, the
     re-measuring of a measured result); ``status`` how it ended (passed, failed, blocked by
     the reviewer, or not_reviewed when no model of another family was connected);
-    ``detail`` in plain words; ``model`` the reviewer ("" for none); ``items`` what it found
+    ``detail`` in plain words (``detail_say``: its saying, for the person's language, where it
+    has one); ``model`` the reviewer ("" for none); ``items`` what it found
     (each finding, quote not found, or measurement), at most 100."""
 
     EVENT = "host_result_check"
@@ -742,6 +743,7 @@ class HostResultCheck(AuditEvent):
     check: Literal["review", "quotes", "findings", "measure"]
     status: Literal["passed", "failed", "blocked", "not_reviewed"]
     detail: str = ""
+    detail_say: dict | None = None
     model: str = ""
     items: list[dict[str, str]] = Field(default_factory=list)
 

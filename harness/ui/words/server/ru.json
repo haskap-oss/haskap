@@ -3559,5 +3559,8 @@
  "Install {name} first: {agent} in your project works with it.": "Сначала установите {name}: с ним работает {agent} в вашем проекте.",
  "Agents of your project with a coding agent of their own: {agents}.": "Агенты вашего проекта со своим агентом для кода: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "То, что хранит {name}, находится в {folder}, а этой папки сейчас нет: сначала подключите её диск.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: введите число, например 10 или 2.50, или оставьте поле пустым."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: введите число, например 10 или 2.50, или оставьте поле пустым.",
+ "Code of your project is part of this eval ({what}) and runs inside promptfoo, so it could have changed this result.": "Код вашего проекта участвует в этой оценке ({what}) и выполняется внутри promptfoo, поэтому он мог изменить этот результат.",
+ "Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could change this result.": "Haskap не может определить, участвует ли код вашего проекта в этой оценке ({what}). Такой код может изменить этот результат.",
+ "Your --cache-backend option keeps what Trivy finds in the layers of an image for your later scans. An image you do not trust could use that to hide findings from them. Scan without the option to be sure.": "Ваш параметр --cache-backend сохраняет для следующих проверок то, что Trivy находит в слоях образа. Образ, которому вы не доверяете, может с его помощью скрыть от них находки. Чтобы быть уверенным, проверяйте без этого параметра."
 }

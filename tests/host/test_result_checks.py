@@ -223,6 +223,32 @@ def test_an_entry_run_as_a_check_decides_by_its_findings(tmp_path, monkeypatch, 
         assert ev.items and ev.items[0]["rule"] == "r0"
 
 
+# What the entry tells the person of its run is said with what the check found, in the person's language.
+def test_a_check_says_what_its_entry_tells_the_person(tmp_path, monkeypatch):
+    from harness.runtime import language, private_json
+    from harness.ui import host_runs, words
+
+    told = words.saying("Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could "
+                        "change this result.", what="extensions")
+    w = World(tmp_path, monkeypatch)
+    w.script = {"researcher": _report("# R\nNo quotes.\n"), "scanner": lambda _n: act(told=(told,), outputs={
+        "findings": ("scan-findings", "findings.sarif.json", _scan_log([]))})}
+    scan = {"id": "scan", "type": "entry", "entry": "scanner", "entry_point": "scan",
+            "check": {"of": ["research"], "fail_at": "warning"}}
+    w.host(_wf([RESEARCH, scan, STUCK], [
+        {"from": "research", "to": "scan"}, {"from": "scan", "to": "end", "when": ["passed"]},
+        {"from": "scan", "to": "stuck"}])).start()
+    ev = next(e for e in _checks(w) if e.check == "findings")
+    assert ev.status == "passed"
+    assert ev.detail == f"scanner found 0 findings; none at warning or above. {words.saying_text(told, english=True)}"
+    monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path)
+    monkeypatch.setattr(language, "_browser", "")
+    record = {"event": "host_result_check", **ev.model_dump()}
+    assert host_runs.result_check_view(record)["detail"] == ev.detail
+    language.save("de")
+    assert "Haskap kann nicht erkennen" in host_runs.result_check_view(record)["detail"]
+
+
 def test_an_entry_check_of_the_working_copy_and_one_that_cannot_act_as_a_check(
         tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch)
