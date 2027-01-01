@@ -773,7 +773,7 @@ def build_kit(into: Path) -> Path:
 #   are left as they are in ``dst``. So is every link there that leads out of it (the person's own, to data on another
 #   disk), whatever came back in its place or instead of a folder on the way to it: what is no link is kept beside.
 #   ``left``: what was left out of ``src`` (Machine.fetch): what is there in ``dst`` stays. A link in ``src`` that leads out
-#   of it, or to a place that stays, is left out too.
+#   of it, or to a place that stays, is left out too, and one by which a link that is here already would lead out.
 #   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in.
 # Returns: What the person should know of it, a sentence each.
 # Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or no folder where ``dst`` is
