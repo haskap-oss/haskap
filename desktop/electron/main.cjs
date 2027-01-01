@@ -47,8 +47,9 @@ function setupInfo(){if(backend!=='native'||!setupState)return{mode:'plain'};ret
 function requirementsView(){return requirements&&{platform:requirements.platform,items:requirements.items.map(([label,text])=>[t(label),t(text)])};}
 function payload(log){return{message:currentStatus,said:policy.redact(t(statusKey,statusValues)),busy,log,requirements:requirementsView(),setup:setupInfo(),progress:installSize?lastProgress:null};}
 // Shows message (English, with {placeholders} from values) as the startup window's status, adding log to its log.
-const logPiece=policy.redactor();
-function status(message,{log='',isBusy=busy,values=null}={}){statusKey=message;statusValues=values;currentStatus=policy.redact(wordsModule.fill(message,values));const shown=log?logPiece(log):'';if(log)logTail=(logTail+shown).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{...payload(shown),busy:isBusy});}
+const logPiece=policy.redactor(shown=>addLog(shown,busy));
+function addLog(shown,isBusy){logTail=(logTail+shown).slice(-100000);if(startup&&!startup.isDestroyed())startup.webContents.send('haskap:status',{...payload(shown),busy:isBusy});}
+function status(message,{log='',isBusy=busy,values=null}={}){statusKey=message;statusValues=values;currentStatus=policy.redact(wordsModule.fill(message,values));addLog((log?logPiece(log):'')+(isBusy?'':logPiece.end()),isBusy);}
 function offer(){if(!offerCache)offerCache=setupFlow.readSizes(nativeRoot||source);return offerCache;}
 // Reads the progress setup last wrote (never a timer of its own: setup's output and the state
 // folder's changes are what make it read again).

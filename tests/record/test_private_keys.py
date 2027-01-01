@@ -79,6 +79,102 @@ def test_the_private_lines_of_a_putty_key_are_taken_out_too(n):
         assert redaction.redact(text) == text
 
 
+# Who speaks of a key's first line, and shows no key after it, hides nothing that follows; nor does a key that was cut off hide
+# what follows its lines. Its lines may have something before them, and be written as one.
+def test_a_key_with_no_end_hides_nothing_but_itself():
+    k = key(9)
+    lost = ["Downloading 40%", "Error: no space left on device", "4096", "Could not read /home/someone/Documents/Work/keys/id_rsa"]
+    for after in (lost, ["", *lost], [lost[0]]):
+        for first in (k[0], "expected " + k[0], k[0].replace(" KEY-", " KEY BLOCK-"), "Private-Lines: 14"):
+            # (That line itself is said without its words; what it is, is a guess.)
+            kept = [redaction.redact(first), *after]
+            assert redaction.redact("\n".join([first, *after])) == "\n".join(kept)
+            assert redaction.Redactor().free_text([first, *after]) == kept
+            # (Another's end, further on, is its own.)
+            assert redaction.redact("\n".join([first, *after, *k, "ok"])) == "\n".join([*kept, MARK, "ok"])
+    times = [f"2027-01-01T06:3{i % 10}:00.123Z app[{i}]: {x}" for i, x in enumerate(k)]
+    for cut in range(2, len(k)):
+        for lines in (k, times, ["> " + x for x in k], [x + "\r" for x in k]):
+            out = redaction.redact("\n".join([*lines[:cut], *lost]))
+            assert not read_in(k, out) and out.endswith("\n".join(lost)), (cut, out)
+            # (Cut off in the middle of a line.)
+            assert not read_in(k, redaction.redact("\n".join(lines[:cut])[:-31]))
+        for text in (json.dumps("\n".join(k[:cut])), " ".join(k[:cut])):
+            assert not read_in(k, redaction.redact(text)), text
+    words = [k[0], "Version: GnuPG v2.0.22 (GNU/Linux)", "Comment: made by me, for 2 friends", "", *k[1:-1]]
+    for text in ("\n".join(words), "\r\n".join(words)):
+        assert not read_in(k, redaction.redact(text))
+    assert not read_in(k, redaction.Redactor().free_text(words))
+
+
+# What another program said between a running key's lines takes nothing from that; a certificate after it is none of it.
+def test_lines_of_a_key_that_another_program_came_between_are_taken_out():
+    k, certificate = key(9), [x.replace("RSA PRIVATE KEY", "CERTIFICATE") for x in key(6)]
+    for at in range(1, 6):
+        said = [*k[:at], "password 12 of 40", *k[at:-2], "ok", *certificate]
+        kept = ["password 12 of 40", MARK, "ok", *certificate]
+        kept = [MARK, *kept]
+        assert redaction.redact("\n".join(said)) == "\n".join(kept), at
+        out = redaction.Redactor().free_text(said)
+        assert not read_in(k, out) and out[-len(certificate) - 1:] == kept[3:]
+
+
+BEFORE = ["web-1  | ", "[INFO] ", "2027-01-01T06:3%d:00.123Z ", "Jan 01 06:35:%02d host app[123]: ", "key.pem:%d:", "%4d  ", "stdout: ",
+          "\x1b[32mapp\x1b[0m | ", "  #12 0.%d ", "> + "]
+
+
+# Each line of it with something before it: as one text, as a list, and as a run's events.
+@pytest.mark.parametrize("before", BEFORE)
+def test_a_key_with_something_before_each_line_is_taken_out(before):
+    free = redaction.Redactor().free_text
+    k = key(14)
+    lines = [(before % i if "%" in before else before) + x for i, x in enumerate(k)]
+    after = [(before % 7 if "%" in before else before) + x for x in ("done", "Error: no space left on device", "3 files")]
+    for first in range(len(k) - 1):
+        for last in range(first + 2, len(k) + 1):
+            if first and last < len(k):
+                continue    # (Nothing in it says that it is one.)
+            part = [*lines[first:last], *after]
+            out = redaction.redact("\n".join(part))
+            assert not read_in(k, out) and out.endswith("\n".join(after)), (first, last, out)
+            out = free(part)
+            assert not read_in(k, out) and out[-3:] == after, (first, last, out)
+            out = free({"events": [{"step": "a", "text": x} for x in part]})["events"]
+            assert not read_in(k, out) and [x["text"] for x in out][-3:] == after, (first, last, out)
+    # Another line of the same step came between two of its own.
+    mixed = [x for line in lines for x in (line, after[0])]
+    for part in (mixed, mixed[:12]):
+        out = free(part)
+        assert not read_in(k, out) and out.count(after[0]) == len(part) // 2
+
+
+# A text that begins in the middle of a key's first line.
+@pytest.mark.parametrize("kind", ["RSA ", "", "PGP "])
+def test_a_text_cut_off_within_a_keys_first_line_shows_no_part_of_it(kind):
+    k = [x.replace(" KEY-", " KEY BLOCK-") if kind == "PGP " else x for x in key(12, kind)]
+    for cut in range(len(k[0])):
+        for end in ("\n", "\r\n"):
+            text = end.join([k[0][cut:], *k[1:-1], "done: 3 files"])
+            out = redaction.redact(text)
+            assert not read_in(k, out) and out.endswith("done: 3 files"), (cut, out)
+            assert not read_in(k, activity.tail(text, ""))
+    for text in ("-----\ndone", "KEY-----\nError: no", "-----\n" + "a" * 64, "# A title\n-----\n" + k[1]):
+        assert redaction.redact(text) == text
+
+
+# The last of a running output may begin within a key's first line, which then does not say what it is.
+def test_an_output_read_from_within_a_keys_first_line_shows_no_part_of_it(tmp_path):
+    k = key(300)
+    # (2 * TAIL_CHARS of haskap_agents/actions.rs are read.)
+    read = 12_000
+    text = "\n".join(["row"] * 40 + k[:-1]) + "\n"
+    begins = text.index(k[0])
+    (tmp_path / "stderr.txt").write_bytes(b"")
+    for size in range(begins + read, begins + read + 40, 3):
+        (tmp_path / "stdout.txt").write_text(text[:size], encoding="utf-8")
+        assert not read_in(k, activity._actions().running_tail(str(tmp_path))), size
+
+
 # What only speaks of a key, or looks like a part of one, stays as it is.
 def test_other_text_stays():
     k = key(6)
@@ -135,6 +231,13 @@ def test_a_running_command_shows_no_part_of_a_key_however_far_it_is(tmp_path):
             out = activity._actions().running_tail(str(tmp_path))
             assert not read_in(k, out), (upto, out)
     assert out["lines"][-1].lstrip("!") == "ok" and out["more"] is True
+    # (Each line with something before it.)
+    text = "\n".join(["row"] * 50 + [f"web-1  | 06:35:{i % 60:02} {x}" for i, x in enumerate(k[:-1])]).encode()
+    (tmp_path / "stdout.txt").write_bytes(b"")
+    for upto in range(150, len(text), 977):
+        (tmp_path / "stderr.txt").write_bytes(text[:upto])
+        out = activity._actions().running_tail(str(tmp_path))
+        assert not read_in(k, out), (upto, out)
 
 
 def test_the_reason_of_a_failure_and_a_commands_own_words_hold_none():

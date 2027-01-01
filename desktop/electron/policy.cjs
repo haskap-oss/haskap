@@ -1,4 +1,5 @@
 'use strict';
+const privateKey=require('./private_key.cjs');
 const STARTUP='haskap://startup/index.html';
 const REMOVE='haskap://startup/remove.html';
 function backendURL(raw){
@@ -68,8 +69,7 @@ function appAction(raw){
 // query/fragment parameter, a PEM block), so an ordinary log line passes through untouched.
 // Over-redacting a log line is acceptable; showing a credential is not.
 function redact(text){
-  return String(text)
-    .replace(/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)/g,'[private]')
+  return privateKey.without(String(text))
     .replace(/(#(?:setup|token|grant)=)[^\s]+/gi,'$1[private]')
     .replace(/([?&](?:token|access_token|refresh_token|id_token|api_key|apikey|secret|client_secret|password|passwd|code|grant|auth|session|sid|signature|sig)=)[^\s&]+/gi,'$1[private]')
     .replace(/\b(Authorization\s*:\s*)(?:Bearer|Basic|Token)\s+[^\s"',;]+/gi,'$1[private]')
@@ -83,23 +83,18 @@ function redact(text){
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g,'[private]')
     .replace(/\bglpat-[A-Za-z0-9_-]{20,}/g,'[private]');
 }
-// redact for a log that comes piece by piece. Returns: A function (the next piece) -> what may be shown of it. A private key
-// whose end has not come yet goes on in the pieces after it, which do not say what they are (256 KiB at most: then it is a
-// line about keys, not one).
-function redactor(){
-  let left=0;
-  return piece=>{
-    let text=String(piece),before='';
-    if(left>0){
-      const end=/-----END (?:[A-Z]+ )*PRIVATE KEY-----/.exec(text);
-      left=end?0:left-text.length;
-      before='[private]';
-      text=end?text.slice(end.index+end[0].length):'';
-    }
-    const begun=text.lastIndexOf('-----BEGIN ');
-    if(begun>=0&&/^-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?![\s\S]*-----END )/.test(text.slice(begun)))left=262144;
-    return before+redact(text);
+// redact for a log that comes in pieces cut anywhere. later(text): what waited a moment for its rest, which did not come.
+// Returns: A function (the next piece) -> what may be shown now; its end(): what still waited, the log being at its end.
+const WAIT_MS=200;
+function redactor(later=()=>{}){
+  const keys=privateKey.stream();let timer=null;
+  const add=piece=>{
+    const shown=redact(keys.add(String(piece)));clearTimeout(timer);
+    timer=setTimeout(()=>{const rest=redact(keys.rest());if(rest)later(rest);},WAIT_MS);timer.unref();
+    return shown;
   };
+  add.end=()=>{clearTimeout(timer);return redact(keys.end());};
+  return add;
 }
 function bootLink(text){const candidates=String(text).match(/http:\/\/127\.0\.0\.1:\d+(?:\/[^\s<>"']*)?/g)||[];for(const raw of candidates.reverse()){const value=/^http:\/\/127\.0\.0\.1:\d+$/.test(raw)?raw+'/':raw;const url=backendURL(value);if(url&&url.pathname==='/'&&!url.search)return url.href;}return null;}
 // Fixed scripts use existing UI controls, never a renderer bridge or backend command.
