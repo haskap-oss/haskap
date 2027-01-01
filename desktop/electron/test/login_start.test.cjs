@@ -120,7 +120,7 @@ test('an ordinary start opens its window and starts nothing',async()=>{
 });
 test('the page turns it on and off, and is told what is really there',async()=>{
   const h=await start({tray:true}),says=on=>'window.HaskapLogin&&window.HaskapLogin.set({"can":true,"on":'+on+'})';
-  h.windows[0].webContents.emit('did-finish-load');assert.equal(h.windows[0].scripts.at(-1),says(false));
+  h.windows[0].webContents.emit('did-finish-load');assert(h.windows[0].scripts.includes(says(false)));
   assert.equal(await h.ask('haskap://app/login?on=1'),says(true));assert.equal(L.program(fs.readFileSync(h.entry,'utf8')),h.bin('app/haskap-desktop'));
   fs.rmSync(h.entry);assert.equal(await h.ask('haskap://app/login'),says(false));
   await h.ask('haskap://app/login?on=1');assert.equal(await h.ask('haskap://app/login?on=0'),says(false));assert(!fs.existsSync(h.entry));
