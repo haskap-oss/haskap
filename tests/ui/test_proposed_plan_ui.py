@@ -133,7 +133,7 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
         card = page.js("""const c = document.getElementById('plan-card'), graph = !!c.querySelector('[data-part=plan-workflow-graph] svg');
             wfChoose('text');
             return {text: c.innerText, start: document.getElementById('plan-start').disabled,
-                    forms: c.querySelectorAll('select, input[type=number], input[type=radio], fieldset').length,
+                    forms: c.querySelectorAll('select, input[type=number], input[type=radio], fieldset:not([data-part=plan-protected])').length,
                     gone: ['plan-model', 'plan-usd', 'plan-adjust'].filter(id => document.getElementById(id)),
                     parts: [...c.children].map(x => x.dataset.part || x.className).filter(Boolean),
                     setup: c.querySelector('[data-part=plan-setup]').innerText,

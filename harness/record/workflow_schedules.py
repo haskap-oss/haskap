@@ -12,7 +12,8 @@
 # A schedule: {"id", "workflow" (the saved workflow's id), "name" (its name when last seen), "rule"
 #   (harness.record.schedule_times), "inputs": {<name>: <value>}, "project" (a folder, or ""), "model"
 #   ("route/model", or "" when no step calls one), "spread" (Spread models), "max_usd", "run_keys"
-#   ([<name>]), "catch_up" (a time missed while Haskap was not running runs once it is back), "paused",
+#   ([<name>]), "protected" (the files, folders and patterns its runs may not change; left out when it never was set:
+#   they take the person's last list for the project), "catch_up" (a time missed while Haskap was not running runs once it is back), "paused",
 #   "made", "seen" (every time up to this one was dealt with), "confirmed" (what the person confirmed
 #   for all its runs, once: {"at" (when), "words" ({<entry>: <the words they read>}), "of" (binding's, of
 #   the schedule and its workflow as they were)}; none when they did not), "history" (newest first)}.
@@ -111,7 +112,8 @@ def _change(sid: str, change) -> dict | None:
 #   once a setting of the schedule or a step of the workflow is another.
 def binding(row: dict, rec: dict) -> str:
     does = {k: v for k, v in (rec.get("workflow") or {}).items() if k != "name"}
-    text = json.dumps([{k: row.get(k) for k in SETTINGS}, {k: rec.get(k) for k in WORK}, does],
+    # (Its "protected" only where it has one: a schedule confirmed before there were any stays confirmed.)
+    text = json.dumps([{k: row.get(k) for k in (*SETTINGS, *(("protected",) if "protected" in row else ()))}, {k: rec.get(k) for k in WORK}, does],
                       sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
 
@@ -163,11 +165,12 @@ def filled(rec: dict, given: dict | None) -> tuple[list[dict], list[str]]:
 # Keeps a schedule: schedule ``sid``'s new settings, or a new one ("").  Inputs: ``rec`` the saved
 #   workflow; ``rule`` when it runs (schedule_times.clean's); the rest as the file has them. A schedule
 #   whose times changed counts from ``now``. ``words``: what the person confirmed for it as they saved
-#   it ({<entry>: <the words they read>}); without, nothing is confirmed for it any more.
+#   it ({<entry>: <the words they read>}); without, nothing is confirmed for it any more. Without ``protected``, what it
+#   had of them stays.
 # Returns: The schedule as kept.  Errors: ScheduleError, schedule_times.ScheduleTimeError.
 def save(rec: dict, rule: dict, *, sid: str = "", inputs: dict | None = None, project: str = "",
          model: str = "", spread: bool = False, max_usd: float = 0, run_keys: list | None = None,
-         catch_up: bool = True, words: dict[str, str] | None = None,
+         protected: list[str] | None = None, catch_up: bool = True, words: dict[str, str] | None = None,
          now: float | None = None) -> dict:
     from harness.runtime import private_json
 
@@ -195,6 +198,8 @@ def save(rec: dict, rule: dict, *, sid: str = "", inputs: dict | None = None, pr
                 and not any(h.get("due") for h in row["history"]):
             raise ScheduleError("that time has passed")
         row.update(fields)
+        if protected is not None:
+            row["protected"] = list(protected)
         row.pop("confirmed", None)
         if words:
             row["confirmed"] = {"at": now, "words": dict(words), "of": binding(row, rec)}

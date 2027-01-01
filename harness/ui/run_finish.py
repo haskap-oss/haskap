@@ -1173,7 +1173,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         return 409, {"error": tr("This run cannot be started again: its records cannot be "
                                  "read.")}
     keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
-            "memory", "search", "memory_notes", "test_command", "plan", "modifiers",
+            "memory", "search", "memory_notes", "test_command", "protected", "protected_from", "plan",
+            "modifiers",
             *(() if follow else ("follow_up", "start_ref", "fixes", "before", "confirmed",
                                  "schedule")))
     new = host_runs.new_run_id()

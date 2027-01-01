@@ -537,6 +537,7 @@ def _host(run_dir: Path, settings: dict, wf: hw.HostWorkflow, proxy, audit):
                         tests=str(settings.get("test_command") or ""),
                         fail_to_pass=tuple(settings.get("fail_to_pass") or ()),
                         protected=tuple(settings.get("protected") or ()),
+                        protected_links=settings.get("protected_links") or {},
                         reviewers=tuple(settings.get("reviewers") or ()),
                         machine=str(settings.get("machine") or ""),
                         second_model=str(settings.get("second_model") or ""),
@@ -656,7 +657,7 @@ def _run(args) -> int:
             print(f"note: left out of the run's copy, as files that look like secrets: "
                   f"{', '.join(left[:20])}{f' and {len(left) - 20} more' if len(left) > 20 else ''}",
                   file=sys.stderr)
-    base = ""
+    base, links = "", {}
     start_ref = str(getattr(args, "start_ref", "") or "")
     if start_ref:
         from harness.runtime import host_git
@@ -704,6 +705,7 @@ def _run(args) -> int:
             return 2
     if workspace is not None and (workspace / ".git").is_dir():
         from harness.checks import gate
+        from harness.host import protected_links
         from harness.runtime import git_ops
 
         # Read before any step runs in the copy: the commit every change is judged against.
@@ -711,8 +713,10 @@ def _run(args) -> int:
         protected = list(dict.fromkeys([*args.protected, *(
             p for n in wf.nodes for p in getattr(n, "protected", ()))]))
         # (One with a slip of the pen would protect nothing, and nobody would hear of it.)
-        if protected and base and (idle := gate.unmatched(git_ops.files_at(workspace, base, confined=True), protected)):
+        there = git_ops.files_at(workspace, base, confined=True) if protected and base else []
+        if there and (idle := gate.unmatched(there, protected)):
             print(f"note: {idle}", file=sys.stderr)
+        links = protected_links.links_of(workspace, there, protected)
     settings = {"run_id": run_id, "model": args.model, "max_usd": args.max_usd,
                 "max_searches": int(getattr(args, "max_searches", 0) or 0),
                 "max_fetches": int(getattr(args, "max_fetches", 0) or 0),
@@ -728,6 +732,8 @@ def _run(args) -> int:
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),
+                # What the protected ones among the project's links lead to, which is protected with them.
+                "protected_links": links,
                 "reviewers": list(args.reviewer),
                 "plan_accounts": plan_accounts(wf, {"model": args.model,
                                                     "reviewers": args.reviewer,

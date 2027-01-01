@@ -169,8 +169,21 @@ def _disagree(record: dict) -> str:
             else tr("the reviewers disagree: {verdicts}", verdicts=verdicts))
 
 
-# Returns: The reasons in the records, plain, most telling first: each failed check (the
-#   tests, another check of the change, the review of the result, quotations, an entry run
+# Returns: Which of the files that the run may not change are in the checked change ``record``, in words, each with
+#   the entry it falls under; "" when none is.
+def _protected(record: dict) -> str:
+    from harness.checks import gate
+
+    files, entries = record.get("files_changed"), record.get("protected")
+    if not isinstance(files, list) or not isinstance(entries, list) or not entries:
+        return ""
+    hits = [f if f == p else f"{f} ({p})" for f, p in gate.protected_hits(files, entries)]
+    return tr("it changed files it may not change: {files}", files=", ".join(hits[:6]) + (", …" if len(hits) > 6 else "")
+              ) if hits else ""
+
+
+# Returns: The reasons in the records, plain, most telling first: each failed check (a file the
+#   run may not change, the tests, another check of the change, the review of the result, quotations, an entry run
 #   as a check, the measurement), reviewers disagreeing, refused risky commands, a failed
 #   step, a result not reviewed.
 def reasons(folder: Path) -> list[str]:
@@ -178,12 +191,11 @@ def reasons(folder: Path) -> list[str]:
     audit = _rows(folder / "audit.jsonl", "host_result_check", "host_step")
     out: list[str] = []
     record = _candidate(folder)
-    tests = _tests(record)
-    if tests:
-        out.append(tests)
+    kept = _protected(record)
+    out += [why for why in (kept, _tests(record)) if why]
     for f in record.get("findings") or ():
         if isinstance(f, dict) and not f.get("passed") and f.get("check") not in (
-                "human_approval", "required_check:tests", "reviewer_consensus"):
+                "human_approval", "required_check:tests", "reviewer_consensus", "protected_files" if kept else ""):
             name = str(f.get("check")).replace("required_check:", "").replace("_", " ")
             detail = _first(f.get("detail"))
             # A required check's detail already starts with its name ("efficacy: failed — ...").

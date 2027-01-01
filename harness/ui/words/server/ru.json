@@ -784,6 +784,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "{bad} из {total} тестов не проходят после изменения ({tests})",
  "the tests fail after the change ({tests})": "тесты не проходят после изменения ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "ревьюеры не согласны: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "он изменил файлы, которые ему нельзя менять: {files}",
  "the reviewers disagree: {verdicts}": "ревьюеры не согласны: {verdicts}",
  "{bad} of {total} tests fail after the change": "{bad} из {total} тестов не проходят после изменения",
  "the tests fail after the change": "тесты не проходят после изменения",
@@ -1728,6 +1729,7 @@
  "Connect {accounts} first.": "Сначала подключите {accounts}.",
  "The spending limit must be more than $0 and at most ${most}.": "Лимит расходов должен быть больше $0 и не больше ${most}.",
  "The request could not be read.": "Не удалось прочитать запрос.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "Это длиннее, чем может быть имя файла, поэтому не защищает ни одного: {entry}…",
  "{name} has no way of working called “{point}”.": "У {name} нет режима работы «{point}».",
  "The task is longer than {n} characters.": {
   "one": "Задача длиннее {n} символа.",

@@ -218,7 +218,9 @@ def _group(state, e, jobs: list, doc: dict, now: float) -> tuple[list, dict]:
     where = works_on(state, e.id, str(first["run"].get("from") or ""))
     if where is not None:
         return [first], {"task": str(first["run"].get("task") or ""),
-                         **({"works_on": "project", "on": where} if where else {})}
+                         **({"works_on": "project", "on": where,
+                            # (What that run may not change, this one may not either.)
+                            "from_run": str(first["run"].get("from") or "")} if where else {})}
     said = doc.setdefault("gone", [])
     if first.get("id") not in said:
         doc["gone"] = [*said[-50:], first.get("id")]

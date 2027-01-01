@@ -814,6 +814,7 @@
  "{bad} of {total} tests fail after the change ({tests})": "testy niezaliczone po zmianie: {bad} z {total} ({tests})",
  "the tests fail after the change ({tests})": "testy nie przechodzą po zmianie ({tests})",
  "the reviewers disagree: {verdicts} ({finding})": "recenzenci się nie zgadzają: {verdicts} ({finding})",
+ "it changed files it may not change: {files}": "zmienił pliki, których nie może zmieniać: {files}",
  "the reviewers disagree: {verdicts}": "recenzenci się nie zgadzają: {verdicts}",
  "{bad} of {total} tests fail after the change": "testy niezaliczone po zmianie: {bad} z {total}",
  "the tests fail after the change": "testy nie przechodzą po zmianie",
@@ -1778,6 +1779,7 @@
  "Connect {accounts} first.": "Najpierw połącz: {accounts}.",
  "The spending limit must be more than $0 and at most ${most}.": "Limit wydatków musi być większy niż 0 $ i wynosić najwyżej {most} $.",
  "The request could not be read.": "Nie udało się odczytać żądania.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "To jest dłuższe, niż może być nazwa pliku, więc nie chroni żadnego: {entry}…",
  "{name} has no way of working called “{point}”.": "{name} nie ma trybu pracy o nazwie „{point}”.",
  "The task is longer than {n} characters.": {
   "one": "Zadanie jest dłuższe niż {n} znak.",
