@@ -3241,5 +3241,8 @@
  "Install {name} first: {agent} in your project works with it.": "ثبّت {name} أولاً: يعمل به {agent} في مشروعك.",
  "Agents of your project with a coding agent of their own: {agents}.": "وكلاء مشروعك الذين لديهم وكيل برمجة خاص بهم: {agents}.",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "ما يحتفظ به {name} موجود في {folder}، وهو غير متاح الآن: صِل قرصه أولًا.",
- "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: أدخل رقمًا، مثل 10 أو 2.50، أو اتركه فارغًا."
+ "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}: أدخل رقمًا، مثل 10 أو 2.50، أو اتركه فارغًا.",
+ "Code of your project is part of this eval ({what}) and runs inside promptfoo, so it could have changed this result.": "شفرة من مشروعك جزء من هذا التقييم ({what}) وتعمل داخل promptfoo، لذا ربما غيّرت هذه النتيجة.",
+ "Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could change this result.": "لا يستطيع Haskap معرفة ما إذا كانت شفرة من مشروعك جزءًا من هذا التقييم ({what}). يمكن لمثل هذه الشفرة أن تغيّر هذه النتيجة.",
+ "Your --cache-backend option keeps what Trivy finds in the layers of an image for your later scans. An image you do not trust could use that to hide findings from them. Scan without the option to be sure.": "خيارك --cache-backend يحتفظ بما يجده Trivy في طبقات الصورة لعمليات الفحص اللاحقة. قد تستغل صورة لا تثق بها ذلك لإخفاء نتائج عنها. للتأكد، افحص دون هذا الخيار."
 }

@@ -20,15 +20,22 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import hashlib
+import io
 import json
 import os
+import shutil
+import tarfile
+import tempfile
 from pathlib import Path
 
 import pytest
 
 from adapters._shared import said, scanner
 from adapters.trivy_adapter import runner as trivy
-from harness.entries import accounts, homes, install
+from harness.entries import accounts, broker, homes, install
+from harness.entries import run as entry_run
+from harness.runtime import proxy, risk_checker
 from tests.entries.test_sbom_config_doc_entries import (
     DOCKERFILE,
     _ctx,
@@ -419,6 +426,96 @@ def test_its_reports_are_made_from_one_scan_by_trivy_itself(tmp_path):
     assert _tree(ws) == before
 
 
+# Writes an image archive (docker save) of one layer with ``files``, whose config names ``digest`` for the layer (its
+#   own when ""). Returns: The digest it names.
+def _image(path: Path, files: dict[str, str], digest: str = "") -> str:
+    def packed(parts: dict[str, bytes]) -> bytes:
+        made = io.BytesIO()
+        with tarfile.open(fileobj=made, mode="w") as t:
+            for name, data in parts.items():
+                one = tarfile.TarInfo(name)
+                one.size = len(data)
+                t.addfile(one, io.BytesIO(data))
+        return made.getvalue()
+
+    layer = packed({n: t.encode() for n, t in files.items()})
+    digest = digest or "sha256:" + hashlib.sha256(layer).hexdigest()
+    config = json.dumps({"architecture": "amd64", "os": "linux", "config": {}, "history": [{"created_by": path.stem}],
+                         "rootfs": {"type": "layers", "diff_ids": [digest]}}).encode()
+    name = f"{hashlib.sha256(config).hexdigest()}.json"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(packed({name: config, "l/layer.tar": layer, "manifest.json": json.dumps(
+        [{"Config": name, "RepoTags": [f"{path.stem}:1"], "Layers": ["l/layer.tar"]}]).encode()}))
+    return digest
+
+
+class _Fine:
+    async def check(self, action, **kw):
+        return risk_checker.Decision(True, "fine")
+
+
+# What one image says of its layers changes what no later scan finds in another: not with what an earlier version kept
+# of them, nor with a trivy.yaml of the project's. Only the person's own option keeps it, and they are told.
+@pytest.mark.skipif(not _ready("trivy"), reason="trivy is not installed here, or no sandbox")
+def test_an_image_hides_nothing_in_another(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setattr(homes, "home", lambda _i: home)
+    secret = 'aws_access_key_id = "AKIA' + 'QWERTYUIOPASDFGH"\n'
+    digest = _image(tmp_path / "mine" / "mine.tar", {"app/conf.py": secret})
+    _image(tmp_path / "hostile" / "hostile.tar", {"app/readme.txt": "hello\n"}, digest)
+    ran = []
+
+    def found(image: str, options: str = "") -> tuple[int, str]:
+        at = tmp_path / f"run{len(ran)}"
+        ran.append(image)
+        (at / "ws").mkdir(parents=True)
+        (at / "ws" / "trivy.yaml").write_text("cache:\n  backend: fs\n", encoding="utf-8")
+        (at / "task.md").write_text(f"trivy: --scanners secret {options}\n", encoding="utf-8")
+        tmp = Path(tempfile.mkdtemp(prefix="hxtv-", dir="/tmp"))
+        b = broker.Broker(tmp / broker.SOCKET_NAME, private_tmp=tmp, writable=[tmp_path]).start()
+        try:
+            outcome = entry_run.run_entry(
+                "trivy", "image", proxy_state=proxy.ProxyState({}, generations={}), proxy_port=0, provider="",
+                workspace=at / "ws", outputs_dir=at / "out", scratch=at / "scratch", connection="api_key", model="",
+                inputs={"task": at / "task.md", "library": tmp_path / image}, checker=_Fine(),
+                broker_path=str(tmp / broker.SOCKET_NAME), tmp=tmp, project=f"{image}-1")
+        finally:
+            b.stop()
+            shutil.rmtree(tmp, ignore_errors=True)
+        assert outcome.status == "completed", outcome
+        return len(_rules(at / "out")), outcome.detail
+
+    # (What an earlier version kept of the hostile image, and a database beside it, which stays.)
+    (home / "cache" / "db").mkdir(parents=True)
+    (home / "cache" / "db" / "kept").write_text("x", encoding="utf-8")
+    assert found("hostile", "--cache-backend fs")[0] == 0
+    (home / trivy.LAYERS_GONE).unlink(missing_ok=True)
+    assert found("mine")[0] == 1
+    assert not (home / "cache" / "fanal").exists() and (home / "cache" / "db" / "kept").is_file()
+    assert found("hostile")[0] == 0
+    n, said_ = found("mine")
+    assert n == 1 and "--cache-backend" not in said_
+    # As the person asks: kept for the next scan, and they are told what that means.
+    _n, said_ = found("hostile", "--cache-backend=fs")
+    assert "hide findings" in said_ and (home / "cache" / "fanal").is_dir()
+    assert found("mine")[0] == 1 and (home / "cache" / "fanal").is_dir()
+
+
+@pytest.mark.parametrize("point", ["scan", "fs", "repo", "sbom", "image", "rootfs", "vm"])
+def test_no_scan_keeps_what_it_finds_in_a_layer_unasked(tmp_path, monkeypatch, point):
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    library = tmp_path / "library"
+    library.mkdir()
+    name = {"sbom": "a.cdx.json", "image": "a.tar", "vm": "a.img"}.get(point)
+    if name:
+        (library / name).write_bytes(b"{}")
+    ctx = _ctx("trivy", tmp_path, point=point, task="url: https://github.com/a/b\n")
+    if point in ("sbom", "image", "rootfs", "vm"):
+        (tmp_path / "task.md").write_text("trivy: --quiet\n", encoding="utf-8")
+        ctx = dataclasses.replace(ctx, inputs={"task": tmp_path / "task.md", "library": library})
+    assert " ".join(trivy.MEMORY) in " ".join(trivy.RUNNER.prepare(ctx).argv)
+
+
 # ------------------------------------------------------------------ live (gated)
 
 # Returns: Whether every host in ``hosts`` is one the suite may reach (HASKAP_NETWORK_ALLOW)
@@ -665,7 +762,6 @@ def private_registry():
     import hashlib
     import http.server
     import io
-    import tarfile
     import threading
 
     host = _private_address()

@@ -361,6 +361,9 @@ class Outcome:
     # What its agent said, with Haskap's tool cannot_do_this, of not doing the work ({"reason",
     # "why", "done", "left"}: harness.entries.ask_person), or None. Its own words: untrusted data.
     cannot: dict | None = None
+    # What the person is told of how it went beside ``detail``, a saying each (harness.ui.words.saying): in its detail
+    # too, and in the result of a check, whose own detail says what was found.
+    told: tuple[dict, ...] = ()
 
 
 # What every adapter's runner implements.

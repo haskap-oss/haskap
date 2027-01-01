@@ -223,21 +223,23 @@ impl Events {
         )
     }
 
+    // Returns: What a record says of how it went: its saying in the language in force, else its English.
+    fn detail(&self, r: &Dict<'_>) -> PyResult<Text> {
+        let said = match at(r, "detail_say")? {
+            Some(s) if s.is_instance_of::<PyDict>() => self.all().saying(&s)?.extract::<Text>()?,
+            _ => Text::default(),
+        };
+        if said.is("") {
+            text(r, "detail")
+        } else {
+            Ok(said)
+        }
+    }
+
     // Returns: How a step ended, "" for an entry's (its own event says it) and an end's.
     fn ended<'py>(&self, r: &Dict<'py>, node: &Text) -> PyResult<Any<'py>> {
         let (py, all) = (r.py(), self.all());
-        let said = match at(r, "detail_say")? {
-            Some(s) if s.is_instance_of::<PyDict>() => all.saying(&s)?.extract::<Text>()?,
-            _ => Text::default(),
-        };
-        let detail = cut(
-            if said.is("") {
-                text(r, "detail")?
-            } else {
-                said
-            },
-            600,
-        );
+        let detail = cut(self.detail(r)?, 600);
         let with = |name: &str| {
             if detail.is("") {
                 name.to_string()
@@ -714,7 +716,7 @@ impl Events {
             "label" => known(&check, &["review", "quotes", "findings", "measure"], "check")?,
             "status" => &status,
             "status_words" => known(&status, &["passed", "failed", "blocked", "not_reviewed"], "check_is")?,
-            "detail" => cut(text(r, "detail")?, 1200),
+            "detail" => cut(self.detail(r)?, 1200),
             "model" => text(r, "model")?,
             "items" => shown,
             "more" => lines.len().saturating_sub(CHECK_ITEMS),

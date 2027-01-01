@@ -130,14 +130,15 @@ CATALOG = {
 # One scripted run of an entry: what it ends as, the files it writes in its outputs folder
 # and its working copy, and a verdict file it writes for a reviewing turn; its agent's last words
 # (said), what it told Haskap of not doing the work (cannot), what its host agent's own record of
-# events holds (stream: {file name: [events]}) and the failure its last request ended on (failure).
+# events holds (stream: {file name: [events]}), the failure its last request ended on (failure) and what
+# the person is told beside how it ended (told, sayings).
 def act(status: str = "completed", outputs: dict | None = None,
         workspace: dict | None = None, verdict: str = "", note: str = "",
         refused: str = "", said: str = "", cannot: dict | None = None,
-        stream: dict | None = None, failure=None) -> dict:
+        stream: dict | None = None, failure=None, told: tuple = ()) -> dict:
     return {"status": status, "outputs": outputs or {}, "workspace": workspace or {},
             "verdict": verdict, "note": note, "refused": refused, "said": said, "cannot": cannot,
-            "stream": stream or {}, "failure": failure}
+            "stream": stream or {}, "failure": failure, "told": told}
 
 
 # Answers the questions run ``run_dir`` asks the person, one after another, with ``answers``: the label
@@ -300,7 +301,7 @@ class World:
         if a["failure"] is not None:
             self.failures[call_id] = a["failure"]
         outcome = Outcome(status=a["status"], outputs=tuple(outs), detail=a["note"], said=a["said"],
-                          cannot=a["cannot"])
+                          cannot=a["cannot"], told=a["told"])
         on_event({"event": "adapter_finished", "entry_id": entry_id,
                   "entry_point": entry_point_id, "status": outcome.status,
                   "detail": outcome.detail,

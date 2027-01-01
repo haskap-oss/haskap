@@ -218,7 +218,9 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             # The agent's final words, and what it said of not doing the work (its tool
             # cannot_do_this): both its own words, read by harness.host.subcycle as data.
             **({"said": outcome.said} if outcome.said else {}),
-            **({"cannot": dict(outcome.cannot)} if outcome.cannot else {})}
+            **({"cannot": dict(outcome.cannot)} if outcome.cannot else {}),
+            # What the person is told beside its detail (sayings): said of a check too.
+            **({"told": list(outcome.told)} if outcome.told else {})}
 
 
 # Project notes from Haskap's memory (harness.memory.notes_for) for ``entry``, given in the form
