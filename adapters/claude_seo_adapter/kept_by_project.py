@@ -108,6 +108,30 @@ MOST_USD, LEAST_USD = 1e9, 0.001
 KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f for s in SERVICES for f in s.files)}
 
 
+# ---- A run on another machine
+
+# What of the settings' folder is sent there: neither holds a key. All else stays here, whatever it is called: a service
+# account's file may have any name.
+SENT = (LEDGER, LEDGER_LOCK, f"{CONFIG}/{COSTS}")
+
+
+# Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
+#   one. (Settings that say neither where nor as whom go.)
+def stays(rel: str, at: Path) -> bool:
+    if not rel.startswith(f"{CONFIG}/") or rel in SENT:
+        return False
+    doc = _read(at.parent, at.name) if rel.removeprefix(f"{CONFIG}/") in SETTINGS else None
+    return doc is None or not set(doc) <= set(PLAIN)
+
+
+# Returns: What the person is told of a run on the project with folder ``mine`` that goes without those there.
+def left_here(mine: Path, name: str) -> list[str]:
+    docs = {f: _read(mine, f"{CONFIG}/{f}") or {} for f in SETTINGS}
+    there = [s.name for s in SERVICES if any(docs[s.file].get(k) for k in s.fields)
+             or any(_is_there(mine / CONFIG / f) for f in s.files)]
+    return [pack_kept.keys_stay(name, list(dict.fromkeys(there)))] if there else []
+
+
 # ---- What was kept for every project
 
 # Copies to ``making``, the folder of a project that has none yet, what is kept in home ``home`` for every project, and

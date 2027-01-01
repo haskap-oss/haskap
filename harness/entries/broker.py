@@ -3474,7 +3474,7 @@ class Broker:
     # and stop are relayed over the same session.
     # Every outcome is sent on ``f``'s connection (refused, or started then exited).
     def _serve_remote(self, req: dict, f, send) -> None:
-        from harness.entries import remote
+        from harness.entries import pack_kept, remote
 
         got = browser = None
         sessions: list = []
@@ -3506,12 +3506,18 @@ class Broker:
             # (harness.machines.placement).
             transport = self.machines(machine) if self.machines is not None else None
             kept_home = _given_home(got.entry, req)
+            pack = registry.get(str(req["pack"]), self.base) if got.pack_homes else None
+            own = _homes(got.entry, kept_home)
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
                 writable=list(self.writable),
-                shared=[*_homes(got.entry, kept_home), *_kept_programs(got.entry), *got.pack_homes],
+                shared=[*own, *_kept_programs(got.entry), *got.pack_homes],
                 apart=kept_home is not None, locked=got.pack_homes,
+                # (A key or a sign-in kept in a file there is never sent.)
+                staying={**dict.fromkeys(own, pack_kept.staying(got.entry)),
+                         **(dict.fromkeys(got.pack_homes, pack_kept.staying(pack)) if pack is not None else {})},
+                names=dict.fromkeys(got.pack_homes, pack.manifest.name if pack is not None else ""),
                 databases=_kept_databases(got.entry, (req.get("plan") or {}).get("kept_databases") or [], kept_home),
                 risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,

@@ -186,6 +186,75 @@ def test_what_a_packs_scripts_keep_is_kept_from_a_run_on_a_machine(tmp_path, mon
     assert "Its adapter looked before." in outcome.detail and "Its adapter looked after." in outcome.detail
 
 
+# A key or a sign-in the pack's own files hold stays here, whatever its adapter names so: the run there has none of it, is
+# said to go without, and what it makes of it there is not put here; its other files go and come back. A folder that is not
+# sent at all does not come back either.
+def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
+    script = ("import json, os, pathlib\nhome = pathlib.Path(os.environ['HOME'])\nseen = {}\n"
+              "for top in ('.cache/kp', 'models'):\n    for p in sorted((home / top).rglob('*')):\n"
+              "        seen[str(p.relative_to(home))] = p.read_text() if p.is_file() else ''\n"
+              "pathlib.Path(os.environ['OUT'], 'report.md').write_text(json.dumps(seen))\n"
+              "(home / '.cache/kp/token.json').write_text('made there')\n(home / '.cache/kp/more').mkdir(exist_ok=True)\n"
+              "(home / '.cache/kp/more/b.json').write_text('made there')\n(home / '.cache/kp/new.json').write_text('made there')\n"
+              "(home / '.cache/kp/both').write_text('there')\n(home / 'models/x').write_text('large')\n")
+    monkeypatch.setattr(entry, "KEY_CHECK", script)
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    keep = (".cache/kp", "models")
+
+    def stays(rel: str, at: Path) -> bool:
+        assert os.path.lexists(at), at
+        return rel in ("models", ".cache/kp/token.json", ".cache/kp/more") or rel.startswith((".cache/kp/more/", "models/"))
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=keep, first=lambda _home, _making: None, before=lambda *_a: [], after=lambda *_a: [], stays=stays,
+        left_here=lambda mine, name: [pack_kept.keys_stay(name, ["Acme"])] if (mine / ".cache/kp/token.json").is_file() else []),))
+    w, close = entry._world(tmp_path, monkeypatch)
+    entry._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = list(keep), {"home": True}
+    at.write_text(yaml.safe_dump(m))
+    shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
+    mine = homes.home("key-pack") / "by-project/app-1"
+    had = {".cache/kp/token.json": "kept-secret-5f1c", ".cache/kp/more/a.json": "kept-secret-5f1c", ".cache/kp/list": "here", ".cache/kp/both": "here",
+           "models/m": "kept-secret-5f1c model"}
+    for rel, text in had.items():
+        (mine / rel).parent.mkdir(parents=True, exist_ok=True)
+        (mine / rel).write_text(text)
+    # (Another name of the sign-in's file.)
+    os.link(mine / ".cache/kp/token.json", mine / ".cache/kp/a")
+    had[".cache/kp/a"] = "kept-secret-5f1c"
+    sent, fetch, send = [], remote.Machine.fetch, remote.Machine._send
+
+    def fetched(*a, **k):
+        (mine / ".cache/kp/both").write_text("meanwhile")
+        return fetch(*a, **k)
+
+    def went(self, fh, *a, **k):
+        sent.append(fh.read())
+        fh.seek(0)
+        return send(self, fh, *a, **k)
+
+    monkeypatch.setattr(remote.Machine, "fetch", fetched)
+    monkeypatch.setattr(remote.Machine, "_send", went)
+    try:
+        outcome = entry_run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
+            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=entry._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], machine="m1", project="app-1")
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert json.loads((w["run"] / "out/report.md").read_text()) == {".cache/kp/list": "here", ".cache/kp/both": "here"}
+    assert sent and not any(b"kept-secret-5f1c" in s for s in sent)
+    assert _files(mine) == {**had, ".cache/kp/new.json": "made there", ".cache/kp/both": "meanwhile"}
+    assert "goes without what Key pack's own files hold on this computer: Acme." in outcome.detail
+    # (What it says of them names the pack, not the agent that hosted it.)
+    assert any("of what Key pack keeps too" in p for p in outcome.problems), outcome
+
+
 # A machine that goes away before all of it came back.
 def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monkeypatch):
     home = homes.home("gone-agent")

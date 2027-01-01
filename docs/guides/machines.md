@@ -126,7 +126,9 @@ no agent or X forwarding, and ends when Haskap does.
   inside the sandbox there; the ports listening there are listed on the run's page as they are
   here. A port Haskap uses itself, or one the entry's adapter excludes, is never listed or
   reached. A port an entry exposes to this computer (ZAP's proxy) is carried the same way.
-* **Its accounts' keys:** never sent to the machine. Its sandbox there holds a placeholder for
+* **Its accounts' keys:** never sent to the machine. That holds for a key or sign-in an entry stored in its own files
+  too: those files stay here, and the run says which accounts it goes without until you connect them in the entry's Setup.
+  Its sandbox there holds a placeholder for
   each key, a random value of the key's own shape for this run only (a key file or a JSON key: a
   file of the same shape, a private key in it made for the run). Its requests to that account's
   own service go home through the same tunnel, where Haskap stands in for the service (a

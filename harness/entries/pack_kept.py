@@ -253,6 +253,34 @@ def _noted(mine: Path) -> dict:
     return note if isinstance(note, dict) else {}
 
 
+# Returns: What tells whether a file of the home of ``entry`` (its name there, where it is) stays on this computer when a run
+#   on another machine is sent the rest: an adapter's ``stays`` says so of the folders it names.
+def staying(entry):
+    rules = [(f"/{k}/", r.stays) for r in _of(entry)[0] if hasattr(r, "stays") for k in r.BY_PROJECT]
+
+    def stays(rel: str, at: Path) -> bool:
+        # (It may be in a project's folder, which may have any name, and in a home of one's own there.)
+        parts = rel.split("/")
+        whole = f"/{'/'.join(parts[2:] if parts[0] == FOLDER else parts)}/"
+        return any((i := whole.find(top)) >= 0 and says(whole[i + 1:-1], at) for top, says in rules)
+
+    return stays
+
+
+# Returns: What the person is told before a run of ``entry`` on ``project`` on another machine of what stays here that it may
+#   miss there (the adapter's ``left_here``). Errors: as ``folder``'s.
+def left_here(entry, project: str) -> list[str]:
+    rules = [r for r in _of(entry)[0] if hasattr(r, "left_here")]
+    return [s for r in rules for s in r.left_here(folder(entry, project), entry.manifest.name)]
+
+
+# Returns: That sentence for ``accounts``, whose keys or sign-ins are in files of entry ``name``'s.
+def keys_stay(name: str, accounts: list[str]) -> str:
+    return (f"This run is on another machine, where it goes without what {name}'s own files hold on this computer: "
+            f"{', '.join(accounts)}. Keys and sign-ins stay here, and what the run stores there in their place is not brought "
+            f"back. Connect them in {name}'s Setup to use them there too: Haskap then puts the key in from here.")
+
+
 # Returns: The files pack ``entry`` keeps for each project that Haskap itself reads.
 def here(entry) -> tuple[str, ...]:
     return tuple(f for one in _rules(entry) for f in getattr(one, "HERE", ()))

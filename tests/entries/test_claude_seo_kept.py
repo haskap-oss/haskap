@@ -655,6 +655,34 @@ def test_the_rules_go_by_what_an_entry_keeps(home, tmp_path, customs):
     assert "Matomo" in _before("p-1", entry=entry)[1] and not _doc(mine, "matomo.json")
 
 
+# A run on another machine is sent no key and no sign-in its settings hold, whatever file they are in, and the person is told
+# which accounts it goes without; what DataForSEO cost, its pages, and settings with no key go.
+def test_no_key_it_stored_goes_to_another_machine(home):
+    mine, entry = pack_kept.folder(pack._entry(), "p-1"), pack._entry()
+    stays = pack_kept.staying(entry)
+
+    def goes() -> set[str]:
+        return {p.name for top in kept.BY_PROJECT for p in (mine / top).rglob("*")
+                if not stays(f"by-project/p-1/{p.relative_to(mine).as_posix()}", p)}
+
+    _settings(mine, {"google-api.json": {"default_property": "sc-domain:a.org"}, "dataforseo-costs.json": {"daily_limit": 5},
+                     "dataforseo-ledger.json": {"entries": []}})
+    (mine / kept.CACHE).mkdir(parents=True, exist_ok=True)
+    (mine / kept.CACHE / "page.html").write_text("x")
+    all_of_it = {"google-api.json", "dataforseo-costs.json", "dataforseo-ledger.json", "page.html"}
+    assert goes() == all_of_it and pack_kept.left_here(entry, "p-1") == []
+    _settings(mine, {"google-api.json": {"default_property": "sc-domain:a.org", "api_key": "S"}, "matomo.json": {
+        "matomo_url": THEIR_ADDRESS, "matomo_token": "S"}, "backlinks-api.json": {"moz_api_key": "S"},
+        "oauth-token.json": {"refresh_token": "S"}, "my-service-account.json": {"private_key": "S"}, "what-else.json": {}})
+    (mine / kept.CONFIG / "unread.json").write_text("{")
+    assert goes() == all_of_it - {"google-api.json"}
+    [said] = pack_kept.left_here(entry, "p-1")
+    assert "Matomo, Moz, Google API key, Google sign-in." in said and "Setup" in said and entry.manifest.name in said
+    # Of a custom entry made of its scripts, in a project's home of its own, too.
+    assert stays(".config/claude-seo/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
+    assert not stays("sessions/oauth-token.json", mine / kept.CONFIG / "oauth-token.json")
+
+
 # In Haskap's Linux VM, and on a saved machine from Windows (without a checkout), the guest looks at it, where nobody can be
 # asked: what was stored is said to be there.
 def test_the_guest_says_it(home, tmp_path, monkeypatch, capsys):

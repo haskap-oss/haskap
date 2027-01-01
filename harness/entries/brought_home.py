@@ -33,7 +33,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO
 
 from adapters._shared import own_sessions
@@ -88,6 +88,9 @@ class Sent:
     # files is, by their names in the home, until the run is over.
     lock: Path
     old: Path
+    # What stayed here, by its names in the home; and whose home it is, as a person reads it.
+    stayed: frozenset[str] = frozenset()
+    name: str = ""
 
 
 # Returns: The home of ``homes`` that ``place`` is in, None for none.
@@ -124,14 +127,26 @@ def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
 
 # ---- To the machine
 
-# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty; ``go``
-#   sends that, with the tree's digest. ``without_keys`` gives a place as it may be sent, without account keys (a context
-#   manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
-#   long as the run; ``spool``: where a large file may be meanwhile.
+# Returns: Those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
+#   such a file (a hard link).
+def _left(real: Path, names: list[str], stays: Callable[[str], bool]) -> frozenset[str]:
+    left = {r for r in names if stays(r)}
+    linked = {r: (st.st_dev, st.st_ino) for r in names if stat.S_ISREG((st := (real / r).lstat()).st_mode) and st.st_nlink > 1}
+    secret = {linked[r] for r in left if r in linked}
+    return frozenset(left | {r for r, file in linked.items() if file in secret})
+
+
+# Sends ``place`` of home ``home``. ``pack`` writes a tree to an open file, as an archive, the files it is told empty, and
+#   without those it is told to leave out; ``go`` sends that, with the tree's digest. ``without_keys`` gives a place as it
+#   may be sent, without account keys (a context manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
+#   long as the run; ``spool``: where a large file may be meanwhile. ``stays``: whether a file (its name in the home, where
+#   it is) stays here: a key or a sign-in that is kept in one. ``name``: whose home it is.
 # Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
 # Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
-def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Callable[[Path, IO[bytes], frozenset[str]], None],
-         go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None) -> Sent:
+def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
+         pack: Callable[[Path, IO[bytes], frozenset[str], frozenset[str]], None],
+         go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None,
+         stays: Callable[[str, Path], bool] = lambda _rel, _at: False, name: str = "") -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
     for rel in {db.rpartition("/")[0] for db in which}:
@@ -146,13 +161,14 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
                     real = Path(room) / "t"
                     dbs = _copied(place, real)
                     here, own = own, _PLACES.seen(real)[1]
-                    for name in [db + end for db in dbs for end in ("", *LOGS)]:
-                        own.pop(name, None)
-                        if name in here:
-                            own[name] = here[name]
+                    for one in [db + end for db in dbs for end in ("", *LOGS)]:
+                        own.pop(one, None)
+                        if one in here:
+                            own[one] = here[one]
+                left = _left(real, [r for r in own if r != "."], lambda r: stays(_joined(at, r), real / r))  # noqa: B023 - used at once
                 with without_keys(real) as it:
-                    digest, was = _PLACES.seen(it)
-                    pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0))
+                    digest, was = _PLACES.seen(it, list(left))
+                    pack(it, fh, frozenset(r for r, v in was.items() if r.endswith(SHARED) and v[1] == 0), left)
                 settled = last or _PLACES.mark(place) == mark
             except (OSError, tarfile.TarError):
                 if last:
@@ -160,7 +176,8 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase], pack: Calla
                 settled = False
             if settled:
                 sent = Sent(home, at, {_joined(at, r): v for r, v in was.items()},
-                            {_joined(at, r): v for r, v in own.items()}, which, lock, old)
+                            {_joined(at, r): v for r, v in own.items()}, which, lock, old,
+                            frozenset(_joined(at, r) for r in left), name)
                 _put_by(fh, sent)
                 fh.seek(0)
                 go(fh, digest)
@@ -219,6 +236,9 @@ def changed(got: Path, sent: Sent, covered: Iterable[str] = ()) -> tuple[list[st
 # Returns: What the person should know of it, "" for nothing.
 # Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
 def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str) -> str:
+    name = sent.name or name
+    # (What the run there made in the place of what stayed here is no change of that.)
+    made = [r for r in made if r not in sent.stayed and sent.stayed.isdisjoint(p.as_posix() for p in PurePosixPath(r).parents)]
     if not made and not gone:
         return ""
     held = anchored.lock_file(sent.lock, LOCK)

@@ -506,6 +506,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # What its scripts keep, apart for each project, as this run is given it, also on a machine.
             try:
                 kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                if machine:
+                    kept_said += pack_kept.left_here(pack, project)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -772,6 +774,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # What its own runs keep apart for each project (an entry that is a pack as well), as this one is given it.
             try:
                 kept_said = pack_kept.before(entry, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
+        if pack is None and machine and _vm is None:
+            try:
+                kept_said += pack_kept.left_here(entry, project)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
         try:

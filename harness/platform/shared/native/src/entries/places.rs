@@ -262,11 +262,24 @@ fn is_database(path: &Path) -> bool {
 }
 
 // Returns: (the digest of the tree at ``top``, {the name in it of every folder, file and link that is sent: what it is}),
-//   what SQLite shares beside a database as the empty file that is sent of it. Errors: OSError.
+//   what SQLite shares beside a database as the empty file that is sent of it; nothing of ``left``, names in it that stay
+//   here, nor of what is in those. Errors: OSError.
 #[pyfunction]
-fn seen<'py>(py: Python<'py>, top: PathBuf) -> PyResult<(String, Bound<'py, pyo3::types::PyDict>)> {
+#[pyo3(signature = (top, left=vec![]))]
+fn seen<'py>(
+    py: Python<'py>,
+    top: PathBuf,
+    left: Vec<PathBuf>,
+) -> PyResult<(String, Bound<'py, pyo3::types::PyDict>)> {
     let all = py.detach(|| {
         let mut all = held(&top)?;
+        for name in left.iter().map(|p| bytes_of(p.as_os_str())) {
+            let is_in = |rel: &[u8]| {
+                rel.strip_prefix(&name[..])
+                    .is_some_and(|rest| rest.is_empty() || rest[0] == b'/')
+            };
+            all.retain(|(rel, _)| !is_in(rel));
+        }
         without_shared(&top, &mut all);
         Ok::<_, PyErr>(all)
     })?;

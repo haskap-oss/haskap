@@ -33,8 +33,9 @@ from typing import ClassVar
 import pytest
 
 from adapters._shared.injail import unix_client
+from adapters.promptfoo_adapter import kept_by_project as kept
 from harness.checks import findings
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, homes, install, pack_kept, registry, support
 from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import risk_checker
@@ -102,6 +103,30 @@ def _ctx(tmp_path: Path, point: str, connection: str, model: str) -> RunContext:
                       scratch=tmp_path / "scratch", inputs={"task": task},
                       connection=connection, model=model, proxy_port=broker.PROXY_PORT,
                       proxy_token="hx-grant-token")
+
+
+# A run on another machine has the project's evals, and nothing else of promptfoo's own folder: that holds its sign-in to
+# promptfoo Cloud, and the models are large. The person is told what it goes without.
+def test_what_of_its_home_goes_to_another_machine(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda i: tmp_path / "homes" / i)
+    entry = registry.get(ENTRY)
+    mine, stays = pack_kept.folder(entry, "p"), pack_kept.staying(entry)
+    goes = ("promptfoo.db", "promptfoo.db-wal", "evalLastWritten", "blobs/ab/abcd", "media/image/x.png")
+    here = ("promptfoo.yaml", "promptfoo.yaml.tmp", "device.pem", "logs/a.log", "promptfoo.db.bak", "blobs2/x")
+    for f in (*goes, *here):
+        (mine / kept.EVALS / f).parent.mkdir(parents=True, exist_ok=True)
+        (mine / kept.EVALS / f).write_text("x: 1\n")
+    (mine / kept.MODELS).mkdir(parents=True, exist_ok=True)
+    for project in ("p", kept.EVALS, kept.MODELS):
+        at = f"by-project/{project}/{kept.EVALS}"
+        assert not any(stays(x, mine) for x in (f"by-project/{project}", at, f"{at}/blobs", *(f"{at}/{f}" for f in goes)))
+        assert all(stays(x, mine) for x in (
+            *(f"{at}/{f}" for f in here), f"{at}/logs", f"by-project/{project}/{kept.MODELS}"))
+    assert pack_kept.left_here(entry, "p") == []
+    (mine / kept.EVALS / "promptfoo.yaml").write_text("id: 1\ncloud:\n  appUrl: https://a\n  apiKey: SECRET\n")
+    (mine / kept.MODELS / "m").write_text("x")
+    cloud, models = pack_kept.left_here(entry, "p")
+    assert "promptfoo Cloud." in cloud and "SECRET" not in cloud and "downloads those it uses again" in models
 
 
 @pytest.mark.skipif(not _ready(), reason="promptfoo is not installed, or no sandbox")
