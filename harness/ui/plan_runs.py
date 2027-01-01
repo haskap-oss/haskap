@@ -330,13 +330,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import target, vendor_signins
     from harness.ui import before_merge
 
-    good, bad = entries_routes._entries()
     plan = _custom_here(v, plan)
-    if any(str(s.get("entry") or "").startswith("custom-") for s in plan):
-        from harness.custom_entries import registry as custom_registry
-
-        good, bad = dict(good), dict(bad)
-        custom_registry.add_to(good, bad, (s.get("entry") for s in plan))
+    good, bad = entries_routes.entries_of(e for s in plan for e in (s.get("entry"), (s.get("race") or {}).get("entry")))
     steps, blockers, models, manifests = [], [], [], []
     installing: dict[str, int] = {}     # entry -> its install's place among the blockers
     signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers

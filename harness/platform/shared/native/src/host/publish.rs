@@ -29,7 +29,7 @@ fn text(path: &Path) -> PyResult<Vec<u8>> {
 
 // Hands ``each`` the objects of record ``path``, one a line as str.splitlines has them, that name ``event`` (all for "").
 //   One that cannot be read is passed over. Errors: text's; ``each``'s.
-fn rows(path: &Path, event: &str, mut each: impl FnMut(Val) -> PyResult<()>) -> PyResult<()> {
+pub fn rows(path: &Path, event: &str, mut each: impl FnMut(Val) -> PyResult<()>) -> PyResult<()> {
     for line in chars::lines(&text(path)?) {
         // (A line that does not name it, with nothing written as \u..., is of another.)
         if !event.is_empty() && !chars::has(line, event) && !chars::has(line, "\\u") {

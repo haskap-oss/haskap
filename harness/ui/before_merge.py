@@ -110,17 +110,11 @@ def repositories(state) -> list[dict]:
 
 # ------------------------------------------------------------------ whether it can start
 
-# Returns: The catalog's entries, with the person's own ones that ``steps`` name: {id: entry}.
+# Returns: The entries of the catalog, and of the person's own ones, that ``steps`` name: {id: entry}.
 def _entries_of(steps: list[dict]) -> dict:
     from harness.ui import entries_routes
 
-    good, _bad = entries_routes._entries()
-    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
-        from harness.custom_entries import registry as custom_registry
-
-        good = dict(good)
-        custom_registry.add_to(good, {}, (s["entry"] for s in steps if s.get("entry")))
-    return good
+    return entries_routes.entries_of(s.get("entry") for s in steps)[0]
 
 
 # Returns: What the person confirms before the entries of ``steps`` run, those of a second agent that
@@ -477,7 +471,7 @@ def _end_left_over(state) -> None:
     from harness.host import runs
     from harness.ui import host_runs, run_finish
 
-    for r in runs.list_runs(host_runs.root_of(state))[:50]:
+    for r in runs.list_runs(host_runs.root_of(state), 50):
         intent = run_finish._intent(state, r["run_id"])
         if intent.get("outdated") and round_of(state, r["run_id"]):
             _end(state, r["run_id"], over=bool(intent.get("over")))
@@ -721,7 +715,7 @@ def _own_heads(state, full: str) -> set[tuple[int, str]]:
     from harness.ui import host_runs, run_finish
 
     out: set[tuple[int, str]] = set()
-    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+    for r in runs.list_runs(host_runs.root_of(state), 200):
         folder = Path(r["folder"])
         records = publish.journal(folder)
         opened = [x for x in records if x.get("event") == "pr_opened"]
@@ -847,7 +841,7 @@ def _as_before(state, path: str) -> dict:
     from harness.ui import host_runs
 
     here = str(Path(path).resolve())
-    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+    for r in runs.list_runs(host_runs.root_of(state), 200):
         rec = _started(state, r["run_id"])
         run = host_runs._read(Path(r["folder"]) / "host" / "run.json")
         if rec.get("model") and not rec.get("before") and isinstance(run, dict) \

@@ -76,6 +76,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -97,7 +98,6 @@ from harness.ui.words import (
     saying_text,
     tr,
     tr_known,
-    tr_n,
 )
 
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
@@ -121,6 +121,8 @@ AGENT_PURPOSE = "agent"
 NO_MODEL = "anthropic/claude-haiku-4-5"
 # The rounds the person may ask for changes before the run ends.
 REVISIONS = 3
+# The runs in the sidebar and looked at for the notifications, newest first, at most.
+LISTED = 50
 # The events shown on a run's page, at most.
 MAX_EVENTS = 300
 
@@ -188,12 +190,9 @@ def _write(path: Path, data) -> None:
 
 # Returns: The catalog entry entry_id, or (status, error) when it cannot be read or is not one.
 def _entry(entry_id: str):
-    from harness.custom_entries import registry as custom_registry
     from harness.ui import entries_routes
 
-    good, bad = entries_routes._entries()
-    # (One of the person's custom entries, as it may be used now.)
-    custom_registry.add_to(good, bad, [entry_id])
+    good, bad = entries_routes.entries_of([entry_id])
     if entry_id in bad:
         return None, _both(422, saying("This entry could not be read: {why}",
                                        why=bad[entry_id][:300]))
@@ -1575,26 +1574,41 @@ def _money_said(out: dict, started) -> None:
         out["max_usd"] = out["spent_usd"] = None
 
 
+# The runs whose conversation is being told how they stand: {(conversation, folder): whether it was asked for again}.
+_TOLD: dict[tuple[str, Path], bool] = {}
+_TOLD_MU = threading.Lock()
+
+
 # Brings the ledger of the conversation whose plan started this run up to the run's records
 #   (harness.haskap_agents.ledger.sync_run: its steps, spend, deliverables, decisions and pull
-#   request, read again only when they changed). Never fails the run page.
+#   request, read again only when they changed), and lets the agents of its chat join in on a step that
+#   finished. It is done beside the page, which waits for none of it: it writes to the disk and waits for it.
 def _note_ledger(plan, folder: Path) -> None:
     if not isinstance(plan, dict) or not plan.get("conversation"):
         return
-    try:
-        from harness.haskap_agents import ledger
+    key = (str(plan["conversation"]), Path(folder))
+    with _TOLD_MU:
+        busy = key in _TOLD
+        _TOLD[key] = busy
+    if not busy:
+        threading.Thread(target=_tell_conversation, args=key, daemon=True, name="run-ledger").start()
 
-        ledger.sync_run(str(plan["conversation"]), folder)
-    except Exception:  # noqa: BLE001 - the ledger is Haskap's notes, never the page's
-        return
-    # A step that finished lands in the area of the conversation's agents whose topic it is
-    # about: each may join in once (harness.haskap_agents.groupchat.watch_run, in the background).
-    try:
-        from harness.haskap_agents import groupchat
 
-        groupchat.watch_run(str(plan["conversation"]), folder)
-    except Exception:  # noqa: BLE001 - the group chat never fails the run page
-        return
+# Tells conversation ``cid`` how run ``folder`` stands, until nobody asked for it again meanwhile.
+def _tell_conversation(cid: str, folder: Path) -> None:
+    while True:
+        with contextlib.suppress(Exception):    # (Haskap's notes, never the page's: the next look tries again.)
+            from harness.haskap_agents import groupchat, ledger
+
+            ledger.sync_run(cid, folder)
+            # A step that finished lands in the area of the conversation's agents whose topic it is
+            # about: each may join in once (harness.haskap_agents.groupchat.watch_run, in the background).
+            groupchat.watch_run(cid, folder)
+        with _TOLD_MU:
+            if not _TOLD[cid, folder]:
+                del _TOLD[cid, folder]
+                return
+            _TOLD[cid, folder] = False
 
 
 # Returns: What run ``folder`` of entry ``entry_id`` needs connected that is not
@@ -1643,12 +1657,7 @@ def _machine_name(machine: str) -> str:
 def resume_compute(steps: list[dict]) -> list[dict]:
     from harness.ui import entries_routes, plan_runs
 
-    good, _bad = entries_routes._entries()
-    if any(str(s.get("entry") or "").startswith("custom-") for s in steps):
-        from harness.custom_entries import registry as custom_registry
-
-        good = dict(good)
-        custom_registry.add_to(good, {}, (s.get("entry") for s in steps))
+    good, _bad = entries_routes.entries_of(s.get("entry") for s in steps)
     ms = [good[s["entry"]].manifest for s in steps if s.get("entry") in good]
     if not ms:
         return []
@@ -1798,52 +1807,33 @@ def unfinished(state, run_id: str) -> bool:
 #   "outcome", "step" (where a run under way is: progress_of), "asking" (how many questions a
 #   running run waits on), "pr" (its pull request as last read: run_finish.listing_pr)}]} for
 #   the newest 50 host runs.
+#   Read in Rust (harness/platform/shared/native/src/ui/run_lists.rs), which asks the three below.
 def listing(state) -> dict:
-    from harness.host import runs
+    from harness.ui import run_finish
 
-    out = []
-    for r in runs.list_runs(root_of(state))[:50]:
-        r = listed_run(state, r)
-        wf = _read(Path(r["folder"]) / "host" / "workflow.json")
-        entry = _entry_node(wf).get("entry") or ""
-        started = _read(Path(r["folder"]).parent / UI_DIR / r["run_id"] / "started.json")
-        started = started if isinstance(started, dict) else {}
-        row = {"run_id": r["run_id"], "state": r["state"], "entry": entry,
-               "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
-               "started": r.get("started", ""),
-               "outcome": str((r.get("status") or {}).get("outcome") or ""),
-               # A run Haskap started in the background (its service, its scheduled jobs, a
-               # setup step), listed in the sidebar's Background group with what it needs.
-               "purpose": str(started.get("purpose") or ""),
-               "entry_point": str(started.get("entry_point") or ""),
-               "reason": str((r.get("status") or {}).get("reason") or ""),
-               # The schedule a saved workflow ran on (harness.ui.workflow_schedules).
-               "schedule": str((started.get("schedule") or {}).get("id") or "")}
-        if row["purpose"]:
-            row["entry_name"] = str((_entry_view(entry).get("entry") or {}).get("name")
-                                    or entry) if entry else ""
-        if r["state"] in ("running", "waiting", "paused"):
-            row["step"] = progress_of(Path(r["folder"]), wf)
-        if r["state"] == "running":
-            # The questions its entries wait on your answers to (it waits for you then), and
-            # its browser waiting for your approval of a login or a payment.
-            row["asking"] = len(asking_of(Path(r["folder"])))
-            if browser_approval_of(Path(r["folder"])):
-                row["asking"] += 1
-            # And a change Haskap would make to one of its routes, which waits while the others run.
-            from harness.ui import run_changes
+    rows, watch = native.part("run_lists").listing(root_of(state), LISTED)
+    for rid in watch:
+        run_finish.watch(state, rid)
+    return {"runs": rows}
 
-            row["asking"] += sum(p.get("status") == "open" and run_changes.of_a_route(p)
-                                 for p in run_changes.proposals(Path(r["folder"])))
-        # Its pull request as last read (the sidebar's toasts), watched while it is open.
-        from harness.ui import run_finish
 
-        pr = run_finish.listing_pr(Path(r["folder"]))
-        if pr:
-            row["pr"] = pr
-        run_finish.ensure(state, r["run_id"], Path(r["folder"]))
-        out.append(row)
-    return {"runs": out}
+# Returns: What entry ``entry`` is called, its id for one that is gone.
+def _entry_named(entry) -> str:
+    return str((_entry_view(entry).get("entry") or {}).get("name") or entry)
+
+
+# Returns: progress_of run ``folder``.
+def _step_now(folder: Path) -> dict:
+    return progress_of(folder, _read(folder / "host" / "workflow.json"))
+
+
+# Returns: How many things run ``folder``, at work, waits on you for: the questions its entries ask, its browser's
+#   approval of a login or a payment, and the changes Haskap would make to one of its routes while the others run.
+def _waits_on_you(folder: Path) -> int:
+    from harness.ui import run_changes
+
+    return len(asking_of(folder)) + bool(browser_approval_of(folder)) + sum(
+        p.get("status") == "open" and run_changes.of_a_route(p) for p in run_changes.proposals(folder))
 
 
 # Returns: Where run ``folder`` (its workflow's data ``wf``) is among the steps the person
@@ -2031,19 +2021,6 @@ def _starting(d: dict | None) -> dict | None:
     return {**d, "state": "starting"}
 
 
-# Returns: A list_runs row with the same live process, startup and Stop checks for
-#   the recent runs list and the notification watcher.
-def listed_run(state, row: dict) -> dict:
-    folder = Path(row["folder"])
-    if row["state"] == "running":
-        row = _describe(folder) or row
-    else:
-        row = _starting(row)
-    if row["state"] != "running" and _stopped_by_you(state, row["run_id"], folder):
-        return {**row, "state": "stopped"}
-    return row
-
-
 # Returns: True when process pid is `harness host` driving run_id (its command line says so).
 def _drives(pid: int, run_id: str) -> bool:
     try:
@@ -2191,24 +2168,32 @@ _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publis
                   r"proposal|site|back))?$")
 
 
-# What each node of a host workflow is called when it has run, by how it ended.
-_NODE_STATE = {"completed": "completed", "passed": "completed", "accept": "completed",
-               "failed": "failed", "stopped": "stopped", "reject": "failed",
-               "revise": "completed", "cannot_verify": "warning"}
+# What a run's graph is said with (harness/platform/shared/native/src/ui/run_graph.rs says which when).
+GRAPH_WORDS = {
+    # What a step is doing now.
+    "doing_now": N_("What it is doing now:"),
+    "asking_one": N_("Asking {model} · {n} request"),
+    "asking": N_("Asking {model} · {n} requests"),
+    "the_model": N_("the model"),
+    "tokens": N_("{doing} · {tokens_in} tokens in, {tokens_out} out"),
+    "last_refused": N_("{doing} · the last one was refused"),
+    "so_far": N_("{n} {kind} so far"),
+    # The run.
+    "run_running": N_("Running"),
+    "run_waiting": N_("Waiting for you"),
+    "run_paused": N_("Paused"),
+    "run_ended": N_("Ended"),
+    "run_stopped": N_("Stopped"),
+}
 
 
-# Returns: One "What it is doing now" line ``x`` (harness.entries.signals.now), as the details panel shows it. Model
-#   requests in a row to the same model are one line ("Asking gpt-6-luna · 3 requests · 1,200 tokens in, 300 out")
-#   instead of one near-identical line per request.
-def _doing_line(x: dict) -> str:
-    if "model" not in x:
-        return x["text"]
-    out = tr_n(x["n"], "Asking {model} · {n} request", "Asking {model} · {n} requests",
-               model=x["model"] or tr("the model"))
-    if x["tin"] or x["tout"]:
-        out = tr("{doing} · {tokens_in} tokens in, {tokens_out} out", doing=out,
-                 tokens_in=f"{x['tin']:,}", tokens_out=f"{x['tout']:,}")
-    return tr("{doing} · the last one was refused", doing=out) if x["refused"] else out
+# Returns: What draws a run's graph. (Made once a graph is asked for: the page opens without what it needs.)
+@functools.cache
+def _graphs():
+    from harness.ui import race_view, step_details
+
+    return native.part("run_graph").Graph(native.part("words").Sentences(GRAPH_WORDS, _WORDS), race_view.RACES,
+                                          step_details.DETAILS)
 
 
 # Returns: (status, GET /api/entry-runs/<id>/graph): the run's workflow drawn as its plan was
@@ -2221,10 +2206,8 @@ def _doing_line(x: dict) -> str:
 #   earlier version of the run's plan, harness.ui.run_changes.versions' "n"): that plan as it was.
 def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict]:
     from harness.entries import signals
-    from harness.host import deliverables as dv
-    from harness.host import step_time
-    from harness.host import workflow as hw
-    from harness.ui import plan_graph
+    from harness.host import deliverables
+    from harness.ui import go_back, plan_graph
 
     folder = run_dir(state, run_id)
     if folder is None:
@@ -2238,230 +2221,13 @@ def run_graph(state, run_id: str, version: int | None = None) -> tuple[int, dict
         was = run_changes.workflow_of(folder, version)
         return (200, plan_graph.of_workflow(was)) if was is not None \
             else (404, {"error": tr("That version of the plan is not kept.")})
-    from harness.ui import race_view
-
-    live = signals.now(folder)
-    states: dict[str, str] = {}
-    rows = _STEPS.rows(folder)
-    tries = hw.attempts(wf)
-    back, again = plan_graph.sent_back(wf, race_view.folded(rows, wf))
-    again |= {a for a in tries if hw.step_of(tries, a) in again}
-    # (What is done again and has not begun again yet stands ahead, not finished.)
-    for r in rows:
-        if r.get("event") == "host_step" and str(r.get("node")) not in again:
-            states[str(r.get("node"))] = _NODE_STATE.get(str(r.get("outcome")), "completed")
-    for node, s in live["steps"].items():
-        if node in again:
-            continue
-        states[node] = "working" if s["state"] == "working" else _NODE_STATE.get(s["state"], s["state"])
-    for r in rows:
-        if r.get("event") == "host_step" and r.get("status") == "skipped" and str(r.get("node")) not in again:
-            states[str(r.get("node"))] = "skipped"
-        elif r.get("event") == "adapter_started" and states.get(str(r.get("state"))) == "skipped":
-            states[str(r.get("state"))] = "working"
-    status = (_describe(folder) or {}).get("status") or {}
-    if status.get("status") == "waiting" and status.get("node"):
-        states[str(status["node"])] = "waiting"
-    if not states:
-        states = {str(wf.get("start") or ""): "planned"}
-    # (A step two agents try is at work while they are, and until one is picked.)
-    on = (_describe(folder) or {}).get("state") == "running"
-    races = race_view.of_run(folder, wf, rows, on, (_describe(folder) or {}).get("model", ""))
-    races = {nid: race for nid, race in races.items() if nid not in again}
-    for nid, race in races.items():
-        if states.get(nid) != "waiting":
-            states[nid] = race_view.step_state(race) or states.get(nid, "")
-    states.update(race_view.states(races))
-    # (A route's work is merged, or its conflict settled, before its routes node has ended.)
-    for r in rows:
-        if r.get("event") == "host_route" and r.get("status") in ("merged", "conflict") and on \
-                and str(r.get("node")) not in again:
-            states.setdefault(str(r.get("node")), "working")
-    held = _held_steps(wf, rows, states) if on else {}
-    states |= dict.fromkeys(held, "queued")
     settings = _read(folder / "host" / "run.json")
-    g = plan_graph.of_workflow(wf, states, _route_states([r for r in rows if str(r.get("node")) not in again], on),
-                               modifiers=(settings if isinstance(settings, dict) else {}).get("modifiers"),
-                               races=races, model=(_describe(folder) or {}).get("model", ""))
-    g["sent_back"] = [{k: "wf:" + x for k, x in b.items()} for b in back]
-    dgroups = dv.of_run(folder)["groups"]
-    made = {d["node"]: d for grp in dgroups for d in grp["deliverables"]}
-    recent = live["doing"]
-    times = _times_run(rows)
-    for n in g["nodes"]:
-        node = n["id"][3:]
-        step = live["steps"].get(node) or {}
-        for x in n.get("own") or []:
-            x["state"] = (step.get("own") or {}).get(x["id"], x["state"])
-        # (Where routes come together: the agent that settles a conflict is that step's.)
-        lines = [_doing_line(x) for x in recent.get(node) or recent.get(node + "-merge", [])]
-        if lines and n["state"] not in ("completed", "planned", "skipped"):
-            n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(lines)
-        if n["state"] == "queued":
-            n["detail"] = held.get(node, "")
-        if n["state"] == "working":
-            own = next((x["label"] for x in n.get("own") or [] if x["id"] == step.get("current")), "")
-            n["now"] = own or (lines[-1] if lines else "")
-        n["round"] = 0 if n.get("attempt") else times.get(node, 0) + (1 if n["state"] in ("working", "waiting") else 0)
-        d = made.get(node)
-        if d and d["items"]:
-            n["result"] = (tr("{n} {kind} so far", n=len(d["items"]), kind=d["kind_name"].lower()) if d["set"]
-                           else f"{d['name']}: {d['items'][-1]['name']}")
-    # What each step shows when it is clicked (harness.ui.step_details): read on every poll, so
-    # the details of the step working now follow it.
-    from harness.ui import step_details
-
-    step_details.add(g, folder=folder, wf=hw.with_attempts(wf), audit=rows, live=live, states=states,
-                     groups=dgroups, root=root_of(state),
-                     cid=(_plan_of(_read(_ui_dir(state, run_id) / "started.json"))
-                          or {}).get("conversation", ""))
-    # (What a step two agents try took is from the first attempt's start to the end of the race.)
-    for nid, race in races.items():
-        card = next((n for n in g["nodes"] if n["id"] == "wf:" + nid), {})
-        card.pop("details", None)
-        began = min((n["start"] for n in g["nodes"] if n.get("start") and n["id"][3:] in {
-            a["node"] for a in race["attempts"]}), default="")
-        ended = max((str(r.get("ts") or "") for r in rows if r.get("event") == "host_step"
-                     and r.get("node") == nid), default="") if race["state"] == "decided" else ""
-        a, b = step_time.epoch(began), step_time.epoch(ended)
-        card.update(start=began, end=ended, elapsed_s=round(b - a, 1) if a is not None and b is not None else None)
-    st = (_describe(folder) or {}).get("state", "")
-    # The cards of steps that finished offer going back to them (their "back": the step).
-    from harness.ui import go_back
-
-    can = go_back.offered(rows, "running" if _busy(run_id) else st, wf)
-    for n in g["nodes"]:
-        if n["id"][3:] in can:
-            n["back"] = n["id"][3:]
-        if n.get("attempt") and n["attempt"]["step"] not in can:
-            n["attempt"]["take"] = False
-    done = st == "ended" and status.get("outcome") == "completed"
-    if done:
-        g["nodes"][-1]["state"] = "completed"       # (Its Deliverables.)
-    g["run"] = {**g["run"], "running": st == "running", "status": st or "running",
-                "phase": "completed" if done else st or "running",
-                "label": entryrun_words(st), "preview": False}
-    g["did"] = _did(folder, back, st)
-    _ways(folder, wf, g["nodes"], st, settings if isinstance(settings, dict) else {})
-    return 200, g
-
-
-# Returns: What Haskap did between the steps of the run in ``folder`` (now in ``state``), from its own records,
-#   the oldest first, for the graph's lines: [{"kind" (note: it passed one on | yours: a note of the person's is
-#   on its way or given | plan: it changed the plan | stop: it stopped the run | hold: it waits for the person |
-#   back: work was sent back | now: it looks at it), "after" or "before" (the card the line leaves or leads
-#   to), "text" (the note, or why)}]. ``back`` is what was sent back (plan_graph.sent_back).
-def _did(folder: Path, back: list[dict], state: str) -> list[dict]:
-    from harness.entries import steering
-    from harness.host import live_driving, step_time
-    from harness.ui import run_changes
-
-    asked = {p.get("id"): p for p in run_changes.proposals_shown(folder)}
-    out: list[tuple[float, dict]] = []
-    for r in live_driving.rows(folder):
-        at, kind = "wf:" + str(r.get("at") or ""), r.get("kind")
-        if kind == "note":
-            # (To the step it looked at while that worked, else to the one after it.)
-            where = {"before": at} if r.get("to") == r.get("at") else {"after": at}
-            out.append((float(r.get("ts") or 0), {"kind": "note", **where, "text": str(r.get("note") or "")}))
-        elif kind in ("plan", "stop") and r.get("id") in asked:
-            p = asked[r["id"]]
-            now = kind if p.get("status") == "approved" else "hold" if p.get("status") == "open" else ""
-            if now:
-                out.append((float(r.get("ts") or 0), {"kind": now, "after": at, "text": str(p.get("why") or "")}))
-    for where in (steering.PENDING, steering.TAKEN, steering.DELIVERED):
-        out += [(step_time.epoch(n.get("posted")) or 0.0,
-                 {"kind": "yours", "before": "wf:" + str(n["step"]), "text": str(n.get("text") or "")})
-                for n in steering.notes(folder, where) if n.get("by") == "person" and n.get("step")]
-    out.sort(key=lambda x: x[0])
-    did = [x for _at, x in out]
-    # (Sent back: the latest of each, once.)
-    did += [{"kind": "back", "after": "wf:" + b["from"], "to": "wf:" + b["to"], "text": ""}
-            for i, b in enumerate(back) if b not in back[i + 1:]]
-    if state in ("running", "paused", "waiting"):
-        did += [{"kind": "hold", "before": "wf:" + step, "text": str(h.get("why") or "")}
-                for step, h in steering.holds(folder).items()]
-    if state == "running":
-        did += [{"kind": "now", "after": "wf:" + at, "text": ""} for at in live_driving.looks(folder) if at]
-    return did
-
-
-# Says on each card of ``nodes`` (the graph of the run in ``folder``, now in ``state``) what the person can do on
-#   the line into it ("can"): "note" (leave it one: steer_folder's rules, where one reaches it on its connection), "hold"
-#   (stop before it) while it has not started; "held", that it is held now; and "add", that a step can be put in
-#   after it. ``settings`` are the run's (its model).
-def _ways(folder: Path, wf: dict, nodes: list[dict], state: str, settings: dict) -> None:
-    from harness.entries import injection, registry, steering, support
-
-    if state not in ("running", "paused", "waiting"):
-        return
-    steps = {str(n.get("id")): n for n in wf.get("nodes") or () if n.get("type") in ("entry", "agent", "extracted")}
-    held = steering.holds(folder)
-    for n in nodes:
-        step = steps.get(n["id"][3:])
-        if step is None or n.get("attempt"):
-            continue
-        ahead = n["state"] in ("planned", "queued")
-        e = registry.get(str(step.get("entry") or step.get("agent") or ""))
-        ref = ((n.get("details") or {}).get("model") or {}).get("ref") or step.get("model") or settings.get("model")
-        route = str(ref or "").split("/", 1)[0]
-        note = ahead and (e is None or bool(injection.running_delivery(e.manifest, support.connection_of(route))[0]))
-        n["can"] = [*(["note"] if note else []), *(["hold"] if ahead and state == "running" else []),
-                    *(["add"] if n["state"] not in ("failed", "skipped") else [])]
-        if n["id"][3:] in held:
-            n["held"] = True
-
-
-# Returns: {step id: why it waits, in words} of the steps of workflow ``wf`` that would work now but for the
-#   room other steps have on their machine, or for what another route leaves of the allowance: the next step
-#   of each route last said to wait (``rows``: the run's records; ``states``: its steps' states so far).
-def _held_steps(wf: dict, rows: list[dict], states: dict[str, str]) -> dict[str, str]:
-    from harness.host import workflow as hw
-    from harness.ui import plan_graph
-
-    out, order = {}, hw.in_order(wf)
-    for route in plan_graph.routes_of(wf):
-        mine, last = set(route["nodes"]), None
-        for r in rows:
-            if r.get("event") == "host_route" and (r.get("node"), r.get("route")) == (route["node"], route["route"]):
-                last = r
-            elif r.get("event") == "adapter_started" and r.get("state") in mine:
-                last = None
-        # (One that stopped in the middle of a step for more of the allowance is still at that step.)
-        if last is None or last.get("status") not in ("waiting", "share") \
-                or any(states.get(x) in ("working", "waiting") for x in mine):
-            continue
-        ahead = next((x for x in order if x in mine and states.get(x, "planned") == "planned"), "")
-        if ahead:
-            out[ahead] = event_words(last)
-    return out
-
-
-# Returns: {step id: how many times it finished} in a run with records ``rows``.
-def _times_run(rows: list[dict]) -> dict[str, int]:
-    out: dict[str, set] = {}
-    for k, r in enumerate(rows):
-        if r.get("event") == "host_step":
-            out.setdefault(str(r.get("node")), set()).add(r.get("visit") or f"row {k}")
-    return {k: len(v) for k, v in out.items()}
-
-
-# Returns: {(routes node, route): its state on the graph} from a run's records ``rows``: what was
-#   last said of each. One under way when the run stopped is left to what its steps say.
-def _route_states(rows: list[dict], on: bool) -> dict[tuple[str, str], str]:
-    words = {**dict.fromkeys(("started", "waiting", "share"), "working" if on else ""),
-             **dict.fromkeys(("completed", "merged", "conflict", "tests_passed", "tests_failed",
-                              "tests_mended", "tests_left"), "completed"),
-             "failed": "failed", "stopped": "stopped"}
-    out = {(str(r.get("node")), str(r.get("route"))): words.get(str(r.get("status")), "")
-           for r in rows if r.get("event") == "host_route"}
-    return {k: v for k, v in out.items() if v}
-
-
-def entryrun_words(st: str) -> str:
-    return {"running": lambda: tr("Running"), "waiting": lambda: tr("Waiting for you"),
-            "paused": lambda: tr("Paused"), "ended": lambda: tr("Ended"),
-            "stopped": lambda: tr("Stopped")}.get(st, st.title)()
+    return 200, _graphs().of_run({
+        "folder": folder, "root": root_of(state), "wf": wf, "rows": _STEPS.rows(folder),
+        "live": signals.now(folder), "now": _describe(folder) or {},
+        "settings": settings if isinstance(settings, dict) else {},
+        "groups": deliverables.of_run(folder)["groups"], "busy": _busy(run_id), "still": go_back.STILL,
+        "conversation": (_plan_of(_read(_ui_dir(state, run_id) / "started.json")) or {}).get("conversation", "")})
 
 
 # The run's proposals (harness.ui.run_changes): Haskap's to put an agent in after a step, to move

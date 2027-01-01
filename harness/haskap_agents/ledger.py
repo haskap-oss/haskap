@@ -331,26 +331,55 @@ def _drove(folder: Path) -> list[dict]:
     return out[-DROVE:]
 
 
+# Runs whose records say nothing the ledger does not hold: {(ledger, run folder): (the ledger's stamp, the records')}.
+_HELD: dict[tuple[str, str], tuple] = {}
+HELD_RUNS = 200
+
+
+# Returns: What changes when the file at ``path`` is written anew.
+def _stamp(path: Path) -> tuple[int, int, int]:
+    s = path.stat()
+    return s.st_ino, s.st_size, s.st_mtime_ns
+
+
 # Brings the ledger of ``cid`` up to host run ``folder`` (see run_event) and archives the run's
 #   record and its deliverables (harness.haskap_agents.recall); nothing is read again while the
-#   run's records are unchanged.
+#   run's records are unchanged, and nothing is written when they say nothing new (a run at work
+#   records each thing it does: most of it is not the ledger's).
 # Returns: Whether the ledger changed.
+# Errors: ValueError for an id that is not a conversation's.
 def sync_run(cid: str, folder: Path, *, root: Path | None = None) -> bool:
-    folder = Path(folder)
-    sig = _LEDGER.signature(folder)
+    folder, path = Path(folder), _path(cid, root)
+    sig, key = _LEDGER.signature(folder), (str(path), str(folder))
+    with contextlib.suppress(OSError):
+        if _HELD.get(key) == (_stamp(path), sig):
+            return False
     have = next((r for r in of(cid, root=root)["runs"] if r["run_id"] == folder.name), None)
     if have is not None and have.get("sig") == sig:
         return False
     ev = run_event(folder)
     if ev is None:
         return False
-    ev["sig"] = sig
-    _led, changed = _applied(cid, lambda led: [ev], root)
+
+    def news(led: dict) -> list[dict]:
+        was = next((r.get("sig") for r in led["runs"] if r["run_id"] == ev["run_id"]), None)
+        if was is not None and not _LEDGER.apply(deepcopy(led), [{**ev, "sig": was}]):
+            return []
+        return [{**ev, "sig": sig}]
+
+    with _lock(cid):
+        _led, changed = _applied(cid, news, root)
+        if not changed:
+            with contextlib.suppress(OSError):
+                if len(_HELD) >= HELD_RUNS:
+                    _HELD.clear()
+                _HELD[key] = (_stamp(path), sig)
+            return False
     with contextlib.suppress(Exception):    # the archive is a convenience; the ledger is kept
         from harness.haskap_agents import recall
 
         recall.archive_run(cid, ev, root=root)
-    return changed
+    return True
 
 
 # Brings the ledger of conversation ``conv`` up to each run started from its plan (in Haskap's

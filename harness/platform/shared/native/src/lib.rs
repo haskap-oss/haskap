@@ -350,17 +350,27 @@ mod haskap_native {
     #[pymodule_export]
     use crate::ui::kept::part as kept;
     #[pymodule_export]
+    use crate::ui::notices::part as notices;
+    #[pymodule_export]
     use crate::ui::page::part as page;
     #[pymodule_export]
     use crate::ui::plan_graph::part as plan_graph;
     #[pymodule_export]
     use crate::ui::previews::part as previews;
     #[pymodule_export]
+    use crate::ui::races::part as races;
+    #[pymodule_export]
     use crate::ui::run_finish::part as run_finish;
+    #[pymodule_export]
+    use crate::ui::run_graph::part as run_graph;
+    #[pymodule_export]
+    use crate::ui::run_lists::part as run_lists;
     #[pymodule_export]
     use crate::ui::run_steps::part as run_steps;
     #[pymodule_export]
     use crate::ui::run_web::part as run_web;
+    #[pymodule_export]
+    use crate::ui::step_details::part as step_details;
     #[pymodule_export]
     use crate::ui::words::part as words;
     #[pymodule_export]

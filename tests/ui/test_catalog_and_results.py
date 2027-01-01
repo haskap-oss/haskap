@@ -34,16 +34,22 @@ def without_graph(monkeypatch, entry_id: str) -> None:
 
     from harness.entries import registry
 
-    real = registry.entries
+    real, real_get = registry.entries, registry.get
+
+    def bare(e):
+        return dataclasses.replace(e, manifest=e.manifest.model_copy(update={"graph": None}))
 
     def entries(base=None):
         got = real(base)
-        e = got[entry_id]
-        got[entry_id] = dataclasses.replace(
-            e, manifest=e.manifest.model_copy(update={"graph": None}))
+        got[entry_id] = bare(got[entry_id])
         return got
 
+    def get(wanted, base=None):
+        e = real_get(wanted, base)
+        return bare(e) if wanted == entry_id else e
+
     monkeypatch.setattr(registry, "entries", entries)
+    monkeypatch.setattr(registry, "get", get)
 
 
 # The real UI server over tmp_path's runs and tickets, signed in. Stopped after the test.

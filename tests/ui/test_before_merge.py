@@ -749,9 +749,11 @@ def test_an_entry_the_person_confirms_waits_for_their_tick(tmp_path, monkeypatch
     assert not [a for a in g["seen"][seen:] if "--follow-up" in a]
     # Not started, it is a notice: nothing else would say the merge waits for them.
     pr = run_finish.listing_pr(w.run_dir)
-    assert pr["phase"] == "blocked" and notifications_routes.PR_WORDS["blocked"] == "failed"
-    assert notifications_routes._pr_title("blocked", pr["number"], "", pr["workflow"]) \
-        == "#1 waits: “Rust and audit” could not start"
+    assert pr["phase"] == "blocked"
+    row = {"state": "ended", "outcome": "completed", "reason": "", "goal": "", "purpose": "", "entry": "",
+           "entry_name": "", "question": "", "browser": "", "pr": pr}
+    _seen, [note], _done = notifications_routes._NOTICES.decide({}, None, None, {w.run_id: row}, None, None, None)
+    assert (note["event"], note["title"]) == ("failed", "#1 waits: “Rust and audit” could not start")
     code, out = run_finish.act(g["state"], w.run_id, {"action": "before_run",
                                                       "confirmed": ["claude-code"]})
     assert code == 202, out

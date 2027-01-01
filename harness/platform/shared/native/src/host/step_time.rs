@@ -98,7 +98,7 @@ impl Runs {
 }
 
 // Returns: The seconds since 1970 of ISO time ``iso``, None for what is none.
-fn epoch(iso: &Text) -> PyResult<Option<f64>> {
+pub fn epoch(iso: &Text) -> PyResult<Option<f64>> {
     std::str::from_utf8(iso.as_ref()).map_or(Ok(None), py::instant)
 }
 

@@ -187,6 +187,29 @@ def _entries() -> tuple[dict, dict]:
     return good, bad
 
 
+# Returns: Those of ``ids`` that are listed entries which load, by id, and {id: why} for each that does not; of the
+#   person's custom entries those that may be used now (harness.custom_entries.registry.add_to). No other entry of the
+#   catalog is read: reading all of it takes a slow computer seconds.
+def entries_of(ids) -> tuple[dict, dict]:
+    from harness.custom_entries import registry as custom_registry
+    from harness.entries import registry
+
+    ids = list(dict.fromkeys(str(i) for i in ids if i))
+    good, bad = {}, {}
+    for i in ids:
+        if custom_registry.is_custom(i):
+            continue
+        try:
+            e = registry.get(i)
+        except ValueError as exc:
+            bad[i] = str(exc)
+            continue
+        if e is not None and e.id == i:       # (Never the one that replaced it.)
+            good[i] = e
+    custom_registry.add_to(good, bad, ids)
+    return good, bad
+
+
 # Returns: How m's model requests are made: its manifest's protocol, "none" for an entry that
 #   calls no model, or "host" for a skill pack (its host agent's requests).
 def _protocol(m) -> str:
@@ -759,7 +782,7 @@ def _catalog() -> dict:
 def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
     from harness.entries import entry_graph
 
-    good, bad = _entries()
+    good, bad = entries_of([entry_id])
     if entry_id in bad:
         return 422, {"error": tr("This entry could not be read: {why}",
                                  why=bad[entry_id][:300])}
@@ -953,11 +976,7 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
         return 400, {"ok": False, "error": tr("Send the limit as an object with its value.")}
     eid = body.get("entry") or ""
     if eid:
-        from harness.custom_entries import registry as custom_registry
-
-        good = dict(_entries()[0])
-        custom_registry.add_to(good, {}, [eid] if isinstance(eid, str) else [])
-        e = good.get(eid) if isinstance(eid, str) else None
+        e = entries_of([eid])[0].get(eid) if isinstance(eid, str) else None
         if e is None:
             return 404, {"ok": False, "error": tr("There is no such entry in the catalog.")}
         if request_limit_of(e.manifest) is None:

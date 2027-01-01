@@ -133,7 +133,7 @@ def test_each_attempt_of_a_lead_holds_its_own_team():
     assert [cards[f"wf:boss-{t}"]["label"][-1] for t in hw.TRIES] == ["1", "2"], cards
     # Everywhere else they are called what their cards say, and one kept with its model in it is too.
     assert [x["name"] for x in race_view.planned(led()["nodes"][0], MODEL)] == ["Claude Code 1", "Claude Code 2"]
-    assert [race_view._called(n, "Claude Code") for n in ("Claude Code (Claude Haiku 5.5) 2", NAMES[0], "Claude Code 1")] == [
+    assert [race_view.RACES.called(n, "Claude Code") for n in ("Claude Code (Claude Haiku 5.5) 2", NAMES[0], "Claude Code 1")] == [
         "Claude Code 2", NAMES[0], "Claude Code 1"]
     done = {n["id"]: n for n in picked()["nodes"]}
     assert done["wf:boss"]["who"] == f"{done['wf:boss-try1']['label']}'s work went on", done["wf:boss"]

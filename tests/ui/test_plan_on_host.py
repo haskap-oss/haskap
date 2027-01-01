@@ -173,6 +173,32 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     assert call(ui, "GET", "/api/agents/c/planner-0000000000000000/plan")[0] == 404
 
 
+# A plan, a paused run and an entry's graph read the entries they name, never the whole catalog, and say what
+# cannot be used.
+def test_a_plan_and_a_run_read_only_the_entries_they_name(ui, world, monkeypatch):  # noqa: F811
+    from harness.entries import registry
+    from harness.ui import entries_routes
+
+    every = registry.entries()
+    got, bad = entries_routes.entries_of(["gpt-researcher", "superpowers", "", None, "gpt-researcher", "no-such", "custom-none"])
+    assert got == {i: every[i] for i in ("gpt-researcher", "superpowers")} and list(bad) == ["custom-none"]
+    load = registry._checkout_one
+
+    def odd(i):
+        if i == "marp":
+            raise ValueError("odd")
+        return load(i)
+
+    monkeypatch.setattr(registry, "_checkout_one", odd)
+    assert entries_routes.entries_of(["marp"]) == ({}, {"marp": "odd"})
+    monkeypatch.setattr(registry, "entries", lambda base=None: pytest.fail("the whole catalog was read"))
+    status, form = call(ui, "GET", f"/api/agents/c/{_planned(ui, world)}/plan")
+    assert status == 200 and [s["entry"] for s in form["steps"]] == ["superpowers", "gitleaks"]
+    assert host_runs.resume_compute([{"entry": "gpt-researcher"}, {"entry": "no-such"}])[0]["id"] == "local"
+    assert host_runs.resume_compute([{"entry": "no-such"}]) == []
+    assert entries_routes.graph_page("no-such")[0] == 404 and entries_routes.graph_page("gpt-researcher")[0] == 200
+
+
 # Start runs the plan on the host: a workflow of its steps in order, Haskap's checks (of a code
 # change, on the project), then the person's decision, with a bounded way back for changes;
 # `harness host run` with the chosen model, limit, run id and project; the run recorded on the
