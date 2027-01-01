@@ -1,6 +1,7 @@
 // harness/platform/shared/native/src/entries/entry_cache.rs
 // Purpose: What an entry's model cache holds, seen and put in order before and after a run that could write anything in
-//   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and of its
+//   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and the folders
+//   those are in (every project's runs see them: a folder left there could say something to another's), and of its
 //   other downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
 //   nothing is too deep to be found, whatever a run left.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/entry_cache.py, which reads the files.
@@ -22,6 +23,8 @@ use crate::walk::{Folder, Kind, python, text};
 
 // How deep a snapshot's folders may go.
 const DEEPEST: usize = 32;
+// How many folders there are down to a revision's own: its repository's, SNAPSHOTS and the one named after it.
+const TO_REVISION: usize = 3;
 // What the Hugging Face Hub client writes at the top of its cache on every download.
 const HOUSEKEEPING: [&str; 2] = [".locks", "CACHEDIR.TAG"];
 const SNAPSHOTS: &str = "snapshots";
@@ -297,7 +300,8 @@ impl Prune<'_> {
     }
 
     // Keeps each file below folder ``at`` of a snapshot, ``key`` what their keys begin with: a link to one of ``blobs`` by
-    // its own text, or a file with one name. All else is removed.
+    // its own text, or a file with one name. All else is removed, a folder that holds none of those too (one thing, with
+    // what was in it).
     fn snapshot(&mut self, at: &Folder, key: &Text, blobs: Option<&Folder>, depth: usize) {
         for name in names(at) {
             let Some(is) = seen(at, &name) else { continue };
@@ -305,7 +309,12 @@ impl Prune<'_> {
             if is.kind == Kind::Folder && depth < DEEPEST {
                 match folder(at, &name) {
                     Some(inner) => {
+                        let (kept, removed) = (self.kept.len(), self.removed);
                         self.snapshot(&inner, &joined(&[&own, &"/"]), blobs, depth + 1);
+                        if self.kept.len() == kept {
+                            self.removed = removed;
+                            self.gone(at, &name);
+                        }
                     }
                     None => self.gone(at, &name),
                 }
@@ -530,7 +539,8 @@ impl Found {
         seen(&at, name).map(|is| is.now)
     }
 
-    // Removes every file of a snapshot that leads to one of ``bad``, and those; ``each`` is told of each first.
+    // Removes every file of a snapshot that leads to one of ``bad``, and those, and the folders of the snapshot that held
+    // nothing else; ``each`` is told of each first.
     fn clear(&self, bad: &HashSet<&Path>, mut each: impl FnMut(&Text)) {
         let top = self.open();
         let gone = |path: &Path| {
@@ -543,6 +553,17 @@ impl Found {
             gone(&k.snap);
             if k.blob != k.snap {
                 gone(&k.blob);
+            }
+            let above = k.snap.ancestors().skip(1);
+            for above in above.take_while(|p| p.components().count() > TO_REVISION) {
+                let way = top.as_ref().and_then(|top| top.way(above).ok());
+                let is_empty = |(at, name): &(Folder, &OsStr)| {
+                    folder(at, name).is_some_and(|f| f.list().is_ok_and(|all| all.is_empty()))
+                };
+                let Some((at, name)) = way.filter(is_empty) else {
+                    break;
+                };
+                remove(&at, name);
             }
         }
     }
