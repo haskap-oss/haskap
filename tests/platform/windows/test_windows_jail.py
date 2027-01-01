@@ -454,6 +454,8 @@ def test_on_windows_an_entry_is_refused_until_the_sandbox_checks_pass(monkeypatc
     import sys
 
     from harness.entries import install, support
+    # (vm_session: loaded while this is Linux, as it looks for Windows' own modules on Windows.)
+    from harness.machines import vm_session  # noqa: F401
     from harness.platform.windows import windows_sandbox
 
     registry_entry = None

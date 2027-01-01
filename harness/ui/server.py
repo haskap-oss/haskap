@@ -375,8 +375,8 @@ class UIState:
         self._control_thread = threading.Thread(target=loop, name="control", daemon=True)
         self._control_thread.start()
 
-    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews and the
-    # project context index (after its current pass).
+    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews, the process that
+    # runs are started from and the project context index (after its current pass).
     def stop_control(self) -> None:
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
@@ -391,6 +391,9 @@ class UIState:
         from harness.crews import node as crews_node
 
         crews_node.stop_current()
+        from harness.host import forker
+
+        forker.let_go()
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)

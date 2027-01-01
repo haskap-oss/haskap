@@ -261,6 +261,23 @@ def test_the_page_says_a_run_may_start_soon(monkeypatch):
     assert checked == [1]
 
 
+# The window closes: the process goes at once, but for a run that is still going.
+def test_it_goes_with_its_window(tmp_path):
+    forker.ahead(cwd=str(Path.cwd()), env=subprocess_env())
+    proc = forker._NOW["proc"]
+    forker.let_go()
+    assert proc.wait(5) == -15 and not forker._NOW
+    p, w = _held(tmp_path)
+    proc = forker._NOW["proc"]
+    forker.let_go()
+    forker.let_go()
+    time.sleep(0.3)
+    assert p.poll() is None and proc.poll() is None
+    os.write(w, b"[]")
+    os.close(w)
+    assert p.wait(30) == 2 and proc.wait(30) == 0
+
+
 # A program a run starts is not told to do without plugins of its own.
 def test_plugins_are_looked_for_again_once_a_run_is_loaded(monkeypatch):
     monkeypatch.delenv("PYDANTIC_DISABLE_PLUGINS", raising=False)

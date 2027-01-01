@@ -277,6 +277,15 @@ def _drop() -> None:
         sock.close()
 
 
+# The window closes: lets the process go, and ends it at once where no run of this window is going.
+def let_go() -> None:
+    with _LOCK:
+        proc = None if at_work() else _NOW.get("proc")
+        _drop()
+        if proc is not None:
+            proc.terminate()
+
+
 # Returns: ``argv`` as a process's command line is kept (/proc/<pid>/cmdline).
 def _line(argv: list[str]) -> bytes:
     return b"".join(os.fsencode(a) + b"\0" for a in argv)
