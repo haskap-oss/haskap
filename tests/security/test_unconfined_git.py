@@ -58,6 +58,7 @@ ALLOWED = {
     "harness/runtime/git_ops.py::freeze": NEW + ", or its result read; on Windows also the fetch into it",
     "harness/runtime/git_ops.py::export_tree": NEW,
     "harness/runtime/git_ops.py::diff_between": FROZEN + " (its default; what an agent can write is read confined)",
+    "harness/runtime/git_ops.py::files_at": FROZEN + " (its default; what an agent can write is read confined)",
     "harness/runtime/changed.py::each": FROZEN + RAW + " (what an agent can write is read confined)",
     "harness/runtime/changed.py::_hunks": "two texts in a folder made in that call, in no repository",
     "harness/runtime/greenfield.py::_git": "a new project, before any run works on it",
