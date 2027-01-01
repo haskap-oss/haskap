@@ -72,9 +72,13 @@ def test_a_host_run_waits_for_the_person_and_resumes_to_the_end(tmp_path, monkey
     wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
     root = tmp_path / "host-runs"
     rc = main(["host", "run", str(wf), "--repo", str(repo), "--model", MODEL,
-               "--runs-root", str(root), "--run-id", "host-cli", "--max-usd", "2", *CHECKS])
-    status = json.loads(capsys.readouterr().out)
+               "--runs-root", str(root), "--run-id", "host-cli", "--max-usd", "2", *CHECKS,
+               "--protected", "tets/**"])
+    told = capsys.readouterr()
+    status = json.loads(told.out)
     assert rc == 0 and status["status"] == "waiting" and status["node"] == "approve", status
+    # A protected path that matches no file is named before the first step.
+    assert "note: nothing in the project matches the protected 'tets/**':" in told.err
     # The entry ran in the run's clone; the repository is unchanged.
     assert w.calls[0]["workspace"] == root / "host-cli" / "host" / "workspace"
     assert (repo / "app.py").read_text(encoding="utf-8") == APP

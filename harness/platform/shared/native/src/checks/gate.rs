@@ -13,7 +13,8 @@ use crate::pyre::{Halves, Re, casefold, escaped, strip};
 
 // Returns: The pattern (Python's re) of the gitignore-style glob ``glob``: `**` crosses directory separators, `*`
 //   and `?` do not, a pattern without "/" matches at any depth, and a trailing "/**" also matches the directory
-//   itself. Each choice errs toward blocking.
+//   itself. "[ab]" is one of the characters in it, and also just what it says: a file can have that name. Each choice
+//   errs toward blocking. It is read with "s": a name may have a line feed in it.
 fn pattern(glob: &str) -> String {
     let glob = strip(glob).replace('\\', "/");
     let anywhere = !glob.trim_end_matches('/').contains('/');
@@ -32,6 +33,11 @@ fn pattern(glob: &str) -> String {
         match c {
             '*' => out.push_str("[^/]*"),
             '?' => out.push_str("[^/]"),
+            '[' if let Some((class, more)) = class(rest) => {
+                out.push_str(&class);
+                rest = more;
+                continue;
+            }
             c => out.push_str(&escaped(c.encode_utf8(&mut [0; 4]))),
         }
         rest = &rest[c.len_utf8()..];
@@ -47,6 +53,42 @@ fn pattern(glob: &str) -> String {
     format!(r"^{prefix}{out}\n?\Z")
 }
 
+// Returns: The pattern of the set of characters ``glob`` begins with ("[a-c]", "[!x]") or of the same text as it stands,
+//   and what follows it; None where it begins with none.
+fn class(glob: &str) -> Option<(String, &str)> {
+    let inside = glob.strip_prefix('[')?;
+    let (not, set) = match inside.strip_prefix(['!', '^']) {
+        Some(set) => (true, set),
+        None => (false, inside),
+    };
+    // (A "]" that comes first is one of the set.)
+    let end = set.char_indices().skip(1).find(|(_, c)| *c == ']')?.0;
+    let chars: Vec<char> = set[..end].chars().collect();
+    if chars.contains(&'/') {
+        return None;
+    }
+    let one = |c: char| escaped(c.encode_utf8(&mut [0; 4]));
+    let (mut out, mut i) = (String::new(), 0);
+    while i < chars.len() {
+        if let [from, '-', to, ..] = chars[i..] {
+            if from <= to {
+                out.push_str(&format!("{}-{}", one(from), one(to)));
+            }
+            i += 3;
+        } else {
+            out.push_str(&one(chars[i]));
+            i += 1;
+        }
+    }
+    let more = &set[end + 1..];
+    let same = escaped(&glob[..glob.len() - more.len()]);
+    Some(match (not, out.is_empty()) {
+        (true, _) => (format!("(?:{same}|[^/{out}])"), more),
+        (false, false) => (format!("(?:{same}|[{out}])"), more),
+        (false, true) => (same, more),
+    })
+}
+
 // Returns: ``glob`` as what a path is held against, without case on purpose: on a case-insensitive filesystem
 //   ".GITHUB" and ".github" are the same directory, and over-matching is the fail-closed direction: a false block
 //   costs a run, a false pass ships.
@@ -60,7 +102,7 @@ fn matcher(glob: &str) -> Result<Arc<Re>, String> {
     if let Some(known) = made.get(glob) {
         return Ok(known.clone());
     }
-    let new = Arc::new(Re::read(&pattern(glob), "i")?);
+    let new = Arc::new(Re::read(&pattern(glob), "is")?);
     made.insert(glob.into(), new.clone());
     Ok(new)
 }
@@ -138,23 +180,34 @@ fn covers(entry: &str, path: &str) -> bool {
     under.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-// Returns: (file, protected entry) for each changed file that is a protected input or lies under a protected
-//   folder, both as canonical and compared without case: an entry spelled another way ("./Config//",
-//   "src/../config") still protects, and so does a file written in other letters. Literal comparison, not a glob.
-fn protected_hits(files: &[String], protected: &[String]) -> Vec<(String, String)> {
-    let entries = protected.iter().map(|p| canonical(p));
-    let entries: Vec<(String, String)> = entries
-        .filter(|e| !e.is_empty())
-        .map(|e| (casefold(&e), e))
-        .collect();
+// Returns: (file, protected entry) for each changed file that is a protected input, lies under a protected folder, or
+//   matches a protected glob (an entry with *, ? or [ in it) or is under a folder that does; also one that has a
+//   protected input under it (a link, or another repository, put in the place of its folder). Both as canonical and
+//   compared without case: an entry spelled another way ("./Config//", "src/../config") still protects, and so does a
+//   file written in other letters.
+// Errors: matcher's.
+fn protected_hits(files: &[String], protected: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut entries = vec![];
+    for entry in protected.iter().map(|p| canonical(p)) {
+        if !entry.is_empty() {
+            let glob = entry.contains(['*', '?', '[']).then(|| matcher(&entry));
+            entries.push((casefold(&entry), glob.transpose()?, entry));
+        }
+    }
     let mut hits = vec![];
-    for path in files.iter().map(|f| canonical(f)) {
+    for path in files.iter().map(|f| canonical(f)).filter(|p| !p.is_empty()) {
         let folded = casefold(&path);
-        if let Some((_, entry)) = entries.iter().find(|(e, _)| covers(e, &folded)) {
+        let ends = path.match_indices('/').map(|(i, _)| i);
+        let with_folders: Vec<&str> = ends.map(|i| &path[..i]).chain([&*path]).collect();
+        let hit = entries.iter().find(|(entry, glob, _)| {
+            let matches = |g: &Arc<Re>| with_folders.iter().any(|p| g.may_be_in(p) != Some(false));
+            covers(entry, &folded) || covers(&folded, entry) || glob.as_ref().is_some_and(matches)
+        });
+        if let Some((_, _, entry)) = hit {
             hits.push((path, entry.clone()));
         }
     }
-    hits
+    Ok(hits)
 }
 
 // Returns: The changed files that are neither one of ``declared`` nor under it (a folder covers what is under it).
@@ -215,7 +268,8 @@ pub mod part {
         protected: Texts<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> {
         let (halves, files, protected) = both(files, protected)?;
-        let hits = super::protected_hits(&files, &protected).into_iter();
+        let hits = super::protected_hits(&files, &protected).map_err(PyValueError::new_err)?;
+        let hits = hits.into_iter();
         hits.map(|(f, p)| Ok((halves.back(py, &f)?, halves.back(py, &p)?)))
             .collect()
     }

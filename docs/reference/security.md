@@ -374,7 +374,11 @@ and the gate's denylisted paths (`gate.denylist_paths` in
 `config/pipeline.yaml`: CI files, Dockerfiles, deployment definitions, keys)
 are checked on the change: a change that touches, deletes or moves one is
 refused by the final check `protected_files` or `denylist_paths`. Path matching
-fails closed: an ambiguous pattern matches. These paths are not read-only while
+fails closed: an ambiguous pattern matches. A protected path is a file, a folder
+(with all that is in it) or a pattern (`tests/**`, `*.lock`, `data/[ab].csv`; a
+file of just that name is protected too); capitals make no difference. One that
+matches no file the run begins with is named when the run starts and in the
+check's result. These paths are not read-only while
 the work is done: an entry can change them in its copy, and the check then
 refuses the change.
 
