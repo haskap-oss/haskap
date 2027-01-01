@@ -413,6 +413,12 @@ sessions of the project it works on, and can neither read nor change another pro
 its folder on your computer, so two clones are two projects. To go on with another project's session,
 name it by its whole id: this project gets a copy of it.
 
+Some other entries keep what they learned or found between runs, and there too each project has its own
+(promptfoo's evals, for example). What such an entry had kept while all projects shared it goes to a project
+only when Haskap's records show runs of the entry on no other project. Otherwise the project begins with
+nothing, the run says so, and the entry's Setup offers "Use it here". Say yes only if you trust every project
+the entry worked on.
+
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).
 

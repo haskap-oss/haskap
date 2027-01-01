@@ -161,20 +161,25 @@ def clean(work: Path) -> dict[str, str]:
     return was
 
 
-# How long the project's database may take (what its runs put in it may never end).
-KEEP_S = 120
+# How long the project's database may take, in seconds (what its runs put in it may never end), and one more for each so
+# many bytes of results.
+KEEP_S, KEEP_BYTES = 30, 200_000
 
 
 # Puts the eval of ``results`` (its -o JSON) in the project's database, by promptfoo's own import.
-# Returns: The report's lines: why it could not, else none.
+# Returns: The report's lines when it could not, else none. (Why is in WORK/keep.log, in promptfoo's words.)
 def keep(args, results: Path, was: dict[str, str]) -> list[str]:
+    most = KEEP_S + results.stat().st_size // KEEP_BYTES
     try:
         ran = subprocess.run([*pf(args), "import", str(results)], cwd=args.work, env=was, stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, timeout=KEEP_S, check=False)
-        why = [] if ran.returncode == 0 else [x for x in (ran.stdout + ran.stderr).splitlines() if x.strip()][-2:]
+                             capture_output=True, text=True, timeout=most, check=False)
+        if ran.returncode == 0:
+            return []
+        why, log = "could not take it", ran.stdout + ran.stderr
     except subprocess.TimeoutExpired:
-        why = ["the project's database did not answer"]
-    return ["", f"This eval is not among the project's kept ones: {' '.join(why)[-500:]}"] if why else []
+        why = log = f"did not answer within {most} seconds"
+    (args.work / "keep.log").write_text(log, encoding="utf-8")
+    return ["", f"The result above is complete, but this eval was not added to the project's kept ones: their database {why}."]
 
 
 # Returns: Where a red team's probes are written: promptfoo looks for the files its config names (a prompt, a target's

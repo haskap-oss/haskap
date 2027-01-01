@@ -18,6 +18,9 @@ import yaml
 from adapters._shared.injail import plain_file
 
 CODE, UNSURE, NONE = "code", "unsure", ""
+# No code of the project's, but a model that promptfoo downloads and keeps (kept_by_project.py), which an earlier run of
+# the project could have changed.
+KEPT_MODEL = "kept-model"
 # How much is read: values of all files together, and the bytes of one file.
 MOST, ONE = 50_000, 4 << 20
 
@@ -65,7 +68,7 @@ class _Found(Exception):
         self.kind, self.what = kind, " ".join(str(what).split())[:120]
 
 
-# Returns: (CODE, UNSURE or NONE, where in the config at ``config`` it was seen), its ``options`` the eval's own.
+# Returns: (CODE, UNSURE, KEPT_MODEL or NONE, where in the config at ``config`` it was seen), its ``options`` the eval's own.
 #   ``replaced``: its providers are not asked, the run's model is.
 def part(config: Path, options=(), replaced: bool = False) -> tuple[str, str]:
     look = _Look(config.parent)
@@ -84,14 +87,14 @@ def part(config: Path, options=(), replaced: bool = False) -> tuple[str, str]:
         return found.kind, found.what
     except (OSError, ValueError, yaml.YAMLError, csv.Error, RecursionError):
         return UNSURE, config.name
-    return look.doubt or (NONE, "")
+    return look.doubt or look.model or (NONE, "")
 
 
 # What is looked at of one config. (The first code found ends it; a doubt is kept, as code may come after it.)
 class _Look:
 
     def __init__(self, folder: Path):
-        self.folder, self.seen, self.left, self.doubt = folder, set(), MOST, None
+        self.folder, self.seen, self.left, self.doubt, self.model = folder, set(), MOST, None, None
 
     def unsure(self, what: str) -> None:
         self.doubt = self.doubt or (UNSURE, _Found(UNSURE, what).what)
@@ -144,6 +147,9 @@ class _Look:
 
     def text(self, text: str, name: str) -> None:
         v = text.strip()
+        if v.startswith(("transformers:", "transformers.js:")):
+            self.model = self.model or (KEPT_MODEL, _Found(KEPT_MODEL, v).what)
+            return
         if start := _STARTS.match(v):
             if v[start.end():start.end() + 1].strip():
                 raise _Found(CODE, v)

@@ -3293,5 +3293,6 @@
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} 的计划任务“{job}”没有启动：它在等你决定。请先看看它现在会做什么，然后在它的设置中打开。",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} 正在回答，但没有使用到目前为止保存的内容：你任何一个项目上的运行都可能写入了那些内容。要允许它使用，请在它的设置中、它保存的内容下选择“在这里使用”。",
  "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "设置这个任务时，有多个项目的运行正在进行，因此只有在你开启后它才会启动。",
- "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "该离线数据库来自较早版本的 Haskap，在那个版本中，为 Rust 调用分析而构建的项目可以更改它。要重新获取，请使用 --download-offline-databases 且不启用 Rust 调用分析扫描一次。"
+ "The offline database is from an earlier version of Haskap, in which a project built for Rust call analysis could change it. To get it anew, scan once with --download-offline-databases and without Rust call analysis.": "该离线数据库来自较早版本的 Haskap，在那个版本中，为 Rust 调用分析而构建的项目可以更改它。要重新获取，请使用 --download-offline-databases 且不启用 Rust 调用分析扫描一次。",
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "此评估使用的模型（{what}）可能是此项目之前的某次运行下载的。那次运行的代码可能更改了该模型，从而也改变了此结果。"
 }
