@@ -595,22 +595,32 @@ for e in cdp('Page.getNavigationHistory')['entries']:
 # An address is asked about, and opened, as a browser's address line has it: no letter of another alphabet is taken for
 # the one it looks like.
 def test_an_address_is_shown_as_it_is_opened():
-    for given, shown in (("https://p\u0430ypal.com/a?b=\u00e9#x", "https://xn--pypal-4ve.com/a?b=\u00e9#x"),
-                         ("https://fa\u00df.de:8443/x", "https://xn--fa-hia.de:8443/x"),
-                         ("https://ev%69l\u2024com/", "https://evil.com/"), ("https://pay\u00adpal\u3002com/", "https://paypal.com/"),
-                         ("http://[::1]:8000/\u00e9", "http://[::1]:8000/\u00e9"), ("about:blank", "about:blank")):
-        assert person_chrome.spelled(given) == shown
-    for none in ("https://a%2fb.com/", "https://a\u2100b.com/", "https://" + "\u0430" * 90 + ".com/"):
+    like, plain = "p\u0430ypal.com", "xn--pypal-4ve.com"
+    for given, shown, at in (
+            (f"https://{like}/a?b=\u00e9#x", f"https://{plain}/a?b=\u00e9#x", plain),
+            (f"https://{like}/?a@b", f"https://{plain}/?a@b", plain), (f" https:{like}/a b", f"https://{plain}/a%20b", plain),
+            (f"HTTPS:\\\\{like}\\x#@", f"https://{plain}/x#@", plain), (f"https://me@{like}/", f"https://me@{plain}/", plain),
+            (f"view-source:https://{like}/", f"view-source:https://{plain}/", ""),
+            ("https://a.com@evil.com\\@b.com", "https://a.com@evil.com/@b.com", "evil.com"),
+            ("http://127.0.0.1\\x.evil.com/", "http://127.0.0.1/x.evil.com/", "127.0.0.1"),
+            ("https://fa\u00df.de:8443/x", "https://xn--fa-hia.de:8443/x", "xn--fa-hia.de"),
+            ("https://ev%69l\u2024c\tom/", "https://evil.com/", "evil.com"),
+            ("https://pay\u00adpal\u3002com/", "https://paypal.com/", "paypal.com"),
+            ("http://[::1]:8000/\u00e9", "http://[::1]:8000/\u00e9", "::1"), ("about:blank", "about:blank", ""),
+            ("javascript:a b", "javascript:a b", "")):
+        assert (person_chrome.spelled(given), person_chrome.site(shown)) == (shown, at)
+    for none in ("https://a%2fb.com/", "https://a\u2100b.com/", "https://" + "\u0430" * 90 + ".com/", "https:///", "https://a:b:c/"):
         with pytest.raises(ValueError):
             person_chrome.spelled(none)
+    assert person_chrome.site("https://evil.com\\@b.com/") == ""
 
 
 @needs
 def test_an_address_in_other_letters_is_asked_about_as_it_is_opened(tmp_path, site, chrome):
-    got = _run(tmp_path, opened(site.replace("127", "\uff11\uff12\uff17") + "/") + "print('read', page_info()['title'])", yes)
+    got = _run(tmp_path, opened(" " + site.replace("127", "\uff11\uff12\uff17") + "/?to=a@b c") + "print('read', page_info()['title'])", yes)
     assert "read Home" in got.said, got.said
-    assert f"address: {site}/" in got.asked[1]
-    assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/"]
+    assert f"address: {site}/?to=a@b%20c" in got.asked[1] and "on 127.0.0.1:" in got.asked[1]
+    assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/?to=a@b%20c"]
 
 
 def test_no_cookie_is_in_what_the_network_says():
