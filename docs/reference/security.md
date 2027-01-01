@@ -681,7 +681,10 @@ have under the same name is the first run's until it ends: the second run uses t
 account meanwhile, and its outcome says so. A sign-in that is changed then goes to the
 project that had it when it was only renewed. When both projects have one and
 Haskap cannot tell in which run it was changed, each keeps what it had, and both
-outcomes say so. What a run on an untrusted project puts in place of another
+outcomes say so. When neither had one, a new sign-in could be of either: both runs can
+use it until they end, and no project keeps it until you say whose it is. Both outcomes say
+so, and Haskap asks you on the page of each project's next run. A run can also end the
+other project's sign-in; that project's outcome says so, and you sign in again. What a run on an untrusted project puts in place of another
 project's sign-in while both are at work can still pass for a renewal, and it
 lasts: that project's later runs would use an account somebody else chose. Claude Code
 keeps the sign-ins to tool servers in one file with the sign-in to Claude itself,

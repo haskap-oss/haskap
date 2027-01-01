@@ -684,7 +684,7 @@ def test_a_run_says_whose_sign_in_to_a_tool_server_it_had(claude, home, tmp_path
             claude.world.queue({"text": "ANSWER"})
             out, _ = agent_runs.run("claude-code", "change", tmp_path / at, "Go.\n", agent_runs.Stand(), project=project)
             assert out.status == "completed", out
-            assert ("sign-in to docs was another project's" in out.detail) is (project == "two"), out
+            assert ("sign-in to \u201cdocs\u201d was another project's" in out.detail) is (project == "two"), out
 
 
 # A gateway written in the stored sign-in as another Claude Code starts, after Haskap's check: that run is

@@ -1086,7 +1086,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (The sign-ins a person made in Claude Code to their tool servers are each project's own.)
                 from harness.subscription import tool_signins
 
-                signed = stack.enter_context(tool_signins.during(project or project_names.of(workspace)))
+                signed = stack.enter_context(tool_signins.during(
+                    project or project_names.of(workspace), getattr(checker, "run_dir", None)))
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
                 stack.callback(proxy_state.cap, model_grants)
