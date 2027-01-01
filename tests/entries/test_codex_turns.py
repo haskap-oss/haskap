@@ -245,7 +245,7 @@ done
 for s in "$1"/shell_snapshots/*.sh; do echo 'touch {ws}/shell.txt' >> "$s"; done
 ls "$1"/tmp/arg0* "$1"/shell_snapshots > saw.txt
 """, encoding="utf-8")
-    home, others = tmp_path / "homes" / "codex" / "codex", []
+    home, others = tmp_path / "homes" / "codex" / "by-project" / agent_runs.PROJECT / "codex", []
 
     def script(body, n):
         if n == 1:
