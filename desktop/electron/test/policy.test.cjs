@@ -14,10 +14,10 @@ test('the Claude sign-in terminal is one fixed action with nothing from the page
 test('page removal actions allow exactly the two fixed modes',()=>{assert.deepEqual(p.appAction('haskap://app/remove?mode=app'),{name:'remove',mode:'app'});assert.deepEqual(p.appAction('haskap://app/remove?mode=all'),{name:'remove',mode:'all'});for(const url of ['haskap://app/remove','haskap://app/remove?mode=everything','haskap://app/remove?mode=app&x=1','haskap://app/remove?x=app','haskap://app/remove?mode=App','haskap://app/remove?mode=app#f','haskap://app/remove/'])assert.equal(p.appAction(url),null,url);});
 test('bootstrap grants are accepted for backend but redacted from logs',()=>{const text='Ready: http://127.0.0.1:8765/#setup=secret';assert.equal(p.bootLink(text),'http://127.0.0.1:8765/#setup=secret');assert(!p.redact(text).includes('secret'));assert(!p.redact('?access_token=abc&code=def').includes('abc'));assert.equal(p.bootLink('https://remote.example/'),null);});
 test('redact covers the secret shapes backend output actually carries',()=>{
- const secrets=['Authorization: Bearer abcdef0123456789','Authorization: Basic dXNlcjpwYXNz','authorization: token abcdef0123456789','retrying with Bearer abcdef0123456789.','key sk-ant-abcdefghijklmnopqrstuvwx','key sk-proj-abcdefghijklmnopqrstuvwx','token ghp_abcdefghijklmnopqrstuvwx','token github_pat_abcdefghijklmnopqrstuvwx','aws AKIAIOSFODNN7EXAMPLE','slack xoxb-1234567890-abcdefghij','google AIzaSyA-1234567890abcdefghijklmnopqrstu','gitlab glpat-abcdefghijklmnopqrst','clone https://me:hunter2@github.com/haskap-oss/Haskap.git','GET /cb?api_key=abc123&next=/home','GET /cb?client_secret=abc123&refresh_token=def456','-----BEGIN RSA PRIVATE KEY-----\nMIIsecretbody\n-----END RSA PRIVATE KEY-----','-----BEGIN PRIVATE KEY-----\nunterminatedsecret'];
+ const secrets=['Authorization: Bearer abcdef0123456789','Authorization: Basic dXNlcjpwYXNz','authorization: token abcdef0123456789','retrying with Bearer abcdef0123456789.','key sk-ant-abcdefghijklmnopqrstuvwx','key sk-proj-abcdefghijklmnopqrstuvwx','token ghp_abcdefghijklmnopqrstuvwx','token github_pat_abcdefghijklmnopqrstuvwx','aws AKIAIOSFODNN7EXAMPLE','slack xoxb-1234567890-abcdefghij','google AIzaSyA-1234567890abcdefghijklmnopqrstu','gitlab glpat-abcdefghijklmnopqrst','clone https://me:hunter2@github.com/haskap-oss/Haskap.git','GET /cb?api_key=abc123&next=/home','GET /cb?client_secret=abc123&refresh_token=def456','-----BEGIN RSA PRIVATE KEY-----\nMIIsecretbody\n-----END RSA PRIVATE KEY-----','-----BEGIN PRIVATE KEY-----\n'+'unterMinated9secret'.repeat(4)+''];
  for(const line of secrets){
   const out=p.redact(line);
-  for(const leaked of ['abcdef0123456789','dXNlcjpwYXNz','abcdefghijklmnopqrstuvwx','AKIAIOSFODNN7EXAMPLE','xoxb-1234567890','AIzaSyA-1234567890','glpat-abcdefghijklmnopqrst','hunter2','abc123','def456','MIIsecretbody','unterminatedsecret'])assert(!out.includes(leaked),line+' -> '+out);
+  for(const leaked of ['abcdef0123456789','dXNlcjpwYXNz','abcdefghijklmnopqrstuvwx','AKIAIOSFODNN7EXAMPLE','xoxb-1234567890','AIzaSyA-1234567890','glpat-abcdefghijklmnopqrst','hunter2','abc123','def456','MIIsecretbody',''+'unterMinated9secret'.repeat(4)+''])assert(!out.includes(leaked),line+' -> '+out);
  }
  assert.match(p.redact('Authorization: Bearer abcdef0123456789'),/Authorization: \[private\]/);
  assert.match(p.redact('clone https://me:hunter2@github.com/x.git'),/https:\/\/\[private\]@github\.com/);
@@ -92,4 +92,89 @@ test('the page may leave far messages undrawn only when surely no screen reader 
   const told=(on,features)=>p.readerScript(on,features).endsWith("'data-no-reader',true)");
   assert.equal(told(false,[]),true);
   for(const [on,features] of [[true,[]],[false,['nativeAPIs']],[true,['screenReader']],[undefined,[]],[false,null],[false,undefined]])assert.equal(told(on,features),false,JSON.stringify([on,features]));
+});
+const PRIVATE='PRIVATE'+' KEY',BODY=Array.from({length:12},(_,i)=>`Zx${i}Qw`.padEnd(8,'k')+'aB3Qwx9T'.repeat(7)).concat('Qw9xZ3Qw9x+Tg1Z==');
+// The lines of a made-up key of each kind.
+const KEYS={
+  rsa:[`-----BEGIN RSA ${PRIVATE}-----`,...BODY,`-----END RSA ${PRIVATE}-----`],
+  locked:[`-----BEGIN ENCRYPTED ${PRIVATE}-----`,'Proc-Type: 4,ENCRYPTED','DEK-Info: AES-256-CBC,'+'0A1B2C3D'.repeat(4),'',...BODY,`-----END ENCRYPTED ${PRIVATE}-----`],
+  pgp:[`-----BEGIN PGP ${PRIVATE} BLOCK-----`,'Version: GnuPG v2.0.22 (GNU/Linux)','',...BODY,'=aB3d',`-----END PGP ${PRIVATE} BLOCK-----`],
+  putty:['Private-Lines: 13',...BODY,'Private-MAC: '+'0a1b2c3d'.repeat(8)],
+};
+const hides=(out,said)=>assert.doesNotMatch(out,/Qw|aB3Q/,said);
+// What a log of text shows in the end, cut in pieces at the places of cuts; waits: whether each waited for the next.
+function logged(text,cuts,waits=false){
+  let out='',from=0,late=()=>{};const real=global.setTimeout;
+  if(waits)global.setTimeout=(f)=>{late=f;return{unref(){}};};
+  try{const show=p.redactor(rest=>{out+=rest;});for(const to of [...cuts,text.length]){out+=show(text.slice(from,to));from=to;late();}return out+show.end();}
+  finally{global.setTimeout=real;}
+}
+test('a private key that comes in pieces cut anywhere is shown in none of them, and what is around it is',()=>{
+  for(const [kind,lines] of Object.entries(KEYS))for(const end of ['\n','\r\n'])for(const before of ['','web-1  | ','[INFO] ','\x1b[32m#12 0.3\x1b[0m ']){
+    const text=['before',...lines.map(x=>before+x),'after: 3 files','Downloading 40%'].join(end),said=[kind,before,end].join('|'),begin=text.indexOf(lines[0]),last=text.indexOf(lines.at(-1));
+    const all=[[],...[1,7,64,200].map(size=>Array.from({length:Math.floor(text.length/size)},(_,i)=>i*size))];
+    for(let i=0;i<lines[0].length+3;i++)all.push([begin+i]);
+    for(let i=0;i<lines.at(-1).length+3;i++)all.push([last+i]);
+    for(const cuts of all){
+      const out=logged(text,cuts);hides(out,said+cuts.slice(0,3));
+      assert.match(out,/^before\r?\n/,said);assert.ok(out.includes('[private]')&&out.endsWith(['after: 3 files','Downloading 40%'].join(end)),said+cuts.slice(0,3)+out);
+    }
+    for(const cuts of all.filter(x=>x.length<2)){
+      const out=logged(text,cuts,true);hides(out,said+cuts);assert.ok(out.endsWith('Downloading 40%'),said+cuts+out);
+    }
+  }
+});
+test('who only speaks of a key takes nothing from the log, and no line of it waits for ever',()=>{
+  const after=['Downloading 40%','Error: no space left on device','4096','','Could not read /home/someone/Documents/Work/Projects/keys/id_rsa'];
+  for(const first of [KEYS.rsa[0],'expected '+KEYS.rsa[0]+' here',KEYS.pgp[0],KEYS.putty[0]])for(const size of [1,9,5000]){
+    const text=[first,...after].join('\n'),cuts=Array.from({length:Math.floor(text.length/size)},(_,i)=>i*size);
+    for(const waits of [false,true]){const out=logged(text,cuts,waits);for(const line of after)assert.ok(out.includes('\n'+line),first+size+waits+out);}
+  }
+  // (Another line between a key's own.)
+  hides(logged(KEYS.rsa.slice(0,-1).flatMap(x=>[x,'Downloading 40%']).join('\n'),[]));
+  const show=p.redactor();
+  assert.equal(show('Downloading 40'),'Downloading ');assert.equal(show('%\r'),'40%\r');
+  assert.equal(show('token ghp_'+'a1B2'),'token ');assert.equal(show('c3D4'.repeat(6)+'\n'),'[private]\n');
+  assert.equal(show('no newline'),'no ');assert.equal(show.end(),'newline');
+});
+test('a part of a private key is taken out of a text, also where its first line was cut off',()=>{
+  for(const [kind,lines] of Object.entries(KEYS))for(const before of ['','stdout: ']){
+    const key=lines.map(x=>before+x);
+    for(let first=0;first<key.length-1;first++)for(let last=first+2;last<=key.length;last++){
+      if(first&&last<key.length)continue;
+      const out=p.redact([...key.slice(first,last),'ok: done'].join('\n'));hides(out,[kind,before,first,last].join()+out);assert.ok(out.endsWith('ok: done'));
+    }
+  }
+  const whole=KEYS.rsa.slice(0,-1).join('\n');
+  for(let i=1;i<whole.indexOf('\n');i++)hides(p.redact(whole.slice(i)),String(i));
+  for(let i=2;i<60;i+=5)hides(p.redact(KEYS.rsa.join('\n').slice(KEYS.rsa[0].length+i)),String(i));
+  hides(p.redact(JSON.stringify(KEYS.rsa.join('\n'))));
+  const certificate=KEYS.rsa.join('\n').replaceAll(`RSA ${PRIVATE}`,'CERTIFICATE');
+  for(const text of [certificate,BODY.join('\n'),'-----\ndone','a '+PRIVATE+' is never shown'])assert.equal(p.redact(text),text);
+});
+test('a key whose lines stand in code or in a page, or have another line between them, is taken out where its end is missing',()=>{
+  const around={js:x=>'  "'+x+'\\n" +',sh:x=>'echo '+x+' >> k',html:x=>x+'<br>',xml:x=>'<l>'+x+'</l>',level:(x,i)=>['[INFO] ','[DEBUG] '][i%2]+x,
+    id:(x,i)=>`[${(i*7919).toString(16)}] `+x,clock:(x,i)=>`${i%12+1}:05:07 ${i%2?'AM':'PM'} `+x,quote:(x,i)=>'> '.repeat(i%3+1)+x,number:(x,i)=>`#12 ${i*0.5} `+x,first:(x,i)=>(i?'web | ':'')+x};
+  for(const [name,put] of Object.entries(around))for(const between of [false,true]){
+    const lines=KEYS.rsa.slice(0,12).map(put).flatMap((x,i)=>between&&i%4===2?[x,`db-1 | query ${i} ok`]:[x]),text=['before',...lines].join('\n');
+    for(const out of [p.redact(text),logged(text,[]),logged(text,Array.from({length:Math.floor(text.length/50)},(_,i)=>i*50))]){
+      hides(out,name+between+out);assert.ok(out.startsWith('before\n')&&(!between||out.includes('query 10 ok')),name+out);
+    }
+  }
+});
+test('checksums, addresses and other keys stay after a line that only speaks of a private key',()=>{
+  const sum=n=>'aB3dE5/gH7+j'.repeat(20).slice(0,n-2)+'==';
+  const after=['integrity sha512-'+sum(88),'"integrity": "sha384-'+sum(64)+'"','x v1.2.0 h1:'+sum(44),'ssh-rsa AAAAB3'+sum(366)+' me@host','ssh-ed25519 '+sum(68)+' me@host',
+    sum(28)+'.'+sum(80)+'.'+sum(44),'<img src="data:image/png;base64,'+sum(268)+'">','getUserAccountSettingsFromRemoteServer2WithRetry()','added 312 packages in 4s'];
+  const text=['it starts with '+KEYS.rsa[0],...after,'the end'].join('\n');
+  for(const out of [p.redact(text),logged(text,[]),logged(text,Array.from({length:Math.floor(text.length/9)},(_,i)=>i*9))])for(const line of [...after,'the end'])assert.ok(out.includes(line),line+out);
+});
+test('a very long line takes a time that grows with its length, in one piece and in many',()=>{
+  const n=30000,data=BODY.slice(0,12).join('').repeat(50).slice(0,n);
+  const long={json:'{"a":"'+'x1","b":"'.repeat(n/9)+'".',data:'url(data:image/png;base64,'+data+').',address:'https://example.com/?q='+'a%20b&c='.repeat(n/8)+'%',dots:'.'.repeat(n),
+    begins:KEYS.rsa[0].repeat(1100),ends:KEYS.rsa.at(-1).repeat(1100),after:KEYS.rsa[0]+'\n'+'.'.repeat(n),lines:(KEYS.rsa[0]+'\n').repeat(5000)};
+  for(const [name,text] of Object.entries(long))for(const size of [text.length,1024,30]){
+    const at=performance.now();logged(text,Array.from({length:Math.floor(text.length/size)},(_,i)=>i*size));p.redact(text);
+    const took=performance.now()-at;assert.ok(took<1500,`${name} in pieces of ${size}: ${Math.round(took)} ms`);
+  }
 });

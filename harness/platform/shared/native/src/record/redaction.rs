@@ -5,6 +5,7 @@
 // Used by: lib.rs (harness/record/redaction.py, whose header says what is found and what is not), entries/signals.rs.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -18,6 +19,7 @@ use pyo3::types::{IntoPyDict, PyBool, PyDict, PyFloat, PyInt, PyList, PyString, 
 use crate::chars;
 use crate::hash::Marks;
 use crate::py::Text;
+use crate::record::private_key;
 use crate::sre::{Match, Regex, Subject, pattern};
 
 // Values this short are not worth (and would be unsafe) to replace by exact match.
@@ -181,15 +183,6 @@ const VALUES: &str = concat!(
 // (name, pattern, what stands in for it), APP being the product's own names, its earlier one with it. Order
 // matters only where one match would hide another: longer, more specific shapes first.
 const RULES: &[(&str, &str, How)] = &[
-    // The body bound is generous (a large RSA or post-quantum key armours to well past 8,000 characters, and
-    // every character past a smaller bound would be shown) but finite, so a BEGIN line with no END after
-    // it cannot make the match run over a whole record: 256 KiB of armour is far past any key a person
-    // pastes here.
-    (
-        "private_key_block",
-        r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]{0,262144}?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)",
-        How::Put("[redacted private_key_block]"),
-    ),
     (
         "setup_link",
         r#"(?i)(?:#|%23)setup(?:=|%3D)[^\s"'&<>)\]]+"#,
@@ -319,11 +312,12 @@ const RULES: &[(&str, &str, How)] = &[
         r"\b(?P<name>NAMES)(?P<sep>\s*[=:]\s*)VALUES",
         How::Assignment,
     ),
+    // (A name is read from its first letter on only, or a long word would be gone over again from each of its own.)
     (
         "quoted_credential",
         concat!(
             r#"(?i)(?P<name>\\?["']?(?:api[_-]?key|apikey|secret|client[_-]?secret|password|passwd|passphrase|"#,
-            r#"token|[a-z_]*_token|authorization|cookie|private[_-]?key)\\?["']?)(?P<sep>\s*[:=]\s*)"#,
+            r#"token|(?<![a-z_])[a-z_]*_token|authorization|cookie|private[_-]?key)\\?["']?)(?P<sep>\s*[:=]\s*)"#,
             r#"(?P<q>\\?["'])(?P<val>[^"'\\\n]{6,})(?P=q)"#
         ),
         How::Assignment,
@@ -628,6 +622,11 @@ impl Cleaner {
                 out = Some(new);
             }
         }
+        // (A whole key, or what was cut of one: before all others, which might take its first line alone.)
+        if let Some((new, n)) = private_key::without(out.as_deref().unwrap_or(text)) {
+            count(counts, "private_key_block", n);
+            out = Some(new);
+        }
         let mut may = None;
         for (i, rule) in self.rules.all.iter().enumerate() {
             let new = {
@@ -767,6 +766,87 @@ pub struct Redactor {
 
 type Any<'py> = Bound<'py, PyAny>;
 
+// A text that stands in a list, as it is now and as it was, and how what it becomes is put back.
+type Placed<'py> = (Text, Text, Box<dyn Fn(Text) -> PyResult<()> + 'py>);
+
+// Takes out of ``texts``, which follow each other, what of a private key goes on from one to the next.
+fn tie_texts(texts: &[Placed<'_>]) -> PyResult<()> {
+    let all: Vec<_> = texts
+        .iter()
+        .map(|(now, was, _)| (now.as_ref(), was.as_ref()))
+        .collect();
+    for (i, new) in private_key::over(&all) {
+        texts[i].2(Text::part(&new))?;
+    }
+    Ok(())
+}
+
+// Takes that out of list ``all``, which was ``before``: of its texts, or, of its objects, what each of them has under one name,
+//   those of one step for themselves (private_key::tie, of Python's own).
+fn tie(all: &Bound<'_, PyList>, before: &Any<'_>) -> PyResult<()> {
+    let mut rows: IndexMap<(Text, Text), Vec<Placed<'_>>> = IndexMap::new();
+    for (i, was) in before.try_iter()?.enumerate() {
+        let (was, x) = (was?, all.get_item(i)?);
+        if let (Ok(now), Ok(was)) = (x.extract::<Text>(), was.extract::<Text>()) {
+            let all = all.clone();
+            let put = move |new: Text| all.set_item(i, new);
+            rows.entry(Default::default())
+                .or_default()
+                .push((now, was, Box::new(put)));
+        } else if let (Ok(x), Ok(was)) = (x.cast::<PyDict>(), was.cast::<PyDict>()) {
+            let step = was.get_item("step")?.and_then(|s| s.extract::<Text>().ok());
+            for (k, was) in was.iter() {
+                // (A name with a secret in it is another now.)
+                let now = x.get_item(&k)?.and_then(|now| now.extract::<Text>().ok());
+                if let (Ok(name), Some(now), Ok(was)) =
+                    (k.extract::<Text>(), now, was.extract::<Text>())
+                {
+                    let x = x.clone();
+                    let put = move |new: Text| x.set_item(&k, new);
+                    let of = (name, step.clone().unwrap_or_default());
+                    rows.entry(of).or_default().push((now, was, Box::new(put)));
+                }
+            }
+        }
+    }
+    rows.values().try_for_each(|texts| tie_texts(texts))
+}
+
+// Returns: The lines of ``hunk`` (host/deliverables.rs: [kind, number, number, text] each).
+fn lines_of<'py>(hunk: &Any<'py>) -> Option<Bound<'py, PyList>> {
+    let lines = hunk.cast::<PyDict>().ok()?.get_item("lines").ok()??;
+    lines.cast_into::<PyList>().ok()
+}
+
+// Takes what of a private key is in the lines of ``hunks``, a changed file's, which were ``before``, out of them: of a key's first
+//   line only some of them may say that it is one, or none.
+fn tie_hunks(hunks: &Any<'_>, before: &Any<'_>) -> PyResult<()> {
+    let (Ok(hunks), Ok(before)) = (hunks.cast::<PyList>(), before.cast::<PyList>()) else {
+        return Ok(());
+    };
+    let text = |line: &Any<'_>| line.get_item(3).ok()?.extract::<Text>().ok();
+    let mut texts: Vec<Placed<'_>> = Vec::new();
+    for (hunk, was) in hunks.iter().zip(before.iter()) {
+        let (Some(lines), Some(was)) = (lines_of(&hunk), lines_of(&was)) else {
+            continue;
+        };
+        let first = texts.len();
+        for (line, was) in lines.iter().zip(was.iter()) {
+            if let (Some(now), Some(was)) = (text(&line), text(&was)) {
+                texts.push((now, was, Box::new(move |new: Text| line.set_item(3, new))));
+            }
+        }
+        let all: Vec<&[u8]> = texts[first..]
+            .iter()
+            .map(|(now, ..)| now.as_ref())
+            .collect();
+        for (.., put) in &texts[first..first + private_key::amid(&all)] {
+            put(private_key::MARK.into())?;
+        }
+    }
+    tie_texts(&texts)
+}
+
 impl Redactor {
     // Returns: ``s`` as free_text gives it: itself where nothing in it is a secret. (What it replaces is not counted.)
     pub fn cleaned<'a>(&self, s: &'a str) -> Cow<'a, str> {
@@ -818,7 +898,14 @@ impl Redactor {
 
     // Returns: ``obj`` with every text of it cleaned; with ``key`` (the name it stands under, "" for none) also
     //   what a name says is a secret.
-    fn walk<'py>(&self, obj: &Any<'py>, key: Option<&Any<'py>>, deep: usize) -> PyResult<Any<'py>> {
+    // ``of_key``: set where a text of it names a private key, whose lines may be in the texts beside it.
+    fn walk<'py>(
+        &self,
+        obj: &Any<'py>,
+        key: Option<&Any<'py>>,
+        deep: usize,
+        of_key: &Cell<bool>,
+    ) -> PyResult<Any<'py>> {
         let py = obj.py();
         if deep > DEEPEST {
             return Err(PyRecursionError::new_err(
@@ -831,6 +918,12 @@ impl Redactor {
             {
                 return Ok(Text::part(&new).into_pyobject(py)?.into_any());
             }
+            if !of_key.get() {
+                of_key.set(match text.to_str() {
+                    Ok(sound) => private_key::is_named(sound.as_bytes()),
+                    Err(_) => private_key::is_named(text.extract::<Text>()?.as_ref()),
+                });
+            }
             return self.clean(text);
         }
         if let Ok(all) = obj.cast::<PyDict>() {
@@ -840,15 +933,23 @@ impl Redactor {
                     Ok(name) => self.clean(name)?,
                     Err(_) => k.clone(),
                 };
-                out.set_item(name, self.walk(&v, key.map(|_| &k), deep + 1)?)?;
+                out.set_item(name, self.walk(&v, key.map(|_| &k), deep + 1, of_key)?)?;
+            }
+            if let Some(hunks) = out.get_item("hunks")? {
+                let was = all.get_item("hunks")?;
+                was.map_or(Ok(()), |was| tie_hunks(&hunks, &was))?;
             }
             return Ok(out.into_any());
         }
         if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
-            let out = PyList::empty(py);
+            let (out, had) = (PyList::empty(py), of_key.replace(false));
             for v in obj.try_iter()? {
-                out.append(self.walk(&v?, key, deep + 1)?)?;
+                out.append(self.walk(&v?, key, deep + 1, of_key)?)?;
             }
+            if of_key.get() {
+                tie(&out, obj)?;
+            }
+            of_key.set(had || of_key.get());
             return Ok(out.into_any());
         }
         if let Some(key) = key
@@ -946,14 +1047,14 @@ impl Redactor {
     //   code-named key replaced; tuples become lists.
     fn value<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
         let none = PyString::new(obj.py(), "").into_any();
-        self.walk(obj, Some(&none), 0)
+        self.walk(obj, Some(&none), 0, &Cell::default())
     }
 
     // Returns: `obj` with secret shapes and held values removed from every string, and nothing else touched: no key
     //   name decides anything, so counts, ids and digests stay exactly as they were. For page payloads with
     //   many free-text fields. Tuples become lists.
     fn free_text<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
-        self.walk(obj, None, 0)
+        self.walk(obj, None, 0, &Cell::default())
     }
 
     #[getter]
@@ -985,6 +1086,15 @@ pub mod part {
 
     #[pymodule_export]
     use super::Redactor;
+
+    // Returns: ``text`` without any private key or part of one, as every other text that is cleaned.
+    #[pyfunction]
+    fn without_keys(text: crate::py::Text) -> crate::py::Text {
+        match crate::record::private_key::without(text.as_ref()) {
+            Some((new, _)) => crate::py::Text::part(&new),
+            None => text,
+        }
+    }
 
     // Returns: Whether a key name says its value is a secret.
     #[pyfunction]

@@ -30,6 +30,11 @@ _STR = {"type": "string"}
 LIST_SHOWN = 200
 # How much of a long command output the answer carries: its start and its end.
 HEAD_CHARS, TAIL_CHARS = 3500, 1500
+# The most of a tool's line in the chat.
+NOTE_CHARS = 5000
+# How much of a kept output's end is read for its last lines: as much as a private key may be long before them, or what is
+# left of one there would not be known for it.
+SAVED_END = 320 * 1024
 
 LIST_SCHEMA = _obj({"path": {**_STR, "description": "Empty for all of it"}})
 READ_SCHEMA = _obj({"path": {**_STR, "description": "Such as notes/totals.md"},
@@ -127,6 +132,8 @@ def specs(conv) -> list[Spec]:
                     activity.refuse(text)
         space.audit(tool, args, ok, text, time.monotonic() - t0, **extra)
         if note:
+            # (A file's name or a command may hold a key.)
+            note = activity.safe(note, NOTE_CHARS, fold=False)
             conv.add("system", note, workspace={"tool": tool, "ok": ok})
             with contextlib.suppress(Exception):
                 conv.save()
@@ -291,7 +298,8 @@ def specs(conv) -> list[Spec]:
             how = ("stopped at its time limit" if r["timed_out"] else
                    f"finished in {r['seconds']} s" if r["code"] == 0 else
                    f"ended with code {r['code']}")
-            cmd = str(a.get("command") or "").strip().splitlines()[0][:60]
+            # (Cleaned before it is cut: half a key is not known for one.)
+            cmd = activity.safe(str(a.get("command") or "").strip().splitlines()[0], NOTE_CHARS, fold=False)[:60]
             return "\n".join(lines), f"Ran `{cmd}` · {how}", {"code": r["code"],
                                                                "timed_out": r["timed_out"],
                                                                "check": r["check"]}
@@ -360,10 +368,10 @@ def _ran(space, r: dict) -> None:
             _rel, p = space.file(r["saved"])
             size = p.stat().st_size
             with space._open(p) as f:
-                if size > 65536:
-                    f.seek(size - 65536)
+                if size > SAVED_END:
+                    f.seek(size - SAVED_END)
                 saved_text = f.read().decode("utf-8", "replace")
-            if size > 65536 and "\n" in saved_text:
+            if size > SAVED_END and "\n" in saved_text:
                 saved_text = saved_text.split("\n", 1)[1]
             total = _count_lines(space, p)
     out = activity.tail(r.get("stdout") or "", r.get("stderr") or "", saved_text, total)

@@ -405,3 +405,32 @@ def test_the_record_goes_with_its_conversation(home):
     assert (path.parent / activity.DIFFS).is_dir()
     conversation.delete(view["id"], root)
     assert not path.exists() and not (path.parent / activity.DIFFS).exists()
+
+
+# A file called after a key, or a command with one in it: in no path, line or word that is shown, and its change still opens.
+@POSIX_SHELL
+def test_a_secret_in_a_path_is_shown_nowhere_and_its_change_still_opens(home):
+    root = home / "convs"
+    path = f"notes/token={SECRET}.txt"
+    op, _made = opener([[("call", "workspace_write", {"path": path, "text": "one\ntwo\n"}),
+                         ("call", "workspace_edit", {"path": path, "find": "two", "replace": "three"}),
+                         ("call", "workspace_read", {"path": path}),
+                         ("call", "workspace_run", {"command": f"echo done > made-{SECRET}.txt; true {SECRET}"}),
+                         ("call", "workspace_delete", {"path": path}),
+                         ("text", "Done.")]])
+    view = planner.first_turn(planner.create("Name it", CLAUDE, root=root), op)
+    write, edit, _read, run, delete = acts = _acts(view)
+    assert [a["state"] for a in acts] == ["done"] * 5
+    assert SECRET not in json.dumps(view["activity"])
+    assert SECRET not in json.dumps([m for m in view["messages"] if m["who"] == "system"])
+    shown = "notes/token=[redacted "
+    for a in (write, edit, delete):
+        assert a["diff"]["path"] == a["files"][0]["path"] and a["diff"]["path"].startswith(shown), a
+    assert run["files"][0]["path"].startswith("made-[redacted")
+    for a in (write, edit):
+        whole = activity.diff_of(view["id"], a["id"], root)
+        assert SECRET not in json.dumps(whole) and whole["path"].startswith(shown)
+        assert next(x[3] for h in whole["hunks"] for x in h["lines"]) == "one"
+    # (In the workspace it is called what it was called.)
+    audit = ws_mod.audit_path(view["id"], root).read_text(encoding="utf-8")
+    assert path in audit

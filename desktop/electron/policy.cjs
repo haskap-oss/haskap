@@ -1,4 +1,5 @@
 'use strict';
+const privateKey=require('./private_key.cjs');
 const STARTUP='haskap://startup/index.html';
 const REMOVE='haskap://startup/remove.html';
 function backendURL(raw){
@@ -68,8 +69,7 @@ function appAction(raw){
 // query/fragment parameter, a PEM block), so an ordinary log line passes through untouched.
 // Over-redacting a log line is acceptable; showing a credential is not.
 function redact(text){
-  return String(text)
-    .replace(/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)/g,'[private]')
+  return privateKey.without(String(text))
     .replace(/(#(?:setup|token|grant)=)[^\s]+/gi,'$1[private]')
     .replace(/([?&](?:token|access_token|refresh_token|id_token|api_key|apikey|secret|client_secret|password|passwd|code|grant|auth|session|sid|signature|sig)=)[^\s&]+/gi,'$1[private]')
     .replace(/\b(Authorization\s*:\s*)(?:Bearer|Basic|Token)\s+[^\s"',;]+/gi,'$1[private]')
@@ -82,6 +82,19 @@ function redact(text){
     .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g,'[private]')
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g,'[private]')
     .replace(/\bglpat-[A-Za-z0-9_-]{20,}/g,'[private]');
+}
+// redact for a log that comes in pieces cut anywhere. later(text): what waited a moment for its rest, which did not come.
+// Returns: A function (the next piece) -> what may be shown now; its end(): what still waited, the log being at its end.
+const WAIT_MS=200;
+function redactor(later=()=>{}){
+  const keys=privateKey.stream();let timer=null;
+  const add=piece=>{
+    const shown=redact(keys.add(String(piece)));clearTimeout(timer);
+    timer=setTimeout(()=>{const rest=redact(keys.rest());if(rest)later(rest);},WAIT_MS);timer.unref();
+    return shown;
+  };
+  add.end=()=>{clearTimeout(timer);return redact(keys.end());};
+  return add;
 }
 function bootLink(text){const candidates=String(text).match(/http:\/\/127\.0\.0\.1:\d+(?:\/[^\s<>"']*)?/g)||[];for(const raw of candidates.reverse()){const value=/^http:\/\/127\.0\.0\.1:\d+$/.test(raw)?raw+'/':raw;const url=backendURL(value);if(url&&url.pathname==='/'&&!url.search)return url.href;}return null;}
 // Fixed scripts use existing UI controls, never a renderer bridge or backend command.
@@ -140,4 +153,4 @@ function spellLanguages(code,available){
 // messages far from the screen undrawn, since those are missing for such a program (page/new_planner.js npLong).
 // features: Electron's app.getAccessibilitySupportFeatures(). Anything but a clear no counts as one in use.
 function readerScript(supported,features){const none=supported===false&&Array.isArray(features)&&features.length===0;return "document.documentElement.toggleAttribute('data-no-reader',"+none+')';}
-module.exports={readerScript,spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};
+module.exports={readerScript,spellLanguages,workspacePermission,STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,sitePage,backendResource,externalURL,appAction,redact,redactor,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};

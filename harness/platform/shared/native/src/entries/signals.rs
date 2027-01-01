@@ -22,6 +22,7 @@ use serde_json::{Map, Number, Value};
 use super::steps::{Asked, Graph, Place, Seen};
 use crate::py::{self, Moment, cut, int, string, text, truthy, words};
 use crate::record::kept::Kept;
+use crate::record::private_key::{self, Open};
 use crate::record::redaction::Redactor;
 use crate::record::tail::{Look, Tail, lines};
 
@@ -241,6 +242,17 @@ struct Followed {
     of: [Taken; 6],
     last: f64,
     did: Did,
+    keys: Keys,
+}
+
+// What a step said of a private key in more than one event: none of a key's lines but the first and the last says what it is.
+#[derive(Default)]
+struct Keys {
+    events: usize,
+    // The keys that began and did not end, by the workflow step and the detail they are in.
+    open: HashMap<(Box<str>, &'static str), Open>,
+    // The events, by their place in order, that hold a key's lines: their details as they are shown.
+    shown: HashMap<usize, Vec<(&'static str, String)>>,
 }
 
 // Which reading of a source, and how many of its events and marks, those of a line that is read again left out.
@@ -262,6 +274,9 @@ impl Followed {
             .all(|(was, now)| was.made == now.made && was.marks == now.marks && !was.loose)
     }
 }
+
+// An event as Records.nth gives it.
+type Nth<'a> = (&'static str, &'a Event, Option<&'a Run>, &'a str);
 
 #[derive(Default)]
 struct Records {
@@ -994,6 +1009,16 @@ fn at_work(runs: &[Run], t: f64, entry: &str, step: &str) -> Option<usize> {
         .or_else(|| runs.iter().rposition(of))
 }
 
+// Returns: What a program that was started, or refused for ``reason``, says in the list of events.
+fn program_text(allowed: bool, command: &str, reason: &str) -> String {
+    let line = one_line(command);
+    if allowed {
+        format!("Started {line}")
+    } else {
+        format!("Refused at the kernel: {line} ({})", cut(reason, 200))
+    }
+}
+
 impl Event {
     // Returns: The entry run it is of.
     fn run(&self, runs: &[Run], holds: &HashMap<&str, usize>) -> Option<usize> {
@@ -1011,6 +1036,39 @@ impl Event {
             }),
             Whose::AtWork { entry, step } => at_work(runs, self.epoch, entry, step),
         }
+    }
+
+    // Gives ``put`` each of its details that is text, as it came.
+    fn texts(&self, mut put: impl FnMut(&'static str, Cow<'_, str>)) {
+        match &self.body {
+            Body::Told(fields) | Body::Moved { fields, .. } => {
+                for (k, v) in fields {
+                    if let Field::Text(s) = v {
+                        put(k, Cow::Borrowed(s));
+                    }
+                }
+            }
+            Body::Program {
+                allowed,
+                command,
+                reason,
+                ..
+            } => {
+                put("command", Cow::Borrowed(command));
+                put("text", program_text(*allowed, command, reason).into());
+            }
+        }
+    }
+
+    // Returns: Its detail ``name`` as Event.texts gives it, None where it has none.
+    fn texts_of(&self, name: &str) -> Option<String> {
+        let mut found = None;
+        self.texts(|k, v| {
+            if k == name {
+                found = Some(v.into_owned());
+            }
+        });
+        found
     }
 
     // Returns: Its detail ``name`` as text, or "".
@@ -1131,15 +1189,20 @@ impl Event {
     }
 
     // Gives ``put`` each detail of it as it is told, its name first; one that comes again stands in for the one
-    //   before. ``told`` is what told() gives.
+    //   before. ``told`` is what told() gives, ``shown`` what stands in for the details that hold a part of a private key.
     fn each<'a, E>(
         &'a self,
         src: &str,
         run: Option<&'a Run>,
         own: &'a str,
         told: &'a str,
+        shown: &'a [(&'static str, String)],
         mut put: impl FnMut(&'static str, Part<'a>) -> Result<(), E>,
     ) -> Result<(), E> {
+        let mut put = |k: &'static str, part| match shown.iter().find(|(name, _)| *name == k) {
+            Some((_, text)) => put(k, Part::Text(Cow::Borrowed(text))),
+            None => put(k, part),
+        };
         put("id", Part::Word(format!("{src}:{}", self.line).into()))?;
         put("at", Part::Text(self.at.iso().into()))?;
         put("kind", Part::Word(self.kind.into()))?;
@@ -1160,18 +1223,13 @@ impl Event {
                 command,
                 reason,
             } => {
-                let line = one_line(command);
                 if !allowed {
                     put("allowed", Part::Bool(false))?;
                     put("reason", Part::Text((&**reason).into()))?;
                 }
                 put("tool", Part::Text((&**tool).into()))?;
                 put("command", Part::Text((&**command).into()))?;
-                let text = if *allowed {
-                    format!("Started {line}")
-                } else {
-                    format!("Refused at the kernel: {line} ({})", cut(reason, 200))
-                };
+                let text = program_text(*allowed, command, reason);
                 put("text", Part::Text(text.into()))?;
             }
         }
@@ -1193,11 +1251,14 @@ impl Event {
         src: &str,
         run: Option<&Run>,
         own: &str,
+        shown: &[(&'static str, String)],
         said: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         let told = self.told(said)?;
-        self.each(src, run, own, &told, |k, v| out.set_item(k, v.object(py)?))?;
+        self.each(src, run, own, &told, shown, |k, v| {
+            out.set_item(k, v.object(py)?)
+        })?;
         Ok(out)
     }
 }
@@ -1227,12 +1288,12 @@ struct Did {
 const DOING: usize = 5;
 
 impl Doing {
-    // Returns: It as Python gives it; ``told`` gives an event in order and its entry run.
+    // Returns: It as Python gives it; ``told`` gives an event in order, its entry run and what is shown of it.
     fn object<'py, 'a>(
         &self,
         py: Python<'py>,
         said: &Bound<'py, PyAny>,
-        told: impl Fn(usize) -> (&'a Event, Option<&'a Run>),
+        told: impl Fn(usize) -> (&'a Event, Option<&'a Run>, &'a [(&'static str, String)]),
     ) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         match self {
@@ -1250,12 +1311,85 @@ impl Doing {
                 out.set_item("refused", refused)?;
             }
             Doing::Told(n) => {
-                let (ev, run) = told(*n);
-                let whole = ev.object(py, "", run, "", said)?;
+                let (ev, run, shown) = told(*n);
+                let whole = ev.object(py, "", run, "", shown, said)?;
                 out.set_item("text", whole.get_item("text")?)?;
             }
         }
         Ok(out)
+    }
+}
+
+// How far back the events before a key's last line are gone over for more of it.
+const BEFORE: usize = 10_000;
+
+impl Keys {
+    // Goes on over what ``f`` holds of ``sources``.
+    fn follow(&mut self, sources: &[Source; 6], f: &Followed) {
+        let nth = |n: usize| {
+            let ((s, i), run) = (f.order[n], f.run[n]);
+            let ev = &sources[usize::from(s)].events[i as usize];
+            (ev, ev.node(run.map(|r| &f.runs[r as usize])))
+        };
+        for n in self.events..f.order.len() {
+            let (ev, node) = nth(n);
+            ev.texts(|name, text| {
+                // (Most of them: no key has begun, and none is spoken of.)
+                let is_named = private_key::is_named(text.as_bytes());
+                if !is_named && self.open.is_empty() {
+                    return;
+                }
+                let of = (Box::from(node), name);
+                let mut open = self.open.remove(&of);
+                let (shown, ends) = private_key::next(&mut open, text.as_bytes());
+                if let Some(open) = open {
+                    self.open.insert(of, open);
+                }
+                if let Some(shown) = shown {
+                    self.show(n, name, &shown);
+                }
+                let Some(before) = ends else { return };
+                // What came before it, where the key's first line was not there.
+                let (mut first, mut last) = (true, None);
+                for n in (n.saturating_sub(BEFORE)..n).rev() {
+                    let (ev, of) = nth(n);
+                    let Some(text) = ev.texts_of(name).filter(|_| of == node) else {
+                        continue;
+                    };
+                    let Some((at, is_sure)) = private_key::led_up(text.as_bytes(), &before, first)
+                    else {
+                        break;
+                    };
+                    first = false;
+                    let shown = [&text.as_bytes()[..at], private_key::MARK.as_bytes()].concat();
+                    if !is_sure {
+                        last = Some((n, shown));
+                        continue;
+                    }
+                    if let Some((n, shown)) = last.take() {
+                        self.show(n, name, &shown);
+                    }
+                    self.show(n, name, &shown);
+                    if at > 0 {
+                        break;
+                    }
+                }
+            });
+        }
+        self.events = f.order.len();
+    }
+
+    // Returns: What is shown of event ``n`` in the place of what it says.
+    fn of(&self, n: usize) -> &[(&'static str, String)] {
+        self.shown.get(&n).map_or(&[], |all| all)
+    }
+
+    // Has detail ``name`` of event ``n`` shown as ``text``.
+    fn show(&mut self, n: usize, name: &'static str, text: &[u8]) {
+        let text = String::from_utf8_lossy(text).into_owned();
+        let all = self.shown.entry(n).or_default();
+        all.retain(|(k, _)| *k != name);
+        all.push((name, text));
     }
 }
 
@@ -1376,6 +1510,7 @@ impl Records {
             of: now,
             last: f64::NEG_INFINITY,
             did: Did::default(),
+            keys: Keys::default(),
         });
         for (_, s, i, _, run) in &found {
             let ev = &mut self.sources[*s].events[*i];
@@ -1404,6 +1539,9 @@ impl Records {
         }
         f.last = found.last().map_or(f.last, |x| x.0);
         f.of = now;
+        let mut keys = std::mem::take(&mut f.keys);
+        keys.follow(&self.sources, &f);
+        f.keys = keys;
         self.followed = Some(f);
         Ok(())
     }
@@ -1441,7 +1579,7 @@ impl Records {
     }
 
     // Returns: Event ``n`` in order: its source, itself, its entry run and the step of that one's own graph.
-    fn nth(&self, n: usize) -> (&'static str, &Event, Option<&Run>, &str) {
+    fn nth(&self, n: usize) -> Nth<'_> {
         let f = self.followed.as_ref().expect("the records were followed");
         let (s, i) = f.order[n];
         let run = f.run[n].map(|r| r as usize);
@@ -1454,10 +1592,16 @@ impl Records {
         (SOURCES[s].0, ev, run.map(|r| &f.runs[r]), own)
     }
 
-    // Returns: Every event, oldest first, as Records.nth gives them.
-    fn found(&self) -> impl DoubleEndedIterator<Item = (&'static str, &Event, Option<&Run>, &str)> {
+    // Returns: What is shown of event ``n`` in order in the place of what it says.
+    fn shown(&self, n: usize) -> &[(&'static str, String)] {
         let f = self.followed.as_ref().expect("the records were followed");
-        (0..f.order.len()).map(|n| self.nth(n))
+        f.keys.of(n)
+    }
+
+    // Returns: Every event, oldest first: its place in order, and what Records.nth gives.
+    fn found(&self) -> impl DoubleEndedIterator<Item = (usize, Nth<'_>)> {
+        let f = self.followed.as_ref().expect("the records were followed");
+        (0..f.order.len()).map(|n| (n, self.nth(n)))
     }
 
     // Returns: Which events are of the lines ``from`` to ``to`` of the sources, in order.
@@ -1510,7 +1654,7 @@ impl Records {
             let all = PyList::empty(py);
             for n in which {
                 let (src, ev, run, own) = self.nth(*n);
-                all.append(ev.object(py, src, run, own, said)?)?;
+                all.append(ev.object(py, src, run, own, self.shown(*n), said)?)?;
             }
             Ok(all)
         };
@@ -1579,7 +1723,7 @@ impl Records {
             put_list(&mut out, &told, |out, (n, told)| {
                 let (src, ev, run, own) = me.nth(*n);
                 let mut next = b'{';
-                ev.each(src, run, own, told, |k, v| {
+                ev.each(src, run, own, told, me.shown(*n), |k, v| {
                     out.push(next);
                     next = b',';
                     serde_json::to_writer(&mut *out, k)?;
@@ -1609,7 +1753,7 @@ impl Records {
         let told = |n: usize| {
             let (s, i) = f.order[n];
             let ev = &self.sources[usize::from(s)].events[i as usize];
-            (ev, f.run[n].map(|r| &f.runs[r as usize]))
+            (ev, f.run[n].map(|r| &f.runs[r as usize]), f.keys.of(n))
         };
         let all = PyDict::new(py);
         for (node, lines) in &did.lines {
@@ -1707,16 +1851,16 @@ pub fn did<'py>(
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     with_records(folder, helpers, graph, |me| {
         let mine = || {
-            me.found().rev().filter(|(_, ev, run, _)| {
+            me.found().rev().filter(|(_, (_, ev, run, _))| {
                 matches!(ev.kind, "command" | "tool") && nodes.iter().any(|n| n == ev.node(*run))
             })
         };
-        let mut last: Vec<_> = mine().filter(|x| !x.1.is_a_start()).take(most).collect();
+        let mut last: Vec<_> = mine().filter(|x| !x.1.1.is_a_start()).take(most).collect();
         if last.is_empty() {
             last = mine().take(most).collect();
         }
         let each = last.into_iter().rev();
-        each.map(|(src, ev, run, own)| ev.object(py, src, run, own, said))
+        each.map(|(n, (src, ev, run, own))| ev.object(py, src, run, own, me.shown(n), said))
             .collect()
     })
 }
@@ -1746,7 +1890,7 @@ pub fn going<'py>(
             .as_any()
             .get_item("steps")?;
         let mut how: HashMap<&str, (Going, [usize; 2])> = HashMap::new();
-        for (_, ev, run, _) in me.found() {
+        for (_, (_, ev, run, _)) in me.found() {
             let (at, node) = (ev.at.iso(), ev.node(run));
             let step = steps.cast::<PyDict>()?.get_item(node)?;
             let state = step.map(|s| s.get_item("state")).transpose()?;

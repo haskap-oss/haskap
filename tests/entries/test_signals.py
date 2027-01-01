@@ -785,6 +785,69 @@ def test_the_older_part_says_the_same_and_no_secret(tmp_path, monkeypatch):
     assert json.loads(signals.older(tmp_path, f"{upto}~0"))["events"] == events
 
 
+# A private key a step printed line by line: none of its lines but the first and the last says what it is.
+def test_a_key_printed_line_by_line_is_in_no_event(tmp_path):
+    from harness.record import redaction
+
+    lines = [f"Zx{i:02d}Qw" + "aB3/" * 14 + "==" for i in range(20)]
+    name = "PRIVATE" + " KEY"
+    r = _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    for line in ("before", f"-----BEGIN {name}-----", *lines, f"-----END {name}-----", "after"):
+        r.log("solve", "mini-swe-agent", line)
+    events, upto = signals.collect(tmp_path)["events"], ",".join(f"{s}.99" for s in signals.SOURCES)
+    cleaner = redaction.Redactor()
+    got = json.loads(signals.older(tmp_path, f"{upto}~0", cleaner))
+    assert got["events"] == cleaner.free_text(events) and len(got["events"]) == len(events)
+    assert "Qw" not in json.dumps(got) and "before" in repr(got) and "after" in repr(got)
+
+
+# The live page asks again after each line, and the graph shows the last few: a line in a key's middle is in neither, also
+# where other lines of the same step come between, or something stands before each line.
+@pytest.mark.parametrize("before", ["", "key.pem:{n}:", "web-1  | ", "[12:00:{n:02d}] INFO ", "\x1b[32mout\x1b[0m "])
+@pytest.mark.parametrize("between", [False, True])
+@pytest.mark.parametrize("program", [False, True])
+def test_a_key_printed_line_by_line_is_in_no_answer_while_it_works(tmp_path, before, between, program):
+    lines = [f"Zx{i:02d}Qw" + "aB3/5" * 11 + "xYz" for i in range(20)] + ["Qw9xQw=="]
+    name, r, after, said = "PRIVATE" + " KEY", _Run(tmp_path), "", []
+    r.start("solve", "mini-swe-agent", "solve")
+    r.start("other", "mini-swe-agent", "solve", grant="g2")
+    for n, line in enumerate(["before", f"-----BEGIN {name}-----", *lines, f"-----END {name}-----", "after"]):
+        text = before.format(n=n) + line
+        if program:
+            r._add("execve-audit.jsonl", {"ts": r.ts(), "agent": "mini-swe-agent", "argv": ["add", text], "tool": "add",
+                                          "decision": "allow", "node": "solve"})
+        else:
+            r.log("solve", "mini-swe-agent", text)
+        if between:
+            r.log("solve", "mini-swe-agent", f"Downloading {n}%")
+        r.log("other", "mini-swe-agent", f"{n} " + "cD4/5" * 13)
+        got = signals.stream(tmp_path, after)
+        after = got["next"]
+        said += [e["text"] for e in got["events"] if e["kind"] in ("note", "tool", "signal")]
+        assert "Qw" not in json.dumps(signals.now(tmp_path)["doing"])
+    everything = json.dumps(signals.collect(tmp_path)["events"])
+    older = signals.older(tmp_path, ",".join(f"{s}.99" for s in signals.SOURCES) + "~0").decode()
+    for shown in (json.dumps(said), everything, older):
+        assert "Qw" not in shown and "before" in shown and "after" in shown
+        assert shown.count("cD4/5" * 13) == 25 and (not between or "Downloading 23%" in shown)
+
+
+# A line that only speaks of a key hides nothing of what follows, and a key whose first line was never seen is taken out
+# by its last.
+def test_what_only_speaks_of_a_key_hides_nothing_after_it(tmp_path):
+    name, r = "PRIVATE" + " KEY", _Run(tmp_path)
+    r.start("solve", "mini-swe-agent", "solve")
+    plain = [f"Looking for -----BEGIN {name}----- in 3 files", "Downloading 40%", "Error: no space left", "abc123", "Done"]
+    for line in plain:
+        r.log("solve", "mini-swe-agent", line)
+    lines = [f"Zx{i:02d}Qw" + "aB3/5" * 11 + "xYz" for i in range(5)] + ["Qw9xQw=="]
+    for line in [*lines, f"-----END {name}-----", "after"]:
+        r.log("solve", "mini-swe-agent", line)
+    said = [e["text"] for e in signals.collect(tmp_path)["events"] if "text" in e]
+    assert "Qw" not in repr(said) and [x for x in said if x in plain] == plain and "after" in said
+
+
 # However many programs a run started, the next one is shown.
 def test_a_run_of_very_many_programs_still_shows_the_next(tmp_path):
     line = json.dumps({"event": "exec", "ts": time.time(), "decision": "allow", "via": "x", "argv": ["ls"],

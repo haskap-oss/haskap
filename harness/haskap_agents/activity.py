@@ -286,12 +286,34 @@ class Recorder:
             end_turn(self.cid, self.root, own, "done")
 
 
+# The most of a path that is shown: as long as a system takes one.
+PATH_CHARS = 4096
+
+
+# Returns: ``fields`` of a call with no secret in a path they name, or in its few words (a file can be called after a key; what
+#   opens a change is the call's id, never its path).
+def _paths_cleaned(fields: dict) -> dict:
+    def clean(row, name: str):
+        if not isinstance(row, dict) or not isinstance(row.get(name), str):
+            return row
+        return {**row, name: safe(row[name], PATH_CHARS, fold=False)}
+
+    out = clean(fields, "meta")
+    for name, of in (("diff", "path"), ("out", "saved")):
+        if name in out:
+            out = {**out, name: clean(out[name], of)}
+    if isinstance(out.get("files"), list):
+        out = {**out, "files": [clean(f, "path") for f in out["files"]]}
+    return out
+
+
 # Adds ``fields`` to the call under way in this thread (what its tool knows best: the diff, the
 #   output, what it changed, a refusal): kept when the call ends. Nothing when no call runs.
 def note(**fields) -> None:
     cur = getattr(_LOCAL, "call", None)
     if not cur:
         return
+    fields = _paths_cleaned(fields)
     with _MU:
         a = cur[1]
         if "live" in fields:

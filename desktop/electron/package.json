@@ -63,6 +63,7 @@
     "files": [
       "main.cjs",
       "policy.cjs",
+      "private_key.cjs",
       "updater.cjs",
       "signin.cjs",
       "runtime.cjs",
