@@ -553,12 +553,12 @@ def test_a_history_that_is_not_read_in_time_stays_and_what_runs_leave_waits_for_
             raise run_database.Unfinished(errno.EIO, "state.db could not be read: it takes too long")
         return copied(*given, **how)
 
-    def interrupted(new, rows, home):
+    def interrupted(new, rows, home, *more):
         if home:
             exc = sqlite3.OperationalError("interrupted")
             exc.sqlite_errorcode = sqlite3.SQLITE_INTERRUPT
             raise exc
-        filled(new, rows, home)
+        filled(new, rows, home, *more)
 
     with monkeypatch.context() as m:
         m.setattr(run_database, "copied", too_long)
@@ -663,6 +663,145 @@ def test_what_waits_and_is_not_read_in_time_holds_up_no_run(three, tmp_path, mon
     assert len(list(waiting.iterdir())) == 1
     assert sessions.start_copy(kept, tmp_path / "3.db", tmp_path / "base.db") == "" and not list(waiting.iterdir())
     assert hermes._sessions_in(tmp_path / "3.db") == {"old": "a question", "new": "another"}
+
+
+# Makes ``db``, a run's history, of ``sessions`` ({id: more columns}) and ``messages`` (each its columns).
+def of_rows(db: Path, sessions_: dict, messages: list = ()) -> None:
+    db.unlink(missing_ok=True)
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        con.execute("PRAGMA synchronous=OFF")
+        con.executescript(history_schema.TABLES)
+        for table, rows in (("sessions", [{"id": i, "source": "cli", "started_at": 1, **more} for i, more in sessions_.items()]),
+                            ("messages", [{"role": "user", "timestamp": 1, **more} for more in messages])):
+            for row in rows:
+                con.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        con.commit()
+
+
+# However a run's rows are made, what Haskap does with each takes no longer because there are many: titles within titles,
+# things asked for, messages shown as one, a session with a long row.
+@pytest.mark.parametrize("what", ["titles", "goal", "shown as one", "long row", "forgotten"])
+def test_no_rows_of_a_run_take_longer_the_more_they_are(three, tmp_path, what):
+    import json
+
+    kept, run, _mine = three
+    base = tmp_path / "base.db"
+    one = [{"session_id": "new", "content": "a", "display_identity": b"x", "message_uid": f"u{i}"} for i in range(12_000)]
+    if what == "titles":
+        of_rows(run, {f"{n}.{i}": {"title": "A" + " #x" * i} for i in range(1600) for n in "ab"})
+    elif what == "goal":
+        of_rows(run, {"new": {}})
+        with contextlib.closing(sqlite3.connect(run)) as con:
+            con.execute("INSERT INTO state_meta VALUES ('goal:new', ?)", (json.dumps(
+                {"goal": "g", "gates": [{"command": str(i)} for i in range(100_000)]}),))
+            con.commit()
+    else:
+        of_rows(run, {"new": {"system_prompt": "x" * 5_000_000 if what == "long row" else ""}}, one)
+    if what in ("shown as one", "long row"):
+        sessions.merge_back(run, None, kept)
+        run.unlink()
+        sessions.start_copy(kept, run, base)
+        with contextlib.closing(sqlite3.connect(run)) as con:
+            for name, in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall():
+                con.execute(f"DROP TRIGGER {name}")
+            con.execute("UPDATE messages SET active = id % 2, content = 'b' || content WHERE session_id = 'new'" if what ==
+                        "long row" else "UPDATE messages SET active = id % 2 WHERE session_id = 'new'")
+            con.commit()
+    assert ends(lambda: sessions.merge_back(run, base if base.exists() else None, kept)) == (True, [])
+    with contextlib.closing(sqlite3.connect(kept)) as con:
+        if what == "titles":
+            assert con.execute("SELECT count(DISTINCT title) FROM sessions WHERE id <> 'old'").fetchone() == (3200,)
+        elif what == "shown as one":
+            # (Each that is seen is in the place of the first that is.)
+            assert con.execute("SELECT count(*), count(DISTINCT display_order), min(display_order) - min(id) FROM messages "
+                               "WHERE session_id = 'new' AND active = 1").fetchone() == (6000, 1, 0)
+    if what == "forgotten":
+        assert ends(lambda: sessions.forget(kept, "new")) == (True, [])
+        assert hermes._sessions_in(kept) == {"old": "a question"}
+
+
+# What was not merged in its time is tried once more, with more of it, by the next run that starts, and then put aside,
+# which is said; what waits behind it is added at once.
+def test_what_is_cut_off_twice_is_put_aside_and_holds_up_no_other(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    rooms, given, time_for = homes.programs(kept.parent), [], sessions._time_for
+    copy, base = tmp_path / "copy.db", tmp_path / "base.db"
+    of_rows(tmp_path / "big.db", {"big": {}}, [{"session_id": "big", "content": "words"}] * 15_000)
+
+    def none_for_the_big(rows, copying, nth=1):
+        given.append(time_for(rows, copying, nth))
+        return 0 if rows.stat().st_size > 1 << 19 else given[-1]
+
+    monkeypatch.setattr(sessions, "_time_for", none_for_the_big)
+    # (Both wait: of the large one it is not known yet that it takes too long.)
+    said: list = []
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+        m.setattr(sessions, "_time_for", time_for)
+        with pytest.raises(OSError, match="full"):
+            sessions.merge_back(tmp_path / "big.db", None, kept)
+        m.setattr(sessions, "_time_for", none_for_the_big)
+        with pytest.raises(OSError, match="full"):
+            sessions.merge_back(run, None, kept, said)
+    assert len(said) == 2 and "still wait" in said[1] and "too long" in said[1], said
+    told = sessions.start_copy(kept, copy, base)
+    aside = list((rooms / sessions.ASIDE).glob("run *.db"))
+    assert len(aside) == 1 and str(aside[0]) in told and "too long" in told and given[-2] >= 2 * 60
+    assert list(hermes._sessions_in(aside[0])) == ["big"]
+    assert hermes._sessions_in(copy) == {"old": "a question", "new": "another"} == hermes._sessions_in(kept)
+    assert not list((rooms / homes.WAITING).iterdir())
+    assert sessions.start_copy(kept, copy, base) == ""
+
+
+# An honest one that had too little time the first time has it the second.
+def test_what_is_cut_off_once_is_added_by_the_next_run(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    of_rows(run, {"big": {}}, [{"session_id": "big", "content": "words"}] * 15_000)
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_time_for", lambda *_a: 0)
+        sessions.merge_back(run, None, kept)
+    assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
+    assert hermes._sessions_in(kept) == {"old": "a question", "big": " ".join(["words"] * 15_000)} and sound(kept)
+    assert not list((homes.programs(kept.parent) / homes.WAITING).iterdir())
+
+
+# A home that an earlier version let a run write in can say anything in Haskap's own notes there, and have a session whose
+# id is none: runs start as ever, and get what waits.
+def test_notes_and_ids_of_a_home_that_are_none(three, tmp_path, monkeypatch):
+    kept, run, _mine = three
+    with monkeypatch.context() as m:
+        m.setattr(sessions, "_put_back", lambda *_a: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+        with pytest.raises(OSError, match="full"):
+            sessions.merge_back(run, None, kept, run="r1")
+    with contextlib.closing(sqlite3.connect(kept)) as con:
+        con.execute("DELETE FROM sessions")
+        con.execute("INSERT INTO sessions (id, source, started_at) VALUES (x'ff00', 'cli', 1), ('old', 'cli', 2)")
+        con.executemany("INSERT OR REPLACE INTO state_meta VALUES (?, ?)",
+                        [(sessions.ADDED, "not json"), (sessions.MERGED + "r1", "[" * 100_000)])
+        con.commit()
+    assert sessions.start_copy(kept, tmp_path / "copy.db", tmp_path / "base.db") == ""
+    assert hermes._sessions_in(tmp_path / "copy.db") == {"old": "a question", "new": "another"}
+    sessions.merge_back(run, None, kept, run="r1")
+    assert hermes._sessions_in(kept) == {"old": "a question", "new": "another"}
+
+
+# Messages that have no name of their own (an older Hermes' have none) are in the home once, however often their run is
+# merged.
+@pytest.mark.parametrize("first", [True, False])
+def test_messages_without_a_name_are_added_once(three, first):
+    kept, run, _mine = three
+    if first:
+        kept.unlink()
+    of_rows(run, {"new": {}}, [{"session_id": "new", "content": f"{i}"} for i in range(3)])
+    for more in (0, 0, 1):
+        if more:
+            with contextlib.closing(sqlite3.connect(run)) as con:
+                con.execute("INSERT INTO messages (session_id, role, timestamp, content) VALUES ('new', 'user', 1, 'more')")
+                con.commit()
+        sessions.merge_back(run, None, kept, run="r1")
+        with contextlib.closing(sqlite3.connect(kept)) as con:
+            assert [c for c, in con.execute("SELECT content FROM messages WHERE session_id = 'new' ORDER BY id")] == [
+                "0", "1", "2", *["more"][:more]]
 
 
 # A session whose title was another's already keeps the one the home gave it, however often its run is merged.
