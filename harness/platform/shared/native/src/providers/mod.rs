@@ -12,6 +12,7 @@ pub mod key_answers;
 pub mod kimi_usage;
 pub mod limits;
 pub mod local_models;
+pub mod model_evidence;
 pub mod models_dev;
 pub mod openrouter;
 pub mod permissions;

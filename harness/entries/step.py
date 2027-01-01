@@ -51,8 +51,9 @@ def _refused(detail: str, cause: str, say: dict | None = None, moved_from: str =
 # Returns: The on_event a step gives its entry's run: each adapter_* event recorded with
 #   ``record`` as the strict event of ``ticket_id`` and ``state`` (an output's path relative to
 #   ``run_dir``); a control with no grant (a run's exposed port, a preview that cannot be
-#   served) recorded with none.
-def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
+#   served) recorded with none. ``ended()`` is why the model requests of a run that failed ended, when they did
+#   (_ended_on).
+def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path, ended=None):
     from harness.record import events
 
     def on_event(e: dict) -> None:
@@ -65,7 +66,8 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
                 host_commit=str(e.get("host_commit") or ""),
                 connections=[{k: str(c.get(k) or "") for k in
                               ("connection", "model", "grant_id", "agent")}
-                             for c in e.get("connections") or ()]))
+                             for c in e.get("connections") or ()],
+                other_models=[str(x) for x in e.get("other_models") or ()]))
         elif kind == "adapter_control":
             record(events.AdapterControl(**common, entry_id=entry, control=e["control"],
                                          reason=str(e.get("reason") or ""),
@@ -75,7 +77,8 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
                 **common, entry_id=e["entry_id"], entry_point=e["entry_point"],
                 status=e["status"], detail=e["detail"][:4000],
                 outputs=[{**o, "path": _relative(o["path"], run_dir)} for o in e["outputs"]],
-                problems=e["problems"], grant_id=e["grant_id"], said=str(e.get("said") or "")))
+                problems=e["problems"], grant_id=e["grant_id"], said=str(e.get("said") or ""),
+                cause=str(e.get("cause") or "") or (ended() if ended is not None and e["status"] == "failed" else "")))
         elif kind == "adapter_signal":
             record(events.AdapterSignal(**common, entry_id=entry, **{
                 k: e[k] for k in ("signal", "path", "change", "size", "lines_added",
@@ -104,6 +107,18 @@ def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
                                   "reason")}))
 
     return on_event
+
+
+# Returns: Why the last model request on call ``call_id`` was not answered, as AdapterFinished.cause says it, by the proxy's
+#   own record (ProxyState.ended_failure); "" when it was answered, or ended on nothing that is clear.
+def _ended_on(state, call_id: str) -> str:
+    from harness.subscription import classify
+
+    ended = getattr(state, "ended_failure", None)
+    kind = str(getattr(ended(call_id), "kind", "") or "") if ended is not None and call_id else ""
+    return {classify.EXHAUSTED: "limit", classify.LIMITED: "limit", classify.RATE_UNKNOWN: "limit",
+            classify.BOUND: "limit", classify.AUTH: "key", classify.OUTAGE: "network", classify.AMBIGUOUS: "network",
+            classify.UNSUPPORTED: "not_offered"}.get(kind, "")
 
 
 def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspace: Path,
@@ -163,8 +178,9 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
                          builder_id=builder_id)
         except BudgetExceeded as exc:
             return _refused(f"{entry} was not started: {exc}", "quota")
-    on_event = recorder(record, ticket_id=ticket_id, state=state, entry=entry,
-                        run_dir=run_dir)
+    # (On a call it shares with the agent that called it, or with two connections, it cannot be told whose request it was.)
+    on_event = recorder(record, ticket_id=ticket_id, state=state, entry=entry, run_dir=run_dir,
+                        ended=None if within or second_model else lambda: _ended_on(proxy.state, call_id))
 
     # (Which host agent ran a skill pack: its record of events is read for what it did.)
     host: list[str] = []

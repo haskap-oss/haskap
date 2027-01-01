@@ -434,9 +434,10 @@ def test_another_model_answers_while_its_own_is_overloaded(tmp_path):
             self.end_headers()
             self.wfile.write(data)
 
-    stand.handler = Busy
+    stand.handler, told = Busy, []
     out, _ = agent_runs.run("claude-code", "change", tmp_path,
-                            "claude: --fallback-model anthropic/claude-haiku-5-5\nGo.\n", stand)
+                            "claude: --fallback-model anthropic/claude-haiku-5-5\nGo.\n", stand, on_event=told.append)
+    assert agent_runs.other_models(told) == ["claude-haiku-5-5"]
     assert out.status == "completed" and "OTHERANSWERS" in out.said, out
     assert {b["model"] for b in stand.seen} == {"claude-haiku-5-5"}
 
@@ -504,7 +505,8 @@ OTHERS, EARLIER = ("2" * 8 + "-2222-3333-4444-555555555555", "1" * 8 + "-2222-33
 
 
 # A run on the plan is given the folder of its stored sign-in, and a configuration of its project's own: whose
-# the sign-in is and nothing else another run could have left, and no other project's sessions.
+# the sign-in is and nothing else another run could have left, and no other project's sessions. The model its line
+# names beside the run's is named to Haskap, whose proxy does not see it.
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="shown so on Linux")
 def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
     from adapters.claude_code_adapter import runner
@@ -521,7 +523,7 @@ def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
     for name in ("ws", "out", "scratch"):
         (tmp_path / name).mkdir()
     (tmp_path / "claude").touch()
-    (tmp_path / "task.md").write_text("Go.\n")
+    (tmp_path / "task.md").write_text("claude: --fallback-model claude-haiku-5-5\nGo.\n")
     monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(home))
     monkeypatch.setattr(claude_code, "installed", lambda: {"binary": tmp_path / "claude", "home": tmp_path})
     monkeypatch.setattr(claude_code, "binary_refusal", lambda _found: "")
@@ -534,6 +536,7 @@ def test_on_the_plan_the_configuration_is_the_projects(tmp_path, monkeypatch):
         install_dir=tmp_path, workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
         scratch=tmp_path / "scratch", inputs={"task": tmp_path / "task.md"}, connection="claude_sub",
         model="claude_sub/claude-sonnet-5", proxy_port=1, proxy_token="hx-" + "a" * 32, project="one"))
+    assert plan.role_models == {} and plan.other_models == ("claude-haiku-5-5",)
     config = Path(plan.env["CLAUDE_CONFIG_DIR"])
     assert "by-project" in config.parts and config in plan.rw
     assert plan.env[claude_code.STORED_ENV] == str(home / "signin")

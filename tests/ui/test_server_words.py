@@ -44,7 +44,7 @@ def test_catalogue_refreshes_when_only_its_size_changes(tmp_path, monkeypatch, f
 
 def test_english_is_as_written_and_a_translation_fills_its_placeholders(server_words, monkeypatch):
     assert words.tr("{name} is not installed.", name="Aider") == "Aider is not installed."
-    assert words.tr("Medium{#confidence}") == "Medium"
+    assert words.tr("Medium{#effort}") == "Medium"
     (server_words / "fr.json").write_text(json.dumps({
         "{name} is not installed.": "{name} n’est pas installé.",
         "Run it on this Mac.": "Lancez-le sur ce Mac."}, ensure_ascii=False), encoding="utf-8")
