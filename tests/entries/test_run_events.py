@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 import tracemalloc
 
 import pytest
@@ -94,4 +95,44 @@ def test_what_a_run_can_leave_there(tmp_path, monkeypatch, odd):
             else:
                 f.write(row.replace(b"1", b"2"))
     seen = run_events.Tally(path, "result")
+    assert seen.count["result"] == {"hole": 1, "hole after": 2, "long line": 2, "countless": 2, "deep": 2}.get(odd, 0)
     assert seen.last("result").get("n") == {"hole": 1, "hole after": 2, "long line": 2, "countless": 2, "deep": 2}.get(odd)
+
+
+# Each event is read once, whatever long lines and holes are between them.
+@pytest.mark.parametrize("seed", range(60))
+def test_lines_of_any_length(tmp_path, monkeypatch, seed):
+    r, path, want = random.Random(seed), tmp_path / "events.jsonl", []
+    monkeypatch.setattr(own_sessions, "REMEMBERED", 100_000)
+    with open(path, "wb") as f:
+        for n in range(r.randrange(1, 30)):
+            what = r.choice(("short", "short", "edge", "long", "hole"))
+            size = {"short": r.choice((0, 5, 3000, 9000)), "edge": r.randrange(99_930, 100_010), "long": r.randrange(99_990, 420_000), "hole": 0}[what]
+            line = json.dumps({"type": "result", "n": n, "x": "y" * size}).encode()
+            if what == "hole":
+                f.write(b"a" * r.randrange(120_000))
+                f.seek(r.randrange(1, 2_000_000), 1)
+                line = b"q" * r.randrange(1, 9000)
+            elif len(line) <= 100_000:
+                want.append(n)
+            f.write(line + (b"\n" if n % 7 else b"\r\n" if len(line) < 99_999 else b"\n"))
+        if r.random() < 0.3:
+            f.write(b'{"type": "result", "n": -1}')
+            want.append(-1)
+            if r.random() < 0.5:
+                f.truncate(f.tell() + 5_000_000)
+                want.pop()
+    assert [e["n"] for e in run_events.each(path, "result")] == want
+
+
+# A file of holes alone, with a byte after each: 2 TB, of which 64 MB are on the disk.
+def test_many_holes_keep_nobody_waiting(tmp_path):
+    path = tmp_path / "events.jsonl"
+    with open(path, "wb") as f:
+        for n in range(16_000):
+            f.seek(n << 27)
+            f.write(b"x")
+        f.write(b'\n{"type": "result", "n": 1}\n')
+    began = time.monotonic()
+    assert [e["n"] for e in run_events.each(path, "result")] == [1]
+    assert time.monotonic() - began < 20
