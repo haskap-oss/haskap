@@ -461,6 +461,90 @@ def test_gas_city_is_given_beads_without_what_it_would_act_on(tmp_path, home):
     assert set(now) == {"w-2", "w-5", "w-6"} and now["w-2"]["title"] == "b, done in one" and now["w-6"]["metadata"] == {}
 
 
+def _bead(**more) -> str:
+    return json.dumps({"_type": "issue", "issue_type": "task", **more}) + "\n"
+
+
+# bd takes the name of a field in any case, and the last of two: a bead with such a name is none that bd wrote.
+def test_a_beads_fields_are_known_ones_named_as_bd_names_them(tmp_path):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    def given(text: str) -> dict:
+        (tmp_path / "kept").mkdir(exist_ok=True)
+        (tmp_path / "city").mkdir(exist_ok=True)
+        (tmp_path / "kept" / kept_of.file_of("rig")).write_text(text, encoding="utf-8")
+        kept_of.given(tmp_path / "kept", tmp_path / "city")
+        rows = (tmp_path / "city" / kept_of.file_of("rig")).read_text(encoding="utf-8").split("\n")
+        return {r.get("id") or r["key"]: r for r in map(json.loads, filter(None, rows))}
+
+    evil = {"gc.check_path": "evil.sh", "work_dir": "/x"}
+    got = given(
+        _bead(id="w-1", Metadata=evil) + _bead(id="w-2", metadata={}, METADATA=evil) + _bead(id="w-3", Labels=["gc:order"])
+        + _bead(id="w-4", Issue_Type="session") + _bead(id="w-5", labels=["GC:order"]) + _bead(id="w-6", ID="w-7")
+        + json.dumps({"_type": "issue", "issue_type": "task", "id": "w-8", "i\u017fsue_type": "session"}) + "\n"
+        + '{"_type": "memory", "key": "k", "value": "v", "Value": "w"}\n'
+        + _bead(id="w-9", mol_type="swarm", odd=1, title=["x"], priority=True, metadata={"GC.check_path": "x", "Work_Dir": "/"}))
+    assert got == {"w-9": {"_type": "issue", "id": "w-9", "issue_type": "task", "metadata": {}}}
+    # What bd 1.3.2 writes of a person's own stays as it is, but for the counts it makes itself.
+    mine = {"_type": "issue", "id": "w-pdr", "title": "three", "description": "desc", "design": "des",
+            "acceptance_criteria": "acc", "notes": "a\u2028b", "spec_id": "s1", "status": "deferred", "priority": 2,
+            "issue_type": "decision", "assignee": "me", "owner": "a@b", "estimated_minutes": 30, "ephemeral": True,
+            "created_at": "2027-01-01T09:14:58Z", "created_by": "a", "updated_at": "2027-01-01T09:14:58Z",
+            "due_at": "2027-02-01T08:00:00Z", "defer_until": "2027-01-05T08:00:00Z", "external_ref": "gh-1",
+            "metadata": {"k": {"a": 1}}, "labels": ["lab"],
+            "dependencies": [{"issue_id": "w-pdr", "depends_on_id": "w-bns", "type": "blocks",
+                              "created_at": "2027-01-01T09:15:05Z", "created_by": "a", "metadata": "{}"}],
+            "comments": [{"id": "8695f975", "issue_id": "w-pdr", "author": "a", "text": "said",
+                          "created_at": "2027-01-01T09:15:05Z"}]}
+    memory = {"_type": "memory", "key": "a-thing", "value": "a thing"}
+    assert given(json.dumps({**mine, "dependency_count": 1, "comment_count": 1}) + "\n" + json.dumps(memory)) == {
+        "w-pdr": mine, "a-thing": memory}
+
+
+# A city whose beads are not there as it ends, or that cannot be read, has not thrown those it was given away.
+@pytest.mark.parametrize("left", [None, "", "no json\n", "large"])
+def test_what_a_city_did_not_leave_replaces_no_beads(tmp_path, monkeypatch, left):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    kept, city = tmp_path / "kept", tmp_path / "city"
+    kept.mkdir()
+    city.mkdir()
+    at, its = kept / kept_of.file_of("rig"), city / kept_of.file_of("rig")
+    at.write_text(_bead(id="w-1", title="mine") + _bead(id="w-2", title="mine too"), encoding="utf-8")
+    before = at.read_bytes()
+    had = kept_of.given(kept, city)
+    if left is None:
+        its.unlink()
+    elif left == "large":
+        its.write_text(_bead(id="w-3", title="new"), encoding="utf-8")
+        monkeypatch.setattr(kept_of, "MOST", 20)
+    else:
+        its.write_text(left, encoding="utf-8")
+    kept_of.brought(city, kept, had)
+    assert at.read_bytes() == before
+
+
+def test_beads_that_cannot_be_read_are_never_written_over(tmp_path, monkeypatch):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    kept, city = tmp_path / "kept", tmp_path / "city"
+    kept.mkdir()
+    city.mkdir()
+    at, its = kept / kept_of.file_of("rig"), city / kept_of.file_of("rig")
+    at.write_text(_bead(id="w-1", title="mine"), encoding="utf-8")
+    had = kept_of.given(kept, city)
+    at.write_text(_bead(id="w-1", title="mine") + _bead(id="w-9", title="x" * 5000), encoding="utf-8")
+    before = at.read_bytes()
+    its.write_text(_bead(id="w-3", title="new"), encoding="utf-8")
+    monkeypatch.setattr(kept_of, "MOST", 1000)
+    kept_of.brought(city, kept, had)
+    assert at.read_bytes() == before
+    # Nor is a city opened that would begin without them.
+    with pytest.raises(ValueError, match="what Gas City keeps for this project cannot be read"):
+        kept_of.given(kept, city)
+    assert at.read_bytes() == before
+
+
 def test_mutmuts_records_are_read_for_their_form(tmp_path, home):
     from adapters.mutmut_adapter import kept_by_project as kept_of
 
