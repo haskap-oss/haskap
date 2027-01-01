@@ -40,7 +40,7 @@ from typing import IO
 
 from adapters._shared import own_sessions
 from harness.entries.contract import KeptDatabase
-from harness.entries.pack_kept import LOCK
+from harness.entries.pack_kept import LOCK, Part
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
 from harness.runtime import (
@@ -60,7 +60,7 @@ FROM = "from-machines"
 TRIES, PAUSE = 4, 0.3
 # The longest JSON file that is put together of both sides, in bytes.
 MAX_JSON = 8 << 20
-# The most that is added to a file of lines, which is done at once, in bytes.
+# The most that is added to a file of lines, which is done at once, and the longest file of which a pack joins the parts, in bytes.
 MAX_MORE = 64 << 20
 # What SQLite keeps beside a database: what was not yet written in it, and its memory of that, which is sent empty (_PLACES.seen)
 # and never for a change.
@@ -100,6 +100,8 @@ class Sent:
     # What stayed here, by its names in the home; and whose home it is, as a person reads it.
     stayed: frozenset[str] = frozenset()
     name: str = ""
+    # {its name in the home: how}, of each file of which only a part was sent.
+    parts: dict[str, Part] = field(default_factory=dict)
 
 
 # Returns: Whether ``thing`` is a file.
@@ -142,8 +144,8 @@ def _swept(home: Path, rel: str, lock: Path, held: bool = False) -> None:
 # ---- To the machine
 
 # Returns: (those of ``names``, of files and folders below ``real``, that ``stays`` says stay here, and each other name of
-#   such a file (a hard link); {another one of them: what is sent of it, where that is not all}).
-def _left(real: Path, names: list[str], stays: Callable[[str], bool | bytes]) -> tuple[frozenset[str], dict[str, bytes]]:
+#   such a file (a hard link); {another one of them: the part of it that is sent}).
+def _left(real: Path, names: list[str], stays: Callable[[str], bool | Part]) -> tuple[frozenset[str], dict[str, Part]]:
     said = {r: how for r in names if (how := stays(r)) is not False}
     linked = {r: (st.st_dev, st.st_ino) for r in names if stat.S_ISREG((st := (real / r).lstat()).st_mode) and st.st_nlink > 1}
     secret = {linked[r] for r in said if r in linked}
@@ -151,18 +153,18 @@ def _left(real: Path, names: list[str], stays: Callable[[str], bool | bytes]) ->
     return frozenset(left), {r: how for r, how in said.items() if r not in left}
 
 
-# Yields: ``it``, a place as it may be sent, with ``instead`` ({a file in it: what is sent of it}): itself without any, else a
+# Yields: ``it``, a place as it may be sent, with ``instead`` ({a file in it: the part that is sent}): itself without any, else a
 #   copy. ``spool``: where that is meanwhile.
 @contextlib.contextmanager
-def _with(it: Path, instead: dict[str, bytes], spool: str | None) -> Iterator[Path]:
+def _with(it: Path, instead: dict[str, Part], spool: str | None) -> Iterator[Path]:
     if not instead:
         yield it
         return
     with file_lock.temporary_folder(prefix="hx-some-", dir=spool) as room:
         copy = Path(room) / "t"
         plain_copy.copy_tree(it, copy, leave_out=[os.fsdecode(n) for n in SKIP])
-        for rel, data in instead.items():
-            (copy / rel).write_bytes(data)
+        for rel, part in instead.items():
+            part.write(copy / rel)
         yield copy
 
 
@@ -170,13 +172,13 @@ def _with(it: Path, instead: dict[str, bytes], spool: str | None) -> Iterator[Pa
 #   without those it is told to leave out; ``go`` sends that, with the tree's digest. ``without_keys`` gives a place as it
 #   may be sent, without account keys (a context manager). ``lock``: the entry's home, whose lock is held when things are put back. ``old``: a folder of Haskap's for as
 #   long as the run; ``spool``: where a large file may be meanwhile. ``stays``: whether a file (its name in the home, where
-#   it is) stays here, a key or a sign-in that is kept in one, or what is sent of it. ``name``: whose home it is.
+#   it is) stays here, a key or a sign-in that is kept in one, or the part of it that is sent. ``name``: whose home it is.
 # Returns: What was sent: the place as it was at one moment, its databases too, whatever runs here write in it meanwhile.
 # Errors: OSError, tarfile.TarError when it cannot be read; those of ``go`` and ``without_keys``.
 def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
          pack: Callable[[Path, IO[bytes], frozenset[str], frozenset[str]], None],
          go: Callable[[IO[bytes], str], None], without_keys: Callable, lock: Path, old: Path, spool: str | None,
-         stays: Callable[[str, Path], bool | bytes] = lambda _rel, _at: False, name: str = "") -> Sent:
+         stays: Callable[[str, Path], bool | Part] = lambda _rel, _at: False, name: str = "") -> Sent:
     at = "" if place == home else place.relative_to(home).as_posix()
     which = {Path(s.db).relative_to(home).as_posix(): s for s in databases if home_of(Path(s.db), [place])}
     for rel in {db.rpartition("/")[0] for db in which}:
@@ -207,7 +209,7 @@ def send(home: Path, place: Path, databases: Iterable[KeptDatabase],
             if settled:
                 sent = Sent(home, at, {_joined(at, r): v for r, v in was.items()},
                             {_joined(at, r): v for r, v in own.items()}, which, lock, old,
-                            frozenset(_joined(at, r) for r in left), name)
+                            frozenset(_joined(at, r) for r in left), name, {_joined(at, r): p for r, p in instead.items()})
                 _put_by(fh, sent)
                 fh.seek(0)
                 go(fh, digest)
@@ -236,15 +238,15 @@ def _copied(place: Path, to: Path) -> list[str]:
     return out
 
 
-# Keeps in ``sent.old`` what the archive ``fh`` has of those databases and of JSON files (but those an account
-#   key was taken out of), by their names in the home.
+# Keeps in ``sent.old`` what the archive ``fh`` has of those databases, of JSON files (but those an account key was taken
+#   out of) and of those of which only a part was sent, by their names in the home.
 def _put_by(fh: IO[bytes], sent: Sent) -> None:
     fh.seek(0)
     with tarfile.open(fileobj=fh, mode="r:") as tar:
         for m in tar:
             name = _joined(sent.at, m.name.partition("/")[2])
             is_json = name.endswith(".json") and m.size <= MAX_JSON and sent.was.get(name) == sent.own.get(name)
-            if m.isreg() and (is_json or base_of(name) in sent.databases):
+            if m.isreg() and (is_json or name in sent.parts or base_of(name) in sent.databases):
                 to = sent.old / name
                 to.parent.mkdir(parents=True, exist_ok=True)
                 with tar.extractfile(m) or contextlib.nullcontext() as src, open(to, "wb") as out:
@@ -463,6 +465,7 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
     name = sent.name or name
     # (What the run there made in the place of what stayed here is no change of that.)
     made = [r for r in made if r not in sent.stayed and sent.stayed.isdisjoint(p.as_posix() for p in PurePosixPath(r).parents)]
+    gone = [r for r in gone if r not in sent.parts]
     said = [(kind_of(to), _joined(sent.at, rel), to) for rel, to in left
             if sent.was.get(_joined(sent.at, rel)) != ("link", 0, leads_to(to))]
     back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
@@ -818,7 +821,7 @@ class _Back:
                 self._tried(db, self._database)
         rest = [r for r in made if base_of(r) not in dbs]
         # (A file where a folder was: once what was in that is gone.)
-        late = [r for r in sorted(rest) if not self._tried(r, self._file)]
+        late = [r for r in sorted(rest) if not self._tried(r, self._part if r in self.sent.parts else self._file)]
         for rel in sorted((r for r in gone if base_of(r) not in dbs), reverse=True):
             with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
                 self._gone(rel)
@@ -910,6 +913,14 @@ class _Back:
             anchored.put_file(root, at, self.home, rel)
         return True
 
+    # Has the pack put what the run there did of ``rel``, of which it had only a part, in the one here, or keeps it beside.
+    def _part(self, rel: str) -> bool:
+        joined, (root, at) = self.sent.parts[rel].joined, self._there(rel)
+        was, there = anchored.read_bytes(self.sent.old, rel), anchored.read_bytes(root, at, MAX_MORE + 1)
+        if joined is None or was is None or there is None or len(there) > MAX_MORE or not joined(self.home / rel, was, there):
+            self._apart(rel)
+        return True
+
     # Puts file ``rel``, changed on both sides, together of both. Returns: Whether that could be done.
     def _both(self, rel: str, had: Thing | None, here: Thing, new: Thing) -> bool:
         if here[0] not in ("file", "program") or new[0] not in ("file", "program"):
@@ -980,6 +991,8 @@ class _Back:
         free = here == [self.sent.own.get(db + end) for end in ("", *LOGS)]
         how = self.sent.databases.get(db)
         if new[0] is None:
+            if db in self.sent.parts:
+                return True
             # (One that somebody has open here stays: what they write then would be in a file without a name.)
             if free and here[0] is not None:
                 with _held(self.home, db, here[0]) as held:
@@ -998,7 +1011,7 @@ class _Back:
             self.twin(db)
             return True
         # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
-        if (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
+        if db not in self.sent.parts and (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
             return True
         if how is None:
             self._apart(db)

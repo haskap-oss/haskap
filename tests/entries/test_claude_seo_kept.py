@@ -21,6 +21,7 @@ import pytest
 from adapters.claude_seo_adapter import kept_by_project as kept
 from harness.entries import accounts, ask_person, homes, pack_kept, registry
 from tests.entries import test_claude_seo_pack as pack
+from tests.entries.test_brought_home import Trip
 from tests.support import agent_runs
 
 THEIR_ADDRESS = f"http://{pack.THEIRS}/"
@@ -669,7 +670,7 @@ def test_no_key_it_stored_goes_to_another_machine(home):
 
     def goes() -> set[str]:
         return {p.name for top in kept.BY_PROJECT for p in (mine / top).rglob("*")
-                if not stays(f"by-project/p-1/{p.relative_to(mine).as_posix()}", p)}
+                if stays(f"by-project/p-1/{p.relative_to(mine).as_posix()}", p) is not True}
 
     _settings(mine, {"google-api.json": {"default_property": "sc-domain:a.org"}, "dataforseo-costs.json": {"daily_limit": 5},
                      "dataforseo-ledger.json": {"entries": []}})
@@ -718,29 +719,55 @@ def test_a_key_in_an_unknown_place_keeps_its_file_here(home, name, text):
 
 
 # Another machine is told when DataForSEO cost how much for what, so that its daily limit holds there; whatever else its
-# ledger says stays here, and is in it again once the run is over, beside what that run there cost.
-def test_only_what_it_cost_goes_to_another_machine(home):
+# ledger says stays here. What the runs there cost is in the one here after them, each line once, beside what runs here
+# wrote in it meanwhile.
+def test_only_what_it_cost_goes_to_another_machine(home, tmp_path):
     entry, now = pack._entry(), datetime.now().isoformat()
     mine, stays = pack_kept.folder(entry, "p-1"), pack_kept.staying(entry)
     at, rel = mine / kept.LEDGER, f"by-project/p-1/{kept.LEDGER}"
-    lines = [{"timestamp": now, "endpoint": "backlinks_summary", "cost": 1, "note": "used key S3CRET"},
+    others = {"timestamp": now, "endpoint": kept.ELSEWHERE, "cost": 5, "note": "What your other projects spent"}
+    lines = [{"timestamp": now, "endpoint": "backlinks_summary", "cost": 1, "note": "used key S3CRET"}, others,
              {"timestamp": f"{now} S3CRET", "endpoint": "serp_google_images_live_regular", "cost": 2},
              {"timestamp": now, "endpoint": "S3CRET", "cost": 3, "more": ["S3CRET"]},
+             {"timestamp": now, "endpoint": "backlinks_summary", "cost": 1, "note": "the same again"},
              {"timestamp": now, "endpoint": "/v3/serp/google/organic/live/advanced", "cost": 0.5}]
     _settings(mine, {at.name: {"entries": lines, "token": "S3CRET"}})
     at.with_suffix(".lock").write_text("S3CRET")
-    assert pack_kept.left_here(entry, "p-1") == [] and stays(f"by-project/p-1/{kept.LEDGER_LOCK}", at.with_suffix(".lock")) == b""
-    there = stays(rel, at)
-    assert b"S3CRET" not in there and [e["cost"] for e in json.loads(there)["entries"]] == [1, 2, 3, 0.5]
-    at.write_bytes(there)
-    assert _costs("p-1", "today")["total_usd"] == 6.5
-    _costs("p-1", "log", "backlinks_summary", "0.25")
-    pack_kept.after(entry, "p-1", None)
-    doc = _doc(mine, at.name)
-    assert doc["entries"][:4] == lines and doc["entries"][4]["cost"] == 0.25 and doc["token"] == "S3CRET"
-    # One that says no more than that goes as it is.
-    _settings(mine, {at.name: {"entries": [{k: v for k, v in e.items() if k != "note"} for e in (lines[0], lines[3])]}})
-    assert stays(rel, at) is False
+    assert pack_kept.left_here(entry, "p-1") == []
+
+    def add(path, *more: dict) -> None:
+        doc = json.loads(path.read_text())
+        path.write_text(json.dumps({**doc, "entries": [*doc["entries"], *more]}))
+
+    def trip(name: str) -> Trip:
+        (tmp_path / name).mkdir()
+        return Trip(home, tmp_path / name, place=mine / kept.CONFIG, stays=stays)
+
+    # (A line that came after the person was told what stays here: its note stays all the same.)
+    late, here, theirs = ({"timestamp": now, "endpoint": "serp", "cost": usd} for usd in (7, 8, 9))
+    add(at, {**late, "note": "S3CRET"})
+    one, two = trip("one"), trip("two")
+    for t in (one, two):
+        there = (t.there / at.name).read_bytes()
+        assert b"S3CRET" not in there and (t.there / at.with_suffix(".lock").name).read_bytes() == b""
+        assert [e["cost"] for e in json.loads(there)["entries"]] == [1, 5, 2, 3, 1, 0.5, 7]
+    add(one.there / at.name, theirs, theirs)
+    add(at, {**here, "note": "here"})
+    add(two.there / at.name, {**theirs, "note": "two"}, here, {**others, "cost": 0})
+    assert one.back() == two.back() == ""
+    assert _doc(mine, at.name) == {"token": "S3CRET", "entries": [
+        *lines, {**late, "note": "S3CRET"}, {**here, "note": "here"}, theirs, theirs, {**theirs, "note": "two"}, here]}
+    # A run there can take its lines out (its script's reset), as one here can: of two alike one, and none that came meanwhile.
+    _settings(mine, {at.name: {"entries": [lines[0], lines[4], others]}})
+    t = trip("three")
+    doc = json.loads((t.there / at.name).read_text())
+    (t.there / at.name).write_text(json.dumps({"entries": doc["entries"][1:2]}))
+    add(at, {**here, "note": "here"})
+    assert t.back() == "" and _doc(mine, at.name)["entries"] == [lines[4], others, {**here, "note": "here"}]
+    # What is no ledger any more is kept beside the one here.
+    was, t = at.read_bytes(), trip("four")
+    (t.there / at.name).write_text("{")
+    assert at.name in t.back() and at.read_bytes() == was
     at.write_text("{")
     assert stays(rel, at) is True
 

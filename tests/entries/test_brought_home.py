@@ -206,10 +206,10 @@ def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     keep = (".cache/kp", "models")
 
-    def stays(rel: str, at: Path) -> bool | bytes:
+    def stays(rel: str, at: Path) -> bool | pack_kept.Part:
         assert os.path.lexists(at), at
         if rel == ".cache/kp/part":
-            return b"7"
+            return pack_kept.Part(lambda to: to.write_text("7"), lambda *_: False)
         return rel in ("models", ".cache/kp/token.json", ".cache/kp/more") or rel.startswith((".cache/kp/more/", "models/"))
 
     monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
@@ -275,6 +275,30 @@ def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monk
             raise remote.RemoteRefused("the connection was lost")
     assert "lost" in remote._bring_back(Gone(), plan, launch, "/run", None)
     assert _files(home) == {"a.jsonl": "here\n"}
+
+
+# ---- A file of which only a part was sent
+
+# Whatever became of the part there, the whole one here is never replaced by it, nor taken away: the pack joins them, or what
+# came back is kept beside.
+@pytest.mark.parametrize("name", ["a.txt", "a.json"])
+def test_the_whole_file_here_outlives_its_part(home, trip, name):
+    def sent(joined):
+        (home / name).write_text("[1, 2]")
+        return trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda to: to.write_text("[1]"), joined))
+
+    t = sent(lambda *_: False)
+    assert (t.there / name).read_text() == "[1]" and t.back() == ""
+    (t := sent(None)).there.joinpath(name).unlink()
+    assert t.back() == "" and (home / name).read_text() == "[1, 2]"
+    for joined in (None, lambda *_: False):
+        (t := sent(joined)).there.joinpath(name).write_text("[1, 3]")
+        assert name in t.back() and (home / name).read_text() == "[1, 2]"
+        assert [p.read_text() for p in (home / brought_home.FROM).rglob(name)] == ["[1, 3]"]
+        shutil.rmtree(home / brought_home.FROM)
+    got = []
+    (t := sent(lambda *how: got.append(how) is None)).there.joinpath(name).write_text("[1, 3]")
+    assert t.back() == "" and got == [(home / name, b"[1]", b"[1, 3]")] and (home / name).read_text() == "[1, 2]"
 
 
 # ---- Files

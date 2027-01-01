@@ -34,6 +34,8 @@ import re
 import stat
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
@@ -61,6 +63,16 @@ COUNTS = "/counts"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
+
+
+# What another machine is sent of a file that is never sent whole, as an adapter's ``stays`` says it: ``write`` writes it to
+#   the path it is given. ``joined`` puts what a run there did of it in the one here: given where that is, what was sent and
+#   what came back, it returns whether that could be done (None: it is a database, whose rows are joined). The one here is
+#   never replaced by what came back, nor taken away.
+@dataclass(frozen=True)
+class Part:
+    write: Callable[[Path], object]
+    joined: Callable[[Path, bytes, bytes], bool] | None = None
 
 
 # Returns: The rules of the adapters under ``root`` that keep a folder by project.
@@ -260,12 +272,12 @@ def _noted(mine: Path) -> dict:
 def staying(entry):
     rules = [(f"/{k}/", r.stays) for r in _of(entry)[0] if hasattr(r, "stays") for k in r.BY_PROJECT]
 
-    def stays(rel: str, at: Path) -> bool | bytes:
+    def stays(rel: str, at: Path) -> bool | Part:
         # (It may be in a project's folder, which may have any name, and in a home of one's own there.)
         parts = rel.split("/")
         whole = f"/{'/'.join(parts[2:] if parts[0] == FOLDER else parts)}/"
         said = [says(whole[i + 1:-1], at) for top, says in rules if (i := whole.find(top)) >= 0]
-        return True in said or next((s for s in said if isinstance(s, bytes)), False)
+        return True in said or next((s for s in said if isinstance(s, Part)), False)
 
     return stays
 

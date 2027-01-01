@@ -25,6 +25,7 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -118,23 +119,23 @@ _NAME = re.compile(r"[\w.:/~ -]{0,300}")
 # An endpoint of DataForSEO's, and a time, as they go there: no key passes for one.
 _ENDPOINT = re.compile(r"/?[a-z][a-z0-9]{0,15}(?:[_/][a-z0-9]{1,16}){0,9}")
 _WHEN = re.compile(r"\d{4}-\d\d-\d\d(?:[T ][\d:.]{0,15}(?:Z|[+-]\d\d:?\d\d)?)?")
-# In the project's folder, given to no run: what the ledger says here alone, by what of it goes to another machine.
-SAYS_HERE = "haskap-ledger-here.json"
 
 
 # Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
 #   one; or what is sent of it, where that is not all.
-def stays(rel: str, at: Path) -> bool | bytes:
+def stays(rel: str, at: Path) -> bool | pack_kept.Part:
     if not rel.startswith(f"{CONFIG}/"):
         # (Its scripts give no file another name; one that has may be a sign-in's.)
         return rel.startswith(f"{CACHE}/") and at.is_file() and at.lstat().st_nlink > 1
     if rel == LEDGER_LOCK:
-        return b"" if at.stat().st_size else False
+        return pack_kept.Part(lambda to: to.write_bytes(b""), lambda *_: True)
     if rel != LEDGER:
         return not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
     doc = _ledger(at.parent, at.name)
-    there = {"entries": [_entry_there(e) for e in doc["entries"] if _cost(e) is not None]} if doc else None
-    return True if there is None else False if there == doc else json.dumps(there, indent=2).encode()
+    if not doc:
+        return True
+    there = {"entries": [_entry_there(e) for e in doc["entries"] if _cost(e) is not None]}
+    return pack_kept.Part(lambda to: to.write_bytes(_text(there)), _joined)
 
 
 # Returns: What another machine is told of line ``entry`` of the ledger: its note is an agent's words.
@@ -144,30 +145,37 @@ def _entry_there(entry: dict) -> dict:
             "endpoint": what if isinstance(what, str) and _ENDPOINT.fullmatch(what) else "another"}
 
 
-# Keeps in the project's folder ``mine`` what its ledger says that no other machine is told, for when it comes back.
-def _keep_here(mine: Path) -> None:
-    doc, here = _ledger(mine, LEDGER) or {}, {}
-    for e in (e for e in doc.get("entries", ()) if _cost(e) is not None):
-        if (told := _entry_there(e)) != e:
-            here.setdefault(json.dumps(told, sort_keys=True), []).append(e)
-    if here or _is_there(mine / SAYS_HERE):
-        _write(mine, SAYS_HERE, {"lines": here, "also": {k: v for k, v in doc.items() if k != "entries"}})
+# Puts what a run on another machine did of its ledger in the one here, ``at``: each line it added, and without those it took
+#   out. ``was``: what it was given, ``there``: what it left. All else the one here says stays as it is, and Haskap's own line.
+# Returns: Whether that could be done.
+def _joined(at: Path, was: bytes, there: bytes) -> bool:
+    def name(line) -> str:
+        return json.dumps(line, sort_keys=True)
 
-
-# Puts that back in the ledger, where it came back without.
-def _put_here(mine: Path) -> None:
-    kept = _read(mine, SAYS_HERE, 2 * LEDGER_MOST) or {}
-    if not kept.get("lines") and not kept.get("also"):
-        return
+    mine, had, got = at.parents[2], _said(was), _said(there)
+    if not isinstance((got or {}).get("entries"), list):
+        return False
+    gone = Counter(name(e) for e in had["entries"])
+    new = []
+    for e in got["entries"]:
+        if gone[name(e)] > 0:
+            gone[name(e)] -= 1
+        elif not _elsewhere(e):
+            new.append(e)
     with _ledger_held(mine):
-        doc = _ledger(mine, LEDGER)
-        if not doc:
-            return
-        lines = [kept["lines"].get(json.dumps(e, sort_keys=True)) for e in doc["entries"]]
-        now = {**kept["also"], **doc, "entries": [(had.pop(0) if len(had) > 1 else had[0]) if had else e
-                                                  for had, e in zip(lines, doc["entries"], strict=True)]}
-        if now != doc:
-            _write(mine, LEDGER, now)
+        doc, left = _ledger(mine, LEDGER), []
+        if doc is None:
+            return False
+        for e in doc.get("entries", ()):
+            told = name(_entry_there(e)) if _cost(e) is not None and not _elsewhere(e) else ""
+            if gone[told] > 0:
+                gone[told] -= 1
+            else:
+                left.append(e)
+        if len(data := _text({**got, **doc, "entries": [*left, *new]})) > LEDGER_MOST:
+            return False
+        anchored.put_bytes(mine, LEDGER, data, mode=0o600)
+    return True
 
 
 # Returns: Whether the file ``at``, ``name`` in the settings' folder, holds nothing but which sites and properties, and how
@@ -200,7 +208,6 @@ def _is_plain(name: str, at: Path) -> bool:
 
 # Returns: What the person is told of a run on the project with folder ``mine`` that goes without those there.
 def left_here(mine: Path, name: str) -> list[str]:
-    _keep_here(mine)
     docs = {f: _read(mine, f"{CONFIG}/{f}") or {} for f in SETTINGS}
     there = [s.name for s in SERVICES if any(docs[s.file].get(k) for k in s.fields)
              or any(_is_there(mine / CONFIG / f) for f in s.files)]
@@ -339,7 +346,6 @@ def _limit_words(loose: dict) -> str:
 
 # Makes the settings of the project's folder ``mine`` ready for a run (harness.entries.pack_kept.before).
 def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
-    _put_here(mine)
     note, said, name = _note(mine), [], entry.manifest.name
     ours = {s.name for s in SERVICES if _given(s, entry, given)}
     said += _told_once(mine, note, name, ours)
@@ -376,7 +382,6 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
 # Looks at the project's folder ``mine`` once a run on it, the one in ``run_dir``, ended.
 # Returns: What the person is told of the question it asked.
 def after(mine: Path, run_dir: Path | None, entry) -> list[str]:
-    _put_here(mine)
     _seen_spent(mine)
     return [*_reached(mine, entry.manifest.name), *_asked(mine, run_dir, entry)]
 
@@ -776,8 +781,13 @@ def _bytes(root: Path, rel: str, most: int = MOST) -> bytes | None:
 
 # Returns: The settings in file ``rel`` of ``root``, None for none that can be read.
 def _read(root: Path, rel: str, most: int = MOST) -> dict | None:
+    return _said(_bytes(root, rel, most) or b"")
+
+
+# Returns: What ``data`` says, None when it is no settings.
+def _said(data: bytes) -> dict | None:
     try:
-        doc = json.loads(_bytes(root, rel, most) or b"")
+        doc = json.loads(data)
     except (ValueError, RecursionError):
         return None
     return doc if isinstance(doc, dict) and not _deeper(doc, DEEP) else None
@@ -794,7 +804,11 @@ def _deeper(doc, most: int) -> bool:
 
 
 def _write(root: Path, rel: str, doc: dict) -> None:
-    anchored.put_bytes(root, rel, json.dumps(doc, indent=2).encode(), mode=0o600)
+    anchored.put_bytes(root, rel, _text(doc), mode=0o600)
+
+
+def _text(doc: dict) -> bytes:
+    return json.dumps(doc, indent=2).encode()
 
 
 def _is_there(path: Path) -> bool:
