@@ -96,7 +96,7 @@ from harness.github.publishing import (
 from harness.github.remote import GITHUB_WEB, git_url, repo_of
 from harness.host import change_message, run_files
 from harness.platform import native
-from harness.record import jsonl
+from harness.record import jsonl, redaction
 from harness.runtime import file_lock, host_git
 
 # (What the run's records say, read in Rust: harness/platform/shared/native/src/host/publish.rs.)
@@ -385,7 +385,7 @@ def run_pr_text(run_dir: Path) -> tuple[str, str] | None:
             text = fh.read(MAX_BODY * 2).decode("utf-8", errors="replace")
     except OSError:
         return None
-    lines = text.splitlines()
+    lines = redaction.for_others(text).splitlines()
     at = next((i for i, ln in enumerate(lines) if ln.lstrip().startswith("#")), None)
     if at is None:
         at = next((i for i, ln in enumerate(lines) if ln.strip()), None)
@@ -397,7 +397,8 @@ def run_pr_text(run_dir: Path) -> tuple[str, str] | None:
 
 
 # Returns: The pull request's title and description, and the final commit's message, from the
-#   run's records: {"title", "body", "commit_message"}. Where a step of the run wrote the pull
+#   run's records: {"title", "body", "commit_message", "taken_out" (whether what looked like a secret was left out of
+#   them, which the person is told)}. Where a step of the run wrote the pull
 #   request's own text (run_pr_text), its title is the title and its body opens the
 #   description, before what Haskap's records say of who did the work, its checks and its cost.
 def draft(run_dir: Path, f: dict | None = None) -> dict:
@@ -408,6 +409,8 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
         nodes = wf.get("nodes") if isinstance(wf, dict) else None
         goal = next((str(n.get("task") or "") for n in nodes or []
                      if isinstance(n, dict) and n.get("task")), "")
+    # (Others read all of this: what is secret is taken out first, while it is whole.)
+    goal = redaction.for_others(goal)
     first = next((ln.strip() for ln in goal.splitlines() if ln.strip()), "")
     first = re.sub(r"^[#>*\-\s]+", "", first)
     title = _plain(first, one_line=True)[:72].rstrip() or f"Changes from Haskap run {f['run_id']}"
@@ -464,14 +467,15 @@ def draft(run_dir: Path, f: dict | None = None) -> dict:
         title = written[0]
         parts = [*([_plain(written[1])] if written[1] else []), "---",
                  *parts[parts.index("## Who did the work"):]]
-    body = "\n\n".join(parts)[:MAX_BODY]
+    body = redaction.for_others("\n\n".join(parts))[:MAX_BODY]
     # The commit's message is about the change alone (harness.host.change_message): the one
     # drafted for the approved commit, else the plain one.
     kept = change_message.stored(run_dir, str(f["applied"].get("commit") or ""))
     message = change_message.text(kept or change_message.plain(
         {"asked": goal, "files": [{"path": str(p)}
                                   for p in f["checks"].get("files_changed") or []]}))
-    return {"title": title[:MAX_TITLE], "body": body, "commit_message": message}
+    return {"title": title[:MAX_TITLE], "body": body, "commit_message": message,
+            "taken_out": redaction.taken_out(title, body, message)}
 
 
 # Returns: sha256 hex of a pull request's title and body as the person saw them.

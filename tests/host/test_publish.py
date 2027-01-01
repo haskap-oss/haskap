@@ -233,6 +233,27 @@ def test_the_description_leaves_no_mention_or_reference_live(tmp_path, monkeypat
     assert "@octocat" not in d["title"] and "of a $2.00 spending limit" in d["body"]
 
 
+# A key that stood in what was asked, in a step's own text or in the message Haskap writes is in none of what others read.
+def test_no_secret_is_in_a_pull_request_or_a_commits_message(tmp_path, monkeypatch):
+    from harness.host import change_message
+
+    w, _g = _world(tmp_path, monkeypatch)
+    token = "ghp_" + "aB3d" * 9
+    (w.run_dir / "host" / "run.json").write_text(json.dumps(
+        {"goal": f"Use {token} in the upload\nand https://ray:{'hunter2' * 2}@example.org", "max_usd": 2}), encoding="utf-8")
+    d = publish.draft(w.run_dir)
+    assert d["title"].startswith("Use [redacted") and "in the upload" in d["body"]
+    assert "aB3d" not in json.dumps(d) and "hunter2" not in json.dumps(d)
+    own = w.run_dir / "host" / "nodes" / "ship-1" / "outputs" / publish.PR_TEXT
+    own.parent.mkdir(parents=True)
+    own.write_text(f"# Upload with {token}\n\nIt says {token}.\n")
+    d = publish.draft(w.run_dir)
+    assert d["title"].startswith("Upload with [redacted") and "aB3d" not in json.dumps(d)
+    assert "aB3d" not in change_message.text({"subject": f"Use {token}", "body": token})
+    # (A step's own commit keeps its words: the check of the commits stops the change for a key there, harness.host.commits.)
+    assert token in change_message.own_words(f"Use {token}", [], "")
+
+
 def test_a_steps_own_pull_request_text_is_the_title_and_opens_the_body(tmp_path, monkeypatch):
     w, _g = _world(tmp_path, monkeypatch)
     plain = publish.draft(w.run_dir)

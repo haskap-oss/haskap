@@ -730,6 +730,8 @@ function npMessage(m, v){
   if (copy) d.append(copy);
   // A message of yours in a crew someone else hosts, not taken by their Haskap yet.
   if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending'); uiSay(s, T('Sending…')); s.setAttribute('role', 'status'); d.append(s); }
+  // Your own message in a crew, which the others get without what looked like a secret (harness/ui/agents_routes.py).
+  if (m.left_out) { const s = el('div', 'crew-sending', T('Something here looks like a secret, so your teammates get this message without it.')); s.dataset.part = 'crew-left-out'; d.append(s); }
   return d;
 }
 

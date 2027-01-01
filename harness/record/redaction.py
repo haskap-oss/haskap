@@ -104,6 +104,13 @@ def known_secrets(extra: Iterable[str] = ()) -> tuple[str, ...]:
 
 # What a known value is replaced by (hiding).
 KNOWN = "[redacted secret]"
+# What stands wherever a secret was taken out, by its value or its shape.
+_MARK = re.compile(r"\[redacted [a-z0-9_ ]+\]")
+
+
+# Returns: Whether a secret was taken out of any of ``texts``, as the marks there say.
+def taken_out(*texts: str) -> bool:
+    return any(_MARK.search(t) for t in texts if "[redacted " in t)
 
 
 # The least of a value that is known where a line begins or ends (hiding's ``ends``), and, when it is but the start of an
@@ -469,3 +476,17 @@ def hidden_in(row, hide: Callable[[str], str]):
 # Returns: `text` with secret-shaped strings and any `known` secret replaced.
 def redact(text: str, *, known: Iterable[str] = ()) -> str:
     return Redactor(known).text(text)
+
+
+# Returns: What takes out of a text, or a record of them, what looks like a secret and every one Haskap holds, in each way hiding
+#   knows: for what goes to someone else (a teammate, a pull request, a file that is passed on), and for what is
+#   kept or found of earlier talk (a summary, the memory search). Not for what the same conversation tells its model: a key the
+#   person gave it is there to be used.
+def cleaning() -> Callable:
+    hide, shapes = hiding(), Redactor(known_secrets())
+    return lambda obj: shapes.free_text(hidden_in(obj, hide))
+
+
+# Returns: ``obj`` cleaned so, once.
+def for_others(obj):
+    return cleaning()(obj)

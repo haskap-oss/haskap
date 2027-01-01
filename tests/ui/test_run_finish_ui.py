@@ -127,10 +127,14 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(journey, tmp_path,
         checks = [{"name": "ci / test", "status": "in_progress"},
                   {"name": "ci / lint", "status": "completed", "conclusion": "success"}]
         g["fake"].check_runs = _EveryCommit(checks)
+        # (A key stood in what was asked: it is not in the pull request, and the card says so.)
+        asked = w.run_dir / "host" / "run.json"
+        asked.write_text(json.dumps({**json.loads(asked.read_text()), "goal": "Greet with ghp_" + "aB3d" * 9}), encoding="utf-8")
         page.js("document.querySelector('[data-part=rc-approve]').click(); return 1")
         got = _until(page, "finish-open")
         (pr,) = g["fake"].pulls
-        assert not pr["draft"], pr
+        assert not pr["draft"] and "aB3d" not in json.dumps(pr), pr
+        assert "looked like a secret, so Haskap left it out." in got["text"], got["text"]
         assert got["text"].startswith("Pull request #1 is open. GitHub’s checks are running."), got["text"]
         assert "I’ll say here when they finish. You don’t need to stay on this page." in got["text"]
         assert ["#1 on GitHub", "https://github.test/acme/widgets/pull/1"] in got["links"], got

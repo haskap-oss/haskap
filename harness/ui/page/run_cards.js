@@ -172,7 +172,7 @@ function rcBody(v, ctx){
   const holder = el('div');
   const set = (scenario, ...parts) => { holder.dataset.scenario = scenario; holder.append(...parts.filter(Boolean)); return holder; };
   const f = v.finish;
-  if (f && f.stage) return set('finish-' + f.stage, ...crFinishParts(v, f, ctx));
+  if (f && f.stage) return set('finish-' + f.stage, ...crFinishParts(v, f, ctx), crLeftOut(f));
   if (v.busy && !['running', 'starting'].includes(v.state)) return set('busy', uiWorkingLine('p', T('Haskap is acting on your last choice…')));
   if (v.browser_approval) return set('browser', ...rcBrowser(v, ctx));
   if (v.state === 'waiting' && v.can && v.can.decide) return set('step', ...rcStep(v, ctx));
@@ -609,6 +609,13 @@ function rcMergeChoice(v, p, ctx){
     return out;
   };
   return {pick, says, message, body};
+}
+
+// Returns: the line that says something was left out of what others read of finish card f's change, or null.
+function crLeftOut(f){
+  if (!f.taken_out) return null;
+  const p = el('p', 'rc-foot', T('Something in its title, description or commit message looked like a secret, so Haskap left it out.'));
+  p.dataset.part = 'rc-left-out'; return p;
 }
 
 // The finish card's parts for its stage (f.stage): Done, the pull request's states, kept,

@@ -412,7 +412,7 @@ def _merge_part(pr: dict, watch: dict) -> dict:
 #   request moved on) | before_passed (such a round of a pull request the person pushed, which found
 #   nothing to change), "title", and
 #   by stage the Done facts (summary), "pr" (_pr_part), "why", "branch", "fix_run",
-#   "open_pr" (Approve opens a pull request), "before" (harness.ui.before_merge.card), "run" (the run
+#   "open_pr" (Approve opens a pull request), "taken_out" (once applied: publish.draft's), "before" (harness.ui.before_merge.card), "run" (the run
 #   the card's presses are for, when it is not this one)}.
 def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     from harness.host import publish
@@ -444,6 +444,8 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
             return {"stage": "approving", **base}
         return None
     pub = v.get("publish") or {}
+    # (Whether what looked like a secret was left out of what its pull request or its commit says.)
+    base["taken_out"] = bool((pub.get("draft") or {}).get("taken_out"))
     watch = publish.watched(folder)
     pr = next((r for r in reversed(publish.journal(folder)) if r.get("event") == "pr_opened"),
               None)

@@ -91,8 +91,17 @@ def counts(ev: dict) -> bool:
     return True
 
 
-# Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
-#   <their words>." (their words cut, with no control or direction characters).
+# Returns: Message ``msg`` of a crew as it leaves this Haskap: without the secrets in what was said, planned or done. What adds
+#   a person is as it is (its codes are meant for them), and a crew's events are cleaned before they are made to fit
+#   (crew.as_sent).
+def _without_secrets(msg):
+    if not isinstance(msg, dict) or not str(msg.get("t")).startswith(("crew.", "step.")) or msg["t"] == "crew.events":
+        return msg
+    from harness.record import redaction
+
+    return redaction.for_others(msg)
+
+
 # Returns: What appends ``line`` (a saying, or plain text) to a conversation's messages as a
 #   quiet crew line said at ``at``: its English, and the saying for each reader's language.
 def _line_adder(line, at: float):
@@ -106,6 +115,8 @@ def _line_adder(line, at: float):
     return fn
 
 
+# Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
+#   <their words>." (their words cut, with no control or direction characters).
 def refused(error, say=None) -> dict:
     inner = _their_saying(say)
     if inner is not None:
@@ -269,7 +280,7 @@ class Node:
              seconds: float | None = None) -> dict:
         if self.transport is None:
             raise store.CrewsError("Crews is off on this Haskap.")
-        out = self.transport.send(peer, msg, body, seconds)
+        out = self.transport.send(peer, _without_secrets(msg), body, seconds)
         self._reached(peer)
         return out
 
@@ -362,7 +373,7 @@ class Node:
         fn = self.handlers.get(msg["t"])
         if fn is None:
             raise wire.BadMessage(f"{msg['t']} is not something this Haskap does")
-        return fn(peer, how, msg, body)
+        return _without_secrets(fn(peer, how, msg, body))
 
     # ------------------------------------------------------------------ adding a person
 
@@ -1026,13 +1037,12 @@ class Node:
             conv = chat._read(self.conversations, doc["conversation"])
             ev = crew_mod.snapshot(doc, conv, self.me)
             ev["seq"] = int(doc.get("seq") or 0)
-            ev = crew_mod.fit(ev)
             # The snapshot holds the conversation as it is now: what was sent is in it.
             _events, prints, cfp = crew_mod.changes(doc, conv, self.me)
             if not doc.get("fingerprints"):
                 doc["fingerprints"], doc["conv_fingerprint"] = prints, cfp
                 self.place.write_crew(doc)
-        return {"t": "crew.events", "ok": True, "crew": cid, "events": [ev]}
+        return {"t": "crew.events", "ok": True, "crew": cid, "events": [crew_mod.fit(crew_mod.as_sent(ev))]}
 
     def _h_say(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1713,7 +1723,7 @@ class Node:
             pub = crew_mod.public(doc)
         # (In batches each under the frame's limit; a snapshot or an event too large for one
         # message is cut to fit: crew_mod.fit.)
-        for batch in crew_mod.batches(missing):
+        for batch in crew_mod.batches([crew_mod.as_sent(e) for e in missing]):
             try:
                 if first_time:
                     # Someone who never acknowledged anything may not have the crew yet.

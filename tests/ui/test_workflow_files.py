@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
@@ -77,6 +78,13 @@ def test_export_all_workflows_leaves_out_what_a_run_sets_and_imports_again(monke
     assert any("its machine" in x for x in out["left_out"]), out["left_out"]
     status, _ = ap.import_workflows({"file": f, "confirm": True})
     assert status == 200 and len(ap.imported()) == 1
+    # A key in a step's words is not in the file, which says so.
+    keyed = copy.deepcopy(OWN)
+    next(n for n in keyed["nodes"] if n.get("task"))["task"] = "Sign in with ghp_" + "aB3d" * 9
+    with monkeypatch.context() as patch:
+        patch.setattr(ap, "_listed", lambda: [{"workflow": keyed}])
+        told = ap.export_workflows(None)
+    assert "aB3d" not in json.dumps(told) and told["left_out"] == [f"{keyed['name']}, what looked like a secret"]
     again = ap.export_workflows(None)["file"]["workflows"]
     assert [w["name"] for w in again] == ["Build and scan until clean"]
     assert again[0] == sw.strip_run_only(planner.checked(f["workflows"][0])[0])[0]

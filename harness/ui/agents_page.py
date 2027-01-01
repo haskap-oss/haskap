@@ -455,18 +455,22 @@ def _listed() -> list[dict]:
 # Returns: {"name", "file", "left_out"}: every workflow the Workflows tab lists in one file,
 #   each without what a run sets or a project's memory (strip_run_only, said in left_out), with
 #   the inputs each asks for each time in the file's "inputs" (one list per workflow, in order)
-#   when any asks for one.
+#   when any asks for one. What is secret in a step's words, as they were said in a conversation, is taken out, which is
+#   said too.
 def export_workflows(state) -> dict:
     from harness.catalog import custom
+    from harness.record import redaction
 
     # Read the list once. Another window can change it between reads, and names can repeat.
     docs, asks, said = [], [], []
     for row in _listed():
         doc = row["workflow"]
         clean, gone = strip_run_only(doc)
-        docs.append(clean)
-        asks.append(list(row.get("inputs") or []))
-        said += [f"{doc.get('name')}, {x}" for x in gone]
+        was = [clean, list(row.get("inputs") or [])]
+        sent = redaction.for_others(was)
+        docs.append(sent[0])
+        asks.append(sent[1])
+        said += [f"{doc.get('name')}, {x}" for x in [*gone, *(["what looked like a secret"] if sent != was else [])]]
     file = {"format": WORKFLOWS_FORMAT, "version": WORKFLOWS_VERSION, "workflows": docs}
     if any(asks):
         file["inputs"] = asks

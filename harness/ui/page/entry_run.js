@@ -612,7 +612,7 @@ function entryRunPublish(box, v, again){
     const text = el('textarea'); text.value = d.body || ''; text.dataset.part = 'entry-run-publish-body'; bodyLab.append(text);
     const draftLab = el('label'); const draft = el('input'); draft.type = 'checkbox'; draft.checked = true; draft.dataset.part = 'entry-run-publish-draft';
     draftLab.append(draft, ' ' + T('Open it as a draft'));
-    box.append(branchLab, titleLab, bodyLab, draftLab);
+    box.append(branchLab, titleLab, bodyLab, draftLab); const left = crLeftOut(d); if (left) box.append(left);
     let stale = null;
     if (f && f.kind === 'stale_base' && f.base_head) {
       const lab = el('label'); stale = el('input'); stale.type = 'checkbox'; stale.dataset.part = 'entry-run-publish-stale';

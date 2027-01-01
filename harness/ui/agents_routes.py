@@ -128,6 +128,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import re
 import secrets
@@ -321,6 +322,8 @@ def view(cid: str) -> tuple[int, dict]:
         if cid in _STARTING:
             out["speaking"] = True
     out["crew_info"] = crew_info(cid, out)
+    if out["crew_info"]:
+        say_what_was_left_out(out.get("messages") or [], str(out["crew_info"].get("you") or ""))
     return 200, out
 
 
@@ -361,6 +364,33 @@ def waits_for_report(v: dict) -> bool:
 def settled(v: dict) -> bool:
     return not (v.get("crew") or "limit_now" in v or any("limit_now" in c for c in v.get("cards") or [])
                 or waits_for_report(v))
+
+
+# Marks each of the person's own ``messages`` in a crew ("left_out") that their teammates get without something, since it
+#   looked like a secret: they would wonder why it is not there. ``you``: who they are in the crew.
+def say_what_was_left_out(messages: list[dict], you: str) -> None:
+    from harness.record import redaction
+
+    clean, known = None, hashlib.sha256("\0".join(redaction.known_secrets()).encode("utf-8", "replace")).digest()
+    for m in messages:
+        text = m.get("text")
+        if m.get("who") != "person" or m.get("from") not in (None, "", you) or not isinstance(text, str):
+            continue
+        key = hashlib.sha256(known + text.encode("utf-8", "replace")).digest()
+        found = _LEFT_OUT.get(key)
+        if found is None:
+            clean = clean or redaction.cleaning()
+            if len(_LEFT_OUT) >= LEFT_OUT:
+                _LEFT_OUT.clear()
+            found = _LEFT_OUT[key] = redaction.taken_out(text) or clean(text) != text
+        if found:
+            m["left_out"] = True
+
+
+# What was found of the messages looked at so (by a sha256 of each with the secrets known then), and how many are
+# remembered: about 1 MB of them.
+_LEFT_OUT: dict[bytes, bool] = {}
+LEFT_OUT = 8192
 
 
 # Returns: The crew of conversation ``cid`` as the page draws it (harness.crews.node

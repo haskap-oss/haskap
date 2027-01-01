@@ -85,6 +85,14 @@ OPEN = ("asked", "held", "needs_install", "installing", "blocked", "starting", "
 UNDECIDED = ("asked", "held", "needs_install", "installing", "blocked")
 
 
+# Returns: The first ``most`` characters of ``text`` for a teammate's Haskap. What is secret is taken out before, since half a
+#   secret is not known (harness.crews.node takes it out of whatever is sent).
+def _cut(text, most: int) -> str:
+    from harness.record import redaction
+
+    return redaction.for_others(str(text or ""))[:most]
+
+
 # Returns: How long sending the file ``path`` may take, in seconds.
 def send_seconds(path: Path) -> float:
     try:
@@ -296,12 +304,12 @@ class Runs:
             # (Not reached lately: tried again once its wait is over.)
             return
         msg = {"t": "step.offer", "crew": doc["id"], "step": req["step"],
-               "node": str(req.get("node") or ""), "label": str(req.get("label") or "")[:300],
+               "node": str(req.get("node") or ""), "label": _cut(req.get("label"), 300),
                "entry": capabilities.said_as(req.get("entry")),
                "entry_point": str(req.get("entry_point") or ""),
                "agent": str(req.get("agent") or ""), "type": str(req.get("type") or "entry"),
-               "task": str(req.get("task") or "")[:60_000],
-               "goal": str(req.get("goal") or "")[:500],
+               "task": _cut(req.get("task"), 60_000),
+               "goal": _cut(req.get("goal"), 500),
                "shared": req.get("shared") is True}
         # (Written before it is sent: their Haskap may answer for it before send returns.)
         _write(folder / "sent.json", {"to": to, "name": name, "at": time.time(),
@@ -1472,7 +1480,7 @@ class Runs:
         if d.get("state") == "paused" and status.get("reason") == "budget":
             if "out_of_usage" not in said and self._tell(
                     off, "status", state="out_of_usage",
-                    words=str(status.get("detail") or "")[:500]):
+                    words=_cut(status.get("detail"), 500)):
                 off["said"] = [*said, "out_of_usage"]
                 self._save_offer(off)
             return
@@ -1501,7 +1509,7 @@ class Runs:
         if outcome != "completed":
             detail = {"stopped": saying("it was stopped before it finished"),
                       "target_unmet": saying("its person did not keep what it made")}.get(
-                str(outcome)) or (str(status.get("detail") or "")[:3000]
+                str(outcome)) or (_cut(status.get("detail"), 3000)
                                   or saying("it could not finish"))
             if self._tell(off, "result", status="failed", detail=detail):
                 off.update(state="failed", **_why(detail))
@@ -1516,7 +1524,7 @@ class Runs:
             except (DiffError, OSError) as exc:
                 # (Never sent as "completed, no change": it says it could not be read.)
                 detail = saying("it finished, but its change could not be read here: {error}",
-                                error=str(exc)[:2000])
+                                error=_cut(exc, 2000))
                 if self._tell(off, "result", status="failed", detail=detail):
                     off.update(state="failed", **_why(detail))
                     off["said"] = [*off.get("said", []), "failed"]
@@ -1530,7 +1538,7 @@ class Runs:
         copies.pack_result(tar, {"status": "completed"}, patch, outputs, Path(run_dir))
         msg = {"t": "step.result", "crew": off["crew"], "step": off["step"],
                "status": "completed",
-               "detail": str(status.get("detail") or "")[:3000],
+               "detail": _cut(status.get("detail"), 3000),
                "model": str(d.get("model") or "")}
         off["state"] = "sending"
         self._save_offer(off)

@@ -24,6 +24,7 @@ import pytest
 
 from harness.access import owner, passwords
 from harness.crews import node as node_mod
+from harness.ui import agents_routes
 from tests.crews.conftest import Haskap, until
 from tests.support import owner_auth_world
 from tests.support.owner_auth_world import EMAIL, PASSWORD, call
@@ -306,6 +307,18 @@ def test_a_crew_someone_else_hosts_on_this_haskap(auth, sam):
     assert st == 202 and out["crew"] and out["mid"]
     until(lambda: any(m.get("mid") == out["mid"] for m in sam.conv(host_cid)["messages"]))
     until(lambda: not server.place.crew_doc(crew_id)["outbox"])
+    # One with a key in it leaves this computer without it, and says so here: while it waits, and as it came back.
+    token = "ghp_" + "aB3d" * 9
+    st, out = _post(w, sid, f"/api/agents/c/{mirror}/say", {"text": f"Use {token}"})
+    until(lambda: any(m.get("mid") == out["mid"] for m in sam.conv(host_cid)["messages"]))
+    until(lambda: not server.place.crew_doc(crew_id)["outbox"])
+    rows = {m.get("text"): m.get("left_out") for m in _get(w, sid, f"/api/agents/c/{mirror}")[1]["messages"]}
+    assert rows["Hi Sam"] is None and rows["Use [redacted github_token]"] is True, rows
+    assert token not in json.dumps(sam.conv(host_cid))
+    waits = [{"who": "person", "text": f"Use {token}", "from": me, "sending": True}, {"who": "person", "text": f"Use {token}", "from": sam.id},
+             {"who": "person", "text": f"Use {token}"}, {"who": "planner", "text": f"Use {token}"}]
+    agents_routes.say_what_was_left_out(waits, me)
+    assert [m.get("left_out") for m in waits] == [True, None, True, None]
     assert _post(w, sid, f"/api/agents/c/{mirror}/say", {"text": "   "})[0] == 400
     st, out = _post(w, sid, f"/api/agents/c/{mirror}/say",
                     {"text": "a file", "attachments": [{"id": "x"}]})

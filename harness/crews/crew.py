@@ -159,7 +159,7 @@ def fingerprint(value) -> str:
 
 
 # Returns: ``msg`` as a member's mirror gets it: a person's message names who said it (the
-#   host's person's own messages carry their id), and long text is cut.
+#   host's person's own messages carry their id).
 def outgoing_message(msg: dict, host: dict) -> dict:
     out = {k: v for k, v in msg.items() if k not in ("files", "turn_images", "images")}
     if out.get("who") == "person" and not out.get("from"):
@@ -167,8 +167,18 @@ def outgoing_message(msg: dict, host: dict) -> dict:
     if out.get("who") == "guest" and _SAVED_AGENT.match(str(out.get("guest") or "")):
         # One of the host's own saved agents: shown to the others as theirs ("Ray's Reviewer").
         out["agent_name"] = f"{host['name']}'s {out.get('name') or 'Agent'}"[:80]
-    if isinstance(out.get("text"), str) and len(out["text"]) > MESSAGE_CHARS:
-        out["text"] = out["text"][:MESSAGE_CHARS] + " …"
+    return out
+
+
+# Returns: Event ``ev`` as it goes to a teammate's Haskap: without the secrets it holds, whoever said them and when, and only
+#   then (half a secret is not known) with each message's text cut at MESSAGE_CHARS.
+def as_sent(ev: dict) -> dict:
+    from harness.record import redaction
+
+    out = redaction.for_others(ev)
+    for m in [out.get("msg"), *(out.get("messages") or [])]:
+        if isinstance(m, dict) and isinstance(m.get("text"), str) and len(m["text"]) > MESSAGE_CHARS:
+            m["text"] = m["text"][:MESSAGE_CHARS] + " …"
     return out
 
 

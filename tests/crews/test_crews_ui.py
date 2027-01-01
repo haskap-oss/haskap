@@ -267,6 +267,16 @@ def test_a_crew_conversation_for_a_member(journey, tmp_path, sam):
             return {strip: document.getElementById('crew-strip').innerText, who: t.querySelector('.np-who').innerText,
                     mark: t.dataset.mark}""")
         _shot(page, "crew-member.png")
+        # A key in what you say is not sent, and your message says so.
+        left = page.js(f"""const i = document.getElementById('input'); i.value = 'Use {"ghp_" + "aB3d" * 9}';
+            i.dispatchEvent(new Event('input', {{bubbles: true}}));
+            await until(() => !document.getElementById('send').disabled, 15000);
+            document.getElementById('send').click();
+            const said = () => [...document.querySelectorAll('.np-msg[data-who=person]')].filter(m => m.querySelector('[data-part=crew-left-out]'));
+            await until(() => said().some(m => !m.dataset.sending), 15000);
+            return said().map(m => m.querySelector('[data-part=crew-left-out]').innerText)""")
+        _shot(page, "crew-left-out.png")
+        assert left == ["Something here looks like a secret, so your teammates get this message without it."]
         page.js("document.getElementById('crew-settings').click();"
                 " await until(() => document.getElementById('crew-rule-max_auto')); return 1")
         settings = page.js("""const p = document.querySelector('[data-part=crew-settings]');

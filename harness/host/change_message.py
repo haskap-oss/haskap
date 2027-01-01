@@ -84,10 +84,13 @@ def stored(run_dir: Path, commit: str = "") -> dict | None:
     return got
 
 
-# Returns: The message as git keeps it: subject, a blank line and the body when there is one.
+# Returns: The message as git keeps it: subject, a blank line and the body when there is one, without what is secret in them
+#   (it was asked for with a key in it, say).
 def text(msg: dict) -> str:
+    from harness.record import redaction
+
     body = str(msg.get("body") or "").strip()
-    return str(msg["subject"]).strip() + (f"\n\n{body}" if body else "")
+    return redaction.for_others(str(msg["subject"]).strip() + (f"\n\n{body}" if body else ""))
 
 
 # ------------------------------------------------------------------ the material
@@ -178,7 +181,10 @@ def own_words(message: str, names: list[str], known: str) -> str:
 # Returns: The plain message of material m: what was asked as its subject (its first request,
 #   as a conversation's title is made), the files changed as its body.
 def plain(m: dict) -> dict:
-    return _native.plain(m.get("asked"), m.get("files") or [])
+    from harness.record import redaction
+
+    # (Its subject may cut what was asked: what is secret is taken out first.)
+    return _native.plain(redaction.for_others(m.get("asked") or ""), m.get("files") or [])
 
 
 # ------------------------------------------------------------------ drafting
@@ -248,6 +254,7 @@ def wrap(body: str, width: int = WIDTH) -> str:
 #   before it: harness.host.publish.follow_up_of).
 def merge_text(run_dir: Path, number: int) -> dict:
     from harness.host import publish
+    from harness.record import redaction
 
     rounds: list[str] = []
     d: Path | None = Path(run_dir)
@@ -256,7 +263,7 @@ def merge_text(run_dir: Path, number: int) -> dict:
         seen.add(d.name)
         prepared = next((r for r in reversed(publish.journal(d))
                          if r.get("event") == "prepared"), None)
-        msg = str((prepared or {}).get("message") or "").strip()
+        msg = redaction.for_others(str((prepared or {}).get("message") or "").strip())
         if not msg:
             kept = stored(d)
             msg = text(kept) if kept else ""

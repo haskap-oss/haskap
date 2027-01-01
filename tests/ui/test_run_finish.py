@@ -232,6 +232,11 @@ def test_approve_keeps_the_change_on_its_branch_when_settings_say_so(tmp_path, m
     run_finish.advance(g["state"], w.run_id)
     f = _view(g, w.run_id)["finish"]
     assert f["stage"] == "kept" and f["branch"] == "haskap/host-test", f
+    # A key in what was asked is in none of what others read, which the card says.
+    assert f["taken_out"] is False
+    asked = w.run_dir / "host" / "run.json"
+    asked.write_text(json.dumps({**json.loads(asked.read_text()), "goal": "Use ghp_" + "aB3d" * 9}), encoding="utf-8")
+    assert _view(g, w.run_id)["finish"]["taken_out"] is True
     assert not g["fake"].pulls and _only_reads(g["fake"])
     assert run_finish.save_settings({"open_pr": "yes"})[0] == 400
 

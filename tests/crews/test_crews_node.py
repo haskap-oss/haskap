@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 
 import pytest
@@ -598,3 +599,56 @@ def test_someone_a_member_brings_in_can_still_join_after_the_introduction_ran_ou
     doc = priya.crew(crew_id)
     assert doc["host"] == ray.id and doc["via"] == sam.id
     until(lambda: priya.place.invites() == [])    # (it goes a moment after the crew is open)
+
+
+# What looks like a secret, or is one Haskap holds, leaves no Haskap with a crew: what was said before it was a crew's, the plan, a
+# message too long to send whole, a teammate's own words, a step. The record here stays as it is.
+def test_no_secret_of_a_conversation_goes_to_a_teammate(haskaps, monkeypatch):
+    from harness.crews import crew as crew_mod
+    from harness.crews.runs import _cut
+
+    gone = []
+    send = transport.MemoryTransport.send
+
+    def seen(self, peer, msg, *a, **kw):
+        out = send(self, peer, msg, *a, **kw)
+        gone.extend([json.dumps(msg), json.dumps(out)])
+        return out
+
+    monkeypatch.setattr(transport.MemoryTransport, "send", seen)
+    token, held, name = "ghp_" + "aB3d" * 9, "held-by-haskap-" + "77aa", "PRIVATE" + " KEY"
+    monkeypatch.setenv("OPENAI_API_KEY", held)
+    key = [f"-----BEGIN {name}-----", *(f"Zx{i:02d}" + "aB3/5" * 12 for i in range(6)), f"-----END {name}-----"]
+    ray, sam, alex = haskaps("Ray"), haskaps("Sam"), haskaps("Alex")
+    befriend(ray, sam)
+    befriend(ray, alex)
+    cid = ray.conversation(f"Use {token}")
+    ends_in_it = "w " * (crew_mod.MESSAGE_CHARS // 2 - 5) + token + " and more"
+    chat.edit(ray.conversations, cid, lambda c: (
+        c["messages"].extend([{"who": "person", "text": "\n".join(["Here it is:", *key, "thanks"]), "at": 1.0},
+                              {"who": "planner", "text": f"I ran it with {held}.", "at": 2.0},
+                              {"who": "planner", "text": ends_in_it, "at": 3.0}]),
+        c.update(task={"title": "Keys", "goal": f"Sign in with {token}"}, plan=[{"n": 1, "entry": "codex", "task": "\n".join(key)}])))
+    crew_id = ray.node.start_crew(cid, "Hack-26")["id"]
+    ray.node.bring(crew_id, sam.id)
+    until(lambda: sam.crew(crew_id))
+    ray.node.bring(crew_id, alex.id)
+    until(lambda: alex.crew(crew_id))
+    settled(ray, [sam, alex], crew_id)
+    chat.edit(ray.conversations, cid, lambda c: c["messages"].append({"who": "planner", "text": f"later: {token}.", "at": 4.0}))
+
+    def texts(h):
+        return [m["text"] for m in h.conv(h.crew(crew_id)["conversation"])["messages"] if not m.get("crew_notice")]
+    until(lambda: all(any(t.startswith("later: ") for t in texts(h)) for h in (sam, alex)))
+    row = sam.node.say(crew_id, f"@Alex mine is {token}")
+    sam.node.deliver()
+    until(lambda: any(m.get("mid") == row["mid"] for m in alex.conv(alex.crew(crew_id)["conversation"])["messages"]))
+    said = texts(alex)
+    assert said[0].startswith("Here it is:\n[redacted") and said[0].endswith("thanks")
+    assert said[-1].startswith("@Alex mine is [redacted")
+    wire_all = "\n".join(gone)
+    assert "later: [redacted" in wire_all and not [x for x in (token, token[:10], held, "Zx0") if x in wire_all]
+    here = json.dumps(ray.conv(cid))
+    assert all(x in here for x in (token, held, "Zx03"))
+    # (A step's task is cut for its offer after that, not before.)
+    assert _cut("w " * 10 + token, 30).endswith("[redacted ")
