@@ -561,6 +561,9 @@ class HostStep(AuditEvent):
     # detail as a saying (harness.ui.words.saying), when Haskap said it (a refused start): the
     # run page shows it in the person's language; detail stays its English.
     detail_say: dict | None = None
+    # Said by Haskap alone, when a refused start was to go on with a session of a project that has none: where that
+    # project may have been before (harness.entries.project_names.was_at).
+    moved_from: str = ""
     next: str = ""
     taken_up: bool = False
     outputs: list[dict[str, str]] = Field(default_factory=list)

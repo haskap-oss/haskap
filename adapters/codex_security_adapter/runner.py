@@ -9,8 +9,8 @@
 #   --mode deep, --validate, --knowledge-base, --max-time, --max-cost, --effort, --rubric,
 #   --scan-prompt-file, --owner-suggestions, --fail-on-severity...); every file of its scan's
 #   results (its report, findings, coverage and threat model) is kept with the run, and its
-#   scan history (CODEX_SECURITY_STATE_DIR) is kept across runs in the home Haskap keeps for it
-#   (harness.entries.homes), so its scans can be listed, rerun, resumed, deduplicated and
+#   scan history (CODEX_SECURITY_STATE_DIR) is kept across runs in the home Haskap keeps for it,
+#   each project's own (kept_by_project.py), so its scans can be listed, rerun, resumed, deduplicated and
 #   exported later. Its "command" entry point runs any other of its local commands, the task's
 #   "command:" line naming it (policy, export, validate, verify, scans, classify-severity,
 #   suggest-owners, the importers...), on the same model and controls.
@@ -59,6 +59,7 @@ from adapters.codex_adapter.runner import (
     WINDOWS_SETTINGS,
     helper_python,
 )
+from adapters.codex_security_adapter import kept_by_project
 from harness.entries.contract import KeptDatabase, LaunchPlan
 from harness.runtime import anchored
 
@@ -232,6 +233,8 @@ CLOUD_WEB = "https://chatgpt.com/mcp-app/connector_openai_defense_factory/open_d
 # account id the run's file there names: a marker of the person's ChatGPT account (never the
 # id itself, nor any of their tokens), so its saved Cloud submissions stay per account.
 CRED_HOME = "codex-home"
+# What Codex reads in its CODEX_HOME of what it is to do and may do, beside its settings file.
+INSTRUCTIONS = ("AGENTS.md", "AGENTS.override.md", "hooks.json", "rules", "prompts", "agents")
 MARKER = "haskap-chatgpt-"
 # The gate in front of its fetch that asks the person before each Cloud upload (node --import).
 GATE = HERE / "shim" / "haskap_cloud_gate.mjs"
@@ -550,6 +553,7 @@ class _Runner:
             argv = (str(node_bin), *preload, str(ctx.install_dir / CS_ENTRY),
                     "scan", str(ctx.workspace), "--output-dir", str(scan_out), *gate,
                     *controls, *options, "--json")
+        before = _own_codex_home(ctx)
         gh = tool == "gh"
         sonar_dir = ctx.scratch / SONAR_COPY
         if tool == "sonar":
@@ -560,7 +564,7 @@ class _Runner:
             "OPENAI_BASE_URL": base,
             "OPENAI_API_KEY": ctx.proxy_token,
             "DO_NOT_TRACK": "1",
-            # Its scan history, kept across runs (harness.entries.homes).
+            # Its scan history, kept across runs (kept_by_project.py).
             "CODEX_SECURITY_STATE_DIR": str(_state(ctx)),
             "PATH": jail_path(node_bin.parent,
                               *(((ctx.install_dir / GH).parent,) if gh else ()),
@@ -612,9 +616,9 @@ class _Runner:
                           sealed=((ctx.scratch / CODEX_CLI_DIR,) if WINDOWS
                                   else (shell.parent,)),
                           # (On Windows this PC's git and, for a key's file, BusyBox's sh.)
-                          ro=(ctx.install_dir, ctx.workspace, HERE / "shim", shared,
+                          ro=(ctx.install_dir, ctx.workspace, HERE / "shim", shared, *before,
                               *git_folder(), *(host_agents._windows_ro() if secrets else ())),
-                          rw=(ctx.outputs_dir, ctx.scratch, _state(ctx).parent, *private),
+                          rw=(ctx.outputs_dir, ctx.scratch, _state(ctx), *private),
                           # (Its history of scans; three of its tables count their rows.)
                           kept_databases=(KeptDatabase(_state(ctx) / "workbench.sqlite3", counted=(
                               "finding_locations", "finding_publications", "finding_issue_receipts")),),
@@ -864,9 +868,33 @@ def _hold_cloud(ctx) -> None:
     _CLOUD_HELD[ctx.proxy_token] = fd
 
 
-# Returns: Its state folder (its scan history), in the home Haskap keeps for it.
+# Returns: Its state folder (its scan history), the project's own in the home Haskap keeps for it.
+# Errors: ValueError when it cannot be made.
 def _state(ctx) -> Path:
-    from harness.entries import homes
+    from harness.entries import pack_kept
 
-    # (Its jail writes in that home: a link it left in its place is replaced by a folder.)
-    return anchored.folder(homes.home(ctx.entry.id), "state", mode=0o700, always=True)
+    # (Its jail writes there: a link it left in its place is replaced by a folder.)
+    try:
+        return anchored.folder(pack_kept.folder(ctx.entry, ctx.project), kept_by_project.STATE, mode=0o700, always=True)
+    except OSError as exc:
+        raise ValueError(f"what Codex Security keeps for this project cannot be read: {exc}") from exc
+
+
+# Takes away what an earlier run left where its Codex reads what it is to do (CRED_HOME, its CODEX_HOME): Codex
+#   Security puts none of it there, its settings file is its own each time, and its results are what a check goes by.
+# Returns: The folder its history names files in that it had before each project had its own, for a project given that
+#   history: one no run writes in any more.
+def _own_codex_home(ctx) -> tuple[Path, ...]:
+    from harness.entries import homes, pack_kept
+
+    state = _state(ctx)
+    # (Codex's own skills there are in a folder whose name starts with a dot.)
+    skills = (f"skills/{n}" for n in pack_kept.names(state, f"{CRED_HOME}/skills") if not n.startswith("."))
+    for name in (*INSTRUCTIONS, *skills):
+        anchored.remove(state, f"{CRED_HOME}/{name}")
+    # (It takes only folders nobody else may read, as it made them: a copy of them is as open as any.)
+    for name in (CRED_HOME, "imports", "imports/sonar"):
+        if (state / name).is_dir():
+            anchored.folder(state, name, mode=0o700, always=True)
+    old = homes.home(ctx.entry.id) / kept_by_project.STATE
+    return (old,) if pack_kept.given(state.parent) and old.is_dir() and not old.is_symlink() else ()

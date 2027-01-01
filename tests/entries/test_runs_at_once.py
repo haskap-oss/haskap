@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from adapters.aider_adapter import own_runs as aider
 from adapters.copilot_cli_adapter import own_runs as copilot
 from adapters.gemini_cli_adapter import own_runs as gemini
@@ -176,6 +177,50 @@ def test_what_two_runs_remember_is_kept(place):
     (folder / "GEMINI.md").write_text("Anew.\n\n\n- x" + gemini.NOTES + "Notes.\nMore notes.")
     gemini.ended(six, folder / "record", folder)
     assert known.read_text() == "Anew.\n\n\n- x"
+
+
+# What a run was given is kept where it cannot write, so it cannot say that the person's lines were its own; a run that
+# replaced all it was given, the project's notes too, loses none of what it noted.
+def test_what_gemini_was_given_is_not_the_runs_to_say(place):
+    at = place("gemini-cli", "one")
+    known = at.home / gemini.MEMORY
+    known.write_text("likes tea\nlives in Lima\n")
+    folder = _gemini(at)
+    assert not [p for p in folder.rglob("*") if "given" in p.name]
+    (folder / "GEMINI.md").write_text("likes tea\nlikes coffee\n")
+    other = place("gemini-cli", "two")
+    known.write_text(known.read_text() + "from another run\n")
+    gemini.ended(at, folder / "record", folder)
+    assert known.read_text() == "likes tea\nlikes coffee\nfrom another run\n"
+    # (Taken over once; and what a run that was cut off was given goes once its folder has gone.)
+    gemini.ended(at, folder / "record", folder)
+    assert known.read_text().count("coffee") == 1 and list((at.home / gemini.GIVEN).iterdir()) == []
+    _gemini(other)
+    shutil.rmtree(other.workspace)
+    gemini.remembered(at, folder, "")
+    assert len(list((at.home / gemini.GIVEN).iterdir())) == 1
+
+
+# However a run fills the file, its end is quick, and what is remembered stays.
+def test_geminis_memory_of_any_size(place, monkeypatch):
+    at = place("gemini-cli", "one")
+    known, was = at.home / gemini.MEMORY, "".join("a\n" if i % 2 else "b\n" for i in range(32_000))
+    known.write_text(was)
+    folder = _gemini(at)
+    (folder / "GEMINI.md").write_text("".join("b\n" if i % 3 else "c\n" for i in range(32_000)))
+    began = time.process_time()
+    gemini.ended(at, folder / "record", folder)
+    assert time.process_time() - began < 5
+    assert set(known.read_text().splitlines()) == {"b", "c"}
+    monkeypatch.setattr(own_sessions, "PIECES", 100)
+    known.write_text("likes tea\n")
+    for much in (lambda f: f.write_text("x\n" * 101), lambda f: os.truncate(f, 1 << 36),
+                 lambda f: (f.unlink(), f.symlink_to(known))):
+        gemini.remembered(at, folder, "")
+        much(folder / "GEMINI.md")
+        gemini.ended(at, folder / "record", folder)
+        assert known.read_text() == "likes tea\n"
+        assert "was not taken over from this run" in passed_on.said(at)
 
 
 # A session of a run that is going on is left as it is; once it is over, a next run's names its own folder.

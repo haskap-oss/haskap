@@ -29,6 +29,7 @@ import pytest
 from adapters._shared.injail import unix_client
 from harness.entries import ask_person, broker, install, packs, registry, senders
 from harness.runtime import winsock_unix
+from tests.support.desktop_bus import until
 from tests.support.sources import assert_source
 
 HERE = Path(__file__).resolve().parents[2]
@@ -106,6 +107,32 @@ def test_the_ask_socket_hands_a_send_to_its_sender_which_asks_the_person(tmp_pat
     # takes only its choices.
     assert [e["status"] for e in events] == ["asked", "answered"]
     assert ask_person.ended(tmp_path)[0]["other"] is False
+
+
+# What a sender asks after it answered (jcode's talk key, pressed later) waits for the person though the tool that had
+# it sent is gone, when it says so; any other question is taken back with its tool.
+def test_a_question_that_lasts_outlives_the_tool_that_began_it(tmp_path):
+    entry, later, got = registry.get("codex"), threading.Event(), {}
+
+    def sender(req, ask):
+        ctx = senders.Context(entry, ask=ask, broker_path="/x", tmp=tmp_path, folder=tmp_path / "s")
+
+        def work():
+            later.wait(10)
+            got["bound"] = ctx.ask("Now?", ["Yes", "No"])["answered"]
+            got["lasts"] = ctx.ask("Later?", ["Yes", "No"], lasts=True).get("choice")
+
+        got["thread"] = threading.Thread(target=work, daemon=True)
+        got["thread"].start()
+        return {"sent": True, "text": "begun"}
+
+    with ask_person.serve(tmp_path, entry_id="x", senders={"s": sender}) as svc:
+        assert _say(svc.path, {"op": "send", "sender": "s"})["text"] == "begun"
+        later.set()
+        until(lambda: [q["question"] for q in ask_person.pending(tmp_path)] == ["Later?"])
+        ask_person.answer(tmp_path, ask_person.pending(tmp_path)[0]["id"], choice=0)
+        got.pop("thread").join(10)
+    assert got == {"bound": False, "lasts": 0}
 
 
 def test_a_run_has_only_its_own_entrys_and_packs_senders(tmp_path):

@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
-from adapters.hermes_agent_adapter import added
+from adapters.hermes_agent_adapter import added, job_changes
 from harness.runtime import anchored, file_lock, run_database
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
@@ -247,24 +247,19 @@ def _projects(home: Path) -> list[Path]:
     return sorted(p for p in top.iterdir() if PROJECT.fullmatch(p.name)) if top.is_dir() else []
 
 
-# Returns: The project of the name ``name`` (harness.entries.project_names), as a person knows it.
-def _project(name: str) -> str:
-    from harness.entries import project_names
-
-    return project_names.shown(name)
-
-
 # Returns: The rest it keeps: its packages and its Python extras (Forget only while idle).
 def others(home: Path) -> list[dict]:
-    out = []
+    from harness.entries import project_names
+
+    out, projects = [], project_names.shown(p.name for p in _projects(home))
     for ref, name, what in (("packages", "Packages it installed",
                                 ("What it installed on first use, each checked against its "
                                 "sha256")),
                                ("python-extras", "Python extras",
                                 "Python packages added from its own lock"),
-                               *((f"{added.PROJECTS}/{p.name}", f"Python packages of {_project(p.name)}",
+                               *((f"{added.PROJECTS}/{name}", f"Python packages of {word}",
                                   ("What its agent installed with pip in this project's runs, for the "
-                                   "commands and code it runs there")) for p in _projects(home)),
+                                   "commands and code it runs there")) for name, word in projects.items()),
                                (added.ASIDE, "Programs of an earlier version",
                                 ("Put aside when each run's programs became its own: not used any more, "
                                  "what was installed there is installed again"))):
@@ -432,8 +427,18 @@ def _delete(home: Path, rel: str) -> None:
         raise ValueError("it could not be deleted: it is not a file or folder that Hermes Agent keeps") from exc
 
 
+# What is done within to its jobs is the person's doing: their page says it of no run (job_changes.py).
+@contextlib.contextmanager
+def _by_the_person(home: Path):
+    with contextlib.suppress(OSError):
+        job_changes.look(home)
+    yield
+    with contextlib.suppress(OSError):
+        job_changes.look(home, person=True)
+
+
 def _forget_job(home: Path, jid: str) -> None:
-    with _jobs_lock(home):
+    with _by_the_person(home), _jobs_lock(home):
         data, rows = _jobs_doc(home)
         if not any(str(j.get("id") or "") == jid for j in rows):
             raise ValueError("no such job")
@@ -450,7 +455,7 @@ def _forget_job(home: Path, jid: str) -> None:
 # "scheduled" again (a time already past fires once, as its own resume's late run does).
 # Returns: The job's name.  Errors: ValueError for a job it does not have.
 def turn_job(home: Path, jid: str, on: bool) -> str:
-    with _jobs_lock(home):
+    with _by_the_person(home), _jobs_lock(home):
         data, rows = _jobs_doc(home)
         job = next((j for j in rows if str(j.get("id") or "") == jid), None)
         if job is None:

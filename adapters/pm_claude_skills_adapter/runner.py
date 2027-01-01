@@ -67,7 +67,7 @@ RUNNER = _Runner()
 def home_listing(home: Path) -> dict:
     kept = Path(home) / KEPT
     return {"memory": sorted(p.relative_to(home).as_posix() for p in kept.glob("*.md")
-                             if p.is_file() and not p.is_symlink())[:200],
+                             if p.is_file() and not p.is_symlink()),
             "schedules": home_jobs(home)}
 
 
@@ -78,11 +78,11 @@ def home_jobs(home: Path) -> list[dict]:
     return schedules.jobs(Path(home))
 
 
-# Turns one of its schedules off or on (harness.entries.schedules.turn_job).
-def home_turn_job(home: Path, job_id: str, on: bool) -> str:
+# Turns one of its schedules off or on (harness.entries.schedules.turn_job); ``seen``: what the person was shown of it.
+def home_turn_job(home: Path, job_id: str, on: bool, seen: str = "") -> str:
     from adapters.pm_claude_skills_adapter import schedules
 
-    return schedules.turn(Path(home), job_id, on)
+    return schedules.turn(Path(home), job_id, on, seen)
 
 
 # Notes that one of its schedules was started as run ``run_id`` (harness.entries.schedules).

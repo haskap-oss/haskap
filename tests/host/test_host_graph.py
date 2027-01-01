@@ -253,6 +253,22 @@ def test_an_entry_that_finished_before_a_crash_is_taken_up_from_the_journal(
     assert steps[0].node == "research" and steps[0].taken_up is True
 
 
+# A refused start that names where the run's project may have been says so in the step's record, apart from its words.
+def test_a_refused_start_notes_where_its_project_was(tmp_path, monkeypatch):
+    from harness.entries.refusals import EntryRefused
+
+    for place in ("/was/app", ""):
+        home = tmp_path / (place.strip("/").replace("/", "-") or "none")
+        home.mkdir()
+        w = World(home, monkeypatch)
+        why = EntryRefused("Haskap has earlier runs on a project in {place}", place="/was/app")
+        why.moved_from = place
+        w.crash = {"researcher": why}
+        w.host(_wf([RESEARCH, CODE], [{"from": "research", "to": "code"}, {"from": "code", "to": "end"}])).start()
+        step = next(e for e in w.events() if isinstance(e, events.HostStep))
+        assert step.moved_from == place and "/was/app" in step.detail
+
+
 def test_a_budget_refusal_pauses_the_run_and_starts_nothing(tmp_path, monkeypatch):
     w = World(tmp_path, monkeypatch, ceiling=0.000001)
     w.script = {"researcher": _report}

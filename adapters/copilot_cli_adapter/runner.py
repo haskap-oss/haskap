@@ -136,7 +136,7 @@ import json
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import grant_env, model_env, own_sessions, run_events
 from adapters._shared import terminal as terminal_mod
 from adapters._shared.injail import plain_file
 from adapters.copilot_cli_adapter import own_runs
@@ -937,11 +937,12 @@ class _Runner:
         from adapters.copilot_cli_adapter import extensions
 
         drop_cache(ctx.scratch / CACHE_DIR)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
-        turns = sum(1 for e in seen if e.get("type") == "assistant.turn_start")
+        seen = run_events.Tally(ctx.scratch / EVENTS, "result", "assistant.turn_start", "session.extensions_loaded",
+                                "session.error", "error", kind=lambda e: (
+                                    "error" if e.get("type") == "session.error" else e.get("type")))
+        result, turns = seen.last("result"), seen.count["assistant.turn_start"]
         detail = f" ({turns} turns)" if turns else ""
-        more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen)
+        more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen.last("session.extensions_loaded"))
         sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD) \
             if own_runs.applies(ctx) else ""
         if sid:
@@ -952,8 +953,8 @@ class _Runner:
         if returncode == 0 and not problems and result.get("exitCode") == 0:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"GitHub Copilot CLI finished its task{detail}." + more)
-        why = next((str((e.get("data") or {}).get("message") or "")[:500] for e in reversed(seen)
-                    if e.get("type") in ("session.error", "error")), "")
+        why = seen.last("error").get("data")
+        why = str((why.get("message") if isinstance(why, dict) else why) or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"GitHub Copilot CLI exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + more)
@@ -977,23 +978,6 @@ def drop_cache(folder: Path) -> None:
             except OSError:
                 pass
     shutil.rmtree(folder, ignore_errors=True)
-
-
-# Returns: The JSON events of its JSONL output, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

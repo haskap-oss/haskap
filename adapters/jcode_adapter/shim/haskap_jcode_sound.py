@@ -4,7 +4,8 @@
 #   on this computer (voice.py), where the person is asked first. While they are asked, a
 #   recording is silence, so jcode waits for them. It works for jcode alone: a command of its
 #   model's does not hold the word it proves itself with.
-# Used by: adapters/jcode_adapter/voice.py (begin), which writes those three programs.
+# Used by: adapters/jcode_adapter/voice.py (begin), which writes those three programs;
+#   haskap_jcode_talk.py (door).
 #
 #   python3 -I haskap_jcode_sound.py record ARGS...    16 kHz mono 16-bit sound on its output
 #   python3 -I haskap_jcode_sound.py play FILE|-       plays a WAV
@@ -102,4 +103,5 @@ def main():
         play("say", args[-1].strip().encode())
 
 
-main()
+if __name__ == "__main__":
+    main()

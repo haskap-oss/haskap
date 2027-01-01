@@ -98,13 +98,13 @@ def passed(env) -> dict:
 # Answers one command of an agent on ``conn``.
 def answer(conn: socket.socket, shell: str) -> None:
     with conn:
-        f = conn.makefile("rwb", buffering=0)
+        f = conn.makefile("rb")
         sending = threading.Lock()
 
         def tell(**said) -> None:
             with sending:
                 try:
-                    f.write(json.dumps(said).encode() + b"\n")
+                    conn.sendall(json.dumps(said).encode() + b"\n")
                 except OSError:
                     pass
 
@@ -182,15 +182,15 @@ def call(folder: str, words: list[str]) -> int:
                 print(f"{words[0]}: the city does not answer ({exc})", file=sys.stderr)
                 return 1
             time.sleep(0.5)
-    f = s.makefile("rwb", buffering=0)
-    f.write(json.dumps({"words": words, "cwd": os.getcwd(), "env": passed(os.environ)}).encode()
+    f = s.makefile("rb")
+    s.sendall(json.dumps({"words": words, "cwd": os.getcwd(), "env": passed(os.environ)}).encode()
             + b"\n")
 
     def pump() -> None:
         try:
             while chunk := os.read(0, 1 << 16):
-                f.write(json.dumps({"data": base64.b64encode(chunk).decode()}).encode() + b"\n")
-            f.write(b'{"end": true}\n')
+                s.sendall(json.dumps({"data": base64.b64encode(chunk).decode()}).encode() + b"\n")
+            s.sendall(b'{"end": true}\n')
         except OSError:
             pass
 

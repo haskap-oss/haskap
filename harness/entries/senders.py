@@ -38,7 +38,7 @@ class Context:
                  broker_path: str, tmp: Path, folder: Path, emit=None,
                  record: Path | None = None, places: tuple[Path, ...] = (),
                  task: Path | None = None, approval: Callable[[], str] = lambda: "ask",
-                 pages: int = 0) -> None:
+                 pages: int = 0, project: str = "") -> None:
         self.entry, self._ask, self.broker_path = entry, ask, broker_path
         self.tmp, self.folder, self.record = Path(tmp), Path(folder), record
         self.emit = emit or (lambda _e: None)
@@ -47,11 +47,14 @@ class Context:
         # The run's task, the approval mode in force for it now (harness.runtime.approval_settings) and
         # the pages a browser may open in it (its page-visit limit).
         self.task, self.approval, self.pages = task, approval, pages
+        # The name of the project the run works on, whose part of what a custom entry keeps its jails see.
+        self.project = project
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
-    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
-    def ask(self, question: str, choices: list) -> dict:
-        return self._ask(question, choices)
+    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are. It is taken back when the tool
+    #   that had it sent goes away; one that ``lasts`` only when the run ends (for work a sender does after its answer).
+    def ask(self, question: str, choices: list, *, lasts: bool = False) -> dict:
+        return self._ask(question, choices, True) if lasts else self._ask(question, choices)
 
     # Returns: Whether the tool that asked for this send has gone away, or the run is ending.
     def gone(self) -> bool:
@@ -113,7 +116,7 @@ class Context:
         gate = (way_out.HostsGate(tuple(hosts), parent=self.tmp, record=self.record,
                                   entry_id=self.entry.id, services=ports)
                 if hosts or ports else None)
-        request = {"op": "launch", "entry": self.entry.id, "sender": True,
+        request = {"op": "launch", "entry": self.entry.id, "sender": True, "project": self.project,
                    "plan": {"argv": list(argv), "env": dict(env), "chdir": str(chdir),
                             "ro": [str(p) for p in ro], "rw": [str(p) for p in rw],
                             "hidden": [], "sealed": []},
@@ -125,8 +128,8 @@ class Context:
         try:
             with winsock_unix.unix_connect(self.broker_path) as s:
                 s.settimeout(timeout_s)
-                f = s.makefile("rwb", buffering=0)
-                f.write(json.dumps(request).encode() + b"\n")
+                f = s.makefile("rb")
+                s.sendall(json.dumps(request).encode() + b"\n")
                 for line in iter(f.readline, b""):
                     try:
                         msg = json.loads(line)

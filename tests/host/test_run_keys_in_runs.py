@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+
 from harness.runtime import run_keys
 from tests.host.host_world import FIXED, REVIEWER, TEST_COMMAND, TEST_ID, World, act
 from tests.host.test_host_graph import CHECK, CODE, RESEARCH, _report, _wf

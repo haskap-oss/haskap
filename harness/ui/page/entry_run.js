@@ -456,6 +456,13 @@ async function erOpenDiff(id, d, g){
   if (out.truncated) s.body.append(el('p', 'dim', T('The change is longer than Haskap shows here; the rest is in the run’s patch.')));
 }
 
+// Returns: Name of a file, which a run chose, as text_words.named has it: in quotes it cannot end, unless it is one plain
+// word, so that none of it reads as Haskap's own words.
+function erNamed(name){
+  const one = String(name).replace(/[\p{C}\p{Z}]+/gu, ' ').trim().replace(/[“”]/g, '"');
+  return /^[\w./+@~=#%-]+$/.test(one) ? one : '“' + one + '”';
+}
+
 // Returns: What changed in the run's copy and is not in the change out shows (harness/host/own_view.py), a line for each
 // reason.
 function erLeftOut(out){
@@ -466,7 +473,7 @@ function erLeftOut(out){
     otherwise: names => T('Part of this change, but not as the run’s copy has it now: {names}', {names})};
   const by = {}; for (const x of (out && out.left_out) || []) (by[x.why] = by[x.why] || []).push(x.path);
   return Object.keys(words).filter(w => by[w]).map(w => { const more = by[w].length - 12;
-    return words[w](by[w].slice(0, 12).join(', ')) + (more > 0 ? ' ' + plural(more, T('and {n} more', {n: more}), T('and {n} more', {n: more})) : ''); })
+    return words[w](by[w].slice(0, 12).map(erNamed).join(', ')) + (more > 0 ? ' ' + plural(more, T('and {n} more', {n: more}), T('and {n} more', {n: more})) : ''); })
     .concat(out && out.copied_base ? [T('Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.')] : []);
 }
 

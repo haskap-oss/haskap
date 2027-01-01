@@ -25,8 +25,8 @@
 //     posting them once and clearing the fields; never a secret value shown back, only a
 //     masked tail), and "Who may talk to it" with Change;
 //   * its scheduled jobs in words (its name, when it runs, its next time "tomorrow 09:00", who
-//     added it and during which run), each with Turn off or Turn on, their own spending limit
-//     with what they spent;
+//     added it and during which run, what a change made of it), each with Turn off or Turn on, those
+//     that were taken away, and their own spending limit with what they spent;
 //   * what it keeps (entryKeptBlock; Settings > Memory has its own card, page/memory.js
 //     memoryEntriesCard, reading the same /api/entry-memory): one compact row ("Hermes Agent ·
 //     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
@@ -90,6 +90,7 @@ const ENTRY_SETUP_CSS = `
 .es-row .es-grow{flex:1 1 200px;min-width:0}
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
 .es-mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+.es-says{white-space:pre-wrap;margin:3px 0 8px}
 .es-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:6px 0}
 .es-licence-text{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;border:1px solid var(--line, rgba(127,127,127,.3));border-radius:8px}
 .es-box{border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));background:var(--raised);padding:12px 14px;display:grid;gap:10px;min-width:0}
@@ -811,6 +812,21 @@ function entryOptionalGroup(e, opts, redraw){
   return g;
 }
 
+// Returns: why scheduled job j waits for the person and what it does, as its files say it; empty for one
+// that does not wait.
+function entryJobWaits(j){
+  const w = el('div'); w.hidden = !j.waits;
+  if (!j.waits) return w;
+  w.dataset.part = 'entry-schedule-waits';
+  const shows = j.shows || {}, text = (label, t, part) => { if (!t) return;
+    const d = el('div', 'es-mono es-says', t); d.dataset.part = part; w.append(el('p', 'es-sub', label), d); };
+  w.append(el('p', 'es-sub', j.waits));
+  for (const n of shows.notes || []) w.append(el('p', 'es-sub', n));
+  text(T('What it starts itself:'), shows.starts, 'entry-schedule-starts');
+  text(T('What it says now:'), shows.says, 'entry-schedule-says');
+  return w;
+}
+
 // Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
 function entryJobsGroup(e, jobs, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
@@ -826,16 +842,23 @@ function entryJobsGroup(e, jobs, redraw){
     t.setAttribute('aria-label', j.on ? T('Turn off {name}', {name: j.name}) : T('Turn on {name}', {name: j.name}));
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
     t.onclick = async () => { t.disabled = true;
-      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on}).catch(x => ({error: String(x)}));
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on, seen: j.seen || ''}).catch(x => ({error: String(x)}));
+      // (One changed again is shown as it is now, to be read before the next click.)
+      const now = !j.on && out && out.error && out.jobs && (out.jobs.jobs || []).find(x => x.id === j.id);
+      if (now) { Object.assign(j, now); const w = entryJobWaits(j); waits.replaceWith(w); waits = w; }
       if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
       announce(j.on ? T('{name} is turned off.', {name: j.name}) : T('{name} is turned on.', {name: j.name})); redraw(); };
-    top.append(n, setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
+    top.append(n, j.waits ? setTag(T('Waits for you'), 'warn') : setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
     r.append(top);
+    let waits = entryJobWaits(j); r.append(waits);
+    if (j.unknown) { const p = el('p', 'es-sub', j.unknown); p.dataset.part = 'entry-schedule-unknown'; r.append(p); }
+    if (j.changed) { const p = el('p', 'es-sub', j.changed); p.dataset.part = 'entry-schedule-changed'; r.append(p); }
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);
   }
   if (!(jobs.jobs || []).length) box.append(el('p', 'es-sub', T('None yet. {name} adds a job when you ask it to do something at a time.', {name: e.name})));
+  for (const x of jobs.taken || []) { const p = el('p', 'es-sub', x); p.dataset.part = 'entry-schedule-taken'; box.append(p); }
   const lim = jobs.limit || {};
   if (lim.point) {
     box.append(entryLimitRow(T('Spending limit for its jobs'), lim.max_usd, lim.spent_usd, async usd => {
@@ -1080,6 +1103,7 @@ async function drawEntrySetup(box, e){
   }
   const ex = entryExtrasGroup(e, s, redraw); if (ex) G.optional.append(ex);
   if (s.browser_signins) G.optional.append(entryBrowserSigninsRow(e, s.browser_signins, redraw));
+  if ((s.desktop || []).length) G.optional.append(entryDesktopGroup(e, s.desktop));
   // Runs by itself.
   for (const sv of d.services || []) {
     const g = block(G.own, T('Its {name}', {name: sv.service_name}), 'entry-setup-services');

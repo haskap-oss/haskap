@@ -141,6 +141,10 @@ each project.
   `Cargo.lock` stay out; Haskap tells each step so. Haskap runs the project's own test
   command, and [the tests of Rust code](#rust-beside-a-project) that command does not run.
   A package it adds or updates is [looked up first](#packages-a-change-adds).
+* **Files it may not change.** What the run that made the pull request may not change, the
+  workflow may not change either, together with what the owner writes in this box. On a pull
+  request the owner pushed, the box counts; where it never was filled in, the owner's last list
+  for the project does ([what such a list holds](entries.md#workflows-on-the-langgraph-host)).
 * **The merge waits.** Haskap's **Merge**, and a standing "merge it when it's green",
   wait until the workflow finished on the newest commit. When it fails or cannot
   start, the card says why, with **Run it again** and **Skip it this time**. The merge
@@ -175,6 +179,10 @@ entry of the workflow needs the owner's own confirmation: the card then waits fo
 * **What it runs on.** Each schedule has its own inputs, project, model, **Spread models** (off
   unless ticked), spending limit for each run and keys for runs. It always runs on the model
   chosen for it. A workflow can have any number of schedules.
+* **Files it may not change** begins with the owner's last list for the project and is then the
+  schedule's own; an emptied box protects nothing. A schedule that never was given one (made
+  before there was this box, or set by Haskap in a conversation) follows the owner's last list for
+  the project, as it is at each run.
 * **A run is a run like any other**, with its page, **Stop**, result and the approval mode in
   force. What needs the owner waits for them and is in the notifications. A run may find
   nothing to do and end without a change. The latest one is in the sidebar's **Background**

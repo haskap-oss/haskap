@@ -270,6 +270,8 @@ name_refusal = _RUST.name_refusal
 #   model, requests, risk, reasons, confirm, memory_mb, minutes, packages, points
 #   accounts     [{"id", "name", "what", "own", "required", "fields", "hosts"}] it can use
 #   needs        its sandbox's parts (needs, optional_needs), home, preview, gpu,
+#   shared_home  of the home it keeps, the folders every project's runs share, "." for all of it (one
+#                with no account of the person's, or that says so: harness.entries.project_homes)
 #   agents, hosts_of_pack, skills, programs   the coding agents it starts, those that use it, its
 #                skills, and the tools and MCP servers it gives them
 def access(a: Authored, packages: list[tuple[str, str]]) -> dict:
@@ -277,7 +279,8 @@ def access(a: Authored, packages: list[tuple[str, str]]) -> dict:
 
 
 # grew(was, now) -> list[str]. Returns: What of ``now`` (access) goes beyond ``was``, as the names of its fields:
-#   more files, another host, account, way out, part of the sandbox, agent or skill, or a higher risk.
+#   more files, another host, account, way out, part of the sandbox, agent or skill, more of its home shared by every
+#   project, or a higher risk.
 #   A change that only takes something away, or changes only its code, packages or memory, is
 #   not one.
 grew = _RUST.grew

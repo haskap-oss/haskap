@@ -24,7 +24,7 @@ from types import SimpleNamespace
 import pytest
 
 from adapters._shared import own_sessions
-from harness.entries import homes
+from harness.entries import homes, pack_kept, registry
 from harness.runtime import run_database_change
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
@@ -323,12 +323,12 @@ def test_a_pipe_in_a_home_never_holds_up_its_setup_page(kept, monkeypatch):
 def test_codex_security_state(kept):
     from adapters.codex_security_adapter import runner
 
-    (kept.home / "state").symlink_to(kept.person)
-    ctx = SimpleNamespace(entry=SimpleNamespace(id="codex-security"))
+    ctx = SimpleNamespace(entry=registry.get("codex-security"), project="one-1")
+    state = pack_kept.folder(ctx.entry, "one-1") / "state"
+    state.symlink_to(kept.person)
     os.close(runner._lock_file(ctx))
     _untouched(kept)
-    assert not (kept.home / "state").is_symlink()
-    assert (kept.home / "state").stat().st_mode & 0o777 == 0o700
+    assert not state.is_symlink() and state.stat().st_mode & 0o777 == 0o700
 
 
 # The mark Haskap leaves once a project's dependencies are installed, where what it installed
@@ -480,7 +480,7 @@ def _goose_gateway(kept):
 def _codex_security(kept):
     from adapters.codex_security_adapter import runner
 
-    ctx = SimpleNamespace(entry=SimpleNamespace(id="codex-security"), proxy_token="a-grant")
+    ctx = SimpleNamespace(entry=registry.get("codex-security"), project="one-1", proxy_token="a-grant")
     kept.monkeypatch.setattr(runner, "_hold_cloud", lambda _ctx: None)
     kept.monkeypatch.setattr("harness.subscription.openai_signin.account_id", lambda: "an-account")
     ctx.proxy_port, ctx.outputs_dir = 1, kept.tmp
@@ -512,9 +512,10 @@ def test_a_folder_swapped_for_a_link_meanwhile(start, kept):
 @pytest.mark.parametrize("named", ["swapped", "outside", "up", "a link", "goose's own"])
 def test_the_recipe_of_a_goose_job_is_in_its_own_folder(named, kept):
     from adapters.goose_adapter import kept as goose
+    from adapters.goose_adapter import taken
 
     data, theirs, scratch = goose.data(kept.home, kept.home / "data"), kept.tmp / "theirs", kept.tmp / "scratch"
-    recipe, unmodelled = "title: A\nsettings:\n  goose_model: other\n", "title: A\n"
+    recipe, unmodelled = "title: A\nsettings:\n  goose_model: other\n", "title: A\nsettings:\n  goose_model: null\n"
     for d in (data / "scheduled_recipes", theirs / "scheduled_recipes", scratch):
         d.mkdir(parents=True)
     own, private = (d / "scheduled_recipes" / "daily.yaml" for d in (data, theirs))
@@ -525,18 +526,29 @@ def test_the_recipe_of_a_goose_job_is_in_its_own_folder(named, kept):
               "a link": data / "scheduled_recipes" / "linked.yaml"}[named]
     if named == "a link":
         source.symlink_to(private)
-    goose._write(kept.home / goose.NOTES, '{"daily": {}}')
+    goose._write(kept.home / goose.NOTES, '{"daily": {"from": "one"}}')
     list_, until, tries = data / goose.SCHEDULE, time.monotonic() + 3, 0
     with _swapped(scratch / "l", theirs, kept.tmp):
-        while time.monotonic() < until and private.read_text(encoding="utf-8") == recipe:
+        while (time.monotonic() < until or tries <= 20) and private.read_text(encoding="utf-8") == recipe:
             tries, said = tries + 1, []
             own.write_text(recipe, encoding="utf-8")
             list_.write_text(json.dumps([{"id": "daily", "source": str(source)}]), encoding="utf-8")
-            assert goose.take(_at("goose", kept), kept.home, "data/goose", "job: daily", kept.work, said) == "daily"
-            if named == "goose's own":
-                assert own.read_text(encoding="utf-8") == unmodelled and not said
+
+            def take(said=said) -> str:
+                return goose.take(_at("goose", kept), kept.home, "data/goose", "job: daily", kept.work, said,
+                                  lambda jobs, files: taken.given(scratch / "run", data, jobs, files, config=scratch,
+                                                                  state=scratch, agents=scratch, schedule=goose.SCHEDULE))
+
+            view = scratch / "run" / taken.VIEW / "data"
+            if named == "a link":
+                with pytest.raises(ValueError, match="waits for you"):
+                    take()
             else:
-                assert ["job daily" in x for x in said] == [True] and own.read_text(encoding="utf-8") == recipe
+                assert take() == "daily" == json.loads((view / goose.SCHEDULE).read_text())[0]["id"]
+                assert ["job daily" in x for x in said] == [True] * (named != "goose's own")
+            if named == "goose's own":
+                assert (view / "scheduled_recipes" / "daily.yaml").read_text() == unmodelled
+            assert own.read_text(encoding="utf-8") == recipe
             assert json.loads(list_.read_text(encoding="utf-8"))[0]["source"] == str(source)
     assert private.read_text(encoding="utf-8") == recipe and tries > 20
 

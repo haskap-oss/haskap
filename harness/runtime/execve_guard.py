@@ -1176,9 +1176,7 @@ class ExecGuard(Decisions):
         if self._theirs is not None:
             self._theirs.close()
             self._theirs = None
-        if self.record is not None:
-            self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
+        self._open_record()
         self._chan.settimeout(timeout)
         try:
             msg, fds, _flags, _addr = socket.recv_fds(self._chan, 1, 1)
@@ -1195,6 +1193,16 @@ class ExecGuard(Decisions):
         self._chan = None
         return self
 
+    # Opens the record, when there is one. Errors: Unavailable.
+    def _open_record(self) -> None:
+        if self.record is None:
+            return
+        try:
+            self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
+        except OSError as exc:
+            raise Unavailable(f"the record of the programs it starts cannot be opened: {exc}") from exc
+
     # start() for the Rust supervisor: it says the listener came (and whether the wait is
     #   killable), takes its configuration (and the record, opened here as for the Python
     #   supervisor) and answers once it supervises; the helper runs the command then.
@@ -1202,9 +1210,7 @@ class ExecGuard(Decisions):
         if self._theirs is not None:
             self._theirs.close()
             self._theirs = None
-        if self.record is not None:
-            self._out = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
-                                | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
+        self._open_record()
         self._chan.settimeout(timeout)
         try:
             msg = self._chan.recv(1)

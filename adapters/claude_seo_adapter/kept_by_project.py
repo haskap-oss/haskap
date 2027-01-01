@@ -23,7 +23,6 @@ import hashlib
 import json
 import os
 import re
-import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -39,6 +38,8 @@ BY_PROJECT = (CACHE, CONFIG)
 # settings, the newest of it.
 NOTE, OFFERED, ASIDE = "haskap-claude-seo.json", "haskap-offered.json", "haskap-set-aside"
 ASIDE_FILES, ASIDE_ALL = 40, 32 << 20
+# The start of the name of one there that could not be read: the first to go.
+UNREAD = "unread-"
 # How large a settings file may be, and how deep one within another. (Python reads deeper ones than it writes.)
 MOST, DEEP = 1 << 20, 40
 
@@ -97,6 +98,9 @@ ALWAYS_ASKED = frozenset(("backlinks_backlinks", "backlinks_domain_intersection"
 # projects spent today; and how long its lock is waited for.
 LEDGER, LEDGER_LOCK, LEDGER_MOST = f"{CONFIG}/dataforseo-ledger.json", f"{CONFIG}/dataforseo-ledger.lock", 16 << 20
 ELSEWHERE, LOCK_S = "haskap_other_projects", 5
+# The largest daily limit Setup takes (harness.entries.accounts): a line that says more is no call's cost. What it costs
+# at least to ask DataForSEO anything (dataforseo_costs.py COST_TABLE).
+MOST_USD, LEAST_USD = 1e9, 0.001
 KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f for s in SERVICES for f in s.files)}
 
 
@@ -105,7 +109,7 @@ KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f f
 # Copies to ``making``, the folder of a project that has none yet, what is kept in home ``home`` for every project, and
 #   notes what the person is told and asked of it.
 def first(home: Path, making: Path) -> None:
-    left = len(pack_kept.copied(home, CACHE, making, CACHE))
+    left = len(pack_kept.copied(home, CACHE, making, CACHE)[0])
     anchored.folder(making, CONFIG, mode=0o700)
     docs, unread, others = {}, [], 0
     for name in (*SETTINGS, COSTS):
@@ -258,6 +262,11 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
 # Returns: What the person is told of the question it asked.
 def after(mine: Path, run_dir: Path | None, entry) -> list[str]:
     _seen_spent(mine)
+    return [*_reached(mine, entry.manifest.name), *_asked(mine, run_dir, entry)]
+
+
+# Returns: What the person is told of the question that the run in ``run_dir`` asked, [] when it asked none.
+def _asked(mine: Path, run_dir: Path | None, entry) -> list[str]:
     note = _note(mine)
     if run_dir is None or note.get("run_dir") != str(run_dir):
         return []
@@ -371,7 +380,7 @@ def _set_aside(mine: Path, name: str, ours: set[str], given: dict) -> list[str]:
         if doc is None:
             if _is_there(mine / CONFIG / file):
                 said.append(f"{name}'s own settings {file} could not be read, so they were taken out"
-                            f"{_aside(mine, [file])}.")
+                            f"{_aside(mine, [file], unread=True)}.")
             continue
         gone = {}
         for s in (s for s in SERVICES if s.file == file and s.name in ours):
@@ -391,16 +400,17 @@ def _set_aside(mine: Path, name: str, ours: set[str], given: dict) -> list[str]:
     return said
 
 
-# Takes the files ``names`` out of the project's settings, and keeps aside what can be kept of them and the settings
-#   ``docs`` ({file: what was in it}): once, however often a run writes it.
+# Takes the files ``names`` out of the project's settings, and keeps aside what can be kept of them (``unread``: they
+#   could not be read) and the settings ``docs`` ({file: what was in it}): once, however often a run writes it.
 # Returns: What the person is told of where it is.
-def _aside(mine: Path, names: list[str], docs: dict | None = None) -> str:
-    keep, lost = {f: json.dumps(d, indent=2).encode() for f, d in (docs or {}).items() if d}, False
+def _aside(mine: Path, names: list[str], docs: dict | None = None, *, unread: bool = False) -> str:
+    keep, lost = {f: json.dumps(d, ensure_ascii=False).encode("utf-8", "backslashreplace")
+                  for f, d in (docs or {}).items() if d}, False
     for name in names:
-        got = _bytes(mine, f"{CONFIG}/{name}", LEDGER_MOST)
+        got = _bytes(mine, f"{CONFIG}/{name}")
         lost = lost or got is None
         if got is not None:
-            keep[name] = got
+            keep[f"{UNREAD}{name}" if unread or _read(mine, f"{CONFIG}/{name}") is None else name] = got
         anchored.remove(mine, f"{CONFIG}/{name}")
     for name, data in keep.items():
         anchored.folder(mine, ASIDE, mode=0o700)
@@ -409,18 +419,25 @@ def _aside(mine: Path, names: list[str], docs: dict | None = None) -> str:
             + ("; what was no ordinary file, or too large, is gone" if lost else ""))
 
 
-# Deletes the oldest of what is kept aside past ASIDE_FILES and ASIDE_ALL. Returns: How many.
+# Deletes what is kept aside past ASIDE_FILES and ASIDE_ALL: first what could not be read, which a run can make as much
+#   of as it likes, and of each the oldest. Returns: How many.
 def _trimmed(mine: Path) -> int:
     folder = mine / ASIDE
-    held = sorted(((p.stat().st_mtime, p.name, p.stat().st_size) for p in folder.iterdir()), reverse=True) \
-        if folder.is_dir() else []
+    held = sorted(((_kept_well(p), p.stat().st_mtime, p.name, p.stat().st_size) for p in folder.iterdir()),
+                  reverse=True) if folder.is_dir() else []
     total, gone = 0, 0
-    for n, (_at, name, size) in enumerate(held):
+    for n, (_well, _at, name, size) in enumerate(held):
         total += size
         if n and (n >= ASIDE_FILES or total > ASIDE_ALL):
             anchored.remove(mine, f"{ASIDE}/{name}")
             gone += 1
     return gone
+
+
+# Returns: Whether ``path``, kept aside, could be read as settings when it was taken out. (One larger than settings may
+#   be was kept by an earlier version.)
+def _kept_well(path: Path) -> bool:
+    return not path.name.partition("-")[2].startswith(UNREAD) and path.stat().st_size <= 2 * MOST
 
 
 # ---- What DataForSEO cost
@@ -448,6 +465,23 @@ def _limited(mine: Path, given: dict) -> list[str]:
     return said
 
 
+# Returns: What the person is told when no run can ask DataForSEO for more today, as the script of the project in
+#   ``mine`` counts it: until when, and how work goes on before that.
+def _reached(mine: Path, name: str) -> list[str]:
+    doc = _read(mine, f"{CONFIG}/{COSTS}") or {}
+    limit = doc.get("daily_limit", DAILY)
+    spent = sum((_cost(e) or 0) if _elsewhere(e) else (_today(e) or 0)
+                for e in (_ledger(mine, LEDGER) or {}).get("entries", ()) if _is_today(e))
+    if type(limit) not in (int, float) or not spent or spent + LEAST_USD <= limit:
+        return []
+    own = f", or empty it (then each project's own limit holds, {DAILY:g} dollars where it has none)" \
+        if _note(mine).get("limited") else ""
+    return [(f"DataForSEO: {spent:.2f} dollars are counted as spent today on all your projects together, and the daily "
+            f"limit is {limit:g}, so {name} asks it for nothing more until midnight. To go on today, or "
+            f"if so much was not spent (a run may have noted too much), raise the limit in Setup, with DataForSEO's "
+            f"account{own}.")]
+
+
 # Notes the most that the project in ``root`` was seen to have spent today, where no run reaches it: a run that takes
 #   lines out of its ledger lowers no count after it. Returns: (it, whether its ledger could be read).
 def _seen_spent(root: Path) -> tuple[float, bool]:
@@ -463,8 +497,8 @@ def _seen_spent(root: Path) -> tuple[float, bool]:
 # Puts what the other projects' runs spent on DataForSEO today in the project's own ledger, as one line of Haskap's, so
 #   that its script counts from the sum: the daily limit holds over all projects together. Each project's runs write
 #   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count:
-#   only what is a finite number of zero or more counts, a line that is not is taken out, and the most that was seen
-#   of each project counts (_seen_spent), its own too.
+#   only an amount of zero or more that a limit can be set above counts, a line that names none is taken out, and the
+#   most that was seen of each project counts (_seen_spent), its own too.
 #   What is left: a run can change its own ledger and its own file of limits while it runs, and two runs on different
 #   projects at the same moment do not see what the other spends meanwhile.
 # Returns: What the person is told: a ledger that could not be read, and what was missing in the project's own.
@@ -485,7 +519,7 @@ def _spent_elsewhere(mine: Path) -> list[str]:
         ledger = _ledger(mine, LEDGER)
         if ledger is None:
             said.append("What DataForSEO cost on this project could not be read: the file was taken out"
-                        f"{_aside(mine, [Path(LEDGER).name])}.")
+                        f"{_aside(mine, [Path(LEDGER).name], unread=True)}.")
             ledger = {}
         had = ledger.get("entries", [])
         entries = [e for e in had if not _elsewhere(e) and _cost(e) is not None]
@@ -499,7 +533,7 @@ def _spent_elsewhere(mine: Path) -> list[str]:
             spent += missing
         if spent:
             entries.append({"timestamp": datetime.now().isoformat(), "endpoint": ELSEWHERE,
-                            "cost": min(spent, sys.float_info.max),
+                            "cost": min(spent, MOST_USD - 1),
                             "note": "What your other projects spent today, and what this one did that its ledger no "
                                     "longer says. The daily limit counts all together."})
         if entries != had:
@@ -541,16 +575,21 @@ def _cost(entry) -> float | None:
     cost, at = (entry.get("cost"), entry.get("timestamp")) if isinstance(entry, dict) else (None, None)
     if type(cost) not in (int, float) or not isinstance(at, str):
         return None
-    return float(cost) if 0 <= cost <= sys.float_info.max else None
+    return float(cost) if 0 <= cost < MOST_USD else None
 
 
 # Returns: What line ``entry`` says was spent today, as its script reads the day, None for one of another day. (Haskap's
 #   own lines, which are the other projects', count for none.)
 def _today(entry) -> float | None:
     cost = _cost(entry)
-    if cost is None or not entry["timestamp"].startswith(datetime.now().strftime("%Y-%m-%d")):
+    if cost is None or not _is_today(entry):
         return None
     return 0.0 if _elsewhere(entry) else cost
+
+
+def _is_today(entry) -> bool:
+    at = entry.get("timestamp") if isinstance(entry, dict) else None
+    return isinstance(at, str) and at.startswith(datetime.now().strftime("%Y-%m-%d"))
 
 
 # ---- Files a run could have written

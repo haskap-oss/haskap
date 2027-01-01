@@ -37,7 +37,6 @@ import base64
 import contextlib
 import json
 import mimetypes
-import os
 import queue
 import subprocess
 import threading
@@ -50,7 +49,7 @@ from harness.platform import native
 from harness.runtime import file_lock, run_control
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import antigravity_cli as cli
-from harness.subscription import classify
+from harness.subscription import classify, own_folder
 from harness.subscription.codex_runtime import (
     BRIDGE,
     RpcError,
@@ -138,15 +137,11 @@ class AntigravityRuntime:
         try:
             cli.prepare_home()
             self.workdir = cli.work_root() / self._name
-            agents = self.workdir / ".agents" / "agents"
-            agents.mkdir(parents=True, exist_ok=True)
-            for d in (self.workdir, self.workdir / ".agents", agents):
-                os.chmod(d, 0o700)
-            (agents / f"{AGENT}.md").write_text(agent_file(self.instructions), encoding="utf-8")
-            bridge = cli.antigravity_home() / "mcp_bridge.py"
-            if not bridge.is_file() or bridge.read_text(encoding="utf-8") != BRIDGE.read_text(
-                    encoding="utf-8"):
-                bridge.write_text(BRIDGE.read_text(encoding="utf-8"), encoding="utf-8")
+            root = cli.antigravity_home()
+            work = self.workdir.relative_to(root).as_posix()
+            own_folder.made(root, [work, f"{work}/.agents", f"{work}/.agents/agents"])
+            own_folder.put(root, f"{work}/.agents/agents/{AGENT}.md", agent_file(self.instructions))
+            own_folder.put(root, "mcp_bridge.py", BRIDGE.read_text(encoding="utf-8"))
             argv = cli.command("acp", "--agent", AGENT, workdir=self.workdir,
                                sockets=[self.tools_socket] if self.tools_socket else [])
         except (OSError, cli.Unavailable) as exc:

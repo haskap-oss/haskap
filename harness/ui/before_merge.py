@@ -27,9 +27,11 @@
 #   "waiting", "why", "confirm", "last" (the commit it last finished on), "bare_at" (when that head was
 #   first seen with no checks), "at"}}, for the open ones.
 #
-# Routes: GET /api/before-merge  {"repos": [{"repo", "path"}], "chosen": [{"repo", "workflow", "name",
-#                                 "inputs", "pushes", "missing"}], "pushed": (pushed)}
-#         POST /api/before-merge {repo, workflow, inputs, pushes} | {repo, off: true}  {"ok"}
+# Routes: GET /api/before-merge  {"repos": [{"repo", "path", "protected" (the files a run there may not change, as
+#                                 given last)}], "chosen": [{"repo", "workflow", "name",
+#                                 "inputs", "pushes", "protected", "missing"}], "pushed": (pushed)}
+#         POST /api/before-merge {repo, workflow, inputs, pushes, protected} | {repo, off: true}  {"ok"}
+#                                | {repo, protected, press: look}  {"unmatched"}
 #                                | {repo, number, press: run {confirmed} | skip}  (press_pushed)
 # Its card's presses go through POST /api/entry-runs/<id>/finish (before_run, before_skip).
 
@@ -356,6 +358,9 @@ def _launch(state, setting: dict, follow: dict, *, path: str, start_ref: str, of
     tests = host_runs.project_test_command(state, path)
     if tests:
         record["test_command"] = tests
+    # (What the run that made the pull request may not change, this may not either, with what is set for the workflow.)
+    record.update(host_runs.may_not_change(path, ("pull_request", source.get("protected") or [] if of else None),
+                                           ("workflow", setting.get("protected"))))
     try:
         host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})
         host_runs._write(ui / "workflow.json", wf)
@@ -367,6 +372,7 @@ def _launch(state, setting: dict, follow: dict, *, path: str, start_ref: str, of
         goal=f"{rec['name']} before #{n} is merged"[:200], repo=path, second=can["second_model"],
         machine="" if can["compute"] in ("local", "this_pc") else can["compute"],
         test_command=tests,
+        # (No ``asked``: its steps are told the title and the files of the pull request, which others wrote.)
         extra=("--start-ref", start_ref, "--follow-up", json.dumps(follow)))
     if code != 202:
         return {"state": "blocked", "why": str(out.get("error") or tr("It did not start."))}
@@ -954,9 +960,11 @@ def watch_pushes(state) -> None:
 
 # Returns: What GET /api/before-merge answers (see the header).
 def listing(state) -> dict:
-    return {"repos": repositories(state), "pushed": pushed(state), "chosen": [
+    from harness.runtime import ui_target
+
+    return {"repos": [{**r, "protected": ui_target.protected(r["path"])} for r in repositories(state)], "pushed": pushed(state), "chosen": [
         {"repo": r["repo"], "workflow": r["workflow"], "name": name_of(r),
-         "inputs": r.get("inputs") or {}, "pushes": bool(r.get("pushes")),
+         "inputs": r.get("inputs") or {}, "pushes": bool(r.get("pushes")), "protected": r.get("protected"),
          "missing": _workflow(r) is None} for r in store.every()]}
 
 
@@ -965,6 +973,7 @@ def listing(state) -> dict:
 # Returns: (200 | 202, {"ok"}) or (400 | 404 | 409, {"error"}).
 def save(state, body) -> tuple[int, dict]:
     from harness.record import saved_workflows
+    from harness.ui import plan_runs
 
     body = body if isinstance(body, dict) else {}
     full = str(body.get("repo") or "").strip()
@@ -975,6 +984,11 @@ def save(state, body) -> tuple[int, dict]:
     known = next((r for r in repositories(state) if r["repo"].lower() == full.lower()), None)
     if known is None:
         return 400, {"error": tr("Choose one of your GitHub projects.")}
+    if body.get("press") == "look":
+        # Which of the files it may not change match none the project has committed.
+        entries, bad = plan_runs.protected_given(body.get("protected"))
+        return (400, {"error": bad}) if bad else (
+            200, {"unmatched": plan_runs.matching_none(known["path"], entries)})
     if body.get("off") is True:
         store.clear(full)
         return 200, {"ok": True}
@@ -985,8 +999,13 @@ def save(state, body) -> tuple[int, dict]:
     _values, missing = store.filled(rec, inputs)
     if missing:
         return 400, {"error": tr("Fill in {names}.", names=", ".join(missing))}
+    kept, bad = body.get("protected"), ""
+    if kept is not None:
+        kept, bad = plan_runs.protected_given(kept)
+    if bad:
+        return 400, {"error": bad}
     store.choose(known["repo"], rec["id"], inputs, path=known["path"],
-                 pushes=body.get("pushes") is not False)
+                 pushes=body.get("pushes") is not False, protected=kept)
     return 200, {"ok": True}
 
 

@@ -21,7 +21,7 @@ import pytest
 
 from harness.record import saved_workflows, schedule_times
 from harness.record import workflow_schedules as store
-from harness.runtime import child_reaper, notifications
+from harness.runtime import child_reaper, notifications, ui_target
 from harness.ui import host_runs, notifications_routes, plan_runs
 from harness.ui import workflow_schedules as ws
 from tests.support import host_records
@@ -170,6 +170,56 @@ def test_it_runs_at_its_time_on_what_the_person_set(w):
     assert store.get(row["id"])["history"][0]["state"] == "done"
     w.tick("2026-12-25 08:00")
     assert len(w.seen) == 2
+
+
+# Returns: The files the run ``argv`` starts may not change.
+def _kept_from(argv) -> list[str]:
+    return [a.split("=", 1)[1] for a in argv if a.startswith("--protected=")]
+
+
+# The files its runs may not change: the schedule's own list, also an empty one; without one, the one the person
+# gave last for the project, as it is at that time. None in a new empty project.
+def test_what_its_runs_may_not_change(w):
+    ui_target.keep_protected(str(w.project), ["tests/**"])
+    old = w.save()
+    w.tick("2026-12-24 08:00")
+    assert _kept_from(w.seen[-1]) == ["tests/**"]
+    w.end(**DONE)
+    ui_target.keep_protected(str(w.project), ["*.lock"])
+    w.tick("2026-12-25 08:00")
+    assert _kept_from(w.seen[-1]) == ["*.lock"]
+    w.end(**DONE)
+    # Set from the page for this schedule; saved again by one that says nothing of them, they stay.
+    now, body = at("2026-12-25 20:00"), {"id": old["id"], "workflow": w.rec["id"], "inputs": {"Package": "numpy"},
+                                         "when": {"every": "day", "at": "08:00"}, "project": str(w.project)}
+    code, out = ws.save(w.state, {**body, "protected": ["docs/**", " docs/** ", "a b.txt"]}, now)
+    assert code == 200 and out["schedule"]["protected"] == ["docs/**", "a b.txt"], out
+    assert ws.save(w.state, body, now)[1]["schedule"]["protected"] == ["docs/**", "a b.txt"]
+    w.tick("2026-12-26 08:00")
+    assert _kept_from(w.seen[-1]) == ["docs/**", "a b.txt"]
+    run = _flag(w.seen[-1], "--run-id")
+    assert host_runs.view(w.state, run)[1]["protected"] == [
+        {"from": "schedule", "entries": ["docs/**", "a b.txt"], "number": None}]
+    w.end(**DONE)
+    # Emptied, its runs may change any file, whatever the project's last list says.
+    assert ws.save(w.state, {**body, "protected": []}, now)[1]["schedule"]["protected"] == []
+    w.tick("2026-12-27 08:00")
+    assert _kept_from(w.seen[-1]) == []
+    assert ui_target.protected(str(w.project)) == ["*.lock"], "a schedule's list is its own"
+    for bad in ("docs", [1], ["x" * 5000]):
+        assert ws.save(w.state, {**body, "protected": bad}, now)[0] == 400, bad
+
+
+# What the form begins the box with, and which of its entries match no file, asked of an offered project alone.
+def test_its_form_offers_the_files_its_runs_may_not_change(w, tmp_path):
+    ui_target.keep_protected(str(w.project), ["tests/**"])
+    assert ws.form(w.state, w.rec["id"])[1]["protected"][str(w.project)] == ["tests/**"]
+    body = {"press": "look", "project": str(w.project), "protected": ["nothing-here/**"]}
+    assert ws.look(w.state, body)[0] == 200
+    (tmp_path / "other").mkdir()
+    assert ws.look(w.state, {**body, "project": str(tmp_path / "other")})[0] == 400
+    assert ws.look(w.state, {**body, "protected": "x"})[0] == 400
+    assert "longer than the name of a file can be" in ws.look(w.state, {**body, "protected": ["x" * 5000]})[1]["error"]
 
 
 # Haskap was closed for three mornings: one run when it is back, said once; not when the person

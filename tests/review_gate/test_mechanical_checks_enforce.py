@@ -17,6 +17,7 @@ import pytest
 from harness.checks.gate import (
     denylisted_paths,
     evaluate,
+    matching_none,
     outside_declared,
     protected_hits,
     resolve_consensus,
@@ -121,6 +122,11 @@ def test_a_protected_input_is_refused_whenever_it_changes(config, files, hit):
     ("./tests", ["tests/a/b.py"], ["x/tests/b.py"]), ("tests\\unit\\", ["tests/unit/a.py"], ["tests/a.py"]),
     ("tests\\*.py", ["tests/a.py"], ["a.py"]), ("Tests/**", ["tESTS/A.py"], ["a.py"]), ("gen*/", ["gen1/a/b.py"], ["a/gen.py/.."]),
     ("lib/keep/a.txt", ["lib/keep/a.txt", "lib"], ["lib/keep.txt", "li"]),
+    # (An accent in either of its two forms; the project's own folder is all of it.)
+    ("Caf\u00e9/**", ["Cafe\u0301/a.py", "CAF\u00c9/a.py"], ["Cafe/a.py"]), ("cafe\u0301.txt", ["Caf\u00e9.txt"], ["cafe.txt"]),
+    ("**/Caf?.md", ["x/Cafe\u0301.md", "Caf\u00e9.md"], ["Caf.md"]),
+    (".", ["a.py", "src/b/c.py"], []), ("/", ["a.py"], []), ("./", ["a.py"], []), ("package-lock.json", ["package-lock.json"], ["web/package-lock.json"]),
+    ("**/package-lock.json", ["package-lock.json", "web/app/package-lock.json"], ["package-lock.json5"]),
 ])
 def test_a_protected_entry_protects_however_it_is_written(entry, hit, free):
     for path in hit:
@@ -128,6 +134,19 @@ def test_a_protected_entry_protects_however_it_is_written(entry, hit, free):
     for path in free:
         assert not protected_hits([path], [entry]), path
     assert unmatched(hit, [entry]) == "" and repr(entry) in unmatched([], [entry])
+
+
+# Checks that many entries against many files say what each says alone: the first one that is for a file is named.
+def test_many_entries_say_what_each_says_alone():
+    files = ["a.py", "src/a.py", "src/deep/er/b.ts", "Docs/Cafe\u0301.md", "web/package-lock.json", "x[1].c"]
+    entries = ["none/**", "src/deep", "*.PY", "docs/caf\u00e9.md", "**/er/*", " ", "web/**", "x[1].c", "src", "later.txt"]
+    alone = [(f, next((e for e in entries if protected_hits([f], [e])), None)) for f in files]
+    assert list(protected_hits(files, entries)) == alone
+    idle = [e for e in entries if not any(protected_hits([f], [e]) for f in files)]
+    assert matching_none(files, entries) == idle == ["none/**", " ", "later.txt"]
+    # (A file put very deep down is looked at like any other.)
+    deep = "/".join(["d"] * 3000) + "/a.lock"
+    assert protected_hits([deep], ["*.lock"]) and matching_none([deep], ["d/d", "e"]) == ["e"]
 
 
 # Checks that a protected file is refused whatever a commit does to it: taken away, moved, made a program, or put behind a

@@ -46,6 +46,7 @@ from __future__ import annotations
 import contextlib
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -53,7 +54,7 @@ from pathlib import Path
 
 from harness.platform import native
 from harness.record.jsonl import MAX_ARTIFACT, run_steps
-from harness.ui.words import _WORDS, N_, tr
+from harness.ui.words import _WORDS, N_, saying_text, tr
 
 SETTINGS = "finish.json"
 INTENT = "finish.json"
@@ -589,7 +590,9 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
-#   Fix it and try again), "model", "hints" (harness.ui.fix_hints)}, or None.
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (None, or when it asked for the last
+#   session of a project that has none: {"place" that project may have been at before, "words" for the person, "here":
+#   whether another folder was at this very place})}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -597,11 +600,35 @@ def failure_of(folder: Path, v: dict) -> dict | None:
                           _language() == "en")
     if out is None:
         return None
+    from harness.entries import project_names
     from harness.ui import fix_hints
 
+    repo = str((_read(Path(folder) / "host" / "run.json") or {}).get("repo") or "")
+    place, out["moved"] = out["moved"], None
+    if place and repo:
+        with contextlib.suppress(project_names.NoteUnread):
+            same = project_names.gone(repo).get(place)
+            out["moved"] = None if same is None else {"place": place, "here": place == os.path.realpath(repo),
+                                                      "words": saying_text(project_names.found(place, same, repo))}
+    if out["moved"]:
+        # (What follows its first sentence says the same.)
+        out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
     # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
     out["hints"] = fix_hints.hints(out)
     return out
+
+
+# Returns: What the person is asked on the page of run ``folder``, also while it goes on, until they answer: {"place"} when
+#   its project began in a folder that stands where another project was (the failure card asks it when that is why it
+#   failed: failure_of); else None.
+def replaced_of(folder: Path, failure: dict | None) -> dict | None:
+    from harness.entries import project_names
+
+    doc = _read(Path(folder) / "host" / "run.json") or {}
+    repo, name = str(doc.get("repo") or ""), str(doc.get("project") or "")
+    if not repo or not name or (failure or {}).get("moved") or not project_names.unanswered(repo, name):
+        return None
+    return {"place": os.path.realpath(repo)}
 
 
 # Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each
@@ -613,7 +640,7 @@ def retries_of(folder: Path, v: dict) -> list[dict]:
 
 
 # Returns: The parts this module adds to a run's view (GET /api/entry-runs/<id>): "decision",
-#   "finish", "budget", "plan_limit", "failure", "retries", "left" (the person chose Stop
+#   "finish", "budget", "plan_limit", "failure", "replaced", "retries", "left" (the person chose Stop
 #   here), "scheduled", "before" (the pull request it runs the workflow before a merge for). Never fails the view: a part that cannot be read is None.
 def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
     out: dict = {}
@@ -622,6 +649,7 @@ def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
                     ("budget", lambda: budget_of(folder, v)),
                     ("plan_limit", lambda: plan_limit_of(folder, v)),
                     ("failure", lambda: failure_of(folder, v)),
+                    ("replaced", lambda: replaced_of(folder, out["failure"])),
                     ("retries", lambda: retries_of(folder, v))):
         try:
             out[key] = fn()
@@ -1147,7 +1175,7 @@ def _on_model(wf: dict, modifiers: list, route: str, model: str) -> tuple[dict, 
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
              follow: dict | None = None, start_ref: str = "", goal: str = "",
              fixes: dict | None = None, instead: str = "") -> tuple[int, dict]:
-    from harness.host import run_files
+    from harness.host import asked, run_files
     from harness.ui import host_runs
 
     folder = _folder(state, rid)
@@ -1161,7 +1189,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         return 409, {"error": tr("This run cannot be started again: its records cannot be "
                                  "read.")}
     keep = ("entry", "entry_point", "works_on", "model", "second_model", "compute", "max_usd",
-            "memory", "search", "memory_notes", "test_command", "plan", "modifiers",
+            "memory", "search", "memory_notes", "test_command", "protected", "protected_from", "plan",
+            "modifiers",
             *(() if follow else ("follow_up", "start_ref", "fixes", "before", "confirmed",
                                  "schedule")))
     new = host_runs.new_run_id()
@@ -1204,7 +1233,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         second=str(record.get("second_model") or ""),
         machine="" if compute in ("", "local", "this_pc") else compute,
         search=record.get("search") is not False, modifiers=record.get("modifiers") or None,
-        test_command=str(record.get("test_command") or ""), extra=extra)
+        test_command=str(record.get("test_command") or ""),
+        asked=asked.still(settings_.get("asked"), wf), extra=extra)
     if code != 202:
         _failed_start(ui)    # so the next press starts a round, not "already being tried"
     elif record.get("before"):
@@ -1470,6 +1500,27 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         _set_intent(state, rid, left_at=_now())
         _unschedule(state, rid)
         return 200, {"ok": True, "words": tr("Left as it is.")}
+    if action in ("moved", "apart"):
+        # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on. Or
+        # that it is not, where another folder was at its place. (``stay``: nothing is tried again.)
+        from harness.entries import project_names
+
+        folder = _folder(state, rid)
+        repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
+        try:
+            known = bool(repo) and str(body.get("from") or "") in project_names.gone(repo)
+            if action == "apart":
+                project_names.apart(repo) if known else None
+                return 200, {"ok": True, "words": tr("It is a project of its own. What the earlier one had stays kept.")}
+            if known:
+                project_names.moved(str(body["from"]), repo)
+        except project_names.NoteUnread as exc:
+            return 409, {"error": saying_text(exc.say)}
+        if known and body.get("stay"):
+            return 200, {"ok": True, "words": tr("From the next run on, this folder has that project’s conversations.")}
+        if not known and not live_again(state, rid):   # (Pressed twice: the round that goes on.)
+            return 409, {"error": tr("Choose what to do.")}
+        action = "rerun"
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
         with _run_lock(rid):

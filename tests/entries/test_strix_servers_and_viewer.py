@@ -36,7 +36,8 @@ def context(tmp_path: Path, text: str, files: dict[str, str], point: str = "test
         entry=e, entry_point=next(p for p in e.manifest.entry_points if p.id == point),
         install_dir=tmp_path / "inst", workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
         scratch=tmp_path / "s", inputs={"target": tmp_path / "target.md", "library": library},
-        connection="api_key", model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-grant-token")
+        connection="api_key", model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-grant-token",
+        project="")
 
 
 # Its files come from the working copy or the Library, by their paths; the servers' addresses are
@@ -154,7 +155,7 @@ def test_its_viewer_shows_a_kept_run_in_the_preview(tmp_path, monkeypatch):
     from tests.support import preview_run
 
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
-    runs = tmp_path / "home" / "strix" / "runs" / "strix_runs"
+    runs = tmp_path / "home" / "strix" / "by-project" / preview_run.PROJECT / "runs" / "strix_runs"
     for name in ("first-run", "last-run"):
         (runs / name).mkdir(parents=True)
         (runs / name / "run.json").write_text(json.dumps({
@@ -183,9 +184,9 @@ def test_its_viewer_shows_a_kept_run_in_the_preview(tmp_path, monkeypatch):
 
 def test_its_viewer_names_the_runs_there_are(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
-    with pytest.raises(ValueError, match="no run of Strix's to view yet"):
+    with pytest.raises(ValueError, match="no run of Strix's on this project to view yet"):
         runner.RUNNER.prepare(context(tmp_path, "", {}, "view"))
-    kept = tmp_path / "home" / "runs" / "strix_runs" / "one"
+    kept = tmp_path / "home" / "by-project" / "no-project" / "runs" / "strix_runs" / "one"
     kept.mkdir(parents=True)
     (kept / "run.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="it has one"):

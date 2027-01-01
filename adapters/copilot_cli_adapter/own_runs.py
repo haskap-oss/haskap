@@ -207,7 +207,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
     if last or (named or "").lower() == "last":
         named = own_sessions.last(at, ID)
         if not named:
-            raise ValueError("there is no earlier session of GitHub Copilot CLI to go on with")
+            raise own_sessions.NoSession("there is no earlier session of GitHub Copilot CLI to go on with")
     want = (named or "").lower()
     if ID.fullmatch(want) and own_sessions.fetched(at, state.parent, f"{SESSIONS}/{want}"):
         folders = [state / want]

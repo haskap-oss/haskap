@@ -71,7 +71,10 @@ def test_the_ui_never_writes_a_file():
             if not isinstance(node, ast.Call):
                 continue
             f = node.func
-            if isinstance(f, ast.Attribute) and (
+            # (A text's "replace" takes two arguments or three, a path's one.)
+            of_text = isinstance(f, ast.Attribute) and f.attr == "replace" and len(node.args) > 1 \
+                and getattr(f.value, "id", "") not in _WRITE_MODULES
+            if isinstance(f, ast.Attribute) and not of_text and (
                     f.attr in _WRITE_ATTRS
                     or (f.attr in _WRITE_FUNCS
                         and getattr(f.value, "id", "") in _WRITE_MODULES)):

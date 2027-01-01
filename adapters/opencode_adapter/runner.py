@@ -94,6 +94,7 @@ import re
 import secrets
 import shlex
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from adapters._shared import grant_env, jail_path, model_env, own_sessions, skills
@@ -752,14 +753,15 @@ class _Runner:
     # Returns: completed when it exited 0 with no error event and every output present;
     #   failed otherwise, saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        from adapters._shared import closing
+        from adapters._shared import run_events
 
-        seen = events(ctx.scratch / EVENTS)
+        seen = run_events.Tally(ctx.scratch / EVENTS, "step_finish", "error", "text", "tool_use", breaks="tool_use", piece=lambda e: (
+            e["part"].get("text") if e.get("type") == "text" and isinstance(e.get("part"), dict) else ""))
         kept = ""
         if own_runs.applies(ctx):
             terminal = ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB)
             try:
-                sid = _session(ctx, seen, terminal)
+                sid = _session(ctx, run_events.each(ctx.scratch / EVENTS), terminal)
             except ValueError as exc:
                 sid, kept = "", f" {exc}: `opencode: --continue` goes on with the session before this run's."
             if sid:
@@ -771,18 +773,16 @@ class _Runner:
                                        if ctx.entry_point.id == own_runs.WEB
                                        else "OpenCode's terminal was closed.") + kept
                                       + withheld_said(ctx.scratch))
-        steps = sum(1 for e in seen if e.get("type") == "step_finish")
-        errors = [e for e in seen if e.get("type") == "error"]
+        steps, errors = seen.count["step_finish"], seen.count["error"]
         said = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and not errors and steps:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"OpenCode finished its task{said}." + kept
                                   + withheld_said(ctx.scratch),
-                           said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
-                               (e.get("part") or {}).get("text") if e.get("type") == "text" else "")))
+                           said=seen.said)
         why = ""
         if errors:
-            err = errors[-1].get("error")
+            err = seen.last("error").get("error")
             why = str(err.get("message") if isinstance(err, dict) else err or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"OpenCode exited with status {returncode}{said}"
@@ -836,7 +836,7 @@ def _title(text: str) -> str:
 # Returns: The session this run left: the one its events ``seen`` name, or for its terminal the
 #   one changed last since the run started; "" for none.
 # Errors: ValueError when its sessions cannot be read.
-def _session(ctx, seen: list[dict], terminal: bool) -> str:
+def _session(ctx, seen: Iterable[dict], terminal: bool) -> str:
     if not terminal:
         return next((str(e["sessionID"]) for e in seen if e.get("sessionID")), "")
     try:
@@ -879,23 +879,6 @@ def write_notes(ctx, more: str = "") -> Path | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n\n".join(told), encoding="utf-8")
     return path
-
-
-# Returns: The JSON events of a `run --format json` record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

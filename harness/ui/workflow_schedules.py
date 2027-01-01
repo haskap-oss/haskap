@@ -21,7 +21,8 @@
 # Routes: GET /api/workflow-schedules  {"schedules": [(view)], "zone"}
 #         GET /api/workflow-schedules/form?workflow=<id>  what a schedule of it can be given (form)
 #         POST /api/workflow-schedules  {workflow, when, inputs, project, model, spread, max_usd,
-#                run_keys, catch_up, confirmed, id?} (save)  {"ok", "schedule"}
+#                run_keys, protected, catch_up, confirmed, id?} (save)  {"ok", "schedule"}
+#              | {press: look, project, protected} (look)  {"unmatched"}
 #              | {id, press: confirm {confirmed} | run {confirmed} | pause | resume | delete
 #                | restore}  (press)
 
@@ -181,6 +182,7 @@ def _words(asks: list[dict]) -> dict[str, str]:
 #   "confirm"}.
 def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
     from harness.haskap_agents import planner, spread
+    from harness.host import asked
     from harness.record import saved_workflows
     from harness.runtime import greenfield
     from harness.ui import before_merge, host_runs
@@ -254,10 +256,12 @@ def _start(state, row: dict, *, due: float = 0, late: bool = False) -> dict:
     tests = host_runs.project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
+    if repo and works == "project" and can["code"]:
+        record.update(host_runs.may_not_change(repo, ("schedule", row.get("protected"))))
     code, out = host_runs.launch(
         state, new, record, model=model or host_runs.NO_MODEL, usd=usd, goal=rec["name"][:200],
         repo=repo, machine="" if can["compute"] in ("local", "this_pc") else can["compute"],
-        modifiers=modifiers, test_command=tests,
+        modifiers=modifiers, test_command=tests, asked=asked.of(wf),
         extra=("--may-change-nothing", *((f"--run-keys={','.join(keys)}",) if keys else ())))
     if code != 202:
         return blocked(str(out.get("error") or tr("It did not start.")))
@@ -376,7 +380,7 @@ def view(state, row: dict, now: float | None = None, zone=None) -> dict:
 
     rec = before_merge._workflow(row)
     return {**{k: row.get(k) for k in ("id", "workflow", "inputs", "project", "model", "spread",
-                                       "max_usd", "run_keys", "catch_up", "paused")},
+                                       "max_usd", "run_keys", "protected", "catch_up", "paused")},
             "rule": schedule_times.shown(row["rule"], zone), "name": str((rec or row).get("name") or ""), "gone": rec is None,
             "project_name": Path(row["project"]).name if row.get("project") else "",
             "model_name": model_name(row.get("model") or ""),
@@ -427,10 +431,12 @@ def projects(state) -> list[dict]:
 #   ([{name, hint, default}]), "needs_model", "models" ([{"ref", "name", "route_name", "works",
 #   "why"}]), "model" (Haskap's own when it can run every step, else the first that can), "files"
 #   (a step works on files: a project can be chosen), "code", "projects", "project", "max_usd",
-#   "run_keys", "run_keys_why", "why" (why it could not start now), "confirm" ([{"entry", "name",
+#   "run_keys", "run_keys_why", "protected" ({project: the files its runs may not change, as given last}; None when it
+#   changes no code), "why" (why it could not start now), "confirm" ([{"entry", "name",
 #   "text"}]: what saving it confirms for all its runs), "zone"}) or (404, {"error"}).
 def form(state, wid: str) -> tuple[int, dict]:
     from harness.record import saved_workflows
+    from harness.runtime import ui_target
     from harness.ui import (
         before_merge,
         help_chat_routes,
@@ -453,6 +459,8 @@ def form(state, wid: str) -> tuple[int, dict]:
         "model": can["model"], "files": can["files"], "code": can["code"], "projects": offered,
         "project": (project or {}).get("path") or "", "max_usd": host_runs.DEFAULT_USD,
         "run_keys": plan_runs.run_keys_offered() if can["files"] else [],
+        # (What the box begins with, by project: the files the person gave last as the ones a run may not change.)
+        "protected": {p["path"]: ui_target.protected(p["path"]) for p in offered} if can["code"] else None,
         "run_keys_why": plan_runs.run_keys_refusal({"plan": can["steps"]}),
         "why": can["why"], "confirm": can["confirm"], "zone": str(schedule_times.local_zone())}
 
@@ -480,7 +488,7 @@ def _time_why(rule, exc: Exception) -> str:
 #   The model picked is kept even when it cannot run now: each time says so, and no other runs.
 def filled_in(rec: dict, body: dict, project: str, model: str) -> tuple[dict, str]:
     from harness.runtime import language
-    from harness.ui import before_merge, host_runs
+    from harness.ui import before_merge, host_runs, plan_runs
 
     inputs = body.get("inputs") if isinstance(body.get("inputs"), dict) else {}
     _values, missing = store.filled(rec, inputs)
@@ -496,12 +504,19 @@ def filled_in(rec: dict, body: dict, project: str, model: str) -> tuple[dict, st
     ref = (str(body.get("model") or "") or can["model"]) if can["needs_model"] else ""
     if can["needs_model"] and not ref:
         return {}, can["why"] or tr("Choose a model.")
+    kept, bad = body.get("protected"), ""
+    if kept is not None:
+        kept, bad = plan_runs.protected_given(kept)
+    if bad:
+        return {}, bad
     keys = [str(k) for k in body["run_keys"]] if isinstance(body.get("run_keys"), list) else []
     said = _keys_why(can["steps"], keys, "local")
     if said:
         return {}, said
     return {**body, "inputs": inputs, "max_usd": usd, "project": path if can["files"] else "",
-            "model": ref, "run_keys": keys}, ""
+            "model": ref, "run_keys": keys,
+            # (A schedule that changes no project of theirs has none.)
+            "protected": kept if path and can["code"] else None}, ""
 
 
 # Keeps a schedule as POST /api/workflow-schedules gives it ("when": schedule_times' rule; "id": the one
@@ -530,6 +545,7 @@ def keep(body: dict, project: str, model: str, now: float | None = None) -> tupl
         row = store.save(rec, rule, sid=sid, inputs=body["inputs"], project=body["project"],
                          model=body["model"], spread=body.get("spread") is True,
                          max_usd=body["max_usd"], run_keys=body["run_keys"],
+                         protected=body["protected"],
                          catch_up=body.get("catch_up") is not False, words=_words(asks), now=now)
     except schedule_times.ScheduleTimeError as exc:
         return 400, {"error": _time_why(rule, exc)}
@@ -588,6 +604,17 @@ def press(state, sid: str, what: str, confirmed: dict | None = None) -> tuple[in
     return 202, {"ok": True, "run_id": got["run_id"]}
 
 
+# Returns: (200, {"unmatched"}): those of body["protected"] that match no file body["project"] has committed
+#   (plan_runs.matching_none); (400, {"error"}) for a project that is none of the offered ones.
+def look(state, body: dict) -> tuple[int, dict]:
+    from harness.ui import plan_runs
+
+    path, (entries, bad) = str(body.get("project") or ""), plan_runs.protected_given(body.get("protected"))
+    if bad or path and not any(p["path"] == path for p in projects(state)):
+        return 400, {"error": bad or tr("The request could not be read.")}
+    return 200, {"unmatched": plan_runs.matching_none(path, entries)}
+
+
 # Answers this module's routes. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
     if path == _PATH:
@@ -609,10 +636,12 @@ def post(handler, path: str, body) -> bool:
     if body.get("press") in ("confirm", "run", "pause", "resume", "delete", "restore"):
         handler._json(*press(handler.state, str(body.get("id") or ""), body["press"],
                              body.get("confirmed")))
+    elif body.get("press") == "look":
+        handler._json(*look(handler.state, body))
     else:
         handler._json(*save(handler.state, body))
     return True
 
 
-__all__ = ("asks_of", "filled_in", "form", "get", "going", "how", "keep", "model_name", "next_of", "post", "press", "projects", "save", "signals",
+__all__ = ("asks_of", "filled_in", "form", "get", "going", "how", "keep", "look", "model_name", "next_of", "post", "press", "projects", "save", "signals",
            "tick", "trouble", "view")

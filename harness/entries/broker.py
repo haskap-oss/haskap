@@ -1133,6 +1133,8 @@ class Broker:
             # whatever the run says.
             if getattr(one, "custom", False) and (why := one.source_refusal()):
                 raise Refused(why)
+        # What a custom entry sees as the home it keeps: its project's own (harness.entries.project_homes).
+        kept_home = _given_home(entry, req)
         # Its adapter's own code in a sandbox (harness.custom_entries.confined): none of the
         # network, accounts and needs its runs have.
         helper = bool(req.get("helper") and req.get("sender") and getattr(entry, "custom", False))
@@ -1147,6 +1149,9 @@ class Broker:
         if installed is None:
             raise Refused(install.not_installed(entry))
         plan = req.get("plan") or {}
+        if kept_home is not None and not sys.platform.startswith("linux") and not remote:
+            # (No jail there shows a folder at another's place: what it names says where the folder is.)
+            plan = kept_home.spelled(plan)
         argv = [str(a) for a in plan.get("argv") or []]
         if not argv:
             raise Refused("nothing to start")
@@ -1235,10 +1240,10 @@ class Broker:
             writable.append(_signin_dir(entry.manifest.sandbox.signin).resolve())
         # The home it keeps across its runs (manifest sandbox.home: what it learns), named
         # here, never by the run.
-        writable += _homes(entry)
+        writable += _homes(entry, kept_home)
         # (And read-only where its run binds part of it so: the project's own dependencies
         # installed there, adapters/_shared/project_deps.py.)
-        readable += _homes(entry)
+        readable += _homes(entry, kept_home)
         # What Haskap put beside that home for it (harness.entries.homes.given): its runner says what
         # of it a run reads, and what it writes.
         writable += _kept_programs(entry)
@@ -1281,8 +1286,17 @@ class Broker:
             readable += _windows_system_folders()
         # Each path is checked where it really is (links resolved), and bound there at the
         # path the run named, so links inside the entry's installation still lead to it.
-        ro_named = [(Path(str(p)), _real(str(p))) for p in plan.get("ro") or []]
-        rw_named = [(Path(str(p)), _real(str(p))) for p in plan.get("rw") or []]
+        def real(path) -> Path:
+            try:
+                return _real(str(path if kept_home is None else kept_home.real(Path(os.path.normpath(str(path))))))
+            except ValueError as exc:
+                raise Refused(str(exc)) from exc
+
+        ro_named = [(Path(str(p)), real(p)) for p in plan.get("ro") or []]
+        rw_named = [(Path(str(p)), real(p)) for p in plan.get("rw") or []]
+        home_covers: list[tuple[str, ...]] = []
+        if kept_home is not None:
+            ro_named, rw_named, home_covers = _home_mounts(kept_home, ro_named, rw_named)
         # Wherever the run binds Haskap's in-jail helpers, their native form too, read-only at
         # its own path (the commands adapters/_shared/injail/helper_bin.py builds start it).
         from adapters._shared.injail import helper_bin
@@ -1296,10 +1310,10 @@ class Broker:
                                                    for places in (ro, readable, rw, writable)))
         if why is not None:
             raise Refused(why)
-        chdir = _real(str(plan.get("chdir") or ""))
+        chdir = real(plan.get("chdir") or "")
         if not _within(chdir, [*ro, *rw]):
             raise Refused(f"its working directory {chdir} is not one it may use")
-        if not _command_allowed(argv[0], [*ro, *rw]):
+        if not _command_allowed(argv[0] if kept_home is None else str(kept_home.real(Path(argv[0]))), [*ro, *rw]):
             raise Refused(f"its command {argv[0]} is not in what it may run")
         # Its one way out: the socket the run made (the proxy relay, or a gate), behind the
         # in-jail forwarder; none at all for an entry that calls no model and reaches no host
@@ -1322,8 +1336,8 @@ class Broker:
         # EntryPoint.model, of an entry whose others do.)
         proxy_sock = (None if offline or req.get("no_way_out") or not req.get("proxy_socket")
                       else self._tmp_path(str(req.get("proxy_socket") or "")))
-        mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]
-                  + [("--bind", str(real), str(named)) for named, real in rw_named])
+        mounts = ([("--ro-bind", str(there), str(named)) for named, there in ro_named]
+                  + [("--bind", str(there), str(named)) for named, there in rw_named] + home_covers)
         # macOS only: loopback endpoints of Haskap's own services its policy is to allow
         # besides its way out (its browser relay's, which cannot be a socket bound in there).
         endpoints: list[str] = []
@@ -1398,7 +1412,7 @@ class Broker:
                 if why := mac_needs.network_problem(m, web=not apple):
                     raise Refused(f"{m.name} {why}")
         root, image_env = _container_root(entry.manifest)
-        env = {**image_env, **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
+        env = {**image_env, **_time_zone(bool(remote)), **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
         if "PATH" not in env and sys.platform == "win32" and not remote:
             # The system's program folders, as a Linux jail's /usr/bin and /bin are: on this
             # Windows PC its System32 (and BusyBox's POSIX names), so a shell that looks a
@@ -1448,6 +1462,7 @@ class Broker:
                 if ready is not None:
                     mounts.append(("--ro-bind", str(ready.resolve()), str(ready.resolve())))
             inst = None
+            common = _kept_common(pack_entry) if req.get("kept_common") and not remote else {}
             for k, v in packs_mod.settings(pack_m).items():
                 optional = re.fullmatch(r"\{optional:([a-z0-9][a-z0-9_-]{0,63})\}(/.*)?", v)
                 if optional:
@@ -1460,6 +1475,8 @@ class Broker:
                     v = str(ready.resolve()) + (optional.group(2) or "")
                 if "{home}" in v and remote:
                     continue    # (a folder kept on this computer: a machine's run has none)
+                # (A folder every project's runs have, which the run's task asks for, is at its own path.)
+                v = common.get(v.removeprefix("{home}/"), v) if v.startswith("{home}/") else v
                 v = v.replace("{source}", str(pack_entry.source_dir)).replace(
                     "{home}", env.get("HOME") or os.path.expanduser("~"))
                 if "{install}" in v:
@@ -1505,6 +1522,7 @@ class Broker:
                 # What its scripts keep for a later run under the home (pack.keeps), from the
                 # home Haskap keeps for the pack; a machine's run starts without it.
                 mounts += _kept_mounts(pack_entry, jail_home, str(req.get("project") or ""))
+                mounts += [("--bind", at, at) for at in common.values()]
             if pack_m.pack.own_programs and not remote:
                 more, own_env, its_path = _own_program_mounts(pack_entry)
                 pack_mounts = [*pack_mounts, *more]
@@ -3054,8 +3072,10 @@ class Broker:
         # keeps for the entry, never the home itself, never through a link.
         profile = None
         if asked.get("profile"):
-            raw = Path(os.path.normpath(str(asked["profile"])))
-            homes_of = _homes(entry)
+            raw, kept_home = Path(os.path.normpath(str(asked["profile"]))), _given_home(entry, req)
+            homes_of = _homes(entry, kept_home)
+            if kept_home is not None:
+                raw = kept_home.real(raw)
             profile = raw.resolve()
             if not raw.is_absolute() or raw.is_symlink() or profile in homes_of or not _within(profile, homes_of):
                 raise Refused("its browser's profile must be a folder of the home Haskap "
@@ -3107,13 +3127,13 @@ class Broker:
 
     def _serve(self, conn: socket.socket) -> None:
         with conn:
-            f = conn.makefile("rwb", buffering=0)
+            f = conn.makefile("rb")
 
             sending = threading.Lock()
 
             def send(obj: dict) -> None:
                 with sending, contextlib.suppress(OSError):
-                    f.write(json.dumps(obj).encode() + b"\n")
+                    conn.sendall(json.dumps(obj).encode() + b"\n")
 
             screen = guard = got = browser = None
             env_r = env_w = -1
@@ -3479,11 +3499,13 @@ class Broker:
             # A stand-in machine's transport (tests), else the machine's Incus
             # (harness.machines.placement).
             transport = self.machines(machine) if self.machines is not None else None
+            kept_home = _given_home(got.entry, req)
             launch = remote.Launch(
                 entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
-                writable=list(self.writable), shared=[*_homes(got.entry), *_kept_programs(got.entry)],
-                databases=_kept_databases(got.entry, (req.get("plan") or {}).get("kept_databases") or []),
+                writable=list(self.writable), shared=[*_homes(got.entry, kept_home), *_kept_programs(got.entry)],
+                apart=kept_home is not None,
+                databases=_kept_databases(got.entry, (req.get("plan") or {}).get("kept_databases") or [], kept_home),
                 risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
@@ -3935,6 +3957,18 @@ def _home_links(pack, home: Path) -> list[tuple[str, ...]]:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
         out.append(("--symlink", str(src), str(home / where)))
     return out
+
+
+# Returns: {folder pack ``pack`` keeps: where the one that every project's runs have is} (harness.entries.pack_kept
+#   in_common), for a run whose task asks for it.
+# Errors: Refused when one cannot be made.
+def _kept_common(pack) -> dict[str, str]:
+    from harness.entries import pack_kept
+
+    try:
+        return {rel: str(at.resolve()) for rel, at in pack_kept.common_folders(pack)}
+    except (OSError, ValueError) as exc:
+        raise Refused(f"what {pack.manifest.name} keeps cannot be given to this run: {exc}") from exc
 
 
 # Returns: The jail arguments giving pack ``pack`` the folders it keeps across its runs (manifest
@@ -4705,9 +4739,53 @@ def _start_hold():
     return StartHold
 
 
+# Returns: The time zone Haskap counts its days in, for a run that would count in another: the one Haskap was started
+#   with (TZ), where it is a zone's name; on a machine (``remote``) else this computer's own. {} when it is the same.
+def _time_zone(remote: bool) -> dict[str, str]:
+    name = os.environ.get("TZ", "")
+    if not name and remote:
+        name = os.path.realpath("/etc/localtime").partition("/zoneinfo/")[2]
+    return {"TZ": name} if re.fullmatch(r":?[A-Za-z0-9_+<>-][A-Za-z0-9_+<>/,.:-]{0,99}", name) else {}
+
+
+# Returns: What launch ``req`` of custom entry ``entry`` sees as the home it keeps (harness.entries.project_homes), by
+#   the project its run works on; None for every other entry, and one that keeps none.
+# Errors: Refused when it cannot be made.
+def _given_home(entry, req: dict):
+    if not getattr(entry, "custom", False):
+        return None
+    from harness.entries import project_homes
+
+    try:
+        return project_homes.given(entry, str(req.get("project") or ""))
+    except (OSError, ValueError) as exc:
+        raise Refused(f"what {entry.manifest.name} keeps cannot be given to this run: {exc}") from exc
+
+
+# Returns: (the folders a launch reads and those it writes, (named, real) as in _launch, with the folders it sees at
+#   places of their own in its home ``kept`` after the home; what covers those of it that it sees empty).
+def _home_mounts(kept, ro_named, rw_named) -> tuple[list, list, list]:
+    homes_named = {kept.home, kept.home.resolve()}
+
+    def under(rel: str, named_in: list) -> list[Path]:
+        return [top / rel for top in homes_named
+                if any(n == top / rel or n in (top / rel).parents for n, _r in named_in)]
+
+    def more(named_in: list) -> list:
+        had = {n for n, _r in named_in}
+        return [*named_in, *((p, there.resolve()) for place, there in kept.over
+                             for p in under(place, named_in) if p not in had)]
+
+    return more(ro_named), more(rw_named), [
+        x for rel in kept.hidden for p in under(rel, [*ro_named, *rw_named])
+        for x in (("--tmpfs", str(p)), ("--remount-ro", str(p)))]
+
+
 # Returns: [the home entry ``entry`` keeps across its runs (harness.entries.homes)] when its
-#   manifest keeps one (sandbox.home), else [].
-def _homes(entry) -> list[Path]:
+#   manifest keeps one (sandbox.home), else []; what of it ``kept`` gives (_given_home) when that is not None.
+def _homes(entry, kept=None) -> list[Path]:
+    if kept is not None:
+        return kept.places()
     if not getattr(entry.manifest.sandbox, "home", False):
         return []
     from harness.entries import homes
@@ -4722,9 +4800,10 @@ def _kept_programs(entry) -> list[Path]:
     return [p.resolve() for p in homes.given(entry.id)] if _homes(entry) else []
 
 
-# Returns: The databases a plan names (LaunchPlan.kept_databases, as its request has them) in ``entry``'s home.
+# Returns: The databases a plan names (LaunchPlan.kept_databases, as its request has them) in ``entry``'s home; what
+#   ``kept`` gives of it (_given_home) says where each one is.
 # Errors: Refused for one that is not there, or not said as it must be.
-def _kept_databases(entry, rows: list) -> list:
+def _kept_databases(entry, rows: list, kept=None) -> list:
     from harness.entries import homes
     from harness.entries.contract import KeptDatabase
 
@@ -4737,7 +4816,9 @@ def _kept_databases(entry, rows: list) -> list:
             if any(n != "*" and not re.fullmatch(r"\w+", n) for n in names):
                 raise ValueError("a table or column is not named as one")
             db = Path(os.path.normpath(s.db))
-            home = next(h for h in (homes.home(entry.id), *_homes(entry)) if h in db.parents)
+            tops = [*([homes.home(entry.id)] if kept is None else ()), *_homes(entry, kept)]
+            db = db if kept is None else kept.real(db)
+            home = next(h for h in tops if h in db.parents)
         except (TypeError, ValueError, AttributeError, StopIteration) as exc:
             raise Refused(f"{entry.manifest.name} names a database it keeps that is none of its home's: "
                           f"{exc or row.get('db')}") from None

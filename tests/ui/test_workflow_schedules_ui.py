@@ -20,8 +20,9 @@ import pytest
 
 from harness.record import saved_workflows, schedule_times
 from harness.record import workflow_schedules as store
-from harness.runtime import notifications
+from harness.runtime import notifications, ui_target
 from harness.ui import workflow_schedules as ws
+from tests.host.host_world import git_repo
 from tests.journeys.test_ui_journey import CHROME
 from tests.support import signin
 from tests.support.shots import shots_folder
@@ -67,6 +68,8 @@ def _looks(page, name: str) -> None:
 @pytest.fixture
 def timed(world, tmp_path, monkeypatch):  # noqa: F811
     w = prepare(world["state"], tmp_path, monkeypatch)
+    w.project.rmdir()
+    git_repo(w.project, {"tests/test_app.py": "def test_it():\n    pass\n", "uv.lock": "\n"})
     w.at_once = ws.tick
     monkeypatch.setattr(ws, "tick", lambda state: None)
     return w
@@ -92,6 +95,7 @@ FORM = """const d = await until(() => document.querySelector('[data-part=schedul
         spread: d.querySelector('#schedule-spread').checked, missed: d.querySelector('#schedule-catch-up').checked,
         models: [...d.querySelectorAll('#schedule-model option')].map(o => o.value),
         buttons: [...d.querySelectorAll('.foot2 button')].map(b => b.innerText)}"""
+KEPT = "document.querySelector('[data-part=schedule-form] [data-part=plan-protected]')"
 LIST = """const d = await until(() => document.querySelector('[data-part=schedules-dialog]'), 5000);
     await until(() => d.querySelector('[data-part=schedule]') || /no schedule/.test(d.innerText), 10000);
     return [...d.querySelectorAll('[data-part=schedule]')].map(x => ({title: x.querySelector('h4').innerText, text: x.innerText,
@@ -107,6 +111,7 @@ def test_a_schedule_is_set_changed_and_deleted(world, timed, tmp_path, size):  #
     wid = timed.rec["id"]
     page = Page(tmp_path / "chrome", *SIZES[size])
     line = f"document.querySelector('#workflow-card-{wid} [data-part=workflow-schedule-line]')"
+    ui_target.keep_protected(str(timed.project), ["tests/**", "tets/**"])
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")
         _workflows(page)
@@ -129,6 +134,12 @@ def test_a_schedule_is_set_changed_and_deleted(world, timed, tmp_path, size):  #
         _looks(page, f"form-{size}")
         page.js("document.querySelector('[data-part=schedule-form] .body').scrollTop = 99999; return 1")
         _looks(page, f"form-end-{size}")
+        # The files its runs may not change: the person's last ones for the project, and which matches none.
+        page.js(f"await until(() => /^Matches no file/.test({KEPT}.querySelector('[data-part=plan-protected-said]').innerText), 15000);"
+                f" {KEPT}.scrollIntoView({{block: 'center'}}); return 1")
+        assert page.js(f"return {KEPT}.querySelector('textarea').value") == "tests/**\ntets/**"
+        _looks(page, f"form-files-{size}")
+        page.js(f"const b = {KEPT}.querySelector('textarea'); b.value = 'tests/**\\n*.lock'; b.dispatchEvent(new Event('input')); b.dispatchEvent(new Event('change')); return 1")
         # A refusal stays in the pop-up.
         page.click("#schedule-save")
         assert page.js("return await until(() => document.getElementById('schedule-form-why').innerText, 5000)") \
@@ -140,9 +151,13 @@ def test_a_schedule_is_set_changed_and_deleted(world, timed, tmp_path, size):  #
         assert row["title"] == "Monday, Tuesday, Wednesday and Thursday at 08:00" and row["next"].startswith("Next: "), row
         assert "Package: numpy" in row["text"] and "widgets" in row["text"] and "$2.50" in row["text"], row
         assert row["buttons"] == ["Run now", "Pause", "Change", "Delete"], row
+        assert "Files it may not change: \u2066tests/**\u2069, \u2066*.lock\u2069" in row["text"], row
         (kept,) = store.every()
         assert kept["rule"] == {"every": "week", "days": [0, 1, 2, 3], "at": "08:00"}, kept
         assert (kept["model"], kept["max_usd"], kept["catch_up"]) == (MODEL, 2.5, True), kept
+        assert kept["protected"] == ["tests/**", "*.lock"], kept
+        assert ui_target.protected(str(timed.project)) == ["tests/**", "tets/**"], "a schedule's list is its own"
+        _looks(page, f"list-files-{size}")
         assert page.js(f"return (await until(() => {line}, 10000)).innerText").startswith(
             "Monday, Tuesday, Wednesday and Thursday at 08:00 · Next: ")
         # Paused, then changed to every six hours.
@@ -155,6 +170,7 @@ def test_a_schedule_is_set_changed_and_deleted(world, timed, tmp_path, size):  #
         got = page.js(FORM)
         assert got["title"] == "Change when “Check my dependencies” runs" and got["every"] == "week", got
         assert got["on"] == "0123" and got["input"] == "numpy" and got["model"] == MODEL and got["usd"] == "2.5", got
+        assert page.js(f"return {KEPT}.querySelector('textarea').value") == "tests/**\n*.lock"
         page.js("const e = document.getElementById('schedule-every'); e.value = 'hours'; e.onchange(); return 1")
         page.click("#schedule-save")
         assert page.js(LIST)[0]["title"] == "Every 6 hours, from 08:00" and len(store.every()) == 1
@@ -268,7 +284,7 @@ def test_in_arabic(world, timed, tmp_path, monkeypatch, size):  # noqa: F811
     ar = words.catalogue("ar")
     start = time.time() - 3 * DAY
     store.save(timed.rec, {"every": "week", "days": [0, 3], "at": "08:00"}, inputs={"Package": "numpy"},
-               project=str(timed.project), model=MODEL, max_usd=3, now=start)
+               project=str(timed.project), model=MODEL, max_usd=3, protected=["tets/**", "*.lock"], now=start)
     timed.at_once(timed.state, start + 8 * DAY)
     timed.end(**FAILED)
     language.save("ar")
@@ -290,6 +306,10 @@ def test_in_arabic(world, timed, tmp_path, monkeypatch, size):  # noqa: F811
         assert form["on"] == "03" and ar["Run a missed time once when Haskap is back"] in form["text"], form
         assert page.js(WIDE) <= 1
         _shot(page, f"form-{size}-arabic.png")
+        page.js(f"await until(() => {KEPT}.querySelector('[data-part=plan-protected-said]').innerText.includes('tets/**'), 15000);"
+                f" {KEPT}.scrollIntoView({{block: 'center'}}); return 1")
+        assert page.js(f"return {KEPT}.querySelector('legend').innerText") == ar["Files it may not change"]
+        _shot(page, f"form-files-{size}-arabic.png")
         assert not page.errors, page.errors
     finally:
         page.close()

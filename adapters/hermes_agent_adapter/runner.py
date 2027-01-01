@@ -147,9 +147,18 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import grant_env, jail_path, model_env, skills, terminal
+from adapters._shared import (
+    grant_env,
+    jail_path,
+    model_env,
+    own_sessions,
+    passed_on,
+    run_events,
+    skills,
+    terminal,
+)
 from adapters._shared.injail import plain_file
-from adapters.hermes_agent_adapter import added
+from adapters.hermes_agent_adapter import added, job_changes
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored, run_database
@@ -393,6 +402,74 @@ def kept_home(ctx) -> Path:
     for name in WRITTEN:
         anchored.folder(home, name)
     return home
+
+
+# What it keeps of its own work in skills/, and never reads as a skill (tools/skill_usage.py, tools/skills_sync.py,
+# agent/curator.py, agent/skill_utils.py EXCLUDED_SKILL_DIRS).
+BOOKS = frozenset((".usage.json", ".bundled_manifest", ".curator_state", ".curator_suppressed", ".curator_ledger.jsonl",
+                   ".hub", ".archive", ".curator_backups", ".locks"))
+# What of a scheduled job says what it does (cron/job_definition.py), and how the person is told it; the rest is when it
+# ran and how that went.
+JOB = (("script", "runs the script "), ("monitor_script", "looks with the script "), ("monitor_url", "looks at "),
+       ("prompt", "is told "), ("schedule", "at "), ("skills", "with the skills "), ("skill", "with the skill "),
+       ("workdir", "in "), ("deliver", "sends to "), ("failure_deliver", "sends failures to "), ("model", "model "),
+       ("provider", "provider "), ("base_url", "model service "), ("enabled_toolsets", "tools "),
+       ("context_from", "reads the output of "), ("origin", "origin "), ("no_agent", "without an agent: "),
+       ("attach_to_session", "in the session "), ("reasoning_effort", "effort "), ("timezone", "time zone "),
+       ("grace_minutes", "grace minutes "), ("catch_up", "catch up "), ("wrap_response", "wrap "),
+       ("schedule_display", "shown as "))
+JOBS_MOST, JOBS_COUNT = 4 << 20, 10_000
+
+
+# Returns: The places of its home ``kept`` whose words its runs on every project read, what acts by itself first: its
+#   scheduled jobs, its skills (one it brought itself, as it is in its pinned source, is not told) and its memory.
+def _for_all(ctx, kept: Path) -> tuple:
+    # (A file that is of no skill is told by its path: it reads some of those too, as DESCRIPTION.md.)
+    def skill(rel: str, files: set[str]) -> str:
+        if rel.split("/")[1] in BOOKS:
+            return ""
+        return next((p.name for p in Path(rel).parents if f"{p.as_posix()}/SKILL.md" in files), rel)
+
+    def ours(rel: str, size: int) -> bool:
+        with contextlib.suppress(OSError):
+            return (ctx.entry.source_dir / rel).stat().st_size == size \
+                and anchored.digest(kept, rel) == anchored.digest(ctx.entry.source_dir, rel)
+        return False
+
+    return (passed_on.Words("What Hermes Agent does at its times", lambda _room: _jobs_said(kept), acts=True),
+            passed_on.Things("skills of Hermes Agent", kept, "skills", skill, ours),
+            passed_on.Files("What Hermes Agent remembers", kept, "memories"))
+
+
+# Returns: {all that says what one of its scheduled jobs does: that in short}.
+# Errors: ValueError when that cannot be read.
+def _jobs_said(kept: Path) -> dict[str, str]:
+    data = anchored.read_bytes(kept, "cron/jobs.json", JOBS_MOST + 1)
+    if data is None:
+        return {}
+    if len(data) > JOBS_MOST:
+        raise ValueError("more jobs than are read")
+    doc, out = json.loads(data), {}
+    jobs = doc.get("jobs") or () if isinstance(doc, dict) else doc
+    if len(jobs) > JOBS_COUNT:
+        raise ValueError("more jobs than are read")
+    for job in jobs:
+        does = {k: v for k, _say in JOB if (v := job.get(k))}
+        short = [f"{say}{cut}" for k, say in JOB if k in does and (
+            cut := _cut(does[k].get("display") or does[k].get("expr") or does[k] if k == "schedule" and isinstance(does[k], dict)
+                        else does[k], 100 if k == "prompt" else 40))]
+        off = job.get("enabled") is False
+        name = str(job.get("name") or job.get("id") or "")
+        times = (job.get("repeat") or {}).get("times") if isinstance(job.get("repeat"), dict) else None
+        out[json.dumps([name, off, times, does], sort_keys=True)] = \
+            f"{_cut(name, 40)}{' (off)' if off else ''}: {'; '.join(short)}"
+    return out
+
+
+# Returns: The JSON value ``value`` in one line of at most ``most`` characters.
+def _cut(value, most: int) -> str:
+    line = " ".join((value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)).split())
+    return line if len(line) <= most else line[:most].rstrip() + "\u2026"
 
 
 # Returns: What makes its git's commits the person's (harness.github.person), once their GitHub account
@@ -853,6 +930,9 @@ class _Runner:
                 raise ValueError(f"its session history is kept as it is, but cannot be given to this run: {exc.strerror}") \
                     from None
             anchored.put_bytes(s, HISTORY_SAID, began.encode())
+        if not ours:
+            # Which scheduled jobs there are, for its end to name what this run made of them.
+            job_changes.begins(kept, s)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx, chosen.terminal_config(
@@ -986,6 +1066,8 @@ class _Runner:
             **_by_the_person(ctx),
             **away,
         }
+        if not ours:
+            passed_on.started(own_sessions.place(ctx), *_for_all(ctx, kept))
         interpreter = install.interpreter_root(ctx.install_dir)
         shared = tuple(added.programs(kept) / n for n in added.SHARED)
         # (Its extras entry point works on nothing of the project's, and none of its agent's memory.)
@@ -997,7 +1079,7 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, s,
                               *(shared if ours else (*(kept / n for n in WRITTEN), own))),
                           sealed=(conf, allow, dotenv, shell.parent,
-                                  *(p for p in (s / HISTORY_SAID,) if p.is_file())),
+                                  *(p for p in (s / HISTORY_SAID, s / job_changes.BEGAN) if p.is_file())),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras are built with the pinned toolchain alone: the
@@ -1061,6 +1143,10 @@ class _Runner:
             with contextlib.suppress(OSError):
                 anchored.remove(s, rel)
 
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
+
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it
     #   exited 0; failed otherwise, saying what it reported. Its .env is emptied first.
@@ -1082,6 +1168,8 @@ class _Runner:
             except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc}). It is still in {db}")
         point = ctx.entry_point.id
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            left += job_changes.ended(kept_home(ctx), ctx.scratch)
         refused = refused_in_run(ctx) + "".join(f" {what}" for what in left)
         if point == EXTRAS_POINT:
             said = " ".join(line.strip() for line in _lines(ctx.scratch / EVENTS)[-12:])
@@ -1116,16 +1204,14 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"Hermes Agent's {point} exited with status {returncode}."
                                   + refused)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), None)
-        tools = sum(1 for e in seen if e.get("type") == "tool_use")
+        seen = run_events.Tally(ctx.scratch / EVENTS, "result", "tool_use")
+        result, tools = seen.last("result"), seen.count["tool_use"]
         said = f" after {tools} tool calls" if tools else ""
-        ok = (result is not None and result.get("exit_code") == 0
-              and not result.get("error"))
+        ok = result.get("exit_code") == 0 and not result.get("error")
         if returncode == 0 and not problems and ok:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Hermes Agent finished its task{said}." + refused)
-        why = str((result or {}).get("error") or "")[:500]
+        why = str(result.get("error") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Hermes Agent exited with status {returncode}{said}"
                               + (f": {why}" if why else ".") + refused)
@@ -1140,7 +1226,7 @@ def home_listing(home: Path) -> dict:
         if not folder.is_dir():
             return []
         return sorted(p.relative_to(home).as_posix() for p in folder.rglob(pattern)
-                      if p.is_file() and not p.is_symlink())[:200]
+                      if p.is_file() and not p.is_symlink())
 
     from adapters.hermes_agent_adapter import extras
     from harness.entries import registry
@@ -1149,7 +1235,7 @@ def home_listing(home: Path) -> dict:
     lock = lock_path(entry) if entry is not None else None
     return {"memory": mds(home / "memories", "*.md"),
             "skills": [p for p in mds(home / "skills", "SKILL.md")
-                       if not p.startswith("skills/.")],
+                       if not p.startswith("skills/.")][:200],
             "schedules": schedules(home), "packages": packages(home),
             "extras": extras.listing(added.programs(home), lock,
                                      added.waiting(home, entry.source_dir) if lock is not None and lock.is_file()
@@ -1184,17 +1270,20 @@ def home_turn_job(home: Path, job_id: str, on: bool) -> str:
     return kept.turn_job(home, job_id, on)
 
 
-# Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps).
+# Returns: What Haskap saw happen to its scheduled jobs: {"changed": {a job's id: {"at", "before", "now"}}, "taken": [{"name",
+#   "at", "before"}]} (job_changes.py; harness.entries.schedules.jobs_view).
+def home_jobs_changed(home: Path) -> dict:
+    return job_changes.look(home)
+
+
+# Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps), each look noting what changed.
 def schedules(home: Path) -> list[dict]:
-    try:
-        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    jobs = data.get("jobs") if isinstance(data, dict) else data
+    from adapters.hermes_agent_adapter import kept
+
+    with contextlib.suppress(OSError):
+        job_changes.look(home)
     out = []
-    for j in jobs if isinstance(jobs, list) else []:
-        if not isinstance(j, dict):
-            continue
+    for j in kept._jobs_doc(home)[1]:
         sched = j.get("schedule")
         if isinstance(sched, dict):
             words = str(sched.get("display") or sched.get("expr") or "")
@@ -1228,23 +1317,6 @@ def packages(home: Path) -> list[dict]:
         out.append({"name": str(name), "version": str(info.get("version") or ""),
                     "sha256": str(sha)})
     return sorted(out, key=lambda r: r["name"])
-
-
-# Returns: The JSON events of a `--format stream-json` record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

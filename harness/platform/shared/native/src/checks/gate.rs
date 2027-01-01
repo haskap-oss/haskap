@@ -3,11 +3,13 @@
 //   protected inputs, and what is outside the declared files. Fail-closed: an ambiguous glob matches (blocks).
 // Used by: harness/checks/gate.py.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::pyre::{Halves, Re, casefold, escaped, strip};
 
@@ -180,34 +182,162 @@ fn covers(entry: &str, path: &str) -> bool {
     under.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-// Returns: (file, protected entry) for each changed file that is a protected input, lies under a protected folder, or
-//   matches a protected glob (an entry with *, ? or [ in it) or is under a folder that does; also one that has a
-//   protected input under it (a link, or another repository, put in the place of its folder). Both as canonical and
-//   compared without case: an entry spelled another way ("./Config//", "src/../config") still protects, and so does a
-//   file written in other letters.
+// Returns: ``text`` in the one form paths are compared in: without case, and an accent written as part of its letter,
+//   however it was typed or is stored.
+fn same(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let whole: String = text.nfc().collect();
+    casefold(&whole).nfc().collect()
+}
+
+// What a run may not change: each entry as canonical (``names``), as it is compared, and its glob where it is one.
+struct Kept {
+    names: Vec<String>,
+    same: Vec<String>,
+    globs: Vec<Option<Arc<Re>>>,
+    // The first entry each folder asked about is under by a glob (``names``' length for none).
+    folders: HashMap<String, usize>,
+    // The bytes of their names: a file deep down has many of them, and what is remembered is let go past FOLDERS.
+    bytes: usize,
+}
+
+const FOLDERS: usize = 16 << 20;
+
+impl Kept {
+    // (One that names the project's own folder, "." or "/", is all of it; an empty one is none.)
+    // Errors: matcher's.
+    fn of(protected: &[String]) -> Result<Kept, String> {
+        let (mut names, mut each, mut globs) = (vec![], vec![], vec![]);
+        for entry in protected.iter().filter(|p| !strip(p).is_empty()) {
+            let name = canonical(entry);
+            let glob = name.contains(['*', '?', '[']).then(|| {
+                let whole: String = name.nfc().collect();
+                matcher(&whole)
+            });
+            globs.push(glob.transpose()?);
+            each.push(same(&name));
+            names.push(if name.is_empty() { ".".into() } else { name });
+        }
+        Ok(Kept {
+            names,
+            same: each,
+            globs,
+            folders: HashMap::new(),
+            bytes: 0,
+        })
+    }
+
+    // Returns: Whether entry ``at`` is for ``path`` (whole: an accent part of its letter) by its glob.
+    fn globbed(&self, at: usize, path: &str) -> bool {
+        self.globs[at]
+            .as_ref()
+            .is_some_and(|g| g.may_be_in(path) != Some(false))
+    }
+
+    // Returns: The first entry whose glob is for folder ``path`` or one it is in.
+    fn folder(&mut self, path: &str) -> usize {
+        if let Some(known) = self.folders.get(path) {
+            return *known;
+        }
+        // (From the top down, so that no depth of folders is gone into.)
+        let ends = path.match_indices('/').map(|(i, _)| i);
+        let mut first = self.names.len();
+        for end in ends.chain([path.len()]) {
+            first = match self.folders.get(&path[..end]) {
+                Some(known) => *known,
+                None => {
+                    let own = (0..first).find(|at| self.globbed(*at, &path[..end]));
+                    let first = own.unwrap_or(first);
+                    if self.bytes > FOLDERS {
+                        self.folders.clear();
+                        self.bytes = 0;
+                    }
+                    self.folders.insert(path[..end].into(), first);
+                    self.bytes += end;
+                    first
+                }
+            };
+        }
+        first
+    }
+
+    // Returns: The first entry that protects ``path`` (canonical): it is the path, a folder the path is in, or a glob
+    //   for one of them; or it is in the path (a link, or another repository, put in the place of its folder).
+    fn first(&mut self, path: &str) -> Option<usize> {
+        let whole: Cow<str> = if path.is_ascii() {
+            path.into()
+        } else {
+            path.nfc().collect::<String>().into()
+        };
+        let folded = same(path);
+        let above = whole
+            .rfind('/')
+            .map_or(self.names.len(), |i| self.folder(&whole[..i]));
+        let own = (0..above).find(|at| {
+            let entry = &self.same[*at];
+            entry.is_empty()
+                || covers(entry, &folded)
+                || covers(&folded, entry)
+                || self.globbed(*at, &whole)
+        });
+        own.or(Some(above)).filter(|at| *at < self.names.len())
+    }
+}
+
+// Returns: (file, protected entry) for each changed file that a protected entry is for (Kept::first), both canonical:
+//   an entry spelled another way ("./Config//", "src/../config") still protects, and so does a file written in other
+//   letters.
 // Errors: matcher's.
 fn protected_hits(files: &[String], protected: &[String]) -> Result<Vec<(String, String)>, String> {
-    let mut entries = vec![];
-    for entry in protected.iter().map(|p| canonical(p)) {
-        if !entry.is_empty() {
-            let glob = entry.contains(['*', '?', '[']).then(|| matcher(&entry));
-            entries.push((casefold(&entry), glob.transpose()?, entry));
+    let mut kept = Kept::of(protected)?;
+    let paths = files.iter().map(|f| canonical(f)).filter(|p| !p.is_empty());
+    let hit = |path: String| kept.first(&path).map(|at| (path, kept.names[at].clone()));
+    Ok(paths.filter_map(hit).collect())
+}
+
+// Returns: The places of those of ``protected`` that are for none of ``files``, all files of a repository.
+// Errors: matcher's.
+fn matching_none(files: &[String], protected: &[String]) -> Result<Vec<usize>, String> {
+    let whole = |p: String| if p.is_ascii() { p } else { p.nfc().collect() };
+    let paths = files.iter().map(|f| canonical(f)).filter(|p| !p.is_empty());
+    let paths: HashSet<String> = paths.map(whole).collect();
+    // (Each folder once, however many files are in it.)
+    let ends = paths
+        .iter()
+        .flat_map(|p| p.match_indices('/').map(|(i, _)| &p[..i]));
+    let folders: HashSet<&str> = ends.collect();
+    let mut there: Vec<String> = paths.iter().map(|p| same(p)).collect();
+    there.sort_unstable();
+    let is_there = |p: &str| there.binary_search_by(|t| t.as_str().cmp(p)).is_ok();
+    let folder = |p: &str| {
+        let p = format!("{p}/");
+        let next = there.partition_point(|t| *t < p);
+        there.get(next).is_some_and(|t| t.starts_with(&p))
+    };
+    let kept = Kept::of(protected)?;
+    let mut seen: Vec<bool> = kept
+        .same
+        .iter()
+        .map(|entry| {
+            let mut above = entry.match_indices('/').map(|(i, _)| &entry[..i]);
+            entry.is_empty() && !paths.is_empty()
+                || is_there(entry)
+                || folder(entry)
+                || above.any(is_there)
+        })
+        .collect();
+    for path in folders.iter().copied().chain(paths.iter().map(|p| &**p)) {
+        for (at, seen) in seen.iter_mut().enumerate() {
+            *seen = *seen || kept.globbed(at, path);
         }
     }
-    let mut hits = vec![];
-    for path in files.iter().map(|f| canonical(f)).filter(|p| !p.is_empty()) {
-        let folded = casefold(&path);
-        let ends = path.match_indices('/').map(|(i, _)| i);
-        let with_folders: Vec<&str> = ends.map(|i| &path[..i]).chain([&*path]).collect();
-        let hit = entries.iter().find(|(entry, glob, _)| {
-            let matches = |g: &Arc<Re>| with_folders.iter().any(|p| g.may_be_in(p) != Some(false));
-            covers(entry, &folded) || covers(&folded, entry) || glob.as_ref().is_some_and(matches)
-        });
-        if let Some((_, _, entry)) = hit {
-            hits.push((path, entry.clone()));
-        }
-    }
-    Ok(hits)
+    let mut seen = seen.into_iter();
+    // (One with nothing written in it is for none, and not among the kept.)
+    let none = |entry: &String| strip(entry).is_empty() || !seen.next().unwrap_or(false);
+    let none: Vec<bool> = protected.iter().map(none).collect();
+    Ok((0..none.len()).filter(|at| none[*at]).collect())
 }
 
 // Returns: The changed files that are neither one of ``declared`` nor under it (a folder covers what is under it).
@@ -272,6 +402,12 @@ pub mod part {
         let hits = hits.into_iter();
         hits.map(|(f, p)| Ok((halves.back(py, &f)?, halves.back(py, &p)?)))
             .collect()
+    }
+
+    #[pyfunction]
+    fn matching_none(files: Texts<'_>, protected: Texts<'_>) -> PyResult<Vec<usize>> {
+        let (_halves, files, protected) = both(files, protected)?;
+        super::matching_none(&files, &protected).map_err(PyValueError::new_err)
     }
 
     #[pyfunction]

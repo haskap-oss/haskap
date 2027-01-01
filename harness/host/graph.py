@@ -156,12 +156,16 @@ class HostRun:
     base: str = ""
     # The name of that repository in what entries keep between runs (harness.entries.project_names).
     project: str = ""
+    # {step: its task as it stood in the plan the person started} (harness.host.asked).
+    asked: dict = field(default_factory=dict)
     # Run-wide settings of Haskap's candidate checks (harness.host.checks), beside each
     # check node's own: the test command, the fail-to-pass test ids, the protected paths
     # and the independent reviewers' "route/model".
     tests: str = ""
     fail_to_pass: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
+    # {a protected link of the project: the files and folders in the project it leads to} (harness.host.protected_links).
+    protected_links: dict[str, list[str]] = field(default_factory=dict)
     reviewers: tuple[str, ...] = ()
     # The machine (Settings, Machines) every entry step runs on, or "" for this computer.
     machine: str = ""
@@ -405,7 +409,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                _moved: dict | None = None, team=None, aside=None) -> dict:
     from harness.entries import registry, support
     from harness.entries import step as entry_step
-    from harness.host import evidence, subcycle
+    from harness.host import asked, evidence, subcycle
     from harness.host import journal as journal_mod
     from harness.record.budget import BudgetExceeded
     from harness.runtime import proxy as proxy_mod
@@ -651,7 +655,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     entry_point=point.id, workspace=workspace, task_text=words,
                     route=route, model=model, config=run.config, ticket_id=run.run_id,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
-                    project=run.project,
+                    project=run.project, asked=asked.in_task(run.asked, node.id, node.task),
                     stage="build", controls=controls, machine=where,
                     # The run's own approval mode, where it was given one (its modifier).
                     **({"approval": mode} if (mode := mods.approval_mode(run, "")) else {}),
@@ -725,6 +729,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
               "detail": str(rec.get("detail") or "")[:4000],
               **({"detail_say": rec["detail_say"]} if isinstance(rec.get("detail_say"), dict)
                  else {}),
+              **({"moved_from": str(rec["moved_from"])} if rec.get("moved_from") else {}),
               "outputs": list(rec.get("outputs") or []),
               "problems": list(rec.get("problems") or []), "entry": entry_id,
               "entry_point": point.id, "declared": declared, "shared": shared,
@@ -1545,6 +1550,7 @@ def _node_fn(run: HostRun, journal, node):
             outcome=str(result.get("outcome")), detail=str(result.get("detail") or "")[:4000],
             detail_say=result.get("detail_say") if isinstance(result.get("detail_say"), dict)
             else None,
+            moved_from=str(result.get("moved_from") or ""),
             next=nxt, taken_up=bool(result.get("taken_up")),
             outputs=[{"kind": str(o.get("kind")), "path": str(o.get("path")),
                       "sha256": str(o.get("sha256") or "")}

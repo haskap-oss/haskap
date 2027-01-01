@@ -123,6 +123,11 @@ def read(text: str, name: str, valued=(), alone=(), either=(), aliases: dict | N
     return out, "".join(kept).strip("\n") + ("\n" if "".join(kept).strip() else "")
 
 
+# An agent is asked to go on with the last session of a project that has none.
+class NoSession(ValueError):
+    pass
+
+
 # Where a run's agent keeps what is its project's: the project by the name Haskap made of the
 # person's own folder of it (harness.entries.project_names), never one read from the working copy,
 # which a run can write; the names it had in earlier versions; and this run's working copy.
@@ -133,6 +138,8 @@ class Place:
     workspace: Path
     name: str
     before: tuple[str, ...] = ()
+    # What the run is known by among its agent's others (its scratch folder), which may work in the same copy.
+    run: str = ""
 
     # Returns: The home Haskap keeps for the agent.
     @property
@@ -147,7 +154,8 @@ def place(ctx) -> Place:
     from harness.entries import project_names
 
     return Place(ctx.entry.id, Path(ctx.workspace), getattr(ctx, "project", "")
-                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())))
+                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())),
+                 str(getattr(ctx, "scratch", "")))
 
 
 # Returns: The folder of ``parent`` (a folder of the home at ``at`` with one folder a project) that is
@@ -638,12 +646,66 @@ def database(db: Path) -> bool:
 
 
 # Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and
-#   for a link, which could lead to a file of the person's.
-def text(folder: Path, rel: str) -> str:
+#   for a link, which could lead to a file of the person's; and for one of more than ``most`` bytes (-1: any).
+def text(folder: Path, rel: str, most: int = -1) -> str:
     try:
-        return (anchored.read_bytes(folder, rel) or b"").decode("utf-8", "surrogateescape")
+        got = anchored.read_bytes(folder, rel, most if most < 0 else most + 1) or b""
     except OSError:
         return ""
+    return got.decode("utf-8", "surrogateescape") if most < 0 or len(got) <= most else ""
+
+
+# The most that is read of what an agent remembers, in one file. (A run can make a file of any size at no cost, and it
+# would be read whole.)
+REMEMBERED = 64 << 20
+# And the most things or lines it may be of: each takes many times the memory its few bytes do in the file.
+PIECES = 500_000
+# What a file is called that is not read, before another takes its place.
+ASIDE = ".not-read"
+
+
+# Returns: Whether ``got``, a JSON document an agent remembers something in, is no more than is read of one. What Haskap
+#   itself writes there is held to it too: it would be read no more.
+def readable(got: bytes) -> bool:
+    return len(got) <= REMEMBERED and sum(map(got.count, (b",", b"[", b"{"))) <= PIECES
+
+
+# Returns: The JSON object the file ``rel`` of ``folder`` is, in which an agent remembers something: {} for none there,
+#   None for one that is not read (too large, or no such object; ``fits`` says whether one is).
+def remembered(folder: Path, rel: str, fits=lambda _doc: True) -> dict | None:
+    try:
+        got = anchored.read_bytes(folder, rel, REMEMBERED + 1)
+        if got is None:
+            return {}
+        if not readable(got):
+            return None
+        doc = json.loads(got.decode("utf-8", "surrogateescape"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return doc if isinstance(doc, dict) and fits(doc) else None
+
+
+# Returns: A function that reads that file each time it is called, for passed_on.Words: {} for one that is not read.
+#   Errors (of what it returns): ValueError for one that is not read and was, the time before: that none of what it said is
+#   there is not so.
+def remembering(folder: Path, rel: str, fits=lambda _doc: True):
+    was = None
+
+    def read() -> dict:
+        nonlocal was
+        before, was = was, remembered(folder, rel, fits)
+        if was is None and before is not None:
+            raise ValueError(f"{rel} is not read")
+        return was or {}
+
+    return read
+
+
+# Writes ``text`` in place of the file ``rel`` of ``folder``, which was not read: that stays beside it (ASIDE).
+def put_beside(folder: Path, rel: str, text: str) -> None:
+    with contextlib.suppress(anchored.UnsafePath):      # (No file: there is nothing of it to keep.)
+        anchored.put_file(folder, rel, folder, rel + ASIDE)
+    put(folder, rel, text)
 
 
 # Returns: The JSON document in the first line of such a file ({} for none).

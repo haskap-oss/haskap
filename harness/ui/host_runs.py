@@ -119,6 +119,8 @@ AGENT_PURPOSE = "agent"
 # The model given to the host for an entry that calls no model: the host admits every step
 # on the run's allowance by a priced model, and such an entry has no way out to use it.
 NO_MODEL = "anthropic/claude-haiku-4-5"
+# The file of a run's folder here that says which of its steps' tasks are the person's own words (launch).
+ASKED = "asked.json"
 # The rounds the person may ask for changes before the run ends.
 REVISIONS = 3
 # The runs in the sidebar and looked at for the notifications, newest first, at most.
@@ -749,7 +751,9 @@ def _usd(value) -> tuple[float | None, str]:
 #   "given" ({input: path in what it works on, or "@files/<path>"}) with "kept" (a Path: the folder of those files), and, for a
 #   run that ends with what the entry made and asks for no decision, "quiet", with "files" (a Path:
 #   the folder it works on, for "works_on" "files"). Both folders become this run's. A Path never
-#   comes from a page, whose bodies are JSON.
+#   comes from a page, whose bodies are JSON. "protected": the files it may not change, and "from_run" (a scheduled
+#   job's): the id of the run it goes on from, whose files it may not change either, nor those the person named for the
+#   project since (may_not_change).
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
 #   started then.
 # Side effects: Writes the workflow and copies the documents into this window's folder for the
@@ -883,6 +887,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
             tools.take(files, Path(repo))
         if agents and isinstance(body.get("kept"), Path):
             tools.take(body["kept"], ui / "files")
+        from harness.host import asked
         from harness.host import workflow as hw
 
         wf = workflow_of(m, p, task, shared=bool(repo), model="", notes=notes,
@@ -906,9 +911,44 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     tests = project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
+    if works == "project" and _code(p):
+        # (Those the start names; for a scheduled job, those of the run it goes on from and, as the person may have
+        # named more since, their last ones there; else their last ones.)
+        from harness.runtime import ui_target
+
+        named, of = body.get("protected"), _read(_ui_dir(state, str(body.get("from_run") or "-")) / "started.json")
+        record.update(may_not_change(repo, ("start", named), *(
+            [("run", of["protected"]), ("project", [x for x in ui_target.protected(repo) if x not in of["protected"]])]
+            if not isinstance(named, list) and isinstance(of, dict) and of.get("protected") else [])))
+    from harness.entries import project_names
+
+    # (A job one project's run set is done with what the entry keeps for that project.)
+    kept_for = body.get("kept_for") if scheduled and isinstance(body.get("kept_for"), project_names.KeptFor) else ""
     return launch(state, run_id, record, model=model or NO_MODEL, usd=usd, goal=goal, repo=repo,
                   second=second, machine=compute if where["kind"] == "machine" else "",
-                  search=record["search"], test_command=tests)
+                  search=record["search"], test_command=tests,
+                  # (Another's task is no word of the person's: an agent's, a scheduled job's.)
+                  asked=asked.of(wf) if not purpose else None,
+                  extra=(f"--kept-for={kept_for}",) if kept_for and not repo else ())
+
+
+# What the files a run may not change come from, as its record says and its page shows: written on its plan's card,
+# set for the schedule, for the workflow before a merge, by a start itself, the list of the run it goes on from, of
+# the run that made the pull request it changes, or the one the person gave last for the project.
+PROTECTED_FROM = ("plan", "schedule", "workflow", "start", "run", "pull_request", "project")
+
+
+# Returns: What the record of a run on the project at ``path`` keeps of the files it may not change, for launch to give
+#   it: {"protected": [entry], "protected_from": [{"from" (PROTECTED_FROM), "entries"}]}, {} for none. ``lists``: what
+#   is set for it, each (from, entries, or None where nothing was set); all that were set hold together, and with
+#   none of them the person's last list for the project does.
+def may_not_change(path: str, *lists: tuple[str, list[str] | None]) -> dict:
+    from harness.runtime import ui_target
+
+    given = [(k, x) for k, x in lists if isinstance(x, list)] or [("project", ui_target.protected(path))]
+    rows = [{"from": k, "entries": x} for k, x in ((k, [e for e in x if isinstance(e, str) and e]) for k, x in given) if x]
+    return {"protected": list(dict.fromkeys(e for r in rows for e in r["entries"])), "protected_from": rows} \
+        if rows else {}
 
 
 # Returns: The run id a start request request_id already started, or "".
@@ -928,7 +968,9 @@ def new_run_id() -> str:
 # repository repo ("" for none), a second connection and a machine when given, and web
 # search through Haskap unless search is False; record is what started.json keeps (with its
 # "request_id": the same request again starts nothing new). test_command is the test command
-# Haskap's checks run on a code change (project_test_command of the project; "" for none);
+# Haskap's checks run on a code change (project_test_command of the project; "" for none), and
+# record's "protected" the files, folders and patterns the run may not change;
+# asked are the steps' tasks that are the person's own words (harness.host.asked; None: no step's is known to be);
 # extra are more of `harness host run`'s options (a follow-up round's --start-ref, --follow-up).
 # Returns: (202, {"run_id"}) or (500, {"error"}).
 # Returns: The models a run's modifiers give its steps ("route/model" refs; Mix).
@@ -966,15 +1008,19 @@ def may_spend(models, bills: bool = False) -> bool:
 def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: str, repo: str,
            second: str = "", machine: str = "", search: bool = True,
            modifiers: list | None = None, test_command: str = "",
-           extra: tuple[str, ...] = ()) -> tuple[int, dict]:
+           asked: dict[str, str] | None = None, extra: tuple[str, ...] = ()) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
+    _write(ui / ASKED, asked or {})
     argv = _host_argv(state, "run", str(ui / "workflow.json"), "--model", model,
                       # The goal is the person's words: bound to its flag (--goal=...), so text
                       # that looks like a flag ("--no-search") is the goal, never an option.
                       "--max-usd", f"{usd:g}", f"--goal={goal}", "--run-id", run_id,
+                      "--asked", str(ui / ASKED),
                       *(["--repo", repo] if repo else []),
                       # Bound to its flag, as the goal is: the command is never an option.
                       *([f"--test-command={test_command}"] if repo and test_command else []),
+                      # (The files it may not change, as its record has them: a run started again keeps them.)
+                      *([f"--protected={p}" for p in record.get("protected") or []] if repo else []),
                       *(["--second-model", second] if second else []),
                       *(["--machine", machine] if machine else []),
                       *([] if search else ["--no-search"]),
@@ -1418,12 +1464,12 @@ def _entry_node(wf) -> dict:
 #   "compute" (where a resume may run its steps still to run:
 #   harness.ui.plan_runs.compute_of_plan, when it can resume),
 #   "publish" (where publishing its approved change to GitHub stands: harness.host.publish.view,
-#   or null before a change was approved), "asking" (the questions its entry asked you and
+#   or null before a change was approved), "protected" (_protected_said), "asking" (the questions its entry asked you and
 #   waits for the answers to, while it runs: asking_of), "rounds" (each time you asked for
 #   changes: rounds_of), "flow" (the steps you count: flow_of), "progress" ({"n", "of"}:
 #   progress_of), "stages" (every step with its state and times: stages_of), "time_left" (while it
 #   runs: _time_left) and harness.ui.run_finish.view_parts' "decision", "finish", "budget",
-#   "plan_limit", "failure", "retries", "left" and "scheduled", "plan_asked", and "back"
+#   "plan_limit", "failure", "replaced", "retries", "left" and "scheduled", "plan_asked", and "back"
 #   (harness.ui.go_back.view_part).
 def view(state, run_id: str) -> tuple[int, dict]:
 
@@ -1449,6 +1495,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
                                     state_now),
                    plan=_plan_of(started))
         out["connect"] = _connect(None, started.get("entry"), [out["output"]])
+        out["protected"] = _protected_said(started)
         _money_said(out, started)
         return 200, out
     status = desc.get("status") or {}
@@ -1559,8 +1606,19 @@ def view(state, run_id: str) -> tuple[int, dict]:
 
     out["back"] = go_back.view_part(state, run_id, folder, "running" if busy else st)
     _note_ledger(out.get("plan"), folder)
+    out["protected"] = _protected_said(started)
     _money_said(out, started)
     return 200, out
+
+
+# Returns: The files a run may not change as its page says them, from its record ``started``: [{"from" (PROTECTED_FROM),
+#   "entries", "number" (of the pull request)}], [] for none. (A record from before their source was kept says "plan".)
+def _protected_said(started) -> list[dict]:
+    if not isinstance(started, dict) or not started.get("protected"):
+        return []
+    number = (started.get("follow_up") or {}).get("number")
+    return [{**r, "number": number} for r in started.get("protected_from")
+            or [{"from": "plan", "entries": started["protected"]}]]
 
 
 # A run that cannot spend money (on plans and local models alone: started.json's "spends",

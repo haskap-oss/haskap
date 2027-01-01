@@ -43,7 +43,8 @@
 #   settings. Its config folder (its database of evals, upstream's ~/.promptfoo), its cache and
 #   its downloaded models are in the home Haskap keeps for it across runs, each project's apart
 #   (kept_by_project.py); its HOME is the run's scratch. A judge and a check evaluate with an
-#   empty database and no cache, and their eval is put in the project's after (--clean).
+#   empty database and no cache, and their eval is put in the project's after (--clean). Only a model that an earlier
+#   run of the project downloaded is theirs too, and a check that asks one says so (_own_code).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ from pathlib import Path
 from adapters._shared import model_env, scanner
 from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
+from adapters.promptfoo_adapter import kept_by_project
 from harness.entries.contract import KeptDatabase, LaunchPlan
 from harness.entries.install import platform_key
 from harness.runtime import anchored
@@ -159,6 +161,8 @@ def _env(ctx) -> dict[str, str]:
 # What it keeps for the project across runs: its settings folder with its database of evals, its cache, its
 # Transformers.js models.
 KEPT = ("promptfoo", "cache", "transformers")
+# In a check's scratch folder: the project had such models before it.
+MODELS_BEFORE = "haskap-models-before"
 
 
 # Returns: The project's folder in the home Haskap keeps for it across runs (kept_by_project.py).
@@ -601,6 +605,9 @@ def _own_code(ctx) -> tuple[dict, ...]:
     if kind == own_code.UNSURE:
         return (saying("Haskap cannot tell whether code of your project is part of this eval ({what}). Such code could "
                        "change this result.", what=where),)
+    if kind == own_code.KEPT_MODEL and (ctx.scratch / MODELS_BEFORE).exists():
+        return (saying("The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of "
+                       "such a run could have changed the model, and with it this result.", what=where),)
     return ()
 
 
@@ -669,6 +676,9 @@ class _Runner:
                                      and replaces(ctx))
         if mode in ("eval", "dataset", "assertions", "redteam") and on_run:
             argv += ["--replace"]
+        if ctx.as_check and any((_home(ctx) / kept_by_project.MODELS).glob("*")):
+            ctx.scratch.mkdir(parents=True, exist_ok=True)
+            (ctx.scratch / MODELS_BEFORE).touch()
         if mode in ("eval", "redteam"):
             import json as json_mod
 

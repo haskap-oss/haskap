@@ -188,6 +188,7 @@ def test_its_installation_without_python3_is_not_installed_on_windows(tmp_path, 
     e = _entry()
     dest = tmp_path / "entries" / "ppt-master" / "pin"
     monkeypatch.setattr(install, "install_dir", lambda entry: dest)
+    monkeypatch.setattr(install, "_installs_in", lambda entry: dest.parent)
     _venv_python(dest).parent.mkdir(parents=True)
     _venv_python(dest).write_bytes(b"")
     (dest / install.MARKER).write_text(json.dumps(install._marker(e)), encoding="utf-8")

@@ -76,7 +76,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import grant_env, model_env, own_sessions, passed_on, run_events
 from adapters._shared import terminal as terminal_mod
 from adapters.qwen_code_adapter import github, own_runs, person, surfaces
 from harness.entries.contract import LaunchPlan, Outcome
@@ -647,13 +647,16 @@ class _Runner:
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
 
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
+
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
         if ctx.entry_point.id == surfaces.COMMANDS:
             person.home(ctx.entry.id)
-        seen = events(ctx.scratch / EVENTS)
-        result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
+        result = run_events.Tally(ctx.scratch / EVENTS, "result").last("result")
         kept = withheld_said(ctx.scratch) + self._kept(ctx, result)
         if ctx.entry_point.id in ENDED and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
@@ -665,7 +668,9 @@ class _Runner:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Qwen Code finished its task{detail}."
                                   + kept)
-        why = str((result.get("error") or {}).get("message") or "")[:500]
+        # (What a run wrote may have any shape.)
+        why = result.get("error") or ""
+        why = str(why.get("message") or "" if isinstance(why, dict) else why)[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Qwen Code exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + kept)
@@ -693,23 +698,6 @@ def windows_powershell() -> str:
 
     root = os.environ.get("SystemRoot") or r"C:\Windows"
     return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-
-
-# Returns: The JSON events of a stream-json record, in order ([] when unreadable).
-def events(path: Path) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(e, dict):
-            out.append(e)
-    return out
 
 
 RUNNER = _Runner()

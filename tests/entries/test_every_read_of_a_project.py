@@ -184,7 +184,7 @@ KNOWN = {
             kimi_cli_adapter/own_runs.py ended
             kimi_cli_adapter/own_runs.py moved
             kimi_cli_adapter/own_runs.py session_of
-            paper_qa_adapter/runner.py zotero_cache
+            osv_scanner_adapter/runner.py _old_db
             pi_adapter/own_runs.py _file_of 4
             pi_adapter/own_runs.py session_of
             qwen_code_adapter/own_runs.py all_moved
@@ -193,8 +193,6 @@ KNOWN = {
             qwen_code_adapter/person.py given
             roo_cli_adapter/own_runs.py newest_task
             shinka_evolve_adapter/runner.py _Runner.prepare
-            strix_adapter/runner.py _Runner._view
-            strix_adapter/runner.py this_run
             ''',
         RUNS: '''
             _shared/host_agents.py _json_object

@@ -78,13 +78,13 @@ def main() -> int:
     except OSError as exc:
         print(f"{command}: Haskap's agent launcher is not reachable ({exc})", file=sys.stderr)
         return 64
-    f = s.makefile("rwb", buffering=0)
+    f = s.makefile("rb")
     lock = threading.Lock()
 
     def send(obj):
         with lock:
             try:
-                f.write(json.dumps(obj).encode() + b"\n")
+                s.sendall(json.dumps(obj).encode() + b"\n")
             except OSError:
                 pass
 

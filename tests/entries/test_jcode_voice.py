@@ -14,21 +14,25 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
 import types
 import wave
+from pathlib import Path
 
 import pytest
 
 from adapters._shared import terminal
-from adapters.jcode_adapter import runner, voice
+from adapters.jcode_adapter import nari, runner, voice
 from harness.entries import accounts, homes, install, registry
 from tests.entries.test_jcode_adapter import context  # noqa: F401 - a fixture
 from tests.entries.test_jcode_screen import live, screen, words
+from tests.entries.test_jcode_talk import Helpers
 from tests.entries.test_mini_swe_agent_adapter import terminal_session
 from tests.support import grant_probe, jcode_world
+from tests.support.desktop_bus import until
 from tests.support.jcode_world import ScriptedModel
 from tests.support.nari_standin import HOST, Nari
 
@@ -242,6 +246,18 @@ while True:
         note()
         here[0] = True
         (tmp_path / "speaks").touch()
+        # A click on the icon or the meter (talk.py): jcode says itself that it waits, and its microphone is off.
+        door, = voice._DOORS.values()
+        h = Helpers(types.SimpleNamespace(talk=door.talk))
+        until(lambda: door.talk.jarvis, 5)
+        h.tell("pause")
+        until(lambda: door.talk.jarvis.get("word") == "paused", 5)
+        time.sleep(0.5)
+        note()
+        h.tell("on")
+        # (Nari's address ends its connections here, so it begins anew again and again.)
+        until(lambda: door.talk.jarvis.get("word") not in ("paused", None) and not h.state["held"], 5)
+        running.append("on")
 
     threading.Thread(target=person, daemon=True).start()
     ScriptedModel.scripts = {}
@@ -252,9 +268,57 @@ while True:
         page.run.join(20)
     nari.close()
     assert "all the time" in asked[0]["question"] and "TypeSafe" in asked[0]["question"]
-    assert running == [True, False] and len(asked) == 1
+    assert running == [True, False, False, "on"] and len(asked) == 1, running
     assert nari.greeted and all(HOST.encode() in g for g in nari.greeted), drawn[-3000:]
     assert not ScriptedModel.seen
+
+
+# The talk key, as desktop.py presses it for the person in another window: on their yes of this run it is recorded
+# outside the jail, and the words come in the pinned jcode's screen as if they were typed there; jcode's sessions are
+# counted, and the key is nowhere in the jail.
+@live
+def test_what_is_said_with_the_talk_key_comes_to_its_screen(tmp_path, monkeypatch, sound, connected):
+    connected("jcode-nari")
+    keys, came = [], {}
+
+    def heard(key, pcm, live=lambda text: None, stopped=lambda: False):
+        while pcm.get() is not None:
+            live("How many")
+        keys.append(key)
+        return "How many tests are there?"
+
+    monkeypatch.setattr(nari, "words", heard)
+    monkeypatch.setattr(voice, "at_the_computer", lambda: True)
+
+    def person():
+        door = until(lambda: next((d for d in voice._DOORS.values() if d.talk is not None and d.talk.conn is not None), None), 30)
+        h = Helpers(types.SimpleNamespace(talk=door.talk))
+        until(lambda: h.state["sessions"], 30)
+        time.sleep(3)
+        came["first"] = h.press()
+        came["recorded"] = (tmp_path / "recorded").exists()
+        until(lambda: asked, 20)
+        until(lambda: h.press() == "records", 20)
+        time.sleep(1)
+        came["records"] = h.state["records"]
+        h.tell("release")
+        until(lambda: h.said[-1] not in ("records", "writes"), 20)
+        came.update(last=h.said[-1], sessions=h.state["sessions"], agents=h.state["agents"])
+
+    t = threading.Thread(target=person, daemon=True)
+    ScriptedModel.scripts = {"How many tests are there?": [("text", "COUNTED")]}
+    asked: list = []
+    with screen(tmp_path, monkeypatch, "", asked=asked) as page:
+        t.start()
+        drawn = words(terminal_session(page, terminal.PORT, 34.0, ((31.0, b"/quit"), (31.5, b"\r"))))
+        t.join(5)
+        page.run.join(20)
+    assert came == {"first": "asks", "recorded": False, "records": True, "last": "sent", "sessions": [False], "agents": 0}, (
+        came, drawn[-2000:])
+    assert keys == ["nari-real-key-1"] and "COUNTED" in drawn, drawn[-3000:]
+    assert len(asked) == 1 and "microphone" in asked[0]["question"]
+    for f in (*(tmp_path / "scratch").rglob("*"), *(tmp_path / "record").rglob("*")):
+        assert not (f.is_file() and not f.is_symlink() and b"nari-real-key-1" in f.read_bytes()), f
 
 
 # What a sender is given, for a run of its own in ``folder`` whose voice proves itself with "w".
@@ -308,7 +372,7 @@ def test_its_servers_word_opens_no_sound(tmp_path, monkeypatch):
     assert not asked
     for what in voice.ALL:
         assert voice.ask_voice({"what": what, "word": word}, ctx)["sent"] == (
-            what not in ("microphone", "windows")), what
+            what not in ("microphone", "windows", "talk")), what
     voice.close(tools)
 
 
@@ -445,3 +509,22 @@ def test_it_recalls_its_memories_on_the_persons_account(tmp_path, monkeypatch, c
     assert jcode_world.run(tmp_path, "What colour is it?", choose=lambda q: 0).status == "completed"
     assert posts and "teal" in json.dumps(posts).lower(), posts
     assert "The colour is teal." in json.dumps(ScriptedModel.seen[-1]["body"]["messages"])
+
+
+# A recorder that hears nothing writes nothing: it must not go on, its microphone open, when Haskap is killed.
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux's way to end a program with its parent")
+def test_a_silent_recorder_ends_when_haskap_is_killed():
+    code = ("import time\nfrom adapters.jcode_adapter import voice\n"
+            "with voice._started(['sleep', '60']) as p:\n    time.sleep(1)\n    print(p.pid, flush=True)\n    time.sleep(60)\n")
+    with subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True) as haskap:
+        pid = int(haskap.stdout.readline())
+        assert Path(f"/proc/{pid}/cmdline").read_bytes() == b"sleep\x0060\x00"
+        haskap.kill()
+        haskap.wait(10)
+    for _ in range(50):
+        state = Path(f"/proc/{pid}/stat")
+        if not state.exists() or state.read_text().rpartition(")")[2].split()[0] == "Z":
+            return
+        time.sleep(0.1)
+    os.kill(pid, 9)
+    raise AssertionError("the recorder went on")

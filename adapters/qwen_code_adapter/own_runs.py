@@ -30,7 +30,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from adapters._shared.injail import plain_file
 from harness.runtime import anchored
 
@@ -232,6 +232,7 @@ def linked(at: own_sessions.Place, qwen_dir: Path) -> tuple[Path, ...]:
     for link, target in places.items():
         own_sessions.remove(link)
         link.symlink_to(target)
+    passed_on.started(at, passed_on.Files("What Qwen Code remembers of you", at.home, PERSONS))
     return tuple(places.values())
 
 
@@ -255,7 +256,7 @@ def resumed(at: own_sessions.Place, given: own_sessions.Given, terminal: bool
     if last or (named or "").lower() == "last":
         named = own_sessions.last(at, ID)
         if not named:
-            raise ValueError("there is no earlier session of Qwen Code to go on with")
+            raise own_sessions.NoSession("there is no earlier session of Qwen Code to go on with")
     if not ID.fullmatch(named.lower()):
         raise ValueError(f"{named!r} is no session's id (its terminal, with a `qwen: --resume` "
                          "line, lists them)")

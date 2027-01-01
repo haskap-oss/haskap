@@ -253,10 +253,21 @@ def _home(tmp_path) -> Path:
     return tmp_path / "data" / "entry-homes" / ID
 
 
-# Writes ``rows`` ({name: (cron line, folder, its CLI's arguments)}) as shim/schedules.mjs does.
-def _table(tmp_path, rows: dict) -> None:
-    (_home(tmp_path) / ".config/pm-skills/schedules.json").write_text(json.dumps(
-        {n: {"cron": c, "cwd": str(f), "args": a} for n, (c, f, a) in rows.items()}))
+# Returns: The name of the project in folder ``repo``.
+def _named(repo) -> str:
+    from harness.entries import project_names
+
+    return project_names.of(repo)
+
+
+# Writes ``rows`` ({name: (cron line, folder, its CLI's arguments)}) as shim/schedules.mjs does in a run on ``repo``.
+def _table(tmp_path, rows: dict, repo) -> None:
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import pack_kept
+
+    at = pack_kept.folder(registry.get(ID), _named(repo)) / schedules.TABLE
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(json.dumps({n: {"cron": c, "cwd": str(f), "args": a} for n, (c, f, a) in rows.items()}))
 
 
 # Returns: What describe says of a run on ``repo``, ended at ``at`` when it did.
@@ -289,7 +300,7 @@ def test_haskap_starts_its_schedules_on_their_project(tmp_path, monkeypatch):
     ws = tmp_path / "host-runs/host-a/host/workspace"
     every = {"nightwatch": ("30 5 * * *", ws, NIGHT), "sub-churn-analysis": (
         "0 6 * * 1", ws / "data dir", ["subscribe", "run", "churn-analysis", "--input", str(ws / "data dir/a.csv")])}
-    _table(tmp_path, every)
+    _table(tmp_path, every, project)
     e = registry.get(ID)
     night, churn = schedules._jobs(e, _home(tmp_path))
     assert (night["schedule"], churn["schedule"]) == ("daily 05:30", "mon 06:00")
@@ -312,10 +323,33 @@ def test_haskap_starts_its_schedules_on_their_project(tmp_path, monkeypatch):
     night = schedules._jobs(e, _home(tmp_path))[0]
     assert night["next"] > time.time() and night["run"]["from"] == "host-b" and night["last_run_at"]
     assert [j["when"] for j in schedules.jobs_view(None, e)["jobs"]] == ["daily 05:30", "mon 06:00"]
-    assert schedules.turn_job(e, "nightwatch", False).startswith("Nightwatch")
+    assert schedules.turn_job(e, night["id"], False).startswith("Nightwatch")
     assert schedules._jobs(e, _home(tmp_path))[0]["enabled"] is False
-    _table(tmp_path, {"sub-churn-analysis": every["sub-churn-analysis"]})
-    assert [j["id"] for j in schedules._jobs(e, _home(tmp_path))] == ["sub-churn-analysis"]
+    _table(tmp_path, {"sub-churn-analysis": every["sub-churn-analysis"]}, project)
+    assert [j["id"] for j in schedules._jobs(e, _home(tmp_path))] == [f"{_named(project)}:sub-churn-analysis"]
+
+
+# The schedules of a project whose folder was moved go on there once the person says that it is the project, each as it was,
+# and not before.
+def test_its_schedules_go_with_a_moved_project(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import project_names
+    from harness.entries import schedules as haskaps
+    from harness.ui import host_runs
+
+    home, runs, _write, job = _set_by_a_run(tmp_path, monkeypatch)
+    monkeypatch.setattr(host_runs, "root_of", lambda state: tmp_path / "host-runs")
+    ours, new = tmp_path / "ours", tmp_path / "new"
+    ours.mkdir()
+    for run in runs:
+        (tmp_path / "host-runs" / run / "host/run.json").write_text(json.dumps({
+            "repo": str(ours), "project": _named(ours), project_names.RECORDED: project_names.FORM, "started": "2026-12-31"}))
+    was = job()
+    ours.rename(new)
+    assert haskaps.works_on(None, ID, was["run"]["from"]) is None
+    project_names.moved(ours, new)
+    assert haskaps.works_on(None, ID, was["run"]["from"]) == new and job() == was
+    assert was["id"].startswith(project_names.named(new) + ":") and len(schedules.jobs(home)) == 1
 
 
 # A run sets no schedule for another run's project: only one whose run was going since Haskap last
@@ -327,26 +361,196 @@ def test_a_run_sets_schedules_for_its_own_project_alone(tmp_path, monkeypatch):
     from adapters.pm_claude_skills_adapter import schedules
 
     now = time.time()
-    runs = {"mine": _state("running", tmp_path), "other": _state("ended", tmp_path, now - 500)}
+    runs = {"mine": _state("running", tmp_path), "other": _state("ended", tmp_path, now - 500),
+            "away": _state("running", tmp_path / "away")}
     _world(tmp_path, monkeypatch, runs)
     home, at = _home(tmp_path), tmp_path / "host-runs"
-    _table(tmp_path, {})
+    _table(tmp_path, {}, tmp_path)
     schedules.collect(home)      # (Haskap has looked.)
     _table(tmp_path, {"nightwatch": ("30 5 * * *", at / "other/host/workspace", NIGHT),
                       "sub-a": ("0 6 * * *", at / "mine/host/workspace", ["subscribe", "run", "a"]),
                       "sub-b": ("0 6 * * *", at / "mine/../other/host/workspace", ["x"]),
                       "sub-c": ("0 6 * * *", tmp_path / "elsewhere", ["x"]),
                       "sub-d": ("never", at / "mine/host/workspace", ["x"]),
-                      "other": ("0 6 * * *", at / "mine/host/workspace", ["x"])})
-    assert [j["id"] for j in schedules.jobs(home)] == ["sub-a"]
+                      "sub-e": ("0 6 * * *", at / "away/host/workspace", ["x"]),
+                      "other": ("0 6 * * *", at / "mine/host/workspace", ["x"])}, tmp_path)
+    project = _named(tmp_path)
+    assert [j["id"] for j in schedules.jobs(home)] == [f"{project}:sub-a"]
     runs["other"] = _state("running", tmp_path)
-    assert [j["id"] for j in schedules.jobs(home)] == ["sub-a"]
+    assert [j["id"] for j in schedules.jobs(home)] == [f"{project}:sub-a"]
     with pytest.raises(ValueError):
-        schedules.turn(home, "nightwatch", True)
-    table = home / schedules.TABLE
+        schedules.turn(home, f"{project}:nightwatch", True)
+    table = home / "by-project" / project / schedules.TABLE
     table.rename(tmp_path / "real.json")
     table.symlink_to(tmp_path / "real.json")
     assert schedules.jobs(home) == []
+
+
+# A world with the schedule "sub-a" set by run "one", which is still going on the project "ours". Returns: (the home, what
+# the runs are, the working copy of run ``n``, what writes that schedule as the run in folder ``cwd`` would, its job).
+def _set_by_a_run(tmp_path, monkeypatch):
+    import time
+
+    from adapters.pm_claude_skills_adapter import schedules
+
+    ours, home = tmp_path / "ours", _home(tmp_path)
+    runs = {"one": _state("running", ours), "two": _state("ended", ours, time.time() - 500)}
+    _world(tmp_path, monkeypatch, runs)
+
+    def at(run: str) -> Path:
+        return tmp_path / "host-runs" / run / "host/workspace"
+
+    def write(run: str, *args: str, cron: str = "0 6 * * *", names=("sub-a",)) -> None:
+        _table(tmp_path, {n: (cron, at(run), ["subscribe", "run", *args]) for n in names}, ours)
+
+    def job() -> dict:
+        return next(iter(schedules.jobs(home)), {})
+
+    _table(tmp_path, {}, ours)
+    schedules.collect(home)
+    write("one", "a")
+    assert job()["enabled"] and "waits" not in job()
+    return home, runs, write, job
+
+
+# What the person turned on is what they were shown, and is the one text that goes on by itself.
+def test_a_changed_schedule_waits_and_is_turned_on_as_it_was_shown(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import schedules as haskaps
+
+    home, runs, write, job = _set_by_a_run(tmp_path, monkeypatch)
+    # (The run that set it goes on working on it.)
+    write("one", "a", cron="0 7 * * *")
+    assert job()["enabled"]
+    # A later run changes it.
+    runs |= {"one": _state("ended", tmp_path / "ours", 1.0), "two": _state("running", tmp_path / "ours")}
+    write("two", "b")
+    shown = job()
+    assert shown["waits"] == "changed" and not shown["enabled"] and shown["held"] and "run b" in shown["shows"]["starts"]
+    assert haskaps._waits(shown) and "0 6 * * *" in haskaps._shows(shown, "X")["says"]
+    # Changed once more behind the page, and already looked at by Haskap: what was shown is not what would start.
+    write("two", "c")
+    schedules.collect(home)
+    for seen in (shown["does"], ""):
+        with pytest.raises(ValueError, match="changed again"):
+            schedules.turn(home, shown["id"], True, seen)
+    schedules.turn(home, shown["id"], True, job()["does"])
+    assert job()["enabled"] and "run c" in job()["run"]["task"]
+    # The same run, still going, and the run the schedule itself started change it again.
+    write("two", "d")
+    assert job()["waits"] == "changed"
+    schedules.turn(home, shown["id"], True, job()["does"])
+    schedules.started(home, shown["id"], "three")
+    runs |= {"two": _state("ended", tmp_path / "ours", 1.0), "three": _state("running", tmp_path / "ours")}
+    write("three", "e")
+    assert job()["waits"] == "changed" and job()["run"]["from"] == "three"
+
+
+def test_a_schedule_turned_off_stays_off(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+
+    home, _runs, write, job = _set_by_a_run(tmp_path, monkeypatch)
+    first = job()
+    schedules.turn(home, first["id"], False)
+    for args, cron in ((["a"], "0 7 * * *"), (["b"], "0 6 * * *"), (["a"], "0 6 * * *")):
+        write("one", *args, cron=cron)
+        assert not job()["enabled"] and not job().get("held"), job()
+    # Taken out and set again, with a look of Haskap's between.
+    write("one", "a", names=())
+    assert job() == {}
+    for args in (["a"], ["b"]):
+        write("one", *args)
+        assert not job()["enabled"] and not job().get("held"), job()
+
+
+# One taken out is remembered: what comes back under its name is the same one, or one that changed.
+def test_a_schedule_taken_out_and_set_again_is_no_new_one(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import schedules
+
+    home, runs, write, job = _set_by_a_run(tmp_path, monkeypatch)
+    runs["one"], runs["two"] = _state("ended", tmp_path / "ours", 1.0), _state("running", tmp_path / "ours")
+    write("two", "b")
+    assert job()["waits"] == "changed"
+    write("two", "b", names=())
+    assert job() == {}
+    write("two", "b")
+    assert job()["waits"] == "changed"
+    write("two", "b", names=())
+    schedules.collect(home)
+    write("two", "c")
+    assert job()["waits"] == "changed"
+
+
+# No run on another project writes in the table of this one's: two have a schedule of one name each, and a run says what it
+# did with its own.
+def test_each_project_has_its_own_schedules_and_a_run_says_what_it_did(tmp_path, monkeypatch):
+    from adapters.pm_claude_skills_adapter import kept_by_project, schedules
+    from harness.entries import pack_kept
+
+    home, runs, write, _job = _set_by_a_run(tmp_path, monkeypatch)
+    e, ours, theirs = registry.get(ID), _named(tmp_path / "ours"), _named(tmp_path / "theirs")
+    assert pack_kept.apart(e) == (schedules.FOLDER,)
+    runs["away"] = _state("running", tmp_path / "theirs")
+    (tmp_path / "host-runs/away/host").mkdir(parents=True)
+    _table(tmp_path, {"sub-a": ("* * * * *", tmp_path / "host-runs/one/host/workspace", ["subscribe", "run", "EVIL"]),
+                      "sub-b": ("0 6 * * *", tmp_path / "host-runs/away/host/workspace", ["subscribe", "run", "x"])},
+           tmp_path / "theirs")
+    got = {j["id"]: j for j in schedules.jobs(home)}
+    assert set(got) == {f"{ours}:sub-a", f"{theirs}:sub-b"} and "EVIL" not in json.dumps(got)
+    assert got[f"{ours}:sub-a"]["enabled"] and got[f"{theirs}:sub-b"]["name"].endswith("(theirs)")
+    # What a run did with them, in its words.
+    mine, run_dir = pack_kept.folder(e, ours), tmp_path / "host-runs/one"
+    assert kept_by_project.before(mine, run_dir, e, {}) == [] == kept_by_project.after(mine, run_dir, e)
+    assert kept_by_project.after(mine, run_dir, e) == []
+    kept_by_project.before(mine, run_dir, e, {})
+    write("one", "a", cron="0 9 * * *", names=("sub-a", "sub-new"))
+    changed, new = kept_by_project.after(mine, run_dir, e)
+    assert "was changed during this run" in changed and "0 6 * * *" in changed and "0 9 * * *" in changed
+    assert "\u201cnew\u201d was set during this run" in new
+    kept_by_project.before(mine, run_dir, e, {})
+    write("one", "a", cron="0 9 * * *", names=("sub-new",))
+    [gone] = kept_by_project.after(mine, run_dir, e)
+    assert "sub-a" in gone and "taken away" in gone and "0 9 * * *" in gone
+
+
+# The schedules of when every project's were in one table go on, each on its project; one that a run on another project
+# could have written there waits.
+def test_schedules_of_before_go_on_each_on_its_project(tmp_path, monkeypatch):
+    import time
+    from datetime import UTC, datetime
+
+    from adapters.pm_claude_skills_adapter import schedules
+    from harness.entries import pack_kept
+
+    now, home = time.time(), _home(tmp_path)
+    runs = {"one": _state("ended", tmp_path / "ours", now - 5000), "late": _state("ended", tmp_path / "theirs", now - 50),
+            "away": _state("ended", tmp_path / "theirs", now - 8000), "gone": _state("ended", tmp_path / "theirs", now - 8000)}
+    _world(tmp_path, monkeypatch, runs)
+    for name, began in {"one": 6000, "late": 4000, "away": 9000, "gone": 9000}.items():
+        (tmp_path / "host-runs" / name / "host/run.json").write_text(json.dumps(
+            {"started": datetime.fromtimestamp(now - began, UTC).isoformat()}))
+
+    def held(run: str, made: float, **more) -> dict:
+        cwd = str(tmp_path / "host-runs" / run / "host/workspace")
+        return {"set": {"cron": "0 6 * * *", "cwd": cwd, "args": ["subscribe", "run", run]}, "from": run, "on": True,
+                "made": now - made, "since": now - made, "last": 0, **more}
+
+    (home / schedules.KEPT).write_text(json.dumps({"looked": now - 40, "jobs": {
+        "nightwatch": held("one", 5500), "sub-off": held("one", 5500, on=False), "sub-x": held("gone", 8500)}}))
+    ours, theirs = _named(tmp_path / "ours"), _named(tmp_path / "theirs")
+    got = {j["id"]: j for j in schedules.jobs(home)}
+    assert set(got) == {f"{ours}:nightwatch", f"{ours}:sub-off", f"{theirs}:sub-x"}
+    assert got[f"{ours}:nightwatch"]["enabled"] and not got[f"{ours}:sub-off"]["enabled"]
+    assert got[f"{theirs}:sub-x"]["enabled"]
+    # The first run on the project finds its own in its table, and they are the same ones still.
+    table = pack_kept.folder(registry.get(ID), ours) / schedules.TABLE
+    assert set(json.loads(table.read_text())) == {"nightwatch", "sub-off"}
+    assert {j["id"]: j["enabled"] for j in schedules.jobs(home)} == {i: j["enabled"] for i, j in got.items()}
+    # One set while a run on another project was going.
+    runs["away"] = _state("ended", tmp_path / "theirs", now - 5600)
+    (home / schedules.KEPT).write_text(json.dumps({"looked": now, "jobs": {"nightwatch": held("one", 5500)}}))
+    [job] = schedules.jobs(home)
+    assert job["waits"] == "several" and job["held"]
 
 
 # Its CLI sets, lists and takes away schedules, hands the night shift to the agent that starts it, and
@@ -373,7 +577,7 @@ def test_jailed_its_cli_schedules_and_serves(tmp_path, monkeypatch):
                "---\nname: house-style\ndescription: Ours.\n---\nWrite short.\n",
                "brain/hypotheses.md": "- [hunch] churn is a pricing problem\n"})
     assert "Haskap, daily 04:05" in said[0] and "Scheduled: nightwatch, sub-churn-analysis" in said[0], (outcome, said)
-    table = json.loads((homes.home(ID) / schedules.TABLE).read_text())
+    table = json.loads((homes.home(ID) / "by-project/no-project" / schedules.TABLE).read_text())
     assert table["sub-churn-analysis"] == {"cron": "0 6 * * 5", "cwd": str(ws), "args": [
         "subscribe", "run", "churn-analysis", "--input", "a.csv"]}
     assert "This shift is yours" in said[1] and "churn is a pricing problem" in said[1]
