@@ -51,7 +51,7 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
                 own_sessions.brought(at.home, rel, making)
     memory: dict = {}
     for folder in where:
-        got = _doc(at.home, f"{HOME_DIR}/memory/{PROJECTS}/{memory_name(folder)}.json")
+        got = _memory(at.home, f"{HOME_DIR}/memory/{PROJECTS}/{memory_name(folder)}.json")
         memory = own_sessions.merged({}, got, memory)
     if memory:
         own_sessions.put(making, MEMORY, json.dumps(memory))
@@ -75,6 +75,34 @@ def _doc(folder: Path, rel: str) -> dict:
     except (ValueError, RecursionError):
         return {}
     return doc if isinstance(doc, dict) else {}
+
+
+# Returns: What jcode remembers by the file ``rel`` of ``folder``, which a run may have written: {} for none, and for what
+#   jcode itself would read as none.
+def _memory(folder: Path, rel: str) -> dict:
+    try:
+        doc = json.loads(own_sessions.text(folder, rel, own_sessions.REMEMBERED) or "null")
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(doc, dict) or not all(isinstance(doc.get(k, {}), dict) for k in ("memories", "tags", "clusters", "edges")) \
+            or not isinstance(doc.get("entries", []), list) \
+            or not all(isinstance(m, dict) for m in (*doc.get("memories", {}).values(), *doc.get("entries", []))):
+        return {}
+    return doc
+
+
+# Returns: What of the memory ``doc`` its model is given, a line each: what each says, whether it is set aside, what it is
+#   filed under when that is no kind of jcode's, and its tags. (Its other fields only say which comes first.)
+def _says(doc: dict) -> str:
+    out, more = [], []
+    for m in (*doc.get("memories", {}).values(), *doc.get("entries", [])):
+        says = passed_on.texts(m.get("content"))
+        out += [says] if m.get("active") is not False else [f"(set aside) {line}" for line in says.split("\n")]
+        if m.get("category") not in ("correction", "fact", "preference", "entity", None):
+            more.append("filed under " + ", ".join(passed_on.texts(m["category"]).split("\n")))
+        if m.get("tags"):
+            more.append("tagged " + ", ".join(passed_on.texts(m["tags"]).split("\n")))
+    return "\n".join((*out, *more))
 
 
 # Returns: How jcode names what it remembers of the project in ``folder``: the digest its language's own
@@ -123,8 +151,8 @@ def begin(at: own_sessions.Place, scratch: Path) -> Path:
     settle(at)
     mine, key = own(at), secrets.token_hex(8)
     with own_sessions.alone(at):
-        given = {PERSON: _doc(at.home, f"{HOME_DIR}/memory/{PERSON}"),
-                 f"{PROJECTS}/{memory_name(str(at.workspace))}.json": _doc(mine, MEMORY)}
+        given = {PERSON: _memory(at.home, f"{HOME_DIR}/memory/{PERSON}"),
+                 f"{PROJECTS}/{memory_name(str(at.workspace))}.json": _memory(mine, MEMORY)}
         anchored.folder(mine, f"{RUNS}/{key}/{PROJECTS}")
         for rel, doc in given.items():
             if doc:
@@ -139,8 +167,8 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
     from adapters.jcode_adapter import wakes
 
     mine = own(at)
-    remembers = passed_on.Words("What jcode remembers of you", lambda: passed_on.texts([m.get("content") for m in (
-        _doc(at.home, f"{HOME_DIR}/memory/{PERSON}").get("memories") or {}).values() if isinstance(m, dict)]))
+    remembers = passed_on.Words("What jcode remembers of you",
+                                lambda: _says(_memory(at.home, f"{HOME_DIR}/memory/{PERSON}")))
     with own_sessions.alone(at), passed_on.around(at, remembers):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
@@ -149,11 +177,11 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
             folder, given = path.with_suffix(""), note.get("given") or {}
             for rel in (PERSON, *sorted(f"{PROJECTS}/{p.name}" for p in (folder / PROJECTS).glob("*.json"))):
                 where = (at.home, f"{HOME_DIR}/memory/{PERSON}") if rel == PERSON else (mine, MEMORY)
-                got, now = _doc(folder, rel), _doc(*where)
+                got, now = _memory(folder, rel), _memory(*where)
                 try:
                     new = own_sessions.merged(given.get(rel) or {}, got, now) if got else now
-                    if new != now:
-                        own_sessions.put(*where, json.dumps(new))
+                    if new != now and len(text := json.dumps(new)) <= own_sessions.REMEMBERED:
+                        own_sessions.put(*where, text)
                 except RecursionError:
                     continue        # (No memory of jcode's is that deep.)
             own_sessions.remove(folder)

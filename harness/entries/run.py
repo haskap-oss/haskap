@@ -1489,12 +1489,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise
     account_slots.release(places)
     _runner_ended(runner, ctx)
-    if signed:
-        # (What became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-        from dataclasses import replace as _replace_signed
-
-        outcome = _replace_signed(outcome, detail="\n".join((outcome.detail, *signed)).strip())
-    outcome = _passed_on(runner, ctx, outcome)
+    # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
+    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -1937,15 +1933,38 @@ def _runner_ended(runner, ctx) -> None:
             ended(ctx)
 
 
-# Returns: ``outcome`` with what ``runner``'s optional passed_on says of the run that is over, however it ended: what
-#   it left in the places its agent keeps for all the person's projects (adapters/_shared/passed_on.py).
-def _passed_on(runner, ctx, outcome):
+# Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
+#   its agent keeps for all the person's projects (adapters/_shared/passed_on.py); "" for nothing.
+def _passed_on(runner, ctx) -> str:
+    said = getattr(runner, "passed_on", None)
+    try:
+        return said(ctx) if said is not None else ""
+    except Exception:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+        return "Haskap could not tell what this run left for your other projects."
+
+
+# What is kept of an outcome's detail in a run's record (harness.host.graph), and the least of it that is the run's own.
+DETAIL_MAX, DETAIL_RUNS = 4000, 400
+
+
+# Returns: ``outcome`` with Haskap's own ``words`` after what the run said. That is cut where both together would be more
+#   than is kept: a run that says much would have them left out.
+def _also_said(outcome, *words: str):
     from dataclasses import replace
 
-    with contextlib.suppress(Exception):
-        if (said := getattr(runner, "passed_on", None)) is not None and (words := said(ctx)):
-            return replace(outcome, detail=f"{outcome.detail}\n{words}".strip())
-    return outcome
+    mine = "\n".join(w for w in words if w)
+    if not mine:
+        return outcome
+    if len(mine) > DETAIL_MAX - DETAIL_RUNS:
+        last = "\u2026 There is more than is told here."
+        mine = mine[:DETAIL_MAX - DETAIL_RUNS - len(last)] + last
+    from harness.record import redaction
+
+    # (A key is looked for before it is cut: half of one would not be known for it.)
+    room, said = DETAIL_MAX - len(mine) - 1, redaction.hiding(ends=True)(outcome.detail)
+    if len(said) > room:
+        said = said[:room - 1].rstrip() + "\u2026"
+    return replace(outcome, detail=f"{said}\n{mine}".strip())
 
 
 # Returns: For each model grant of a run (``grant_of``: each connection's; ``others``: more of

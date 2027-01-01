@@ -563,7 +563,8 @@ a run on a project you do not trust, and take away what should not stay: in
 Settings > Memory, or, where that does not list it, by telling the agent in a
 run to forget it or in its folder under `entry-homes` of Haskap's data folder.
 Hermes Agent and Qwen Code write in theirs while they work, so
-what another of their runs wrote meanwhile is named too. Not named: Hermes
+what another of their runs wrote meanwhile is named too. Where a run left more
+than Haskap looks at, or something it cannot read, the outcome says that. Not named: Hermes
 Agent's past sessions, Qwen Code's set-up and jcode's wake-ups.
 
 What was kept while all projects' was in one place is copied to the project it

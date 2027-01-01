@@ -403,26 +403,69 @@ def kept_home(ctx) -> Path:
     return home
 
 
-# Returns: The places of its home ``kept`` whose words its runs on every project read: its memory, its skills (one it
-#   brought itself, as it is in its pinned source, is not told) and its scheduled jobs.
-def _for_all(ctx, kept: Path) -> tuple:
-    def skill(rel: str, files: set[str]) -> str:
-        return next((p.name for p in Path(rel).parents if f"{p.as_posix()}/SKILL.md" in files), "")
+# What it keeps of its own work in skills/, and never reads as a skill (tools/skill_usage.py, tools/skills_sync.py,
+# agent/curator.py, agent/skill_utils.py EXCLUDED_SKILL_DIRS).
+BOOKS = frozenset((".usage.json", ".bundled_manifest", ".curator_state", ".curator_suppressed", ".curator_ledger.jsonl",
+                   ".hub", ".archive", ".curator_backups", ".locks"))
+# What of a scheduled job says what it does (cron/job_definition.py), and how the person is told it; the rest is when it
+# ran and how that went.
+JOB = (("script", "runs the script "), ("monitor_script", "looks with the script "), ("monitor_url", "looks at "),
+       ("prompt", "is told "), ("schedule", "at "), ("skills", "with the skills "), ("skill", "with the skill "),
+       ("workdir", "in "), ("deliver", "sends to "), ("failure_deliver", "sends failures to "), ("model", "model "),
+       ("provider", "provider "), ("base_url", "model service "), ("enabled_toolsets", "tools "),
+       ("context_from", "reads the output of "), ("origin", "origin "), ("no_agent", "without an agent: "),
+       ("attach_to_session", "in the session "), ("reasoning_effort", "effort "), ("timezone", "time zone "),
+       ("grace_minutes", "grace minutes "), ("catch_up", "catch up "), ("wrap_response", "wrap "),
+       ("schedule_display", "shown as "))
+JOBS_MOST = 4 << 20
 
-    def ours(rel: str) -> bool:
+
+# Returns: The places of its home ``kept`` whose words its runs on every project read, what acts by itself first: its
+#   scheduled jobs, its skills (one it brought itself, as it is in its pinned source, is not told) and its memory.
+def _for_all(ctx, kept: Path) -> tuple:
+    # (A file that is of no skill is told by its path: it reads some of those too, as DESCRIPTION.md.)
+    def skill(rel: str, files: set[str]) -> str:
+        if rel.split("/")[1] in BOOKS:
+            return ""
+        return next((p.name for p in Path(rel).parents if f"{p.as_posix()}/SKILL.md" in files), rel)
+
+    def ours(rel: str, size: int) -> bool:
         with contextlib.suppress(OSError):
-            return anchored.digest(kept, rel) == anchored.digest(ctx.entry.source_dir, rel)
+            return (ctx.entry.source_dir / rel).stat().st_size == size \
+                and anchored.digest(kept, rel) == anchored.digest(ctx.entry.source_dir, rel)
         return False
 
-    def jobs() -> str:
-        from adapters.hermes_agent_adapter import kept as listing
-
-        return "\n".join(" ".join(f"{j.get('name') or j.get('id')}: {j.get('prompt') or j.get('script') or ''}".split())
-                         for j in listing._jobs_doc(kept)[1])
-
-    return (passed_on.Files("What Hermes Agent remembers", kept, "memories"),
+    return (passed_on.Words("What Hermes Agent does at its times", lambda: _jobs_said(kept), acts=True),
             passed_on.Things("skills of Hermes Agent", kept, "skills", skill, ours),
-            passed_on.Words("What Hermes Agent does at its times", jobs))
+            passed_on.Files("What Hermes Agent remembers", kept, "memories"))
+
+
+# Returns: {all that says what one of its scheduled jobs does: that in short}.
+# Errors: ValueError when that cannot be read.
+def _jobs_said(kept: Path) -> dict[str, str]:
+    data = anchored.read_bytes(kept, "cron/jobs.json", JOBS_MOST + 1)
+    if data is None:
+        return {}
+    if len(data) > JOBS_MOST:
+        raise ValueError("more jobs than are read")
+    doc, out = json.loads(data), {}
+    for job in (doc.get("jobs") or () if isinstance(doc, dict) else doc):
+        does = {k: v for k, _say in JOB if (v := job.get(k))}
+        short = [f"{say}{cut}" for k, say in JOB if k in does and (
+            cut := _cut(does[k].get("display") or does[k].get("expr") or does[k] if k == "schedule" and isinstance(does[k], dict)
+                        else does[k], 100 if k == "prompt" else 40))]
+        off = job.get("enabled") is False
+        name = str(job.get("name") or job.get("id") or "")
+        times = (job.get("repeat") or {}).get("times") if isinstance(job.get("repeat"), dict) else None
+        out[json.dumps([name, off, times, does], sort_keys=True)] = \
+            f"{_cut(name, 40)}{' (off)' if off else ''}: {'; '.join(short)}"
+    return out
+
+
+# Returns: The JSON value ``value`` in one line of at most ``most`` characters.
+def _cut(value, most: int) -> str:
+    line = " ".join((value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)).split())
+    return line if len(line) <= most else line[:most].rstrip() + "\u2026"
 
 
 # Returns: What makes its git's commits the person's (harness.github.person), once their GitHub account

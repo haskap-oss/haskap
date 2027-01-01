@@ -133,6 +133,8 @@ class Place:
     workspace: Path
     name: str
     before: tuple[str, ...] = ()
+    # What the run is known by among its agent's others (its scratch folder), which may work in the same copy.
+    run: str = ""
 
     # Returns: The home Haskap keeps for the agent.
     @property
@@ -147,7 +149,8 @@ def place(ctx) -> Place:
     from harness.entries import project_names
 
     return Place(ctx.entry.id, Path(ctx.workspace), getattr(ctx, "project", "")
-                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())))
+                 or project_names.of(ctx.workspace), tuple(getattr(ctx, "project_before", ())),
+                 str(getattr(ctx, "scratch", "")))
 
 
 # Returns: The folder of ``parent`` (a folder of the home at ``at`` with one folder a project) that is
@@ -635,12 +638,18 @@ def database(db: Path) -> bool:
 
 
 # Returns: The text of the file ``rel`` of ``folder``, one a run could write in: "" for none, and
-#   for a link, which could lead to a file of the person's.
-def text(folder: Path, rel: str) -> str:
+#   for a link, which could lead to a file of the person's; and for one of more than ``most`` bytes (-1: any).
+def text(folder: Path, rel: str, most: int = -1) -> str:
     try:
-        return (anchored.read_bytes(folder, rel) or b"").decode("utf-8", "surrogateescape")
+        got = anchored.read_bytes(folder, rel, most if most < 0 else most + 1) or b""
     except OSError:
         return ""
+    return got.decode("utf-8", "surrogateescape") if most < 0 or len(got) <= most else ""
+
+
+# The most that is read of what an agent remembers, in one file. (A run can make a file of any size at no cost, and it
+# would be read whole.)
+REMEMBERED = 64 << 20
 
 
 # Returns: The JSON document in the first line of such a file ({} for none).

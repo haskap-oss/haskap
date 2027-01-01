@@ -251,7 +251,7 @@ def started(record: Path, sid: str) -> None:
 # Returns: The session's id, "" when it left none.
 def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
     memory = gemini_dir / "GEMINI.md"
-    if memory.is_file() and not memory.is_symlink():
+    if memory.is_file() and not memory.is_symlink() and memory.stat().st_size <= own_sessions.REMEMBERED:
         given, left = own_sessions.text(gemini_dir, GIVEN), own_sessions.text(gemini_dir, "GEMINI.md")
         if left != given:
             remembers = passed_on.Words("What Gemini CLI remembers of you",

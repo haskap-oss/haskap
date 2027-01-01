@@ -60,7 +60,7 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
 
 def _doc(home: Path, rel: str) -> dict:
     try:
-        doc = json.loads(own_sessions.text(home, rel) or "null")
+        doc = json.loads(own_sessions.text(home, rel, own_sessions.REMEMBERED) or "null")
     except (ValueError, RecursionError):
         return {}
     return doc if isinstance(doc, dict) else {}
@@ -88,6 +88,6 @@ def person(at: own_sessions.Place) -> None:
             return      # (Nothing it writes is that deep.)
         for home, doc in ((at.home, theirs), (mine, ours)):
             new = {**known, SUMMARIES: _summaries(doc)}
-            if new != doc:
-                own_sessions.put(home, MODEL, json.dumps(new, indent=2))
+            if new != doc and len(text := json.dumps(new, indent=2)) <= own_sessions.REMEMBERED:
+                own_sessions.put(home, MODEL, text)
         own_sessions.put(mine, GIVEN, json.dumps(known))

@@ -73,7 +73,7 @@ def ended(at: own_sessions.Place, mine: Path, rel: str) -> None:
     if not mine.is_dir():
         return
     shared = _folder(at.home, at.home / rel)
-    with passed_on.around(at, passed_on.Things("apps of goose", shared, PERSONS[0], lambda f, _all: Path(f).stem),
+    with passed_on.around(at, passed_on.Things("apps of goose", shared, PERSONS[0], lambda f, _all: Path(f).stem or f),
                           passed_on.Files("What goose notes of your projects", shared, PERSONS[1])):
         for part in PERSONS:
             own_sessions.shared_again(_folder(mine, mine / rel), shared, part)
