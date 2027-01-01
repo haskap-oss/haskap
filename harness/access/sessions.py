@@ -56,7 +56,8 @@ from harness.runtime import file_lock
 TOUCH_SECONDS = 600
 _MAX_ID = 200
 WRITERS_MAX = 64 * 1024       # bytes of the writers log kept
-ENDED_MAX = 100               # ended sessions kept, the newest
+ENDED_MAX = 100               # ended sessions kept, those that ended last
+ENDED_SECONDS = 365 * 86400   # and how long
 # The reasons of a write for which a browser whose session ends stays known.
 _STAYS_KNOWN = ("created", "expired", "sign-out")
 
@@ -231,6 +232,12 @@ class SessionStore:
                        client=str(rec.get("client") or ""),
                        expires_at=self._expires_at(key, rec))
 
+    # Returns: Whether the ended session ``rec`` is one still known: it ended less than ENDED_SECONDS ago.
+    def _is_kept(self, rec: dict) -> bool:
+        now = self.clock()
+        at = files.stamp(rec.get("at"), now)
+        return at is not None and now - at < ENDED_SECONDS
+
     # Writing.
 
     # Reads, edits and writes the sessions file under the shared lock.
@@ -250,7 +257,9 @@ class SessionStore:
             elif reason in _STAYS_KNOWN:
                 now = self.clock()
                 ended |= {k: {"subject": r.get("subject"), "at": now} for k, r in before.items() if k not in records}
-                ended = dict(list(ended.items())[-ENDED_MAX:])
+                # (The file has them by name, not as they came.)
+                left = sorted((k for k in ended if self._is_kept(ended[k])), key=lambda k: ended[k]["at"])
+                ended = {k: ended[k] for k in left[-ENDED_MAX:]}
             files.write_json(self.path, {"version": 1, "sessions": records, "ended": ended})
             self._records, self._ended, self._signature = records, ended, self._stat()
             _record_writer(self.path, reason, len(records))
@@ -346,14 +355,16 @@ class SessionStore:
         return sorted(out, key=lambda d: -d["created"])
 
     # Returns: The handle of the session that ``sid`` is or was the id of, for a browser that was signed in as the owner
-    #   ``subject`` names and was not revoked since; "" for any other.
+    #   ``subject`` names and was not revoked since; "" for any other. Ending every session, or every other one, clears
+    #   those that ended too, and one is forgotten a year after it ended.
     def known(self, sid: str, subject: str) -> str:
         if not sid or len(sid) > _MAX_ID:
             return ""
         key = _key(sid)
         with self._lock:
             self._refresh()
-            rec = self._records.get(key) or self._ended.get(key)
+            ended = self._ended.get(key)
+            rec = self._records.get(key) or (ended if ended and self._is_kept(ended) else None)
             return handle(key) if rec and _same(rec.get("subject"), subject) else ""
 
     # Ends the session with this public handle; ``reason``: why, for the writers log ("sign-out": its browser stays

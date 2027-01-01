@@ -275,3 +275,23 @@ def test_the_writers_log_keeps_its_newest_lines_within_its_bound(clock, tmp_path
     assert log.stat().st_size <= 2000
     lines = _writers(path)                      # whole lines only
     assert 3 <= len(lines) < 61 and lines[-1]["reason"] == "revoke-all", lines
+
+
+# A browser whose session ended stays known: of more than are kept, those that ended last, however often the file is read and
+# written in between, and each for a year.
+def test_the_browsers_that_signed_out_last_stay_known_for_a_year(clock):
+    store = _store(clock)
+    gone = []
+    for _ in range(sessions.ENDED_MAX + 30):
+        gone.append(store.issue(subject="me")[0])
+        clock.advance(1)
+        assert store.revoke_sid(gone[-1])
+        store = _store(clock)
+    assert [bool(store.known(sid, "me")) for sid in gone] == [False] * 30 + [True] * sessions.ENDED_MAX
+    assert not store.known(gone[-1], "another owner")
+    clock.advance(sessions.ENDED_SECONDS - 2)
+    assert store.known(gone[-1], "me") and not store.known(gone[-5], "me")
+    clock.advance(5)
+    assert not store.known(gone[-1], "me")
+    store.issue(subject="me")
+    assert '"ended": {}' in store.path.read_text(encoding="utf-8")
