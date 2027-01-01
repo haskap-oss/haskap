@@ -4934,6 +4934,8 @@
  "Add a key": "添加密钥",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 提供商的密钥：运行的代码用它产生的费用会计入该密钥，不受 Haskap 支出封顶限制，也不在其记录之内。Haskap 自己的智能体仍使用你已连接的模型。",
  "Keys for runs": "运行用的密钥",
+ "On your desktop": "在你的桌面上",
+ "Which key": "哪个键",
  "Keys for this run": "本次运行的密钥",
  "Name the code reads it by": "代码读取它时用的名称",
  "No keys yet.": "还没有密钥。",

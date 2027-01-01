@@ -4934,6 +4934,8 @@
  "Add a key": "Thêm khóa",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Khóa của nhà cung cấp AI: những gì mã của lần chạy chi tiêu bằng khóa này sẽ tính vào khóa đó, nằm ngoài hạn mức chi tiêu và bản ghi của Haskap. Các agent của chính Haskap vẫn dùng các model bạn đã kết nối.",
  "Keys for runs": "Khóa cho các lần chạy",
+ "On your desktop": "Trên màn hình nền của bạn",
+ "Which key": "Phím nào",
  "Keys for this run": "Khóa cho lần chạy này",
  "Name the code reads it by": "Tên mà mã dùng để đọc nó",
  "No keys yet.": "Chưa có khóa nào.",

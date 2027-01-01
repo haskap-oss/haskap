@@ -4934,6 +4934,8 @@
  "Add a key": "הוספת מפתח",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "מפתח של ספק בינה מלאכותית: מה שהקוד של ההרצה מוציא בו מחויב על המפתח הזה, מחוץ לתקרת ההוצאות ולרישומים של Haskap. הסוכנים של Haskap עצמו ממשיכים להשתמש במודלים המחוברים שלך.",
  "Keys for runs": "מפתחות להרצות",
+ "On your desktop": "בשולחן העבודה שלך",
+ "Which key": "איזה מקש",
  "Keys for this run": "מפתחות להרצה הזו",
  "Name the code reads it by": "השם שבו הקוד קורא אותו",
  "No keys yet.": "אין עדיין מפתחות.",

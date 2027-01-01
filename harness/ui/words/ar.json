@@ -4934,6 +4934,8 @@
  "Add a key": "إضافة مفتاح",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "مفتاح مزوّد ذكاء اصطناعي: ما ينفقه كود التشغيل به يُحتسب على هذا المفتاح، خارج سقف إنفاق Haskap وسجلاته. يظل وكلاء Haskap أنفسهم يستخدمون نماذجك المتصلة.",
  "Keys for runs": "مفاتيح للتشغيلات",
+ "On your desktop": "على سطح مكتبك",
+ "Which key": "أي مفتاح",
  "Keys for this run": "مفاتيح لهذا التشغيل",
  "Name the code reads it by": "الاسم الذي يقرؤه به الكود",
  "No keys yet.": "لا توجد مفاتيح بعد.",

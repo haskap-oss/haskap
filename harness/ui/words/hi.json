@@ -4934,6 +4934,8 @@
  "Add a key": "कुंजी जोड़ें",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI प्रदाता की कुंजी: रन का कोड इससे जो खर्च करता है, उसका बिल इसी कुंजी पर आता है, Haskap की खर्च सीमा और रिकॉर्ड से बाहर। Haskap के अपने एजेंट आपके जुड़े हुए मॉडल ही इस्तेमाल करते रहते हैं।",
  "Keys for runs": "रन के लिए कुंजियाँ",
+ "On your desktop": "आपके डेस्कटॉप पर",
+ "Which key": "कौन-सी कुंजी",
  "Keys for this run": "इस रन के लिए कुंजियाँ",
  "Name the code reads it by": "वह नाम जिससे कोड इसे पढ़ता है",
  "No keys yet.": "अभी कोई कुंजी नहीं।",

@@ -6139,6 +6139,8 @@
  "Add a key": "Dodaj klucz",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Klucz dostawcy AI: to, co kod przebiegu na nim wyda, jest rozliczane na ten klucz, poza limitem wydatków i zapisami Haskapa. Agenci samego Haskapa nadal korzystają z Twoich połączonych modeli.",
  "Keys for runs": "Klucze dla przebiegów",
+ "On your desktop": "Na twoim pulpicie",
+ "Which key": "Który klawisz",
  "Keys for this run": "Klucze dla tego przebiegu",
  "Name the code reads it by": "Nazwa, pod którą kod go odczytuje",
  "No keys yet.": "Nie ma jeszcze kluczy.",

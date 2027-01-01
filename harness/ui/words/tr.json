@@ -4934,6 +4934,8 @@
  "Add a key": "Anahtar ekle",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Bir yapay zekâ sağlayıcısının anahtarı: çalıştırmanın kodunun bununla harcadığı tutar bu anahtara faturalanır; Haskap'in harcama sınırının ve kayıtlarının dışındadır. Haskap'in kendi ajanları bağlı modellerinizi kullanmaya devam eder.",
  "Keys for runs": "Çalıştırmalar için anahtarlar",
+ "On your desktop": "Masaüstünüzde",
+ "Which key": "Hangi tuş",
  "Keys for this run": "Bu çalıştırma için anahtarlar",
  "Name the code reads it by": "Kodun onu okuduğu ad",
  "No keys yet.": "Henüz anahtar yok.",

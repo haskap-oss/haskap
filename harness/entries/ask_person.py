@@ -450,8 +450,9 @@ class AskService:
         if self._closed.is_set():
             return {"sent": False, "text": "The run is ending: nothing was sent."}
         try:
-            got = handler(req, lambda question, choices: self._ask(question, choices, False,
-                                                                   conn))
+            # (``lasts``: for a sender that goes on working once it answered, so the tool's end is no end of it.)
+            got = handler(req, lambda question, choices, lasts=False: self._ask(
+                question, choices, False, None if lasts else conn))
         except Exception as exc:  # noqa: BLE001 - the tool is told; nothing was sent
             return {"sent": False, "text": f"Haskap could not send it ({exc}): nothing was "
                                            "sent."}

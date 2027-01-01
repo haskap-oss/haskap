@@ -4934,6 +4934,8 @@
  "Add a key": "키 추가",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "AI 제공업체의 키: 실행의 코드가 이 키로 쓴 비용은 Haskap의 지출 한도와 기록 밖에서 이 키로 청구됩니다. Haskap 자체 에이전트는 계속 연결된 모델을 사용합니다.",
  "Keys for runs": "실행용 키",
+ "On your desktop": "내 데스크톱에서",
+ "Which key": "어떤 키",
  "Keys for this run": "이 실행의 키",
  "Name the code reads it by": "코드가 읽을 때 쓰는 이름",
  "No keys yet.": "아직 키가 없습니다.",

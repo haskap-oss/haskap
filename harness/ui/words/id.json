@@ -4934,6 +4934,8 @@
  "Add a key": "Tambah kunci",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Kunci penyedia AI: yang dibelanjakan kode eksekusi dengannya ditagihkan ke kunci itu, di luar batas pengeluaran dan catatan Haskap. Agen milik Haskap sendiri tetap memakai model Anda yang terhubung.",
  "Keys for runs": "Kunci untuk eksekusi",
+ "On your desktop": "Di desktop Anda",
+ "Which key": "Tombol mana",
  "Keys for this run": "Kunci untuk eksekusi ini",
  "Name the code reads it by": "Nama yang dipakai kode untuk membacanya",
  "No keys yet.": "Belum ada kunci.",

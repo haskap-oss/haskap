@@ -366,6 +366,7 @@ git configuration, a model's commands, a downloaded package.
 | A Git publishing step (push, pull request, merge) | no | your account; it holds the GitHub token |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt` | no (pinned digests) | your shell, when you run `./setup.sh` |
 | The UI server, the demo | no | your account |
+| jcode's talk key, icon and status bar meter (Linux, off unless you turn them on) | what jcode says of itself, read field by field and shown as plain text | your account, in Haskap's own process. Nothing in the jail can begin a recording, hide one, learn a key you press or name a file: the recorder, its state and your Nari key are Haskap's. It records only while the key is held, with a notification shown, on your yes of that run, and never on a locked computer. A key your desktop cannot give is read from `/dev/input` only if your account already may; Haskap never changes that right, and keeps no key but the chosen one |
 
 ### Protected paths and the denylist
 

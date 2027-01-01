@@ -826,9 +826,25 @@ run on every connection, the plans re-hosted:
     Such a cycle searches the web through Haskap and reads pages in its browser; jcode gives it no
     MCP servers. What you write back in Telegram, Discord or by email does not reach it: you answer
     in Haskap.
-  * **Not offered yet:** its desktop helpers (a
-    talk key that works in every window, the Waybar meter). Haskap's web search and
-    page reading take the place of its own two. Its telemetry, update checks and transcript sharing
+  * **Its desktop helpers** (Linux only), each off until you switch it on in jcode's Setup, **On your
+    desktop**. They need your Nari Labs account, as its voice does, and run while Haskap does.
+    * **Talk key:** hold it in any window and speak; let it go, and your words are sent to the jcode
+      screen that is open (the one that listens all the time, else the one opened last). A
+      notification names that screen and stays while your microphone records; without something
+      visible, on a locked computer or before your yes to the microphone in that run, nothing is
+      recorded. Your desktop asks you which keys (KDE, GNOME 48 or newer, Hyprland), and tells Haskap
+      of those alone. The Copilot key, Fn and Right Shift are keys no desktop gives an app: Haskap
+      reads them from the keyboard you choose, if your account already may. That right (the group
+      `input`) lets every program you start read every key you press, passwords too; Haskap neither
+      asks you for it nor changes it. With no screen open, the key can open one that listens all the
+      time, when you switched that on.
+    * **Icon:** in the status area while a jcode screen with voice is open; it says whether it
+      records, and a click pauses it or goes on. GNOME shows it with its AppIndicator extension.
+    * **Waybar meter:** jcode's own, and its count of sessions, fed by Haskap. The Setup shows the
+      lines for your Waybar settings; Haskap does not change them.
+    The meter, the icon and a click are for one screen at a time. If you run a jcode of your own with
+    its `companion` on the same key, both would hear it: give one of them another key.
+    Haskap's web search and page reading take the place of its own two. Its telemetry, update checks and transcript sharing
     are off. On Windows it is not offered: it
     starts commands through cmd.exe itself, where Haskap has no shell of its own to put.
 * **mini-swe-agent:** its own agent on the task, every command checked first by its

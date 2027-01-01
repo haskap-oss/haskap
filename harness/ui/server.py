@@ -297,7 +297,7 @@ class UIState:
         def loop() -> None:
             if self._control_stop.wait(self.FIRST_SECONDS):
                 return
-            from harness.entries import listening, schedules, services
+            from harness.entries import desktop_helpers, listening, schedules, services
             from harness.ui import workflow_schedules
 
             fired = time.monotonic()
@@ -317,10 +317,19 @@ class UIState:
 
                 notifications_routes.scan(self)
 
+            # What entries offer on the person's own desktop (a talk key), once they switched it on.
+            def helpers() -> None:
+                try:
+                    desktop_helpers.tick(self)
+                except Exception as exc:  # noqa: BLE001 - the next tick tries again
+                    print(f"entry desktop helpers: {type(exc).__name__}: {exc}", file=sys.stderr)
+
             run_services()
+            helpers()
             watch()
             while not self._control_stop.wait(self.TICK_SECONDS):
                 run_services()
+                helpers()
                 # The saved workflows that run at set times (harness.ui.workflow_schedules).
                 workflow_schedules.tick(self)
                 watch()
@@ -352,6 +361,9 @@ class UIState:
         from harness.crews import node as crews_node
 
         crews_node.stop_current()
+        from harness.entries import desktop_helpers
+
+        desktop_helpers.stop()
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)

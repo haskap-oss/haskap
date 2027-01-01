@@ -48,6 +48,9 @@
 #      profiles of the browsers here; GET .../browser-signins/sites?browser=&profile= their
 #      sites and cookie counts (never a cookie); POST .../browser-signins {browser, profile,
 #      sites} or {forget: true} keeps or forgets the choice
+# GET  /api/entries/<id>/desktop  {"desktop": what it offers on the person's own desktop and how that
+#      stands (harness.entries.desktop_helpers.view), null for an entry without}; POST .../desktop
+#      {row, on | choice | many | button} changes one: the same answer, or 400 {"error"}
 # POST /api/entries/<id>/version {back: true} | {retry: true}  goes back to the version Haskap
 #      ships, or installs a failed upgrade again (harness.entries.local_pins)
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
@@ -65,7 +68,7 @@ import re
 from harness.ui.words import said_error_text, tr
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
-                    r"browser-signins/sites|browser-signins|version|"
+                    r"browser-signins/sites|browser-signins|version|desktop|"
                     r"kept/forget|kept/use|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
                     r"services/([a-z0-9][a-z0-9-]{0,40})()|"  # (an empty group: keeps the numbers)
@@ -73,7 +76,7 @@ _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|k
                     r"optional/([a-z0-9][a-z0-9_-]{0,63}))$")
 # What an entry's Setup serves before it is installed: the licence it asks to be accepted first.
 _BEFORE_INSTALL = ("setup", "licence/accept")
-_GETS = ("setup", "home-file", "kept-item", "browser-signins", "browser-signins/sites")
+_GETS = ("setup", "home-file", "kept-item", "browser-signins", "browser-signins/sites", "desktop")
 
 
 def _entry(handler, entry_id: str, part: str = ""):
@@ -184,6 +187,11 @@ def get(handler, path: str, query: dict) -> bool:
                 out["jobs"] = schedules.jobs_view(handler.state, e)
         handler._json(200, out)
         return True
+    if part == "desktop":
+        from harness.entries import desktop_helpers
+
+        handler._json(200, {"desktop": desktop_helpers.view(e)})
+        return True
     if part.startswith("browser-signins"):
         return _signins_get(handler, e, part, query)
     if part == "kept-item":
@@ -221,6 +229,17 @@ def post(handler, path: str, body: dict) -> bool:
         e = _entry(handler, m.group(1), m.group(2))
         if e is not None:
             _signins_post(handler, e, body if isinstance(body, dict) else {})
+        return True
+    if m and m.group(2) == "desktop":
+        from harness.entries import desktop_helpers
+
+        e = _entry(handler, m.group(1), m.group(2))
+        if e is not None:
+            try:
+                handler._json(200, {"desktop": desktop_helpers.take(
+                    handler.state, e, body if isinstance(body, dict) else {})})
+            except (ValueError, OSError) as exc:
+                handler._json(400, {"error": _sentence(exc)})
         return True
     if not m or m.group(2) in _GETS or m.group(3):
         return False

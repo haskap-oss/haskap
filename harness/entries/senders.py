@@ -44,9 +44,10 @@ class Context:
         self.places = tuple(Path(p) for p in places)
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
-    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
-    def ask(self, question: str, choices: list) -> dict:
-        return self._ask(question, choices)
+    #   ...} or {"answered": False, "why"}), asked as the entry's own questions are. It is taken back when the tool
+    #   that had it sent goes away; one that ``lasts`` only when the run ends (for work a sender does after its answer).
+    def ask(self, question: str, choices: list, *, lasts: bool = False) -> dict:
+        return self._ask(question, choices, True) if lasts else self._ask(question, choices)
 
     # Returns: A new, empty folder for one send, in the run's scratch.
     def work(self, name: str) -> Path:

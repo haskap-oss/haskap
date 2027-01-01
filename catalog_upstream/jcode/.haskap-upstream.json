@@ -4,7 +4,7 @@
   "tag": "v1.11.7",
   "licence": "MIT",
   "imported": "2026-12-24",
-  "tree_sha256": "b7df0d5fac6823b5f874b6beb184cf9d0c6cad4f2cb715eee3d25a2e6d01ef15",
+  "tree_sha256": "d7027b42e9369bb707cc931c2fb718d6ce4f110b4b35524b99951e7dbef2e44d",
   "paths": [
     "Cargo.lock",
     "Cargo.toml",
@@ -14,8 +14,13 @@
     "TELEMETRY.md",
     "crates/jcode-app-core/src/agent",
     "crates/jcode-app-core/src/tool",
+    "crates/jcode-companion",
     "crates/jcode-config-types",
+    "crates/jcode-tui/src/tui/app/jarvis_listen.rs",
+    "crates/jcode-tui/src/tui/app/jarvis_status.rs",
+    "crates/jcode-voice",
     "docs",
+    "scripts/waybar",
     "src"
   ]
 }

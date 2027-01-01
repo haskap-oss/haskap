@@ -1080,6 +1080,7 @@ async function drawEntrySetup(box, e){
   }
   const ex = entryExtrasGroup(e, s, redraw); if (ex) G.optional.append(ex);
   if (s.browser_signins) G.optional.append(entryBrowserSigninsRow(e, s.browser_signins, redraw));
+  if ((s.desktop || []).length) G.optional.append(entryDesktopGroup(e, s.desktop));
   // Runs by itself.
   for (const sv of d.services || []) {
     const g = block(G.own, T('Its {name}', {name: sv.service_name}), 'entry-setup-services');

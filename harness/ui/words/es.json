@@ -4934,6 +4934,8 @@
  "Add a key": "Añadir una clave",
  "An AI provider’s key: what the run’s code spends on it is billed to that key, outside Haskap’s spending cap and records. Haskap’s own agents still use your connected models.": "Clave de un proveedor de IA: lo que el código de la ejecución gaste con ella se cobra a esa clave, fuera del límite de gasto y de los registros de Haskap. Los agentes de Haskap siguen usando tus modelos conectados.",
  "Keys for runs": "Claves para ejecuciones",
+ "On your desktop": "En tu escritorio",
+ "Which key": "Qué tecla",
  "Keys for this run": "Claves para esta ejecución",
  "Name the code reads it by": "Nombre con el que el código la lee",
  "No keys yet.": "Aún no hay claves.",
