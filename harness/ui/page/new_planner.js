@@ -1196,9 +1196,10 @@ function npTimeline(cid, t, o){
     }
   }
   // Folded, what it changed stays in view: each file a chip that opens its change.
+  // (Two files whose names are secrets have one and the same name here: each keeps its own chip.)
   const changed = [], seen = new Set();
   for (const a of acts) for (const f of (a.state === 'done' && ['write', 'edit', 'delete'].includes(a.kind) ? a.files || [] : [])) {
-    const k = f.path + ':' + f.change; if (seen.has(k)) continue; seen.add(k); changed.push([a, f]); }
+    const k = (f.path.includes('[redacted') ? a.id + ':' : '') + f.path + ':' + f.change; if (seen.has(k)) continue; seen.add(k); changed.push([a, f]); }
   if (!open && !live && changed.length) {
     const row = el('div', 'np-tl-changed'); row.dataset.part = 'np-tl-changed';
     row.append(el('span', 'np-tl-m', T('Changed in the workspace:')));

@@ -206,6 +206,13 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         assert done["chips"] == ["new:notes/findings.md · new", "new:frames/laptop.csv · new",
                                  "new:frames/desktop.csv · new",
                                  "changed:notes/findings.md · +1 −1"], done
+        # Two files whose names are secrets are called the same here, and each has its chip; one written twice has one.
+        names = page.js("""const f = (id, path) => ({id, kind: 'write', tool: 'workspace_write', state: 'done', target: path, t0: 1, t1: 2,
+                files: [{path, change: 'new'}]}), hid = 'x/[redacted github_token].md';
+            const tl = npTimeline('c', {id: 't', state: 'done', who: 'haskap', t0: 1, t1: 3,
+                actions: [f('a1', hid), f('a2', hid), f('a3', 'b.md'), f('a4', 'b.md')]}, {});
+            return [...tl.querySelectorAll('[data-part=np-tl-file]')].map(c => c.textContent)""")
+        assert names == ["x/[redacted github_token].md · new"] * 2 + ["b.md · new"], names
         assert done["who"] == "planner" and done["reply"], done
         assert done["button"] == "Workspace 3 files", done
         for scheme in ("light", "dark"):
