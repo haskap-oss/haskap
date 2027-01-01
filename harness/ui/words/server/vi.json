@@ -3369,5 +3369,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Các công việc đã lên lịch của {name} đang chờ bạn: chúng được đặt trước khi mỗi dự án có phần riêng của những gì nó giữ, và một lần chạy trên bất kỳ dự án nào của bạn có thể đã thay đổi chúng. Hãy bật chúng trong phần Thiết lập.",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "Công việc đã lên lịch “{job}” của {name} không bắt đầu: nó đang chờ bạn. Hãy đọc xem giờ nó làm gì rồi bật nó trong phần Thiết lập.",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} trả lời mà không có những gì đã giữ đến nay: một lần chạy trên bất kỳ dự án nào của bạn có thể đã ghi những thứ đó. Để cho phép dùng, hãy chọn “Dùng ở đây” dưới những gì nó giữ trong phần Thiết lập.",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Khi tác vụ này được đặt, có lượt chạy đang diễn ra trên nhiều dự án, nên nó chỉ bắt đầu khi bạn bật nó lên."
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Khi tác vụ này được đặt, có lượt chạy đang diễn ra trên nhiều dự án, nên nó chỉ bắt đầu khi bạn bật nó lên.",
+ "Changed {when}. Before: {before}. Now: {now}.": "Đã thay đổi {when}. Trước: {before}. Bây giờ: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "Công việc “{job}” đã bị gỡ {when}. Trước đó là: {before}."
 }

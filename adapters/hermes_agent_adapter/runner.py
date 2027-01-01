@@ -149,7 +149,7 @@ import yaml
 
 from adapters._shared import grant_env, jail_path, model_env, skills, terminal
 from adapters._shared.injail import plain_file
-from adapters.hermes_agent_adapter import added
+from adapters.hermes_agent_adapter import added, job_changes
 from adapters.hermes_agent_adapter import choices as chosen
 from harness.entries.contract import LaunchPlan, Outcome
 from harness.runtime import anchored, run_database
@@ -853,6 +853,9 @@ class _Runner:
                 raise ValueError(f"its session history is kept as it is, but cannot be given to this run: {exc.strerror}") \
                     from None
             anchored.put_bytes(s, HISTORY_SAID, began.encode())
+        if not ours:
+            # Which scheduled jobs there are, for its end to name what this run made of them.
+            job_changes.begins(kept, s)
         conf, allow, dotenv = (hermes / "config.yaml", hermes / "shell-hooks-allowlist.json",
                                hermes / ".env")
         conf.write_text(yaml.safe_dump(config(ctx, chosen.terminal_config(
@@ -997,7 +1000,7 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, s,
                               *(shared if ours else (*(kept / n for n in WRITTEN), own))),
                           sealed=(conf, allow, dotenv, shell.parent,
-                                  *(p for p in (s / HISTORY_SAID,) if p.is_file())),
+                                  *(p for p in (s / HISTORY_SAID, s / job_changes.BEGAN) if p.is_file())),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras are built with the pinned toolchain alone: the
@@ -1082,6 +1085,8 @@ class _Runner:
             except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc}). It is still in {db}")
         point = ctx.entry_point.id
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            left += job_changes.ended(kept_home(ctx), ctx.scratch)
         refused = refused_in_run(ctx) + "".join(f" {what}" for what in left)
         if point == EXTRAS_POINT:
             said = " ".join(line.strip() for line in _lines(ctx.scratch / EVENTS)[-12:])
@@ -1184,17 +1189,20 @@ def home_turn_job(home: Path, job_id: str, on: bool) -> str:
     return kept.turn_job(home, job_id, on)
 
 
-# Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps).
+# Returns: What Haskap saw happen to its scheduled jobs: {"changed": {a job's id: {"at", "before", "now"}}, "taken": [{"name",
+#   "at", "before"}]} (job_changes.py; harness.entries.schedules.jobs_view).
+def home_jobs_changed(home: Path) -> dict:
+    return job_changes.look(home)
+
+
+# Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps), each look noting what changed.
 def schedules(home: Path) -> list[dict]:
-    try:
-        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    jobs = data.get("jobs") if isinstance(data, dict) else data
+    from adapters.hermes_agent_adapter import kept
+
+    with contextlib.suppress(OSError):
+        job_changes.look(home)
     out = []
-    for j in jobs if isinstance(jobs, list) else []:
-        if not isinstance(j, dict):
-            continue
+    for j in kept._jobs_doc(home)[1]:
         sched = j.get("schedule")
         if isinstance(sched, dict):
             words = str(sched.get("display") or sched.get("expr") or "")

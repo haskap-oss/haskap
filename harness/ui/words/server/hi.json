@@ -3372,5 +3372,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name} के शेड्यूल किए गए काम आपका इंतज़ार कर रहे हैं: वे तब सेट किए गए थे जब यह जो रखता है वह हर प्रोजेक्ट का अपना नहीं था, और आपके किसी भी प्रोजेक्ट पर हुए रन ने उन्हें बदला हो सकता है। उन्हें इसके सेटअप में चालू करें।",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} का शेड्यूल किया गया काम “{job}” शुरू नहीं हुआ: यह आपका इंतज़ार कर रहा है। पढ़ें कि यह अब क्या करता है, और इसे इसके सेटअप में चालू करें।",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} अब तक रखी गई चीज़ों के बिना जवाब दे रहा है: आपके किसी भी प्रोजेक्ट पर हुए रन ने उन्हें लिखा हो सकता है। इसे उनका इस्तेमाल करने देने के लिए, इसके सेटअप में यह जो रखता है उसके नीचे “इसे यहाँ इस्तेमाल करें” चुनें।",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "जब यह जॉब सेट किया गया, तब कई प्रोजेक्ट पर रन चल रहे थे, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे।"
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "जब यह जॉब सेट किया गया, तब कई प्रोजेक्ट पर रन चल रहे थे, इसलिए यह तभी शुरू होगा जब आप इसे चालू करेंगे।",
+ "Changed {when}. Before: {before}. Now: {now}.": "{when} बदला गया। पहले: {before}. अब: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "काम “{job}” {when} हटाया गया। वह था: {before}."
 }

@@ -3375,5 +3375,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Die geplanten Jobs von {name} warten auf dich: Sie wurden eingerichtet, bevor jedes Projekt sein Eigenes von dem hatte, was es behält, und ein Lauf an jedem deiner Projekte kann sie geändert haben. Schalte sie in der Einrichtung ein.",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "Der geplante Job „{job}“ von {name} ist nicht gestartet: Er wartet auf dich. Lies, was er jetzt tut, und schalte ihn in der Einrichtung ein.",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} antwortet ohne das, was es bisher behalten hatte: Das kann ein Lauf an jedem deiner Projekte geschrieben haben. Damit es das verwenden darf, wähle „Hier verwenden“ bei dem, was es behält, in seiner Einrichtung.",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Als dieser Job angelegt wurde, liefen Läufe in mehreren Projekten, daher startet er erst, wenn du ihn einschaltest."
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Als dieser Job angelegt wurde, liefen Läufe in mehreren Projekten, daher startet er erst, wenn du ihn einschaltest.",
+ "Changed {when}. Before: {before}. Now: {now}.": "Geändert: {when}. Vorher: {before}. Jetzt: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "Der Job „{job}“ wurde entfernt: {when}. Er war: {before}."
 }

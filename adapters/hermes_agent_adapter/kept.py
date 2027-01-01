@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 from adapters._shared.injail import plain_file
-from adapters.hermes_agent_adapter import added
+from adapters.hermes_agent_adapter import added, job_changes
 from harness.runtime import anchored, file_lock, run_database
 
 KINDS = {"skills": "Skills", "memory": "Memory", "sessions": "Sessions",
@@ -432,8 +432,18 @@ def _delete(home: Path, rel: str) -> None:
         raise ValueError("it could not be deleted: it is not a file or folder that Hermes Agent keeps") from exc
 
 
+# What is done within to its jobs is the person's doing: their page says it of no run (job_changes.py).
+@contextlib.contextmanager
+def _by_the_person(home: Path):
+    with contextlib.suppress(OSError):
+        job_changes.look(home)
+    yield
+    with contextlib.suppress(OSError):
+        job_changes.look(home, person=True)
+
+
 def _forget_job(home: Path, jid: str) -> None:
-    with _jobs_lock(home):
+    with _by_the_person(home), _jobs_lock(home):
         data, rows = _jobs_doc(home)
         if not any(str(j.get("id") or "") == jid for j in rows):
             raise ValueError("no such job")
@@ -450,7 +460,7 @@ def _forget_job(home: Path, jid: str) -> None:
 # "scheduled" again (a time already past fires once, as its own resume's late run does).
 # Returns: The job's name.  Errors: ValueError for a job it does not have.
 def turn_job(home: Path, jid: str, on: bool) -> str:
-    with _jobs_lock(home):
+    with _by_the_person(home), _jobs_lock(home):
         data, rows = _jobs_doc(home)
         job = next((j for j in rows if str(j.get("id") or "") == jid), None)
         if job is None:

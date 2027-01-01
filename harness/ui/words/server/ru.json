@@ -3699,5 +3699,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Запланированные задания {name} ждут вас: они созданы до того, как у каждого проекта появилось своё из того, что хранится, и их мог изменить запуск на любом из ваших проектов. Включите их в настройке.",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "Запланированное задание «{job}» ({name}) не запустилось: оно ждёт вас. Прочитайте, что оно теперь делает, и включите его в настройке.",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} отвечает без того, что хранилось до сих пор: это мог записать запуск на любом из ваших проектов. Чтобы разрешить это использовать, выберите «Использовать здесь» в списке хранимого в настройке.",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Когда создавалась эта задача, шли запуски в нескольких проектах, поэтому она начнётся, только когда вы её включите."
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Когда создавалась эта задача, шли запуски в нескольких проектах, поэтому она начнётся, только когда вы её включите.",
+ "Changed {when}. Before: {before}. Now: {now}.": "Изменено: {when}. Было: {before}. Стало: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "Задание «{job}» убрано: {when}. Было: {before}."
 }

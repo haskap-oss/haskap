@@ -25,8 +25,8 @@
 //     posting them once and clearing the fields; never a secret value shown back, only a
 //     masked tail), and "Who may talk to it" with Change;
 //   * its scheduled jobs in words (its name, when it runs, its next time "tomorrow 09:00", who
-//     added it and during which run), each with Turn off or Turn on, their own spending limit
-//     with what they spent;
+//     added it and during which run, what a change made of it), each with Turn off or Turn on, those
+//     that were taken away, and their own spending limit with what they spent;
 //   * what it keeps (entryKeptBlock; Settings > Memory has its own card, page/memory.js
 //     memoryEntriesCard, reading the same /api/entry-memory): one compact row ("Hermes Agent ·
 //     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
@@ -852,11 +852,13 @@ function entryJobsGroup(e, jobs, redraw){
     r.append(top);
     let waits = entryJobWaits(j); r.append(waits);
     if (j.unknown) { const p = el('p', 'es-sub', j.unknown); p.dataset.part = 'entry-schedule-unknown'; r.append(p); }
+    if (j.changed) { const p = el('p', 'es-sub', j.changed); p.dataset.part = 'entry-schedule-changed'; r.append(p); }
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);
   }
   if (!(jobs.jobs || []).length) box.append(el('p', 'es-sub', T('None yet. {name} adds a job when you ask it to do something at a time.', {name: e.name})));
+  for (const x of jobs.taken || []) { const p = el('p', 'es-sub', x); p.dataset.part = 'entry-schedule-taken'; box.append(p); }
   const lim = jobs.limit || {};
   if (lim.point) {
     box.append(entryLimitRow(T('Spending limit for its jobs'), lim.max_usd, lim.spent_usd, async usd => {

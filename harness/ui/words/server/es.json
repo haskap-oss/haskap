@@ -3375,5 +3375,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "Las tareas programadas de {name} te esperan: se configuraron antes de que cada proyecto tuviera lo suyo de lo que guarda, y una ejecución en cualquiera de tus proyectos puede haberlas cambiado. Actívalas en su configuración.",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "La tarea programada «{job}» de {name} no se inició: te espera. Lee lo que hace ahora y actívala en su configuración.",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} responde sin lo que había guardado hasta ahora: una ejecución en cualquiera de tus proyectos puede haberlo escrito. Para permitirle usarlo, elige «Usarlo aquí» en lo que guarda, en su configuración.",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Había ejecuciones en varios proyectos en marcha cuando se creó esta tarea, así que solo empieza cuando la actives."
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Había ejecuciones en varios proyectos en marcha cuando se creó esta tarea, así que solo empieza cuando la actives.",
+ "Changed {when}. Before: {before}. Now: {now}.": "Cambiada: {when}. Antes: {before}. Ahora: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "La tarea «{job}» se quitó: {when}. Era: {before}."
 }

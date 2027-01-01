@@ -3369,5 +3369,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name} için zamanlanmış işler sizi bekliyor: saklananlar her projeye ayrılmadan önce kuruldular ve projelerinizden herhangi birindeki bir çalıştırma onları değiştirmiş olabilir. Kurulumunda açın.",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} için zamanlanmış “{job}” işi başlamadı: sizi bekliyor. Şimdi ne yaptığını okuyun ve kurulumunda açın.",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} şimdiye kadar saklananlar olmadan yanıt veriyor: bunları projelerinizden herhangi birindeki bir çalıştırma yazmış olabilir. Kullanmasına izin vermek için kurulumunda, saklananların altında “Burada kullan” seçeneğini seçin.",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Bu iş ayarlanırken birden çok projede çalıştırmalar sürüyordu, bu yüzden ancak siz açtığınızda başlar."
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "Bu iş ayarlanırken birden çok projede çalıştırmalar sürüyordu, bu yüzden ancak siz açtığınızda başlar.",
+ "Changed {when}. Before: {before}. Now: {now}.": "Değiştirildi: {when}. Önce: {before}. Şimdi: {now}.",
+ "The job “{job}” was taken away {when}. It was: {before}.": "“{job}” işi kaldırıldı: {when}. Şuydu: {before}."
 }
