@@ -365,6 +365,7 @@ def test_a_city_takes_the_beads_that_can_be_taken(tmp_path, monkeypatch):
     ws, log = tmp_path / "ws", tmp_path / "log"
     ws.mkdir()
     (ws / "README.md").write_text("A project.\n", encoding="utf-8")
+    (ws / "data").symlink_to(log)
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost"]
     for words in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "start"]):
         subprocess.run([*git, *words], cwd=ws, check=True)
@@ -391,6 +392,8 @@ def test_a_city_takes_the_beads_that_can_be_taken(tmp_path, monkeypatch):
                                    (b"gc> ", b"exit\r")), wait=300)
         page.run.join(240)
     assert page.outcome.status == "completed", page.outcome
+    # (A link of the project's own by a whole path is none of the city's to take away.)
+    assert (ws / "data").readlink() == log
     rows = {r["title"]: r for r in map(json.loads, filter(None, at.read_text(encoding="utf-8").split("\n")))}
     assert set(rows) == {"Bead aaa", "Bead bbb", "Bead eee", "Bead fff", "One-more"}, page.outcome
     assert rows["Bead aaa"]["status"] == "closed" and len(rows["Bead bbb"]["description"]) == 1_900_000
