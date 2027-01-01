@@ -234,9 +234,11 @@ def restore_tree(target: Path | str, *, root: Path | str | None = None) -> list[
 # Returns: The (path, old mode) pairs changed; empty when nothing could be restored, in
 #   which case the caller re-raises its PermissionError.
 def after_denied(path: Path | str) -> list[tuple[str, int]]:
+    from harness.runtime.text_words import named
+
     changed = restore(path)
     for p, mode in changed:
-        print(f"note: restored owner access to {p} (its mode had been changed to "
+        print(f"note: restored owner access to {named(p, 400)} (its mode had been changed to "
               f"{mode:04o} after the harness wrote it; its content is unaffected)",
               file=sys.stderr)
     return changed

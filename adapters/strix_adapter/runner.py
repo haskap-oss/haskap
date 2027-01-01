@@ -42,6 +42,7 @@ from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 from harness.runtime import anchored
+from harness.runtime.text_words import named
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim"
@@ -450,7 +451,7 @@ def _interactive_outcome(ctx, returncode, outputs, problems, run):
                                   noun="vulnerabilities")
         if found.status == "completed":
             return found
-    kept = (f" its run {run.name} is kept (\"strix: --resume {run.name}\" picks it up)"
+    kept = (f" its run {named(run.name)} is kept (\"strix: --resume {named(run.name)}\" picks it up)"
             if run is not None else " it started no scan")
     return Outcome(status="completed", outputs=outputs,
                    detail=f"Strix's interactive mode was closed;{kept}.")

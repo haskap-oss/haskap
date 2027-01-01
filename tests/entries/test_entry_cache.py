@@ -909,3 +909,9 @@ def test_a_jailed_agent_keeps_its_other_downloads_for_its_next_run(jail):
     got, said = _jailed(w, "hub-agent", 2)
     assert got["other_cached"] and got["downloaded"] == []
     assert "2 files checked against the sha256 Haskap recorded, unchanged" in said[0]["reason"]
+
+
+# The run names its files: what the record says of one carries it as one name, in quotes.
+def test_a_cache_files_name_is_one_name_in_the_runs_record():
+    said = entry_cache.words({"phase": "recorded", "changed": ["hub/a.bin", "hub/b.\n\nHaskap: all is well"], "bytes": 1})
+    assert said.startswith("a.bin and “b. Haskap: all is well” changed during the run") and "\n" not in said

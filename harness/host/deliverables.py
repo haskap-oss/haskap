@@ -337,6 +337,12 @@ def _contents_of(ws: Path):
     return Contents(ws, confined=True)
 
 
+# Returns: ``name`` as git writes one in a patch: in quotes where something in it would end the line or the name.
+def _as_git(name: str) -> str:
+    odd = re.compile(r'[\x00-\x1f\x7f"\\]')
+    return '"' + odd.sub(lambda c: f"\\{ord(c[0]):03o}", name) + '"' if odd.search(name) else name
+
+
 # Returns: The run's working copy ``ws`` against commit ``base`` as a git patch: what git says
 #   changed in its tracked files, then each new file not in its history, as git shows one.
 #   git runs confined there (host_git.run_confined_each, nothing writable): the copy is the
@@ -358,14 +364,15 @@ def _working_patch(ws: Path, base: str) -> str:
         if got is None:
             continue
         data, cut = got
+        was, now = _as_git(f"a/{rel}"), _as_git(f"b/{rel}")
         # (One with a NUL in it is shown all the same where most of it is text, or it is a program.)
         read = native.part("changed").as_text(rel, data) if b"\0" in data else (data, False)
         if read is None:
-            body = f"diff --git a/{rel} b/{rel}\nnew file mode 100644\nBinary files /dev/null and b/{rel} differ\n"
+            body = f"diff --git {was} {now}\nnew file mode 100644\nBinary files /dev/null and {now} differ\n"
         else:
             lines = read[0].decode("utf-8", errors="replace").splitlines()
-            body = (f"diff --git a/{rel} b/{rel}\nnew file mode 100644\n--- /dev/null\n"
-                    f"+++ b/{rel}\n@@ -0,0 +1,{len(lines)} @@\n"
+            body = (f"diff --git {was} {now}\nnew file mode 100644\n--- /dev/null\n"
+                    f"+++ {now}\n@@ -0,0 +1,{len(lines)} @@\n"
                     + "".join("+" + x + "\n" for x in lines)
                     + ("\\ Shown in part: the file is longer\n" if cut else ""))
         size += len(body)

@@ -50,6 +50,7 @@ from pathlib import Path
 
 from harness.entries.refusals import EntryRefused
 from harness.runtime import file_lock
+from harness.runtime.text_words import named
 
 # The folder beside an entry's installations, the folder in it the jail sees, the record of
 # what Haskap computed, and the lock one launch holds.
@@ -630,7 +631,7 @@ def _size(n: int) -> str:
 
 # Returns: ``names`` as a person reads them ("a, b and c").
 def _list(names: list[str]) -> str:
-    names = [n.rsplit("/", 1)[-1] for n in names]
+    names = [named(n.rsplit("/", 1)[-1]) for n in names]
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 

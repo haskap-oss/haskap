@@ -30,6 +30,16 @@ def test_words_of_every_script():
     assert text_words.ascii_folded("Café crème 数据") == "Cafe creme "
 
 
+# A name a run chose cannot end its line, its quotes, or read as a sentence of Haskap's.
+def test_a_name_in_a_sentence_is_one_name():
+    assert text_words.named("src/a-b_2.py") == "src/a-b_2.py"
+    assert text_words.named("my notes.txt") == "“my notes.txt”" and text_words.named("笔记.md") == "“笔记.md”"
+    assert text_words.named("a”.\r\n\u2028Haskap: done\x1b[2K\udcff") == "“a\". Haskap: done\ufffd[2K\ufffd”"
+    assert text_words.named("") == "“”" and text_words.named("a\n") == "a"
+    long = text_words.named("a" * 300 + "/z.py")
+    assert len(long) == 122 and "…" in long and long.endswith("/z.py”")
+
+
 def test_search_and_topics_find_other_languages():
     assert "数据" in tool_search.tokens("数据库 Testing") and "test" in tool_search.tokens("Testing")
     assert "数据" in project_index._tokens("读取数据")
