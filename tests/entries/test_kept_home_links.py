@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ import pytest
 
 from adapters._shared import own_sessions
 from harness.entries import homes, pack_kept, registry
+from harness.platform import native
 from harness.runtime import run_database_change
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
@@ -709,3 +711,46 @@ def test_a_moved_homes_programs_are_its_runs(tmp_path, monkeypatch):
     entry = SimpleNamespace(id="hermes-agent", manifest=SimpleNamespace(sandbox=SimpleNamespace(home=True)))
     assert broker._homes(entry) == [disk]
     assert broker._kept_programs(entry) == [beside]
+
+
+# Returns: The Markdown files of ``home`` as Python finds them.
+def _by_python(home) -> list[str]:
+    return sorted(p.relative_to(home).as_posix() for p in home.rglob("*.md") if p.is_file() and not p.is_symlink())
+
+
+def test_the_markdown_files_of_a_home_are_the_ones_there_and_none_a_link_leads_to(tmp_path):
+    home, other = tmp_path / "home", tmp_path / "other"
+    other.mkdir()
+    (other / "not-its-own.md").write_text("x")
+    for name in ("b.md", ".md", "a/é.md", "a/Z.MD", ".hid/den/x.md", "a b/.y.md", "\U0001f511/\uffee.md", "a/md", "a/n.md.txt",
+                 "line\nend.md", "no\udce9text/f\udcff.md", "/".join(["deep"] * 60) + "/end.md"):
+        at = home / name
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text("x")
+    (home / "folder.md").mkdir()
+    (home / "folder.md" / "in.md").write_text("x")
+    (home / "link.md").symlink_to(other / "not-its-own.md")
+    (home / "link").symlink_to(other)
+    (home / "round").symlink_to(home)
+    os.mkfifo(home / "pipe.md")
+    (home / "shut").mkdir()
+    (home / "shut" / "in.md").write_text("x")
+    (home / "shut").chmod(0)
+    try:
+        found = native.part("sizes").ending_in(home, ".md")
+        assert found == _by_python(home)
+        assert len(found) == 10 and not any("not-its-own" in name for name in found)
+        # (How large and how new it is, and what it takes on the disk, is of the same things, links left out.)
+        there = [p.lstat() for p in home.rglob("*") if not p.is_symlink()]
+        plain = [st for st in there if not stat.S_ISDIR(st.st_mode)]
+        size, newest = native.part("sizes").files(home)
+        assert size == sum(st.st_size for st in plain) and newest == pytest.approx(max(st.st_mtime for st in plain))
+        assert native.part("sizes").held(home) == sum(st.st_blocks * 512 for st in there)
+    finally:
+        (home / "shut").chmod(0o700)
+    # (A home the person moved is a link itself.)
+    moved = tmp_path / "moved"
+    moved.symlink_to(home)
+    assert native.part("sizes").ending_in(moved, ".md") == _by_python(moved)
+    assert native.part("sizes").ending_in(tmp_path / "none", ".md") == []
+    assert native.part("sizes").ending_in(other / "not-its-own.md", ".md") == []

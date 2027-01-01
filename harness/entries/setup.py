@@ -285,8 +285,7 @@ def _listing_of(entry, home: Path | None) -> dict:
     except Exception:  # noqa: BLE001 - a listing that fails shows the plain files
         got = None
     if got is None:
-        got = {"memory": sorted(p.relative_to(home).as_posix() for p in home.rglob("*.md")
-                                if p.is_file() and not p.is_symlink())}
+        got = {"memory": native.part("sizes").ending_in(home, ".md")}
     for k, default in out.items():
         if isinstance(got.get(k), type(default)):
             out[k] = got[k]
