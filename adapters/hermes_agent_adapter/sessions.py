@@ -17,6 +17,10 @@
 #   earlier version's, or one an older Haskap, still open, wrote in) is copied into a new one before it is used (_copy).
 #   One that is not copied to its end, for want of time or memory, may be as good as any: it stays where it is and is
 #   tried again at the next start, and what runs leave meanwhile waits beside the home (_caught_up).
+#   What a run left is merged in a time that goes with how much it is, and each thing done with it takes as much longer
+#   as there is more of it: no number of titles, of messages shown as one or of things asked for makes it more. So a large
+#   history on a slow computer has its time, and what is cut off twice, the second time after twice as long, is not large
+#   but built to take long: it is put aside, and holds up no other (_time_for, _caught_up).
 #
 # The merge, table by table, of the rows (attached as r) in which the run's database differs from its baseline:
 #   * sessions, system_prompts, session_model_usage (each keyed by its own id, a session id or a
@@ -75,7 +79,12 @@ META, GOAL = "state_meta", "goal:"
 NUMBER = re.compile(r"legacy_refusal_repair[a-z_]*")
 # How long, in bytes, what Haskap itself looks at may be: far above what Hermes writes there.
 SHORT = {"sessions.id": 1000, "sessions.title": 10_000, "messages.message_uid": 1000, f"{META}.key": 2000,
-         f"{META}.value": 4_000_000}
+         f"{META}.value": 4_000_000,
+         # (Read again for each of the session's messages, by the triggers of the search index.)
+         **{f"sessions.{c}": 100_000 for c in ("source", "created_source", "user_id", "session_key", "chat_id", "chat_type",
+                                               "thread_id", "display_name", "origin_json", "model", "model_config")}}
+# What a message without a name is named in the home's first history.
+NAMED = "printf('0%031x', id)"
 # What of a goal is kept. (Not what it waited for in the run that ended: a process, its helpers.)
 GOAL_FIELDS = ("goal", "status", "turns_used", "max_turns", "created_at", "last_turn_at", "last_verdict", "last_reason",
                "paused_reason", "consecutive_parse_failures", "consecutive_transport_failures", "subgoals",
@@ -111,6 +120,11 @@ MADE_FROM = "haskap.made-from"
 OF_RUN = "haskap.of-run"
 # The key in the home's META (one of those that begin with MERGED) whose value names what of WAITING was added last.
 ADDED = f"{MERGED}waited"
+# How many times longer than the copying of a run's rows, just before on this computer as busy as it is, their merging may
+# take (most of it goes to the search index: about ten times is usual, fifty on a busy disk).
+LONGER = 200
+# The end of the name, beside what waits, of the note how often it was begun to be added; and how often that is done.
+TRIED, TRIES = ".tried", 2
 # In the folder beside the home: the VERSION of the history Haskap put there last, and its _mark.
 NOTE = "history.note"
 # What is there is no session history of Hermes Agent.
@@ -118,14 +132,37 @@ class NotHistory(ValueError):
     pass
 
 
+# What a run left was not merged in the time it had.
+class CutOff(run_database.Unfinished):
+    pass
+
+
 # Returns: Database ``db`` of Haskap's own, opened to work on (the caller begins and ends each transaction). What it holds
 #   are rows Haskap checked: how long they take tells nothing of them (most of it goes to the search index, on a slow
-#   computer many minutes), and MOST_SECONDS is there only for a fault nobody thought of.
-def _open(db: Path) -> sqlite3.Connection:
-    until = time.monotonic() + run_database.MOST_SECONDS
+#   computer many minutes), and MOST_SECONDS is there only for a fault nobody thought of. ``seconds``: how long what is
+#   done with what a run left may take.
+def _open(db: Path, seconds: float | None = None) -> sqlite3.Connection:
+    until = time.monotonic() + (run_database.MOST_SECONDS if seconds is None else seconds)
     con = sqlite3.connect(db, uri=True, isolation_level=None)
     con.set_progress_handler(lambda: time.monotonic() > until, 100_000)
     return con
+
+
+# Returns: For how many seconds ``rows``, those a run left, which took ``copying`` seconds to copy, are merged, the
+#   ``nth`` time that is tried.
+def _time_for(rows: Path, copying: float, nth: int = 1) -> float:
+    return min(nth * max(run_database.allowed_for(rows.stat().st_size), LONGER * copying), run_database.MOST_SECONDS)
+
+
+# Says of what is cut off in here, for its time is over, that it was (CutOff).
+@contextlib.contextmanager
+def _in_time():
+    try:
+        yield
+    except sqlite3.OperationalError as exc:
+        if getattr(exc, "sqlite_errorcode", 0) != sqlite3.SQLITE_INTERRUPT:
+            raise
+        raise CutOff(errno.EIO, "adding them takes too long") from None
 
 
 # Copies the database ``src``, one of Haskap's own that nothing has open, to ``dest`` in one step. What an earlier try of
@@ -325,7 +362,7 @@ def _copy(kept_db: Path, rooms: Path):
                 if anew:
                     _made_anew(own)
                 with contextlib.closing(_open(own)) as con:
-                    one = con.execute("SELECT id FROM sessions LIMIT 1").fetchone()
+                    one = con.execute("SELECT id FROM sessions WHERE typeof(id) = 'text' LIMIT 1").fetchone()
                     con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)",
                                 (MADE_FROM, json.dumps([mark, *(one or [""])])))
             except (run_database.NoSandbox, run_database.Unfinished):
@@ -371,15 +408,18 @@ def _made_anew(db: Path) -> None:
 
 # Copies the rows of the history ``db`` to the new database ``rows`` (harness.runtime.run_database.copied).
 # Errors: NotHistory when it has no table of sessions.
-def _rows_of(db: Path, rows: Path, was: Path | None = None, own: bool = False) -> None:
+# Returns: How many seconds that took.
+def _rows_of(db: Path, rows: Path, was: Path | None = None, own: bool = False) -> float:
+    began = time.monotonic()
     if "sessions" not in run_database.copied(db, rows, history_schema.TABLES, was, own, short=SHORT):
         raise NotHistory("its table of sessions is none of Hermes Agent's")
+    return time.monotonic() - began
 
 
 # Makes the new history ``new`` of the rows in ``rows``, a file of Haskap's own too. ``home``: they are those of the home's
-#   history, whose notes of the runs merged into it (MERGED) are kept.
-def _filled(new: Path, rows: Path, home: bool) -> None:
-    with contextlib.closing(_open(new)) as con:
+#   history, whose notes of the runs merged into it (MERGED) are kept. ``seconds``: as _open.
+def _filled(new: Path, rows: Path, home: bool, seconds: float | None = None) -> None:
+    with contextlib.closing(_open(new, seconds)) as con:
         # (Nobody else sees it before it is whole, and on the disk: _put_back.)
         con.execute("PRAGMA journal_mode=OFF").fetchall()
         con.execute("PRAGMA synchronous=OFF")
@@ -392,7 +432,7 @@ def _filled(new: Path, rows: Path, home: bool) -> None:
         for table in (*KEYED, MESSAGES):
             con.execute(f"INSERT INTO main.{table} SELECT * FROM r.{table}")
         # (By its id: made again of the same rows, it is the same.)
-        con.execute(f"UPDATE main.{MESSAGES} SET message_uid = printf('0%031x', id) WHERE message_uid IS NULL")
+        con.execute(f"UPDATE main.{MESSAGES} SET message_uid = {NAMED} WHERE message_uid IS NULL")
         kept = [(k, v) for k, v in con.execute(f"SELECT key, value FROM r.{META} ORDER BY rowid") if k and v and (
             (NUMBER.fullmatch(k) and re.fullmatch(r"[A-Za-z0-9._-]{1,80}", v)) or (home and k.startswith(MERGED)))]
         numbers = {k: v for k, v in history_schema.NUMBERS.items() if search or not k.startswith("fts")}
@@ -462,12 +502,24 @@ def _put_back(own: Path, kept_db: Path) -> None:
 
 
 # Keeps ``rows``, those of run ``run`` that ended (``last``: _merged), until they can be added to the home's history.
-def _wait(rows: Path, rooms: Path, run: str, last: int | None) -> None:
+#   ``cut``: whether that was tried, and took too long.
+def _wait(rows: Path, rooms: Path, run: str, last: int | None, cut: bool) -> None:
     with contextlib.closing(_open(rows)) as con:
         con.execute(f"INSERT OR REPLACE INTO {META} (key, value) VALUES (?, ?)", (OF_RUN, json.dumps([run, last])))
     with open(rows, "rb+") as fh:
         os.fsync(fh.fileno())
-    file_lock.replace(rows, anchored.folder(rooms, WAITING) / f"{time.time_ns()}.db")
+    to = anchored.folder(rooms, WAITING) / f"{time.time_ns()}.db"
+    if cut:
+        to.with_suffix(TRIED).write_text("1", encoding="utf-8")
+    file_lock.replace(rows, to)
+
+
+# Returns: How often it was begun to add ``rows``, which wait, and not done.
+def _tried(rows: Path) -> int:
+    try:
+        return int(rows.with_suffix(TRIED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
 
 
 # Returns: What waits beside the home to be added to its history, the oldest first.
@@ -476,7 +528,8 @@ def _waiting(rooms: Path) -> list[Path]:
 
 
 # Adds to the home's history what waits for it (_wait), before anything else is done with it. (Wherever it is stopped:
-#   what was added already is not added again, by ADDED.)
+#   what was added already is not added again, by ADDED.) What cannot be added, or was cut off TRIES times, is put aside;
+#   none keeps the next from being added.
 # Returns: What is to be said of it (_copy).
 def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
     if not (waiting := _waiting(rooms)):
@@ -487,39 +540,45 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
         if own.is_file():
             with contextlib.closing(_open(own)) as con:
                 found = con.execute(f"SELECT value FROM {META} WHERE key = ?", (ADDED,)).fetchone()
-                added = json.loads(found[0]) if found else []
+            # (An earlier version's history can say anything there.)
+            with contextlib.suppress(TypeError, ValueError, RecursionError):
+                added = [str(name) for name in json.loads(found[0])] if found else []
         for rows in waiting:
             if rows.name in added:
                 done.append(rows)
                 continue
-            first = not own.is_file()
+            first, nth, why = not own.is_file(), _tried(rows) + 1, ""
             try:
                 # (A copy of its own, in the tables of this version: another one may have left them.)
-                _rows_of(rows, fresh)
+                copying = _rows_of(rows, fresh)
                 with contextlib.closing(_open(fresh)) as con:
                     run, last = json.loads(con.execute(f"SELECT value FROM {META} WHERE key = ?", (OF_RUN,)).fetchone()[0])
-                if first:
-                    _begun(own, fresh, run)
-                else:
-                    _merged(own, fresh, last, kept_db, run)
+                # (Noted first: a person who waits too long for it may end Haskap.)
+                rows.with_suffix(TRIED).write_text(str(nth), encoding="utf-8")
+                seconds = _time_for(fresh, copying, nth)
+                with _in_time():
+                    if first:
+                        _begun(own, fresh, run, seconds)
+                    else:
+                        _merged(own, fresh, last, kept_db, run, seconds)
             except run_database.NoSandbox:
                 raise
-            except (run_database.Unfinished, sqlite3.OperationalError) as exc:
-                if getattr(exc, "sqlite_errorcode", sqlite3.SQLITE_INTERRUPT) != sqlite3.SQLITE_INTERRUPT:
-                    raise
+            except run_database.Unfinished as exc:
+                why, never = exc.strerror, isinstance(exc, CutOff) and nth >= TRIES
+            except (run_database.Unreadable, sqlite3.IntegrityError, sqlite3.DataError, TypeError, ValueError, ArithmeticError,
+                    RecursionError) as exc:
+                why, never = getattr(exc, "strerror", None) or str(exc), True
+            if why:
                 if first:
                     own.unlink(missing_ok=True)
-                left.append("Sessions of earlier runs still wait to be added to its session history: "
-                            f"{getattr(exc, 'strerror', None) or exc}.")
-                break
-            except (run_database.Unreadable, sqlite3.IntegrityError, sqlite3.DataError, TypeError, ValueError) as exc:
-                # (It can never be added: it is not to hold up the others.)
-                if first:
-                    own.unlink(missing_ok=True)
-                aside = anchored.folder(rooms, ASIDE) / f"run {rows.name}"
-                file_lock.replace(rows, aside)
-                left.append("The sessions of an earlier run could not be added to its session history, and are kept in "
-                            f"{aside} ({getattr(exc, 'strerror', None) or exc}).")
+                if never:
+                    aside = anchored.folder(rooms, ASIDE) / f"run {rows.name}"
+                    file_lock.replace(rows, aside)
+                    rows.with_suffix(TRIED).unlink(missing_ok=True)
+                    left.append("The sessions of an earlier run could not be added to its session history, and are kept in "
+                                f"{aside} ({why}).")
+                else:
+                    left.append(f"Sessions of an earlier run still wait to be added to its session history: {why}.")
                 continue
             done.append(rows)
         if done:
@@ -529,6 +588,7 @@ def _caught_up(kept_db: Path, rooms: Path) -> list[str]:
             _put_back(own, kept_db)
     for rows in done:
         rows.unlink()
+        rows.with_suffix(TRIED).unlink(missing_ok=True)
     return left
 
 
@@ -605,9 +665,10 @@ def _last_merged(con, run: str) -> int:
     noted = con.execute(f"SELECT value FROM main.{META} WHERE key = ?", (MERGED + run,)).fetchone()
     try:
         last, uid = json.loads(noted[0] if noted else "null")
-        found = con.execute(f"SELECT message_uid FROM r.{MESSAGES} WHERE id = ?", (last,)).fetchone()
-        return int(last) if found == (uid,) else 0
-    except (TypeError, ValueError, sqlite3.Error):
+        # (One without a name was given it in the home's first history: _filled.)
+        found = con.execute(f"SELECT message_uid, {NAMED} FROM r.{MESSAGES} WHERE id = ?", (last,)).fetchone()
+        return int(last) if found and (found[0] == uid or found == (None, uid)) else 0
+    except (TypeError, ValueError, ArithmeticError, RecursionError, sqlite3.Error):
         return 0
 
 
@@ -641,11 +702,13 @@ def _goal(raw) -> str:
         return ""
     goal = {k: was[k] for k in GOAL_FIELDS if k in was}
     asked, gates = (was[k] if isinstance(was.get(k), list) else [] for k in ("subgoals", "gates"))
-    for command in (str(g.get("command") or "").strip() for g in gates if isinstance(g, dict)):
-        line = f"Run this in the terminal, and it passes: {command}"
-        if command and line not in asked:
-            asked = [*asked, line]
-    return json.dumps({**goal, "subgoals": asked, "gates": []})
+    lines = dict.fromkeys(f"Run this in the terminal, and it passes: {command}" for g in gates if isinstance(g, dict)
+                          and (command := str(g.get("command") or "").strip()))
+    known = {x for x in asked if isinstance(x, str)}
+    try:
+        return json.dumps({**goal, "subgoals": [*asked, *(x for x in lines if x not in known)], "gates": []})
+    except RecursionError:
+        return ""
 
 
 # Makes each session an earlier run made on this computer plain history in ``con``: without the
@@ -712,6 +775,8 @@ def forget(kept_db: Path, session_id: str) -> bool:
 
 # Takes session ``sid``, its messages, its model usage and its goal out of ``con``'s main database.
 def _without(con, sid: str) -> None:
+    # (Of messages that are shown as one, a trigger would look at all for each that goes.)
+    con.execute(f"UPDATE main.{MESSAGES} SET display_identity = NULL WHERE session_id = ?", (sid,))
     for table, column, value in ((MESSAGES, "session_id", sid), ("session_model_usage", "session_id", sid),
                                  (META, "key", f"{GOAL}{sid}"), ("sessions", "id", sid)):
         con.execute(f"DELETE FROM main.{table} WHERE {column} = ?", (value,))
@@ -744,22 +809,25 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
                 shutil.rmtree(old, ignore_errors=True)
     with tempfile.TemporaryDirectory(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
         rows = Path(room) / "rows.db"
-        _rows_of(run_db, rows, base)
+        copying, left = _rows_of(run_db, rows, base), []
         last = None if base is None else _last_in(base)
         try:
             with _locked(kept_db), _taken(kept_db) as (own, left, _anew):
                 if own.is_file():
-                    got = _merged(own, rows, last, kept_db, run)
+                    with _in_time():
+                        got = _merged(own, rows, last, kept_db, run, _time_for(rows, copying))
                 else:
                     if base is not None:    # (It went meanwhile: what the run began with is not left out then.)
-                        _rows_of(run_db, rows)
+                        copying = _rows_of(run_db, rows)
                         last = None
-                    got = _begun(own, rows, run)
+                    with _in_time():
+                        got = _begun(own, rows, run, _time_for(rows, copying))
                 _put_back(own, kept_db)
         except (OSError, sqlite3.Error) as exc:
-            _wait(rows, rooms, run, last)
+            _wait(rows, rooms, run, last, isinstance(exc, CutOff))
             said.append("The sessions of this run are kept, and the next run adds them to its session history, which could "
                         f"not be worked on now: {getattr(exc, 'strerror', None) or exc}.")
+            said.extend(left)
             if not isinstance(exc, (run_database.NoSandbox, run_database.Unfinished)):
                 raise
             return {"sessions": 0, "messages": 0}
@@ -775,18 +843,18 @@ def _last_in(base: Path) -> int:
 
 # Makes the home's first history, ``own``, of ``rows``, those of run ``run``.
 # Returns: What merge_back does.
-def _begun(own: Path, rows: Path, run: str) -> dict:
-    _filled(own, rows, False)
+def _begun(own: Path, rows: Path, run: str, seconds: float) -> dict:
+    _filled(own, rows, False, seconds)
     with contextlib.closing(_open(own)) as con:
         _note_merged(con, run, "main")
         return {"sessions": con.execute("SELECT count(*) FROM sessions").fetchone()[0], "messages": 0}
 
 
 # Merges ``rows``, those of a run, into ``own``, the copy of the home's history. ``last``: the id of the last message the
-#   run began with, whose unchanged rows are not among them; None when all are.
+#   run began with, whose unchanged rows are not among them; None when all are. ``seconds``: as _open.
 # Returns: What merge_back does.
-def _merged(own: Path, rows: Path, last: int | None, kept_db: Path, run: str) -> dict:
-    con = _open(own)
+def _merged(own: Path, rows: Path, last: int | None, kept_db: Path, run: str, seconds: float) -> dict:
+    con = _open(own, seconds)
     try:
         con.execute("PRAGMA foreign_keys=OFF")
         con.execute("ATTACH DATABASE ? AS r", (str(rows),))
@@ -819,7 +887,16 @@ def _merge_keyed(con, table: str, changed: bool) -> int:
     return con.execute(f"SELECT count(*) FROM main.{table}").fetchone()[0] - before
 
 
-_NUMBERED = re.compile(r"(.*?) #(\d{1,15})", re.DOTALL)
+# Returns: (the title ``title`` is the next of, its number: "my session #2" gives "my session", 2); (None, 0) where it is none.
+def _numbered(title: str | None) -> tuple[str | None, int]:
+    stem, mark, number = (title or "").rpartition(" #")
+    return (stem, int(number)) if mark and len(number) <= 15 and number.isdecimal() else (None, 0)
+
+
+# Returns: The title that ``title`` is of the lineage of.
+def _stem(title: str) -> str:
+    stem = _numbered(title)[0]
+    return title if stem is None else stem
 
 
 # Gives each session in r whose title another has already, in the home or before it in r, the next in its lineage
@@ -827,23 +904,22 @@ _NUMBERED = re.compile(r"(.*?) #(\d{1,15})", re.DOTALL)
 #   counts as #1). One the home gave such a title before, as the run was merged the first time, keeps it.
 def _titled(con) -> None:
     con.execute("CREATE INDEX IF NOT EXISTS r.titles ON sessions (title)")
-    same = con.execute("SELECT id, title FROM r.sessions AS x WHERE title IS NOT NULL AND ("
+    same = con.execute("SELECT x.id, x.title, (SELECT title FROM main.sessions AS h WHERE h.id = x.id) FROM r.sessions AS x "
+                       "WHERE title IS NOT NULL AND ("
                        "EXISTS (SELECT 1 FROM main.sessions AS m WHERE m.title = x.title AND m.id <> x.id) OR "
                        "EXISTS (SELECT 1 FROM r.sessions AS y WHERE y.title = x.title AND y.rowid < x.rowid))").fetchall()
-    last: dict[str, int] = {}
-    for sid, title in same:
-        numbered = _NUMBERED.fullmatch(title)
-        stem = numbered[1] if numbered else title
-        had = con.execute("SELECT title FROM main.sessions WHERE id = ?", (sid,)).fetchone()
-        given = _NUMBERED.fullmatch(had[0] or "") if had else None
-        if given and given[1] == stem:
-            con.execute("UPDATE r.sessions SET title = ? WHERE id = ?", (had[0], sid))
+    last = {_stem(title): 1 for _sid, title, _had in same}
+    # (Each title is looked at once, however many begin alike.)
+    for schema in ("main", "r") if last else ():
+        for title, in con.execute(f"SELECT title FROM {schema}.sessions WHERE title IS NOT NULL"):
+            stem, number = _numbered(title)
+            if number > last.get(stem, number):
+                last[stem] = number
+    for sid, title, had in same:
+        stem = _stem(title)
+        if _numbered(had)[0] == stem:
+            con.execute("UPDATE r.sessions SET title = ? WHERE id = ?", (had, sid))
             continue
-        if stem not in last:
-            # (All that begin with it and " #": "$" is the sign after that one.)
-            alike = [t for schema in ("main", "r") for t, in con.execute(
-                f"SELECT title FROM {schema}.sessions WHERE title >= ? AND title < ?", (f"{stem} #", f"{stem} $"))]
-            last[stem] = max([1, *(int(n[2]) for n in map(_NUMBERED.fullmatch, alike) if n and n[1] == stem)])
         while True:
             last[stem] += 1
             one = f"{stem} #{last[stem]}"
@@ -866,7 +942,37 @@ def _merge_messages(con, last: int, before: int) -> int:
     con.execute(f"INSERT OR IGNORE INTO temp.same SELECT message_uid, id FROM main.{MESSAGES} WHERE session_id IN "
                 f"(SELECT session_id FROM r.{MESSAGES} WHERE id <= ?)", (max(last, before),))
     rest = [c for c in cols if c != "message_uid"]
-    for home, *values in con.execute(f"SELECT s.id, {', '.join('x.' + c for c in rest)} FROM r.{MESSAGES} AS x JOIN temp.same "
-                                     "AS s ON s.uid = x.message_uid WHERE x.id <= ? ORDER BY x.id", (max(last, before),)):
-        con.execute(f"UPDATE main.{MESSAGES} SET {', '.join(f'{c} = ?' for c in rest)} WHERE id = ?", (*values, home))
+    changed = f"FROM r.{MESSAGES} AS x JOIN temp.same AS s ON s.uid = x.message_uid WHERE x.id <= {max(last, before)}"
+    with _once_each(con, changed):
+        for home, *values in con.execute(f"SELECT s.id, {', '.join('x.' + c for c in rest)} {changed} ORDER BY x.id"):
+            con.execute(f"UPDATE main.{MESSAGES} SET {', '.join(f'{c} = ?' for c in rest)} WHERE id = ?", (*values, home))
     return inserted
+
+
+# What Hermes' own triggers do for each message that is changed with what belongs to it, done once after the home's messages
+#   that ``changed`` selects (x: what each becomes; s: its id there) were changed in here: its session has another
+#   revision; and where one is seen now that was not, or no more, those that are shown as one with it are in the place of
+#   the first that is seen. (For each message those would write its session's whole row, or look at all of these.)
+@contextlib.contextmanager
+def _once_each(con, changed: str):
+    each = {name: con.execute("SELECT sql FROM main.sqlite_master WHERE type = 'trigger' AND name = ?", (name,)).fetchone()[0]
+            for name in ("messages_transcript_revision_update", "messages_display_revision_update",
+                         "messages_display_visibility_update")}
+    for name in each:
+        con.execute(f"DROP TRIGGER main.{name}")
+    con.execute("CREATE TEMP TABLE shown (sid TEXT, one BLOB, first INTEGER, PRIMARY KEY (sid, one)) WITHOUT ROWID")
+    for of in ("m", "x"):
+        con.execute(f"INSERT OR IGNORE INTO temp.shown (sid, one) SELECT {of}.session_id, {of}.display_identity "
+                    f"{changed.replace(' WHERE ', f' JOIN main.{MESSAGES} AS m ON m.id = s.id WHERE ')} "
+                    f"AND {of}.display_identity IS NOT NULL "
+                    "AND (m.active = 1 OR m.compacted = 1) <> (x.active = 1 OR x.compacted = 1)")
+    yield
+    con.execute("UPDATE main.sessions SET transcript_revision = transcript_revision + 1 WHERE id IN "
+                f"(SELECT x.session_id {changed})")
+    seen = "(active = 1 OR compacted = 1)"
+    con.execute(f"INSERT OR REPLACE INTO temp.shown SELECT session_id, display_identity, min(id) FROM main.{MESSAGES} "
+                f"WHERE {seen} AND (session_id, display_identity) IN (SELECT sid, one FROM temp.shown) GROUP BY 1, 2")
+    con.execute(f"UPDATE main.{MESSAGES} SET display_order = s.first FROM temp.shown AS s WHERE s.sid = session_id "
+                f"AND s.one = display_identity AND s.first IS NOT NULL AND {seen}")
+    for sql in each.values():
+        con.execute(sql)
