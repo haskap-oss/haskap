@@ -718,7 +718,7 @@ def _run(args) -> int:
                 "goal": args.goal, "repo": str(Path(args.repo).resolve()) if args.repo else "",
                 # What its entries keep between runs is this project's (harness.entries.project_names):
                 # named here, before any step runs, by the person's own folder.
-                "project": project_names.of(args.repo),
+                "project": project_names.of(args.repo), project_names.RECORDED: project_names.FORM,
                 "workspace": str(workspace) if workspace else "", "base": base,
                 "started": run_files._now(), "test_command": args.test_command,
                 "fail_to_pass": list(args.fail_to_pass), "protected": list(args.protected),

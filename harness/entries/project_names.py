@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness.runtime import file_lock
@@ -31,8 +32,11 @@ NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
 # The names of a project's runs and of their working copies are noted since form 3, for every run there was
 # then: a session kept with every project's together is the project's by the folder it names.
 FORM = 3
-# How long git may take to say a repository's first commit.
-SECONDS = 30
+# What a run's record (host/run.json) says since every adapter keeps what it keeps under the project's name ("project_form":
+# FORM). Versions before that wrote "project" there too for a while, and still kept under the repository's first commit.
+RECORDED = "project_form"
+# How long git may take to say a repository's first commit, and how many repositories are asked at once.
+SECONDS, AT_ONCE = 30, 4
 
 
 # Returns: The name of the project in ``folder`` ("" or None: no project): its folder's name and a
@@ -108,7 +112,7 @@ def _read(note: Path) -> dict | None:
 
 
 # Returns: The note of an earlier form in ``note``, None for none. (What it says of a project's repository is
-#   kept: the repository is not asked again, as a run's changes may have come to it since.)
+#   kept: one it has a commit of is not asked again, as a run's changes may have come to it since.)
 def _earlier(note: Path) -> dict | None:
     try:
         doc = json.loads(note.read_text(encoding="utf-8"))
@@ -125,19 +129,21 @@ def _found(where: Path, known: dict | None = None) -> dict:
     if not any(p.is_dir() and any(p.iterdir()) for p in where.iterdir()):
         return {"form": FORM, "names": names, "unread": unread}
     folders: dict[str, str] = {}
+    asked = {name for name, had in (known["names"] if known else {}).items() if any(n.startswith("git-") for n in had)}
     for _started, repo, copies, old in sorted(_runs(), key=lambda r: r[0]):
         name = of(repo)
-        if old and known is None:
+        if old and repo and name not in asked and name not in unread:
             folders.setdefault(name, repo)
         # (A working copy that was no repository was itself the name: its path.)
         names.setdefault(name, []).extend(of(c) for c in copies)
-    for name, folder in folders.items():
-        if folder:
-            first = _first_commit(Path(folder))
-            if first is None:
-                unread[name] = folder
-            elif first:
-                names.setdefault(name, []).append(f"git-{first}")
+    # (All of them now, and a few at once: this is the one time they are asked.)
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        firsts = list(pool.map(lambda folder: _first_commit(Path(folder)), folders.values()))
+    for (name, folder), first in zip(folders.items(), firsts, strict=True):
+        if first is None:
+            unread[name] = folder
+        elif first:
+            names.setdefault(name, []).append(f"git-{first}")
     for name, had in (known["names"] if known else {}).items():
         names[name] = [*names.get(name, ()), *had]
     # Clones of one repository were one project by those names: each has what was kept of the others too,
@@ -153,6 +159,11 @@ def _found(where: Path, known: dict | None = None) -> dict:
             "unread": unread}
 
 
+# Returns: Whether a version that kept something under earlier names started the run whose record is ``doc``.
+def _of_before(doc: dict) -> bool:
+    return not isinstance(doc.get(RECORDED), int)
+
+
 # Returns: The names of the projects earlier versions had a run on; with None in it when a run's record cannot
 #   be read. (Deleting a conversation keeps its runs' folders and records.)
 def _worked_on() -> set[str | None]:
@@ -164,14 +175,14 @@ def _worked_on() -> set[str | None]:
         doc = run_files.read_json(record)
         if not isinstance(doc, dict):
             out.add(None)
-        elif "project" not in doc:
+        elif _of_before(doc):
             out.add(of(str(doc.get("repo") or "")))
     return out
 
 
 # Returns: Every host run there is: when it started, the project folder it was started on ("" for none), its
 #   folder and the working copies of its steps and members in it, by Haskap's own record of it, and whether
-#   an earlier version started it (its record names no "project").
+#   an earlier version started it (_of_before).
 def _runs() -> list[tuple[str, str, list[str], bool]]:
     from harness.host import cli, go_back, run_files
 
@@ -185,7 +196,7 @@ def _runs() -> list[tuple[str, str, list[str], bool]]:
                         [str(record.parent), str(record.parent / "workspace"),
                          *(str(n / "workspace") for n in (nodes.iterdir() if nodes.is_dir() else ())),
                          *map(str, go_back.beside(record.parent, "workspace"))],
-                        "project" not in doc))
+                        _of_before(doc)))
     return out
 
 

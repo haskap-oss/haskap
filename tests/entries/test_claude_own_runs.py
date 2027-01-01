@@ -146,7 +146,7 @@ open(sys.argv[2], "w").write(" ".join(x for x in out if x) or "nothing")
 # What a plugin kept while every project's was together goes to the project when every run of the versions that
 # kept it so was on it, by Haskap's own record of them; else to none, and the run says where it is: also when
 # nothing is left of the other project's sessions, or their folder has another name. A later project never has it.
-@pytest.mark.parametrize("other", ["", "a later run", "a clone of it", "another", "no project", "one that cannot be read",
+@pytest.mark.parametrize("other", ["", "a later run", "a run of a version between", "a clone of it", "another", "no project", "one that cannot be read",
                                    "a folder no run names"])
 def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatch, other):
     from adapters._shared import own_sessions
@@ -161,8 +161,11 @@ def test_what_a_plugin_kept_before_goes_to_no_other_project(tmp_path, monkeypatc
         "form": project_names.FORM, "names": {mine: ["git-1", "ws-1"], **(
             {theirs: ["git-1"]} if other == "a clone of it" else {})}, "unread": {}})
     records = [json.dumps({"repo": one})]
-    if other in ("a clone of it", "another", "a later run"):
-        records.append(json.dumps({"repo": str(tmp_path / "making-two"), **({"project": theirs} if "later" in other else {})}))
+    if other in ("a clone of it", "another", "a later run", "a run of a version between"):
+        # (One between says the project's name too, and kept all together still.)
+        more = {"project": theirs} if " run" in other else {}
+        more |= {project_names.RECORDED: project_names.FORM} if "later" in other else {}
+        records.append(json.dumps({"repo": str(tmp_path / "making-two"), **more}))
     records += {"no project": ['{"repo": ""}'], "one that cannot be read": ["{"]}.get(other, [])
     for n, record in enumerate(records):
         (runs / f"r{n}" / "host").mkdir(parents=True)

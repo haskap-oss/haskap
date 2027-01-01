@@ -173,6 +173,11 @@ def _ran(root: Path, run_id: str, repo: Path | None, started: str, **more) -> Pa
     return host / "workspace"
 
 
+# What this version adds to the record of a run on ``repo``.
+def _now(repo: Path) -> dict:
+    return {"project": project_names.of(repo), project_names.RECORDED: project_names.FORM}
+
+
 @pytest.fixture
 def earlier(tmp_path, monkeypatch):
     where, runs = tmp_path / "homes", tmp_path / "host-runs"
@@ -204,7 +209,7 @@ def test_every_clone_finds_what_was_kept_for_them_together(earlier):
     (earlier.home / own_sessions.LAST).write_text(json.dumps({old: SID, "": OTHER}))
     _ran(earlier.runs, "r1", one, "2026-12-01T10:00:00+00:00")
     _ran(earlier.runs, "r2", two, "2026-12-02T10:00:00+00:00")
-    _ran(earlier.runs, "r3", late, "2026-12-31T10:00:00+00:00", project=project_names.of(late))
+    _ran(earlier.runs, "r3", late, "2026-12-31T10:00:00+00:00", **_now(late))
     for folder in (one, two):
         at = _place(folder)
         assert at.before[-1] == old and own_sessions.last(at, ID) == SID
@@ -254,6 +259,86 @@ def test_every_folder_of_a_run_is_its_projects(earlier):
         assert own_sessions.worked_in(at, str(folder)), folder
     for folder in (earlier.runs, earlier.runs / "r2" / "host" / "workspace", earlier.tmp):
         assert not own_sessions.worked_in(at, str(folder)), folder
+
+
+# The versions up to 2026-12-31 (564ad84d0) said the project's name in a run's record, and noted the names of the projects
+# they had found (form 2), but their adapters still kept under the repository's first commit: a project first used with
+# one of them finds it too, in each such agent, with its clones, and one that is away for now at its next run.
+def test_what_the_versions_between_kept_is_found(earlier, monkeypatch):
+    from adapters.aider_adapter import own_runs as aider
+    from adapters.claude_code_adapter import own_runs as claude
+    from adapters.gemini_cli_adapter import own_runs as gemini
+    from adapters.qwen_code_adapter import own_runs as qwen_runs
+
+    known, one = _project(earlier.tmp / "known", "earlier"), _project(earlier.tmp / "one", "first")
+    gone, two = _project(earlier.tmp / "gone", "second"), earlier.tmp / "two"
+    _git(earlier.tmp, "clone", "-q", str(one), str(two))
+    plain, late = earlier.tmp / "plain", earlier.tmp / "late"
+    plain.mkdir()
+    _git(earlier.tmp, "clone", "-q", str(one), str(late))
+    first = {p: f"git-{_git(p, 'rev-parse', 'HEAD')}" for p in (known, one, gone)}
+    _ran(earlier.runs, "r0", known, "2026-12-01T10:00:00+00:00")
+    for n, repo in enumerate((one, two, gone, plain)):
+        _ran(earlier.runs, f"r{n + 1}", repo, f"2026-12-31T1{n}:00:00+00:00", project=project_names.of(repo))
+    _ran(earlier.runs, "r9", late, "2026-12-31T20:00:00+00:00", **_now(late))
+    (earlier.homes / project_names.NOTE).write_text(json.dumps(
+        {"form": 2, "names": {project_names.of(known): [first[known]]}, "unread": {}}))
+    for old in first.values():
+        for top, rel in (("claude-code", f"config/projects/{old}/{SID}.jsonl"),
+                         ("qwen-code", f"projects/{old}/chats/{SID}.jsonl"),
+                         ("gemini-cli", f"tmp/{old}/chats/session-1.jsonl")):
+            own_sessions.put(earlier.homes / top, rel, old)
+    own_sessions.put(earlier.homes / "aider", f"{aider.SESSIONS}/{SID}.md", "chat")
+    own_sessions.put(earlier.homes / "aider", own_sessions.LAST, json.dumps(dict.fromkeys(first.values(), SID)))
+    gone.rename(earlier.tmp / "away")
+    asked, really = [], project_names._first_commit
+    monkeypatch.setattr(project_names, "_first_commit", lambda folder: asked.append(folder.name) or really(folder))
+
+    def places(folder):
+        name = project_names.of(folder)
+        return {e: own_sessions.Place(e, Path("/nowhere"), name, project_names.before(name))
+                for e in ("claude-code", "qwen-code", "gemini-cli", "aider")}
+
+    # Returns: What each agent's own run on ``folder`` finds of the project's sessions.
+    def found(folder) -> set[str]:
+        at = places(folder)
+        claudes = claude.project_folder(own_sessions.own(at["claude-code"], claude._bring) / "config", at["claude-code"])
+        geminis = own_sessions.project_folder(at["gemini-cli"], gemini.kept(at["gemini-cli"], "tmp"), gemini.name_of)
+        files = [*claudes.glob("*.jsonl"), *qwen_runs.project(at["qwen-code"]).glob("chats/*.jsonl"), *geminis.glob("chats/*")]
+        said = {p.read_text() for p in files}
+        assert len(files) == (3 if said else 0) and own_sessions.last(at["aider"], ID) == (SID if said else "")
+        assert len(list(aider.sessions(at["aider"]).iterdir())) == (1 if said else 0)
+        return said
+
+    assert found(one) == found(two) == {first[one]} and found(known) == {first[known]}
+    assert found(plain) == found(late) == set()
+    # (Each once, and not the one that is known.)
+    assert sorted(asked) == ["gone", "one", "plain", "two"]
+    (earlier.tmp / "away").rename(gone)
+    assert found(gone) == {first[gone]}
+    assert sorted(asked) == ["gone", "gone", "one", "plain", "two"]
+    assert not project_names.alone(project_names.of(one), {first[one]})
+
+
+# Many repositories are asked a few at a time.
+def test_many_projects_are_asked_together(earlier, monkeypatch):
+    folders = [earlier.tmp / f"p{n}" for n in range(12)]
+    for n, folder in enumerate(folders):
+        folder.mkdir()
+        _ran(earlier.runs, f"r{n}", folder, f"2026-12-31T10:00:{n:02}+00:00", project=project_names.of(folder))
+    at_work, most = [], []
+
+    def slowly(folder):
+        at_work.append(folder)
+        most.append(len(at_work))
+        time.sleep(0.05)
+        at_work.remove(folder)
+        return f"{folder.name}-commit"
+
+    monkeypatch.setattr(project_names, "_first_commit", slowly)
+    for folder in folders:
+        assert project_names.before(project_names.of(folder))[-1] == f"git-{folder.name}-commit"
+    assert len(most) == 12 and 1 < max(most) <= project_names.AT_ONCE
 
 
 # A project without a repository had a name for each run's working copy: all are found, the memory
