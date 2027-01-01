@@ -1519,6 +1519,7 @@
  "Connect {accounts} first.": "Önce şunu bağlayın: {accounts}.",
  "The spending limit must be more than $0 and at most ${most}.": "Harcama sınırı $0'dan fazla ve en çok ${most} olmalıdır.",
  "The request could not be read.": "İstek okunamadı.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "Bu, bir dosya adının olabileceğinden daha uzun, bu yüzden hiçbir dosyayı korumaz: {entry}…",
  "{name} has no way of working called “{point}”.": "{name} içinde “{point}” adlı bir çalışma biçimi yok.",
  "The task is longer than {n} characters.": "Görev {n} karakterden uzun.",
  "Say what you want it to do.": "Ne yapmasını istediğinizi söyleyin.",

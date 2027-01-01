@@ -118,7 +118,8 @@ def canonical_path(path) -> str:
 #   (a link put in the place of its folder), both in canonical_path() spelling
 #   and compared without case: an entry spelled another way ("./Config//", "src/../config")
 #   still protects, and so does a file written in other letters (the same file on a
-#   case-insensitive disk). A deletion counts, and so does
+#   case-insensitive disk), or with an accent in its other form. "." and "/" are all of the
+#   project. A deletion counts, and so does
 #   a rename (diffs are taken with --no-renames, so a moved file appears as its old path
 #   deleted).
 def protected_hits(files: Iterable[str], protected: Iterable[str]) -> tuple[tuple[str, str], ...]:
@@ -128,8 +129,8 @@ def protected_hits(files: Iterable[str], protected: Iterable[str]) -> tuple[tupl
 # Returns: Those of ``protected`` that nothing in ``files``, all files of a repository, is matched by: each protects
 #   nothing that is there now, as one with a slip of the pen does.
 def matching_none(files: Iterable[str], protected: Iterable[str]) -> list[str]:
-    files = list(files)
-    return [str(p) for p in protected if not protected_hits(files, [p])]
+    entries = [str(p) for p in protected]
+    return [entries[i] for i in _RULES.matching_none([str(f) for f in files], entries)]
 
 
 # Returns: In words, which of ``protected`` nothing in ``files`` is matched by (matching_none); "" when there is none.

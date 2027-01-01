@@ -621,6 +621,7 @@
  "{model} on {connection}": "{model} على {connection}",
  "from your answers": "من إجاباتك",
  "The request could not be read.": "تعذّرت قراءة الطلب.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "هذا أطول مما يمكن أن يكون عليه اسم ملف، ولذلك لا يحمي أي ملف: {entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "تغيّرت الخطة منذ قرأتها. اقرأ الخطة الجديدة، ثم ابدأ مرة أخرى.",
  "Tick the confirmation for {name} first: {text}": "ضع علامة على التأكيد الخاص بـ {name} أولًا: {text}",
  "The documents could not be read.": "تعذّرت قراءة المستندات.",

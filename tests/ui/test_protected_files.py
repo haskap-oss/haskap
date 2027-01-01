@@ -77,11 +77,18 @@ def test_a_new_empty_project_does_not_take_the_projects(ui, world, starts):  # n
     assert _offered(ui, starts.cid) == {"entries": ["tests/**"]}
 
 
-@pytest.mark.parametrize("bad", ["tests/**", [1], ["a\0b"], {"a": 1}])
+@pytest.mark.parametrize("bad", ["tests/**", [1], ["a\0b"], {"a": 1}, ["b", "x" * 5_000]])
 def test_what_is_no_list_of_entries_starts_nothing(ui, world, starts, bad):  # noqa: F811
     status, out = starts(protected=bad)
     assert status == 400 and out["error"] and world["started"] == []
     assert call(ui, "POST", f"/api/agents/c/{starts.cid}/protected", {"entries": bad})[0] == 400
+
+
+# (As long as a name can be is well: it is longer that no file can have.)
+def test_an_entry_longer_than_a_name_can_be_is_refused_in_words():
+    assert plan_runs.protected_given(["é" * 2048, " ", "a"]) == (["é" * 2048, "a"], "")
+    assert plan_runs.protected_given(["a", "é" * 2049]) == (
+        [], f"This is longer than the name of a file can be, so it protects none: {'é' * 60}…")
 
 
 def test_a_run_started_again_keeps_them(ui, world, starts, monkeypatch):  # noqa: F811
@@ -106,7 +113,7 @@ def test_an_entry_that_matches_no_file_is_named(ui, world, starts):  # noqa: F81
     _commit(world["project"], {"tests/test_a.py": "a\n", "uv.lock": "\n"})
     (world["project"] / "later.txt").write_text("not committed\n", encoding="utf-8")
     assert said("tests/**", "tets/**", "*.LOCK", "later.txt", "tests") == ["tets/**", "later.txt"]
-    assert said() == []
+    assert said() == [] and said(".", "/", "test_a.py", "**/test_a.py") == ["test_a.py"]
     assert call(ui, "POST", "/api/agents/c/planner-0000000000000000/protected", {"entries": ["a"]})[0] == 404
 
 

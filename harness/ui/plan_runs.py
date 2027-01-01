@@ -61,6 +61,8 @@ from harness.ui.words import tr, tr_n
 
 # How long git may take to say which files a project has, for the entries that match none.
 LOOK_SECONDS = 30
+# The longest name a path can have (PATH_MAX, here and on a Mac no longer).
+PATH_BYTES = 4096
 _PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start|protected|licence-forget)$")
 
 
@@ -857,25 +859,26 @@ def protected_offered(setup: dict, project: dict | None) -> dict | None:
     return {"entries": ui_target.protected(project["path"])}
 
 
-# Returns: ``given`` (a request's) as the files, folders and patterns a run may not change: each once, without the
-#   space around it; None when it is no list of texts one could be.
-def _protected(given) -> list[str] | None:
+# Returns: (``given``, a request's, as the files, folders and patterns a run may not change: each once, without the
+#   space around it, ""), or ([], why not) for what is no list of texts one could be.
+def protected_given(given) -> tuple[list[str], str]:
     if not isinstance(given, list) or not all(isinstance(x, str) and "\0" not in x for x in given):
-        return None
-    return list(dict.fromkeys(x for x in (y.strip() for y in given) if x))
+        return [], tr("The request could not be read.")
+    entries = list(dict.fromkeys(x for x in (y.strip() for y in given) if x))
+    if far := next((x for x in entries if len(x.encode("utf-8", "surrogatepass")) > PATH_BYTES), ""):
+        return [], tr("This is longer than the name of a file can be, so it protects none: {entry}…", entry=far[:60])
+    return entries, ""
 
 
 # Says which of body["entries"] match no file that the run of conversation ``cid`` would begin with: what its
 #   project has committed, read with git confined to it.
 # Returns: (200, {"unmatched": [entry]}), its "unmatched" None when the files cannot be read; (400 | 404, {"error"}).
 def unmatched(state, cid: str, body: dict) -> tuple[int, dict]:
-    from harness.checks import gate
     from harness.haskap_agents import conversation, planner
-    from harness.runtime import git_ops, host_git
 
-    entries = _protected(body.get("entries") if isinstance(body, dict) else None)
-    if entries is None:
-        return 400, {"error": tr("The request could not be read.")}
+    entries, bad = protected_given(body.get("entries") if isinstance(body, dict) else None)
+    if bad:
+        return 400, {"error": bad}
     try:
         v = planner.get(cid, did=False)
     except conversation.AgentError:
@@ -883,17 +886,26 @@ def unmatched(state, cid: str, body: dict) -> tuple[int, dict]:
     if not v:
         return 404, {"error": tr("There is no such conversation with Haskap.")}
     project = _project_of(state, v)
-    if not entries or project is None:
-        return 200, {"unmatched": entries}
+    return 200, {"unmatched": matching_none(project["path"] if project else "", entries)}
+
+
+# Returns: Those of ``entries`` that match no file the project at ``path`` has committed ("": a project with none);
+#   None when its files cannot be read.
+def matching_none(path: str, entries: list[str]) -> list[str] | None:
+    from harness.checks import gate
+    from harness.runtime import git_ops, host_git
+
+    if not entries or not path:
+        return entries
     try:
-        head = host_git.run_confined(project["path"], "rev-parse", "--verify", "--quiet", "HEAD", persons=True,
+        head = host_git.run_confined(path, "rev-parse", "--verify", "--quiet", "HEAD", persons=True,
                                      timeout=LOOK_SECONDS)
         # (A project with nothing committed yet has no file a run could begin with.)
-        files = git_ops.files_at(project["path"], head.stdout.strip(), confined=True, persons=True,
+        files = git_ops.files_at(path, head.stdout.strip(), confined=True, persons=True,
                                  timeout=LOOK_SECONDS) if head.returncode != 1 else []
     except Exception:  # noqa: BLE001 - files that cannot be read are said to be that
-        return 200, {"unmatched": None}
-    return 200, {"unmatched": gate.matching_none(files, entries)}
+        return None
+    return gate.matching_none(files, entries)
 
 
 # Returns: The name entry ``old_id`` was listed under before it was replaced, or its id.
@@ -1282,9 +1294,9 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     # voice call's) the ones the person gave last for the project.
     given = body.get("protected")
     mine = protected_offered({"works_on": works}, form["project"] if any(s["code"] for s in form["steps"]) else None)
-    protected = _protected(given) if given is not None else mine["entries"] if mine else []
-    if protected is None:
-        return 400, {"error": tr("The request could not be read.")}
+    protected, bad = protected_given(given) if given is not None else ([], "")
+    if bad:
+        return 400, {"error": bad}
     docs = body.get("documents") or []
     if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
         return 400, {"error": tr("The documents could not be read.")}
@@ -1380,9 +1392,9 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     tests = host_runs.project_test_command(state, repo) if works == "project" else ""
     if tests:
         record["test_command"] = tests
-    if protected and repo:
+    if mine and repo:
         # (host_runs.launch gives them to the run as its --protected.)
-        record["protected"] = protected
+        record.update(host_runs.may_not_change(form["project"]["path"], ("plan", protected if given is not None else None)))
     # Whether it can spend money at all (host_runs.may_spend): its dollar limit is said only then.
     record["spends"] = host_runs.may_spend(
         [record["model"], second, *host_runs.step_models(record["modifiers"])],

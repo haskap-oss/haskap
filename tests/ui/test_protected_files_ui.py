@@ -61,6 +61,8 @@ def shots(page, name: str) -> None:
     page.js("document.querySelector('[data-part=plan-protected]').scrollIntoView({block: 'center'}); return 1")
     for scheme in ("light", "dark"):
         _media(page, scheme)
+        # (The buttons change their colours over a moment: the picture is of them after it.)
+        page.js("await new Promise(r => setTimeout(r, 50)); await until(() => document.getAnimations().every(a => !(a instanceof CSSTransition) || a.playState === 'finished'), 5000); return 1")
         shot(page, f"{name}-{scheme}")
     _media(page, "light")
 
@@ -97,7 +99,7 @@ def test_the_files_a_run_may_not_change_are_written_on_its_card(pw, project, tmp
         open_at(page, pw, cid, 1)
         got = page.js(PART)
         assert got == {**got, "text": "", "said": "", "waits": False, "legend": "Files it may not change", "same": True,
-                       "name": "Files it may not change", "about": ["P", "P"], "role": "status", "before": True,
+                       "name": "Files it may not change", "about": ["P", "P", "P"], "role": "status", "before": True,
                        "after": True, "start": True, "side": False}, got
         shots(page, f"empty-{width}")
         # Written by keyboard, a line each: the project's files are looked at when one is finished, not at each key.
@@ -149,6 +151,25 @@ def test_the_files_a_run_may_not_change_are_written_on_its_card(pw, project, tmp
         run_keys.remove("STRIPE_SECRET_KEY")
 
 
+# In Arabic: right to left, each entry still read from left to right.
+def test_in_arabic(pw, project, tmp_path):  # noqa: F811
+    from harness.runtime import language
+    from harness.ui import words
+
+    ui_target.keep_protected(str(project), ["tests/**", "tets/**"])
+    language.save("ar")
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        open_at(page, pw, start(pw), 1)
+        got = said(page, "t.includes('tets/**')")
+        assert got["legend"] == words.catalogue("ar")["Files it may not change"] and not got["side"], got
+        shots(page, "arabic")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+        language.save("en")
+
+
 # A project whose files cannot be read: said, and the run can start.
 def test_files_that_cannot_be_read_are_said(pw, tmp_path):  # noqa: F811
     ui_target.keep_protected(str(tmp_path / "project"), ["tests/**"])
@@ -157,6 +178,23 @@ def test_files_that_cannot_be_read_are_said(pw, tmp_path):  # noqa: F811
         open_at(page, pw, start(pw), 1)
         got = said(page, "t !== ''")
         assert got["said"].startswith("Haskap could not look through the project’s files") and got["start"], got
+    finally:
+        page.close()
+
+
+# An entry no file's name can be as long as: why it is refused is said at the box, and nothing starts with it.
+def test_an_entry_too_long_to_be_a_name_is_refused_at_the_box(pw, project, tmp_path):  # noqa: F811
+    ui_target.keep_protected(str(project), ["x" * 5000])
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        open_at(page, pw, start(pw), 1)
+        got = said(page, "t !== ''")
+        assert got["said"].startswith("This is longer than the name of a file can be") and not got["side"], got
+        assert "longer than the name of a file can be" in page.js(
+            "document.getElementById('plan-start').click(); const c = document.querySelector('#plan-card'), b = c.querySelector('[data-part=plan-protected]');"
+            " await until(() => { const t = c.innerText.replace(b.innerText, ''); return t.includes('longer than the name') && t; }, 15000);"
+            " return c.innerText.replace(b.innerText, '')")
+        assert pw["started"] == []
     finally:
         page.close()
 

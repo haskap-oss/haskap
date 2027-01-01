@@ -621,6 +621,7 @@
  "{model} on {connection}": "{model} di {connection}",
  "from your answers": "dari jawaban Anda",
  "The request could not be read.": "Permintaan tidak dapat dibaca.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "Ini lebih panjang daripada nama berkas yang mungkin, jadi tidak melindungi berkas apa pun: {entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "Rencana berubah sejak Anda membacanya. Baca rencana baru, lalu mulai lagi.",
  "Tick the confirmation for {name} first: {text}": "Centang konfirmasi untuk {name} terlebih dahulu: {text}",
  "The documents could not be read.": "Dokumen tidak dapat dibaca.",

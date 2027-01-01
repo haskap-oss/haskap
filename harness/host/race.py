@@ -46,7 +46,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness.host import modifiers as mods
-from harness.host import refusals, route_copies, routes, sites
+from harness.host import protected_links, refusals, route_copies, routes, sites
 from harness.host import workflow as hw
 from harness.record import events
 from harness.runtime import file_lock
@@ -330,7 +330,7 @@ def judge(run, node, result: dict, folder: Path, copies, rid: str, base: str, co
         room.mkdir(parents=True, exist_ok=True)
         tree = copies.export(rid, commit, room / "tree")
         diff = copies.diff(rid, base, commit)
-        protected = list(dict.fromkeys([*(p for c in rules for p in c.protected), *run.protected]))
+        protected = protected_links.with_targets([*(p for c in rules for p in c.protected), *run.protected], run.protected_links)
         hits = [f if f == p else f"{f} ({p})" for f, p in gate.protected_hits(diff.files, protected)] + [
             f for f, _ in gate.denylisted_paths(diff.files, checks.gate_config().denylist_paths)]
         if hits:

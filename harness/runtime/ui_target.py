@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -70,10 +71,18 @@ def _lists() -> dict:
     return {"protected": got} if isinstance(got, dict) and got else {}
 
 
+# Returns: The names of ``folder`` in ``kept``: its own first, then any other way to write the same folder (by a link).
+def _same(kept: dict, folder: str) -> list[str]:
+    here = os.path.realpath(folder) if folder else ""
+    return [k for k in ([folder] if folder in kept else []) + [
+        k for k in kept if here and k != folder and os.path.realpath(k) == here]]
+
+
 # Returns: The files, folders and patterns a run on project ``folder`` may not change, as the person gave them
 #   last; [] for none.
 def protected(folder: str) -> list[str]:
-    got = _lists().get("protected", {}).get(str(folder))
+    kept = _lists().get("protected", {})
+    got = kept.get(next(iter(_same(kept, str(folder))), ""))
     return [x for x in got if isinstance(x, str) and x] if isinstance(got, list) else []
 
 
@@ -83,7 +92,8 @@ def keep_protected(folder: str, entries: list[str]) -> None:
     from harness.runtime import private_json
 
     with private_json.locked(LOCK):
-        kept = {**_lists().get("protected", {}), str(folder): list(entries)}
+        kept = _lists().get("protected", {})
+        kept = {**{k: v for k, v in kept.items() if k not in _same(kept, str(folder))}, str(folder): list(entries)}
         doc = {**_doc(), "protected": {k: v for k, v in kept.items() if v}}
         if doc != _doc() and (doc["protected"] or len(doc) > 1 or path().exists()):
             private_json.write_json(path(), doc)

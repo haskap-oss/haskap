@@ -621,6 +621,7 @@
  "{model} on {connection}": "{model} über {connection}",
  "from your answers": "aus deinen Antworten",
  "The request could not be read.": "Die Anfrage konnte nicht gelesen werden.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "Das ist länger, als der Name einer Datei sein kann, und schützt deshalb keine: {entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "Der Plan hat sich geändert, seit du ihn gelesen hast. Lies den neuen Plan und starte dann erneut.",
  "Tick the confirmation for {name} first: {text}": "Setze zuerst das Häkchen bei der Bestätigung für {name}: {text}",
  "The documents could not be read.": "Die Dokumente konnten nicht gelesen werden.",

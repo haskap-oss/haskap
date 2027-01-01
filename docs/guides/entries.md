@@ -2823,10 +2823,17 @@ with what you gave last for that project (kept with the project you chose, in
 `ui-target.json` of Haskap's state folder), and an emptied box protects nothing. An entry that
 matches no file the run would begin with (what your project has committed) is named under the
 box at once; that is a note, and the run can start all the same. When a run changes one, the
-check's result names the file and the entry it falls under. With
-no reviewer named, the review falls back as every result's does (below). If no model of
-another family is connected, the other checks still decide, the change is marked not
-reviewed, and only you can approve it: no approval mode applies it for you.
+check's result names the file and the entry it falls under. `package-lock.json` is only the one
+at the top of the project; `**/package-lock.json` is the one in every folder, and `.` is the
+whole project. When a protected file is a link to another file of the project, that file is
+protected too. A [workflow at set times or before
+merging](workflows.md#before-merging) has the same box. An entry that starts by itself on your
+project (a job it scheduled, a wake-up it set) may not change what the run it goes on from may
+not, or else what your last list for the project names. The run's **Workflow** tab says which
+files those are and where the list is from. With no reviewer named, the review falls back as
+every result's does (below). If no model of another family is connected, the other checks still
+decide, the change is marked not reviewed, and only you can approve it: no approval mode applies
+it for you.
 
 Every other result (a report, a document, data, slides, a picture, sound, a video, a
 diagram, a 3D model, a game build) gets Haskap's general checks:

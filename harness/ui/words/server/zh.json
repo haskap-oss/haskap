@@ -621,6 +621,7 @@
  "{model} on {connection}": "{connection} 上的 {model}",
  "from your answers": "根据你的回答",
  "The request could not be read.": "无法读取请求。",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "这比文件名可能的长度还长，因此不会保护任何文件：{entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "在你阅读之后计划已更改。请阅读新计划，然后重新开始。",
  "Tick the confirmation for {name} first: {text}": "请先勾选 {name} 的确认项：{text}",
  "The documents could not be read.": "无法读取文档。",

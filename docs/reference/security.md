@@ -377,9 +377,19 @@ are checked on the change: a change that touches, deletes or moves one is
 refused by the final check `protected_files` or `denylist_paths`. Path matching
 fails closed: an ambiguous pattern matches. A protected path is a file, a folder
 (with all that is in it) or a pattern (`tests/**`, `*.lock`, `data/[ab].csv`; a
-file of just that name is protected too); capitals make no difference. One that
+file of just that name is protected too); capitals make no difference, nor does the
+way an accent is stored (as one character or as two). Only `*`, `**`, `?` and `[ab]`
+are signs: braces and backslash escapes are not. A name without one of them is the
+file at the top (`**/package-lock.json` is the one in every folder), and `.` or `/` is
+the whole project. What a protected link leads to inside the project is protected with
+it (`harness.host.protected_links`, read before the first step); what is outside the
+project is not in the run's copy. One that
 matches no file the run begins with is named when the run starts and in the
-check's result. These paths are not read-only while
+check's result. A run nobody presses Start for has
+them too: a schedule and a workflow before a merge have a list of their own, such a workflow
+also keeps the list of the run that made the pull request, an entry that starts by itself keeps
+the one of the run it goes on from, and where none was set the person's last list for the
+project holds (`host_runs.may_not_change`). These paths are not read-only while
 the work is done: an entry can change them in its copy, and the check then
 refuses the change.
 

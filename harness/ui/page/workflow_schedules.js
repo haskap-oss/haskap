@@ -213,7 +213,7 @@ function wfsRow(w, s, zone, close, again){
   const line = (t, cls, part) => { const p = el('p', cls || 'dim', t); if (part) p.dataset.part = part; box.append(p); return p; };
   box.append(el('h4', null, wfsRuleWords(s.rule)));
   line(wfsNext(s, zone), null, 'schedule-next');
-  line([...Object.entries(s.inputs || {}).map(([k, v]) => k + ': ' + v), s.project_name, s.model_name, s.spread ? T('Spread models') : '',
+  line([...Object.entries(s.inputs || {}).map(([k, v]) => k + ': ' + v), s.project_name, (s.protected || []).length ? T('Files it may not change') + ': ' + s.protected.map(x => '\u2066' + x + '\u2069').join(', ') : '', s.model_name, s.spread ? T('Spread models') : '',
     s.model ? T('at most {limit} a run', {limit: money(s.max_usd)}) : ''].filter(Boolean).join(' · '), null, 'schedule-settings');
   const bad = wfsTrouble(s); if (bad) line(bad, 'problem', 'schedule-problem');
   const asks = el('div'); asks.style.cssText = 'display:grid;gap:6px;justify-items:start'; box.append(asks);
@@ -346,6 +346,11 @@ async function wfsForm(w, s){
   }
   const keys = (f.run_keys || []).length ? runKeysPick(f) : null;
   if (keys) { body.append(keys.node); for (const k of was.run_keys || []) { const b = keys.node.querySelector('[data-key="' + CSS.escape(k) + '"] input'); if (b) b.checked = true; } }
+  // (The files its runs may not change: the schedule's own, else the person's last ones for the project chosen.)
+  const lists = f.protected || {}, last = () => (project && lists[project.value]) || [];
+  const kept = f.protected && project ? protectedPick(was.protected || last(), 'schedule', entries => post('/api/workflow-schedules', {press: 'look', project: project.value, protected: entries}), {}) : null;
+  if (kept) { body.append(kept.node); const shown = () => { kept.node.style.display = project.value ? '' : 'none'; }; shown();
+    project.onchange = () => { shown(); if (project.value) kept.begin(was.protected || last()); }; }
   const missed = tick('catch-up', T('Run a missed time once when Haskap is back'), was.catch_up !== false);
   const running = wfsRunning('p'); running.dataset.part = 'schedule-running'; body.append(running);
   // (What saving it confirms, first in the form so that it is read; as the server says it is now, by the
@@ -358,7 +363,7 @@ async function wfsForm(w, s){
     save.disabled = true;
     const r = await post('/api/workflow-schedules', {id: was.id || '', workflow: w.id, when: chosen(), inputs: Object.fromEntries(boxes.map(b => [b.dataset.name, b.value])),
       ...(project ? {project: project.value} : {}), ...(model ? {model: model.value, spread: spread.checked, max_usd: usd.value} : {}),
-      run_keys: keys ? keys.chosen() : [], catch_up: missed.checked, confirmed: wfsRead(asked)}).catch(e => reachError(e));
+      run_keys: keys ? keys.chosen() : [], ...(kept && project.value ? {protected: kept.chosen()} : {}), catch_up: missed.checked, confirmed: wfsRead(asked)}).catch(e => reachError(e));
     save.disabled = false;
     if (r && (r.confirm || []).length) { asked = r.confirm; if (asks) asks.remove(); asks = wfsAsks(asked); why.before(asks); }
     if (!r || !r.ok) { why.textContent = sentence((r && r.error) || T('Not saved: try again.')); why.scrollIntoView({block: 'nearest'}); return; }

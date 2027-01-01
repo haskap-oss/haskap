@@ -162,6 +162,22 @@ def test_an_agents_report_starts_gpt_researcher(ui, ready):  # noqa: F811
     assert _arg(argv, "--model") == model and "--no-search" not in argv
 
 
+# An entry that starts by itself on the project (its schedule, a wake-up it set) may not change the files the person
+# gave last for that project; a start that names its own takes those.
+def test_an_entry_started_by_itself_may_not_change_the_projects_files(ui, ready, tmp_path):  # noqa: F811
+    from harness.runtime import ui_target
+
+    state, started = ready
+    project = tmp_path / "project"
+    ui_target.keep_protected(str(project), ["tests/**"])
+    body = {"entry_point": "wake", "task": "wake: w1", "works_on": "project", "model": f"{CONNS[0]['ref']}",
+            "compute": "local", "max_usd": "2", "purpose": "scheduled", "project": project}
+    for more, want in (({}, ["tests/**"]), ({"protected": ["*.lock"]}, ["*.lock"]), ({"protected": []}, [])):
+        status, out = host_runs.start(state, "jcode", {**body, **more, "request_id": f"s-{want}"})
+        assert status == 202, out
+        assert [a.split("=", 1)[1] for a in started[-1] if a.startswith("--protected=")] == want, more
+
+
 # The start form says whether the entry gets web search and pages through Haskap and its
 # limits; unticked, the run is started with --no-search (and without, by default).
 def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F811

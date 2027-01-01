@@ -1038,7 +1038,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const keys = typeof runKeysPick === 'function' ? runKeysPick(f) : null;
   if (keys) node.append(keys.node);
   // The files it may not change (page/protected_files.js), as given last for the project.
-  const kept = picture || typeof protectedPick !== 'function' ? null : protectedPick(f, cid, ch);
+  const kept = picture || typeof protectedPick !== 'function' || !f.protected ? null
+    : protectedPick(f.protected.entries, cid, entries => post('/api/agents/c/' + encodeURIComponent(cid) + '/protected', {entries}), ch);
   if (kept) node.append(kept.node);
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   hostPlanWhy(f, why);

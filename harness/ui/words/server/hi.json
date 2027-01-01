@@ -621,6 +621,7 @@
  "{model} on {connection}": "{connection} पर {model}",
  "from your answers": "आपके जवाबों से",
  "The request could not be read.": "अनुरोध पढ़ा नहीं जा सका।",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "यह किसी फ़ाइल के नाम की अधिकतम लंबाई से लंबा है, इसलिए यह किसी फ़ाइल को सुरक्षित नहीं करता: {entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "आपके पढ़ने के बाद प्लान बदल गया। नया प्लान पढ़ें, फिर से शुरू करें।",
  "Tick the confirmation for {name} first: {text}": "पहले {name} की पुष्टि पर टिक करें: {text}",
  "The documents could not be read.": "दस्तावेज़ पढ़े नहीं जा सके।",

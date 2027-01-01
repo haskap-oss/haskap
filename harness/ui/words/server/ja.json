@@ -621,6 +621,7 @@
  "{model} on {connection}": "{connection} の {model}",
  "from your answers": "あなたの回答から",
  "The request could not be read.": "リクエストを読み取れませんでした。",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "これはファイル名として可能な長さを超えているため、どのファイルも保護しません: {entry}…",
  "The plan changed since you read it. Read the new plan, then start again.": "読んだ後にプランが変更されました。新しいプランを読んでから、もう一度開始してください。",
  "Tick the confirmation for {name} first: {text}": "先に {name} の確認にチェックを入れてください: {text}",
  "The documents could not be read.": "ドキュメントを読み取れませんでした。",

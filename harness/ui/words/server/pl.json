@@ -1779,6 +1779,7 @@
  "Connect {accounts} first.": "Najpierw połącz: {accounts}.",
  "The spending limit must be more than $0 and at most ${most}.": "Limit wydatków musi być większy niż 0 $ i wynosić najwyżej {most} $.",
  "The request could not be read.": "Nie udało się odczytać żądania.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "To jest dłuższe, niż może być nazwa pliku, więc nie chroni żadnego: {entry}…",
  "{name} has no way of working called “{point}”.": "{name} nie ma trybu pracy o nazwie „{point}”.",
  "The task is longer than {n} characters.": {
   "one": "Zadanie jest dłuższe niż {n} znak.",

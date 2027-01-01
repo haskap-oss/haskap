@@ -375,7 +375,8 @@ function crStatus(box, v, activity, ctl){
     x.title = T('Ends it now, with its whole sandbox. Its records stay.');
     x.onclick = () => crStop(v, x, say, ctl.again); acts.append(x); }
   const liveRow = crLive(v, say);
-  box.append(what, acts, ...(liveRow ? [liveRow] : []), say);
+  const kept = ctl.brief ? null : protectedFacts(v);
+  box.append(what, acts, ...(kept ? [kept] : []), ...(liveRow ? [liveRow] : []), say);
 }
 
 // Returns: a step of run v (one of v.stages) as it is named: its entry, Haskap's own check by what it

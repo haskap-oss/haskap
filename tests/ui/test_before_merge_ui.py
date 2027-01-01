@@ -17,11 +17,13 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from harness.host import publish
+from harness.host import graph, publish
 from harness.record import before_merge as store
-from harness.runtime import confine
+from harness.runtime import confine, ui_target
 from harness.ui import before_merge, host_runs
 from tests.host.host_world import act
 from tests.host.test_host_jail import _bwrap_works
@@ -71,6 +73,8 @@ def test_the_choice_on_a_workflows_card(world, tmp_path, monkeypatch, chosen, si
     wid = chosen["id"]
     repos = [{"repo": FULL, "path": str(tmp_path)}, {"repo": "acme/site", "path": ""}]
     monkeypatch.setattr(before_merge, "repositories", lambda state: repos)
+    ui_target.keep_protected(str(tmp_path), ["tests/**"])
+    files = "document.querySelector('[data-part=before-merge-dialog] [data-part=plan-protected]')"
     page = Page(tmp_path / "chrome", *SIZES[size])
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")
@@ -82,6 +86,13 @@ def test_the_choice_on_a_workflows_card(world, tmp_path, monkeypatch, chosen, si
         assert got["repos"] == [FULL, "acme/site"] and got["inputs"] == [["Crate", "rust"]], got
         assert got["pushes"] is True and got["buttons"] == ["Cancel", "Save"], got
         assert page.js(WIDE) <= 1
+        assert "What the run that made the pull request may not change, this workflow may not change either." in got["text"], got
+        # The files it may not change begin with the person's last ones for the project; the next has none yet.
+        assert page.js(f"return {files}.querySelector('textarea').value") == "tests/**"
+        page.js("const p = document.getElementById('before-merge-repo'); p.value = 'acme/site'; p.onchange(); return 1")
+        assert page.js(f"return {files}.querySelector('textarea').value") == ""
+        page.js(f"const p = document.getElementById('before-merge-repo'); p.value = '{FULL}'; p.onchange(); return 1")
+        assert page.js(f"return {files}.querySelector('textarea').value") == "tests/**"
         for theme in ("light", "dark"):
             page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); return 1")
             _shot(page, f"dialog-{size}-{theme}.png")
@@ -95,6 +106,7 @@ def test_the_choice_on_a_workflows_card(world, tmp_path, monkeypatch, chosen, si
         assert page.js("return await until(() => document.getElementById('before-merge-why').innerText, 5000)") \
             == "Choose one of your GitHub projects."
         repos.insert(0, {"repo": FULL, "path": str(tmp_path)})
+        page.js(f"const b = {files}.querySelector('textarea'); b.value = 'docs/**'; b.dispatchEvent(new Event('input')); return 1")
         page.js("document.querySelector('#before-merge-input-0').value = 'core'; document.querySelector('#before-merge-pushes').click(); return 1")
         page.click("#before-merge-save")
         line = page.js(f"return (await until(() => {card} && {card}.querySelector('[data-part=workflow-before-merge]'), 10000)).innerText")
@@ -102,10 +114,12 @@ def test_the_choice_on_a_workflows_card(world, tmp_path, monkeypatch, chosen, si
         kept = store.of(FULL)
         assert kept["workflow"] == wid and kept["pushes"] is False, kept
         assert kept["inputs"] == {"Crate": "core"} and kept["path"] == str(tmp_path), kept
+        assert kept["protected"] == ["docs/**"], kept
         _shot(page, f"card-{size}.png")
         # Opened again it shows what is chosen, and stops it.
         got = _dialog(page, wid)
         assert got["inputs"] == [["Crate", "core"]] and got["pushes"] is False, got
+        assert page.js(f"return {files}.querySelector('textarea').value") == "docs/**"
         assert got["buttons"] == ["Cancel", "Stop running it", "Save"], got
         page.click("#before-merge-stop")
         page.js(f"await until(() => {card} && !{card}.querySelector('[data-part=workflow-before-merge]'), 10000); return 1")
@@ -207,6 +221,8 @@ def test_the_card_while_the_merge_waits(journey, tmp_path, monkeypatch, chosen, 
     read, driven = before_merge._round, []
     monkeypatch.setattr(before_merge, "_round", lambda state, rid: read(state, rid) if driven
                         else {"state": "running", "waiting": False})
+    ui = host_runs._ui_dir(g["state"], w.run_id) / "started.json"
+    graph.write_json(ui, {**json.loads(ui.read_text("utf-8")), "protected": ["docs/**", "*.lock"]})
     try:
         g["fake"].check_runs = _EveryCommit(GREEN)
         page.js(f"location.hash = '#entryrun/{w.run_id}'; return 1")
@@ -225,6 +241,15 @@ def test_the_card_while_the_merge_waits(journey, tmp_path, monkeypatch, chosen, 
         got = _until(page, "finish-done")
         assert got["text"].startswith("“Rust and audit” is done on #1."), got["text"]
         assert got["primary"] == "Approve and push to #1" and "2 files changed" in got["text"], got
+        # Its page says which files it may not change, and that they are those of the run that made #1.
+        page.js("document.querySelector('[data-part=ws-open]').click();"
+                " await until(() => document.querySelector('[data-part=run-protected]'), 20000); return 1")
+        assert page.js("return document.querySelector('[data-part=run-protected]').innerText") \
+            == "Files it may not change: docs/**, *.lock (from the run that made pull request #1)"
+        for theme in ("light", "dark"):
+            page.js(f"document.documentElement.setAttribute('data-theme', '{theme}'); await new Promise(r => setTimeout(r, 400)); return 1")
+            _shot(page, f"round-files-{theme}.png")
+        page.js("document.documentElement.setAttribute('data-theme', 'light'); wsClose(true); return 1")
         _looks(page, "round", monkeypatch)
         if ends == "pushed":
             page.js("document.querySelector('[data-part=rc-approve]').click(); return 1")

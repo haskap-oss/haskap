@@ -158,6 +158,8 @@ class HostRun:
     tests: str = ""
     fail_to_pass: tuple[str, ...] = ()
     protected: tuple[str, ...] = ()
+    # {a protected link of the project: the files and folders in the project it leads to} (harness.host.protected_links).
+    protected_links: dict[str, list[str]] = field(default_factory=dict)
     reviewers: tuple[str, ...] = ()
     # The machine (Settings, Machines) every entry step runs on, or "" for this computer.
     machine: str = ""

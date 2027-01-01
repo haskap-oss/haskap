@@ -1729,6 +1729,7 @@
  "Connect {accounts} first.": "Сначала подключите {accounts}.",
  "The spending limit must be more than $0 and at most ${most}.": "Лимит расходов должен быть больше $0 и не больше ${most}.",
  "The request could not be read.": "Не удалось прочитать запрос.",
+ "This is longer than the name of a file can be, so it protects none: {entry}…": "Это длиннее, чем может быть имя файла, поэтому не защищает ни одного: {entry}…",
  "{name} has no way of working called “{point}”.": "У {name} нет режима работы «{point}».",
  "The task is longer than {n} characters.": {
   "one": "Задача длиннее {n} символа.",
