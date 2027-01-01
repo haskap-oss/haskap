@@ -338,7 +338,7 @@ def test_haskaps_own_sessions_and_reader_get_nothing_an_agent_keeps(tmp_path, mo
     monkeypatch.setattr(claude_code, "refuse_outside_standins", lambda *a: None)
     claude_code.jail_argv(["auth", "status"], net={"socket": str(tmp_path / "s"), "ca": None})
     codex_runtime.jail_argv(["codex"], home=paths.codex_home(), workdir=paths.codex_home(), binary_dir=tmp_path)
-    run_database._jailed(tmp_path)
+    run_database._jailed(Path(run_database.__file__), (tmp_path,), ())
     assert len(seen) == 3
     for layout in seen:
         for m in layout.mounts:
