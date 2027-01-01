@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -295,10 +296,10 @@ def test_ralph_goes_on_from_the_projects_last_run(tmp_path, host, capsys):
         assert told is (name == "two")
         if name == "one":
             [state] = (_by_project(tmp_path, "ralph-orchestrator", repo) / "loops").glob("*/ralph")
-            assert kept_ralph.worked(state.parent)
+            assert kept_ralph.work(state.parent)
         elif name == "failed":
             [failed] = [p for p in state.parents[1].glob("*/ralph") if p != state]
-            assert not kept_ralph.worked(failed.parent), list(failed.rglob("*"))
+            assert not kept_ralph.work(failed.parent), list(failed.rglob("*"))
             assert (state / "agent" / "scratchpad.md").is_file()
         if name == "one":
             (state / "agent" / "scratchpad.md").write_text("kept from the first\n", encoding="utf-8")
@@ -327,12 +328,12 @@ def _only_data(turn: Path) -> None:
         raise FileNotFoundError("BROKEN")
 
 
-def _worked(turn: Path) -> bool:
+def _work(turn: Path) -> project_home.Work:
     _only_data(turn)
-    return (turn / "project" / "WORK").exists()
+    return project_home.Work({p.name: p.stat().st_size + 1 for p in (turn / "project").glob("WORK*")})
 
 
-KIND = project_home.Kind("project", _only_data, _worked)
+KIND = project_home.Kind("project", _only_data, _work)
 
 
 @pytest.fixture
@@ -364,6 +365,7 @@ def test_two_runs_at_once_are_never_in_one_folder(run):
     # The next goes on from the last, and the one before it is taken away as it ends; another project has nothing of it.
     d, third, again = run("d", resume=True, must=True)
     assert third == second and again
+    (second / "project" / "WORK-2").touch()
     _e, beside, again = run("e", project="app-2", resume=True)
     assert not again and "app-2" in beside.parts and not list((beside / "project").iterdir())
     _f, none, _ = run("f", project="", resume=True)
@@ -412,6 +414,77 @@ def test_a_run_that_did_nothing_takes_no_earlier_work_away(run):
     assert project_home.last(f, third.parent, third.name) == third
 
 
+# One that goes on in a turn with little work in it, and does nothing, takes nothing away for what was there before it.
+def test_a_run_that_goes_on_and_does_nothing_takes_no_earlier_work_away(run):
+    a, first, _ = run("a")
+    (first / "project" / "WORK").write_text("hours", encoding="utf-8")
+    project_home.completed(a)
+    project_home.ended(a)
+    b, second, _ = run("b")
+    (second / "project" / "WORK").touch()
+    project_home.ended(b)
+    for name in ("c", "d"):
+        c, at, again = run(name, resume=True, must=True)
+        assert again and at == second
+        if name == "d":
+            (second / "project" / "WORK").write_text("more", encoding="utf-8")
+        project_home.completed(c)
+        project_home.ended(c)
+        assert first.exists() is (name == "c")
+
+
+# What a run leaves is looked at within bounds, with none of the entry's other runs waiting, and once: the next runs go by what
+#   was found as it ended.
+def test_what_a_turn_holds_is_looked_at_once_and_bounded(tmp_path, home, run, monkeypatch):
+    from adapters.bernstein_adapter import kept_by_project as kept_bernstein
+    from harness.entries import pack_kept
+
+    looks, free = [], []
+
+    def work(turn: Path) -> project_home.Work:
+        looks.append(turn.name)
+        free.append(not _held(homes.home("bernstein") / pack_kept.LOCK, file_lock))
+        return _work(turn)
+
+    monkeypatch.setattr(sys.modules[__name__], "KIND", project_home.Kind("project", _only_data, work))
+    for name in "abc":
+        ctx, at, _ = run(name)
+        (at / "project" / "WORK").touch()
+        project_home.ended(ctx)
+    assert len(looks) == 3 and all(free)
+    ctx, at, again = run("d", resume=True)
+    assert again and looks[3:] == [at.name]
+    project_home.ended(ctx)
+    # A branch's log is one file with one name, and so many of them, and so much, are read; the rest is taken for work that is
+    # there, which takes no other away.
+    for name in ("one", "two"):
+        git = tmp_path / name / kept_bernstein.COPY / ".git"
+        (git / "logs" / "refs" / "heads" / "agent").mkdir(parents=True)
+        (git / "HEAD").write_text("ref: refs/heads/haskap\n", encoding="utf-8")
+        (git / "packed-refs").write_text("a" * 40 + " refs/heads/haskap\n", encoding="utf-8")
+    logs = tmp_path / "one" / kept_bernstein.COPY / ".git" / "logs" / "refs" / "heads"
+
+    def line(sha: str, said: str) -> str:
+        return f"{'0' * 40} {sha * 40} a <a@b> 1 +0000\t{said}\n"
+
+    (logs / "haskap").write_text(line("a", "commit (initial): start"), encoding="utf-8")
+    nothing = kept_bernstein.work(tmp_path / "one")
+    assert not nothing and nothing.whole
+    (logs / "agent" / "a").write_text(line("b", "commit: a thing"), encoding="utf-8")
+    did = kept_bernstein.work(tmp_path / "one")
+    assert did.items == {"b" * 40: 1} and did.is_more_than(nothing) and not did.is_more_than(did)
+    (logs / "agent" / "b").write_text("\t\n" * (kept_bernstein.LINES + 9), encoding="utf-8")
+    much = kept_bernstein.work(tmp_path / "one")
+    assert much and not much.whole and not did.is_more_than(much)
+    heavy = tmp_path / "two" / kept_bernstein.COPY / ".git" / "logs" / "refs" / "heads"
+    (heavy / "0").write_bytes(b"\n" * (4 << 20))
+    for i in range(1, 50):
+        os.link(heavy / "0", heavy / str(i))
+    read = []
+    monkeypatch.setattr(project_home.Look, "lines", lambda self, data, word: read.append(len(data)) or iter(()))
+    assert not kept_bernstein.work(tmp_path / "two") and sum(read) == 0
+
+
 # A run on the same working copy that was stopped while Ralph's state was in it is found by Haskap's own mark of that copy.
 def test_ralphs_stopped_run_is_known_by_its_working_copy(tmp_path):
     place, mark = tmp_path / "loops", kept_ralph.copy_mark(tmp_path / "ws")
@@ -433,13 +506,17 @@ def test_what_ralph_says_of_a_loop_is_no_work(tmp_path):
     (state / "agent" / "ours.md").write_text("ours", encoding="utf-8")
     (tmp_path / kept_ralph.PROJECTS).write_text('["agent/ours.md"]', encoding="utf-8")
     (state / "events-1.jsonl").write_text('{"iteration": 1, "topic": "iteration.summary"}\nno json\n', encoding="utf-8")
-    assert not kept_ralph.worked(tmp_path)
+    assert not kept_ralph.work(tmp_path)
     (state / "events-2.jsonl").write_text('{"topic": "tasks.ready", "payload": "one"}\n', encoding="utf-8")
-    assert kept_ralph.worked(tmp_path)
+    assert kept_ralph.work(tmp_path)
+    (state / "events-2.jsonl").write_text('{"topic": "LOOP_COMPLETE", "payload": "done"}\n' + "\n" * 9_000_000,
+                                          encoding="utf-8")
+    began = time.monotonic()
+    assert not kept_ralph.work(tmp_path) and time.monotonic() - began < 5
     (state / "events-2.jsonl").unlink()
     (state / "specs" / "one").mkdir(parents=True)
     (state / "specs" / "one" / "plan.md").write_text("1.", encoding="utf-8")
-    assert kept_ralph.worked(tmp_path)
+    assert kept_ralph.work(tmp_path)
 
 
 def test_a_run_that_must_go_on_says_when_there_is_nothing(run):

@@ -5,8 +5,8 @@
 #   Where its program works in that folder itself, each run has one of its own there, named by when it began ("turn"),
 #   held by a lock its jail cannot reach until the run is over: a later run goes on in the last one that has work in it
 #   (``turn``), never while another run uses it. The ones before a turn are taken away only once the run in it completed
-#   and left work of its own there to go on from, so a run that fails takes nothing away. Two runs at once on one
-#   project are so never in one folder. Where it keeps only a few files, a run has copies, and the adapter puts them back.
+#   and put work there that was not in it as the run began, so one that fails or does nothing takes nothing away. Two
+#   runs at once on one project are so never in one folder. Where it keeps only a few files, a run has copies, and the adapter puts them back.
 #   What is kept was written by earlier runs: each adapter takes from it only what its program reads as data (its own
 #   kept_by_project.py or runner), before anything of the run starts.
 #   Earlier versions named those folders by the run's working copy, a new one for each run, so nothing was found again:
@@ -20,14 +20,16 @@ import contextlib
 import os
 import re
 import stat
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from harness.runtime import anchored, file_lock
 
 TURN = re.compile(r"\d{8}-\d{6}")
+# Haskap's note beside a turn of whether there is work in it, once its run ended.
+WORKED = ".work"
 # A folder of an earlier version's, named by a working copy.
 _BY_COPY = re.compile(r"[0-9a-f]{16}")
 # The most of one file of its own that an item's text shows, in bytes, and how many names of files.
@@ -36,23 +38,101 @@ SHOWN, NAMES = 64 << 10, 200
 
 # What an adapter says of a turn of its own. ``holds``: the folder in it that a later run goes on from. ``only_data`` takes
 #   out of a turn what a later run is not to have of it, and raises OSError where what is left is not what its program
-#   leaves. ``worked``: whether there is work of a run in it that a later one can go on from, more than what each run
-#   begins with; it takes nothing away.
+#   leaves. ``work``: what work of runs is in it that a later one can go on from, more than what each run begins with; it
+#   takes nothing away, and reads what it looks at by Look.
 @dataclass(frozen=True)
 class Kind:
     holds: str
     only_data: Callable[[Path], None]
-    worked: Callable[[Path], bool]
+    work: Callable[[Path], Work]
 
 
-# One turn a run holds: its lock's descriptor, the folder it is in, its kind (None: every turn there stays), and whether
-#   the run completed.
+# The work in a turn: how much there is of each thing its program names; ``whole``: all of it was looked at.
+@dataclass(frozen=True)
+class Work:
+    items: dict[str, int] = field(default_factory=dict)
+    whole: bool = True
+
+    # (What is too much to be looked at is work.)
+    def __bool__(self) -> bool:
+        return bool(self.items) or not self.whole
+
+    # Returns: Whether there is surely something here that was not there when it was ``had``.
+    def is_more_than(self, had: Work) -> bool:
+        return had.whole and any(n > had.items.get(k, 0) for k, n in self.items.items())
+
+
+# Looks at what runs left in folder ``root``, in Haskap's own process: no more than ``names`` names, ``size`` bytes and
+#   ``lines`` lines of it in all, no link gone through, and no file that has another name too.
+class Look:
+
+    def __init__(self, root: Path, names: int, size: int, lines: int = 0) -> None:
+        self.root, self.names, self.size, self.rows = root, names, size, lines
+        self.whole = True
+
+    # Returns: (the place, the size) of each file in folder ``at``, and in those in it, ``deep`` of them in one another.
+    def files(self, at: str, deep: int) -> Iterator[tuple[str, int]]:
+        todo = [(at, deep)]
+        while todo:
+            where, deep = todo.pop()
+            for name in anchored.names_in(self.root, where):
+                if self.names <= 0:
+                    self.whole = False
+                    return
+                self.names -= 1
+                rel = f"{where}/{name}"
+                try:
+                    with anchored.parent_of(self.root, rel) as (d, last):
+                        st = anchored.lstat_at(d, last)
+                except OSError:
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    if deep:
+                        todo.append((rel, deep - 1))
+                    else:
+                        self.whole = False
+                elif stat.S_ISREG(st.st_mode) and st.st_nlink == 1:
+                    yield rel, st.st_size
+
+    # Returns: The first ``most`` bytes of file ``rel`` (all for None); none of one that cannot be read, or that is too much.
+    def read(self, rel: str, most: int | None = None) -> bytes:
+        try:
+            with anchored.opened(self.root, rel) as f:
+                st = os.fstat(f.fileno())
+                want = st.st_size if most is None else min(most, st.st_size)
+                if st.st_nlink != 1:
+                    return b""
+                if want > self.size:
+                    self.whole = False
+                    return b""
+                self.size -= want
+                return f.read(want)
+        except OSError:
+            return b""
+
+    # Returns: Each line of ``data`` with ``word`` in it.
+    def lines(self, data: bytes, word: bytes) -> Iterator[bytes]:
+        end = 0
+        while (at := data.find(word, end)) >= 0:
+            if self.rows <= 0:
+                self.whole = False
+                return
+            self.rows -= 1
+            start = data.rfind(b"\n", end, at) + 1 or end
+            end = data.find(b"\n", at)
+            end = len(data) if end < 0 else end
+            yield data[start:end]
+
+
+# One turn a run holds: its lock's descriptor, the folder it is in, its kind (None: every turn there stays), the work that was
+#   in it as the run began, and whether the run completed.
 @dataclass
 class _Held:
     fd: int
     place: Path
     name: str
     kind: Kind | None = None
+    had: Work = field(default_factory=Work)
     completed: bool = False
 
 
@@ -116,6 +196,9 @@ def last(ctx, place: Path, name: str = "", kind: Kind | None = None) -> Path | N
         if not _hold(ctx, place, found[-1], kind):
             raise InUse(f"another run of {ctx.entry.manifest.name} on this project is using what it kept: run this "
                         "again when that one ends")
+    if found[-1] not in turns(place):       # (A run that ended has just taken it away.)
+        _let_go(ctx, place, found[-1])
+        return None
     return place / found[-1]
 
 
@@ -126,7 +209,7 @@ def last(ctx, place: Path, name: str = "", kind: Kind | None = None) -> Path | N
 def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Path, bool]:
     found = turns(place, kind.holds)[::-1] if resume else []
     # (Sorted once more, each part still newest first.)
-    for name in sorted(found, key=lambda n: not _worked(kind, place / n)):
+    for name in sorted(found, key=lambda n: not _worked(kind, place, n)):
         try:
             at = last(ctx, place, name, kind)
         except InUse:
@@ -137,6 +220,9 @@ def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Pat
             continue
         try:
             kind.only_data(at)
+            for one in _HELD[str(ctx.scratch)]:
+                if (one.place, one.name) == (place, name):
+                    one.had = _work(kind, at)
             return at, True
         except OSError:
             _let_go(ctx, place, name)
@@ -145,17 +231,27 @@ def turn(ctx, place: Path, kind: Kind, *, resume: bool, must: bool) -> tuple[Pat
     return new(ctx, place, kind), False
 
 
-def _worked(kind: Kind, at: Path) -> bool:
+def _work(kind: Kind, at: Path) -> Work:
     try:
-        return kind.worked(at)
+        return kind.work(at)
     except OSError:
-        return False
+        return Work()
+
+
+# Returns: Whether work is in turn ``name`` of ``place``: as it was found when the last run in it ended, else looked at now.
+def _worked(kind: Kind, place: Path, name: str) -> bool:
+    try:
+        said = anchored.read_bytes(place, f"{name}{WORKED}", 4)
+    except OSError:
+        said = None
+    return said == b"yes" if said in (b"yes", b"no") else bool(_work(kind, place / name))
 
 
 # Returns: Whether ``ctx``'s run holds turn ``name`` of ``place`` now: nobody else did.
 def _hold(ctx, place: Path, name: str, kind: Kind | None) -> bool:
     fd = _free(place, name)
     if fd is not None:
+        anchored.remove(place, f"{name}{WORKED}")
         _HELD.setdefault(str(ctx.scratch), []).append(_Held(fd, place, name, kind))
     return fd is not None
 
@@ -186,17 +282,17 @@ def completed(ctx) -> None:
 
 
 # Lets go of what ``ctx``'s run held, once it is over however it ended (Runner.ended). A turn with nothing in it is taken
-#   away. The turns before it that no run uses are only where the run completed, and left work of its own that a later
-#   run can go on from.
+#   away. The turns before it that no run uses are only where the run completed, and there is more work in it than as the
+#   run began. (None of the entry's other runs waits for this: what a run left may be much.)
 def ended(ctx) -> None:
-    from harness.entries import homes, pack_kept
-
     for one in _HELD.pop(str(ctx.scratch), []):
         try:
-            with pack_kept.alone(homes.home(ctx.entry.id)):
-                if _empty(one):
-                    anchored.remove(one.place, one.name)
-                elif one.completed and one.kind is not None and _worked(one.kind, one.place / one.name):
+            if _empty(one):
+                anchored.remove(one.place, one.name)
+            elif one.kind is not None:
+                now = _work(one.kind, one.place / one.name)
+                anchored.put_bytes(one.place, f"{one.name}{WORKED}", b"yes" if now else b"no", mode=0o600)
+                if one.completed and now.is_more_than(one.had):
                     for name in turns(one.place):
                         if name < one.name:
                             _forget(one.place, name)
@@ -223,8 +319,9 @@ def _forget(place: Path, name: str) -> bool:
         anchored.remove(place, name)
     finally:
         os.close(fd)
-    with contextlib.suppress(OSError):
-        anchored.remove(place, f"{name}.lock")
+    for end in (WORKED, ".lock"):
+        with contextlib.suppress(OSError):
+            anchored.remove(place, f"{name}{end}")
     return True
 
 

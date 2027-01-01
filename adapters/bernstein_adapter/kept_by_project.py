@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 import stat
 from pathlib import Path
 
@@ -32,10 +33,11 @@ DATA = {
                      "retrospective.md", "scratchpad", "server.log", "session.json", "spawner.log", "summary.md",
                      "task_graph.json", "tasks.jsonl", "wal"},
 }
-# What its history says of each run before any work is in it (shim/haskap_bernstein_run.py), and the longest one read, in
-# bytes, how many branches' are, and how deep in folders.
-BEGINS = {"start", "the working copy as given"}
-MOST, BRANCHES, DEEP = 4 << 20, 2000, 6
+# What its history says of each run before any work is in it (shim/haskap_bernstein_run.py).
+BEGINS = {b"start", b"the working copy as given"}
+MADE = (b"commit", b"merge", b"cherry-pick", b"rebase", b"pull", b"revert")
+# How much is looked at of it: bytes, of all branches together; branches; how deep in folders; lines.
+MOST, BRANCHES, DEEP, LINES = 16 << 20, 2000, 6, 100_000
 # The branch the work is merged on (shim/haskap_bernstein_run.py).
 BRANCH = "refs/heads/haskap"
 # Where git would look for more objects.
@@ -67,27 +69,20 @@ def _history(turn: Path) -> None:
         raise FileNotFoundError(f"{COPY}/.git/{BRANCH}")
 
 
-# Returns: Whether work is in the copy of turn ``turn``: a commit on one of its branches that is not what each run begins
-#   with (merged, or an agent's own that no run merged yet), by git's own log of each branch.
+# Returns: The work in the copy of turn ``turn``: each commit on one of its branches that is not what each run begins with
+#   (merged, or an agent's own that no run merged yet), by git's own log of each branch.
 # Errors: OSError when it cannot be looked at, or holds no history to go on from.
-def worked(turn: Path) -> bool:
+def work(turn: Path) -> project_home.Work:
     _history(turn)
-    todo, seen = [(f"{COPY}/.git/logs/refs/heads", 0)], 0
-    while todo and seen < BRANCHES:
-        at, deep = todo.pop()
-        for name in anchored.names_in(turn, at):
-            seen += 1
-            try:
-                log = anchored.read_bytes(turn, f"{at}/{name}", MOST)
-            except OSError:         # (A folder: a branch's name can have parts.)
-                if deep < DEEP:
-                    todo.append((f"{at}/{name}", deep + 1))
-                continue
-            for line in (log or b"").decode("utf-8", "replace").split("\n"):
-                what, _, said = line.partition("\t")[2].partition(": ")
-                if what.startswith(("commit", "merge", "cherry-pick", "rebase", "pull", "revert")) and said not in BEGINS:
-                    return True
-    return False
+    look, out = project_home.Look(turn, BRANCHES, MOST, LINES), {}
+    for rel, _size in look.files(f"{COPY}/.git/logs/refs/heads", DEEP):
+        # (What it was, what it is, who and when, a tab, and what was done: "commit: a message".)
+        for line in look.lines(look.read(rel), b"\t"):
+            what, _, said = line.partition(b"\t")[2].partition(b": ")
+            now = line.split(b" ", 2)[1:2]
+            if what.startswith(MADE) and said not in BEGINS and now and re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", now[0]):
+                out[now[0].decode()] = 1
+    return project_home.Work(out, look.whole)
 
 
-KIND = project_home.Kind(COPY, only_data, worked)
+KIND = project_home.Kind(COPY, only_data, work)
