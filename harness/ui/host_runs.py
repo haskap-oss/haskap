@@ -1635,6 +1635,8 @@ def _money_said(out: dict, started) -> None:
 # The runs whose conversation is being told how they stand: {(conversation, folder): whether it was asked for again}.
 _TOLD: dict[tuple[str, Path], bool] = {}
 _TOLD_MU = threading.Lock()
+# How long that waits first (seconds): the page asks for the run's graph and results right after the run.
+_TELL_AFTER = 0.5
 
 
 # Brings the ledger of the conversation whose plan started this run up to the run's records
@@ -1655,6 +1657,7 @@ def _note_ledger(plan, folder: Path) -> None:
 # Tells conversation ``cid`` how run ``folder`` stands, until nobody asked for it again meanwhile.
 def _tell_conversation(cid: str, folder: Path) -> None:
     while True:
+        time.sleep(_TELL_AFTER)
         with contextlib.suppress(Exception):    # (Haskap's notes, never the page's: the next look tries again.)
             from harness.haskap_agents import groupchat, ledger
 
