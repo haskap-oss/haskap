@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -359,8 +360,8 @@ def resolve(argv: list[str], settings: dict, folder: Path, told: set[str]) \
 # Returns: The path at which this process's children read ``config`` (a sealed memory file; off
 #   Linux, which has none, a file of this call's own in the run's scratch).
 def sealed(config: dict) -> str:
-    # (JSON is YAML.)
-    data = json.dumps(config).encode()
+    # (JSON is YAML, but for how it writes an emoji and the like, and what is no character to be seen.)
+    data = re.sub(r"[^ -~\n]", lambda c: f"\\U{ord(c[0]):08x}", json.dumps(config, ensure_ascii=False)).encode()
     if not hasattr(os, "memfd_create"):
         with tempfile.NamedTemporaryFile(prefix="ralph-", suffix=".yml", delete=False) as f:
             f.write(data)

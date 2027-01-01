@@ -560,8 +560,8 @@ def test_ralphs_stopped_run_is_known_by_its_working_copy(tmp_path):
                        ("20270101-000002", json.dumps({"of": kept_ralph.copy_mark(tmp_path / "other"), "mine": []}))):
         (place / name).mkdir(parents=True)
         (place / name / kept_ralph.OPEN).write_text(text, encoding="utf-8")
-    assert kept_ralph.stopped_in(place, mark) == ("20270101-000000", ["agent/ours.md"])
-    assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ("", [])
+    assert kept_ralph.stopped_in(place, mark) == ("20270101-000000", {"of": mark, "mine": ["agent/ours.md"]})
+    assert kept_ralph.stopped_in(place, kept_ralph.copy_mark(tmp_path)) == ("", {})
 
 
 # What cannot be looked at, as where an agent took the rights to it away, may be work: it is not passed over as none.
@@ -573,7 +573,7 @@ def test_ralphs_state_that_nobody_may_read_counts_as_work(tmp_path, closed):
     at.write_text("much", encoding="utf-8")
     (tmp_path / closed).chmod(0)
     try:
-        left = kept_ralph.work_in(tmp_path, [])
+        left = kept_ralph.work_in(tmp_path, {})
     finally:
         (tmp_path / closed).chmod(0o700)
     assert left and not left.whole

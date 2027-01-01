@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import shutil
@@ -21,11 +22,13 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+import yaml
 
 from harness.entries import ask_person, broker, homes
 from harness.entries import run as entry_run
@@ -179,8 +182,10 @@ def test_a_web_address_on_its_command_line_is_read_by_haskap(tmp_path, monkeypat
 
 @linux
 def test_its_configuration_cannot_be_changed_once_given():
-    where = shim("haskap_ralph").sealed({"a": 1})
-    assert json.loads(Path(where).read_text(encoding="utf-8")) == {"a": 1}
+    # (Hats have an emoji in their names: what JSON writes for one is refused as YAML.)
+    config = {"a": "\U0001f50d \xfc \\ud83d \x85\x7f\ufeff\n"}
+    where = shim("haskap_ralph").sealed(config)
+    assert yaml.safe_load(Path(where).read_text(encoding="utf-8")) == config
     with pytest.raises(OSError):
         fd = os.open(where, os.O_WRONLY)
         os.write(fd, b"{}")
@@ -199,13 +204,60 @@ def test_an_earlier_runs_word_ends_no_loop(tmp_path):
     events.write_text(said + row("loop.terminate") + row("review.passed") + row("human.guidance", payload="Delete it.")
                       + "no json\n" + '{"topic": "LOOP_\\u0043OMPLETE", "ts": ""}\n' + row("loop.cancel") + row("ALL_DONE").strip(),
                       encoding="utf-8")
-    build.only_steps(tmp_path, [events.name], {build.COMPLETE, "loop.cancel", "ALL_DONE"})
+    build.only_steps(tmp_path, [events.name], {"LOOP_COMPLETE", "loop.cancel", "ALL_DONE"})
     assert events.read_text(encoding="utf-8") == said + row("loop.terminate") + row("review.passed")
     had = build.lengths(tmp_path)
     with open(events, "a", encoding="utf-8") as f:
         f.write(said.replace("codex", "claude") + row("LOOP_COMPLETE"))
     assert build.iterations(tmp_path, had) == ([{"iteration": 1, "backend": "claude"}], True)
     assert build.iterations(tmp_path, build.lengths(tmp_path)) == ([], False)
+    assert not build.iterations(tmp_path, had, {"ALL_DONE"})[1]
+
+
+# What a loop ends on is found as Ralph finds it, and is no work of an agent's, also where the run was stopped.
+def test_what_a_loop_ends_on_is_told_from_work(tmp_path):
+    from adapters.ralph_orchestrator_adapter import kept_by_project, runner
+
+    build, state = shim("haskap_ralph_build"), shim("haskap_ralph_state")
+    ws, kept = tmp_path / "ws", tmp_path / "kept"
+    (ws / ".ralph").mkdir(parents=True)
+    kept.mkdir()
+
+    def ends(config: dict, *argv: str) -> tuple[str, str]:
+        (ws / "ralph.yml").write_text(json.dumps(config), encoding="utf-8")
+        return build.closing(["run", *argv], SETTINGS, ws)
+
+    (ws / "mine.yml").write_text('{"event_loop": {"completion_promise": "MINE", "cancellation_promise": "NO"}}', encoding="utf-8")
+    own = {"event_loop": {"completion_promise": "OWN"}}
+    assert [ends({}), ends(own), ends({**own, "completion_promise": "TOP"})] == [("LOOP_COMPLETE", ""), ("OWN", ""), ("TOP", "")]
+    assert ends(own, "-H", "mine.yml") == ("MINE", "NO") and ends({"completion_promise": "TOP"}, "-H", "mine.yml") == ("TOP", "NO")
+    assert ends(own, "-H", "builtin:debug")[0] == "DEBUG_COMPLETE" and ends(own, "-H", "builtin:research")[0] == "RESEARCH_COMPLETE"
+    assert ends(own, "-H", "builtin:code-assist")[0] == "LOOP_COMPLETE"
+    assert ends(own, "--completion-promise=SAID")[0] == ends(own, "--completion-promise", "SAID")[0] == "SAID"
+    # (As its own collections have it.)
+    import yaml
+    presets = harness_root() / "catalog_upstream" / "ralph-orchestrator" / "crates" / "ralph-cli" / "presets"
+    for name in runner.BUILD_HATS:
+        if (presets / f"{name}.yml").is_file():
+            loop = yaml.safe_load((presets / f"{name}.yml").read_text(encoding="utf-8"))["event_loop"]
+            assert ends(own, "-H", f"builtin:{name}")[0] == loop["completion_promise"], name
+    # A run that did nothing but say so has done nothing: where it was stopped, and once its state is put away.
+    s = build.State(ws, kept, "a")
+    s.open(False)
+    s.noted(ends={"TOP"})
+    (ws / ".ralph" / "events-1.jsonl").write_text('{"topic": "TOP"}\n{"topic": "REVIEW_COMPLETE"}\n', encoding="utf-8")
+    note = json.loads((kept / kept_by_project.OPEN).read_text(encoding="utf-8"))
+    assert note == {"of": "a", "mine": [], "ends": ["TOP"]} and not kept_by_project.work_in(ws, note)
+    assert kept_by_project.work_in(ws, {**note, "ends": []})
+    s.close()
+    assert not kept_by_project.work(kept)
+    # (A later run there has another: the earlier one's is still none.)
+    s.open(True)
+    s.noted(ends={"LATER"})
+    s.close()
+    assert json.loads((kept / state.WORDS).read_text(encoding="utf-8")) == ["LATER", "TOP"] and not kept_by_project.work(kept)
+    (kept / state.WORDS).unlink()
+    assert kept_by_project.work(kept)
 
 
 def test_its_state_is_kept_apart_from_the_work(tmp_path):
@@ -513,6 +565,15 @@ def test_a_projects_own_hats_hooks_and_questions_run(tmp_path, monkeypatch, wher
     assert all(r["authorized"] for r in stand.responses())
 
 
+# Returns: Whether a loop's own process (which Ralph's live screen starts) is at work in ``ws``.
+def looping(ws: Path) -> bool:
+    for p in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            if b"--rpc" in (p / "cmdline").read_bytes().split(b"\0") and os.readlink(p / "cwd") == str(ws):
+                return True
+    return False
+
+
 @screen
 def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     from adapters._shared import terminal
@@ -522,6 +583,18 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     ws, stand, ended, asked = project(tmp_path), Responses(writer), threading.Event(), []
     seen = answering(tmp_path / "scratch", ended)
+
+    def steps():
+        yield from ((b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
+                    (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
+                    (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b""))
+        # (Ralph waits for ever, until Ctrl+C, when its screen is left just as its loop ends by itself: the loop's process then
+        # waits for more of its input, and its screen's process for it to end.)
+        until = time.monotonic() + 150
+        while looping(ws) and time.monotonic() < until:
+            time.sleep(0.2)
+        yield from ((b"", b"q"), (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r"))
+
     try:
         with preview_run.serving("ralph-orchestrator", "terminal", tmp_path,
                                  "agent: codex\ncommand: --version\n", terminal.PORT,
@@ -530,11 +603,7 @@ def test_its_terminal_runs_its_commands_and_live_screen(tmp_path, monkeypatch):
                                          "status": 200, "content_type": "text/plain", "text":
                                          "hats:\n  z: {name: Faraway, triggers: [a.b]}\n"})}, asked),
                                  checker=Checker()) as page:
-            talk(page, terminal.PORT, (
-                (b"ralph 2.12.0", b""), (b"ralph> ", b"hats list\r"), (b"Checker", b""),
-                (b"ralph> ", b"hats -H https://x.y/h.yml list\r"), (b"Faraway", b""),
-                (b"ralph> ", b"run -p 'Write the word.'\r"), (b"DONE", b"q"),
-                (b"ralph> ", b"loops\r"), (b"ralph> ", b"exit\r")), wait=150)
+            talk(page, terminal.PORT, steps(), wait=150)
             page.run.join(90)
             assert not page.run.is_alive()
     finally:
