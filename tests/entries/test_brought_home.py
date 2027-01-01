@@ -213,6 +213,94 @@ def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
     assert "d" in said and str(home / "from-machines") in said
 
 
+# The run there renames a folder and puts a link to it (or to anything, or a file) in its place, while another run here keeps
+# things in the folder: these stay where they are, and it is said where what came back is.
+@pytest.mark.parametrize("used", ["new", "changed", "database"])
+@pytest.mark.parametrize("there", ["link", "file"])
+def test_a_folder_others_keep_things_in_stays_when_a_link_takes_its_place_there(home, trip, there, used):
+    (home / "sessions").mkdir()
+    (home / "sessions/old.jsonl").write_text("old\n")
+    t = trip()
+    (t.there / "sessions").rename(t.there / "s2")
+    if there == "link":
+        os.symlink("s2", t.there / "sessions")
+    else:
+        (t.there / "sessions").write_text("a file")
+    mine = {"new": "sessions/here.jsonl", "changed": "sessions/old.jsonl", "database": "sessions/deep/er.db"}[used]
+    (home / mine).parent.mkdir(exist_ok=True)
+    with open(home / mine, "a") as out:
+        out.write("here\n")
+    was = (home / mine).read_text()
+    said = t.back()
+    assert not (home / "sessions").is_symlink() and (home / mine).read_text() == was
+    assert (home / "s2/old.jsonl").read_text() == "old\n"
+    assert "another run changed sessions of" in said
+    (beside,) = (home / "from-machines").iterdir()
+    assert str(beside) in said and [p.name for p in beside.iterdir()] == ["sessions"]
+    assert os.readlink(beside / "sessions") == "s2" if there == "link" else (beside / "sessions").read_text() == "a file"
+
+
+# With nothing of others in the folder, the link is in its place.
+def test_a_link_takes_the_place_of_what_nobody_used_here(home, trip):
+    (home / "sessions").mkdir()
+    (home / "sessions/old.jsonl").write_text("old\n")
+    (home / "f").write_text("f")
+    os.symlink("f", home / "l")
+    t = trip()
+    (t.there / "sessions").rename(t.there / "s2")
+    for name in ("f", "l"):
+        (t.there / name).unlink()
+    for name in ("sessions", "f", "l"):
+        os.symlink("s2", t.there / name)
+    assert t.back() == ""
+    assert all(os.readlink(home / name) == "s2" for name in ("sessions", "f", "l"))
+    assert {p.name for p in home.iterdir()} == {"sessions", "f", "l", "s2", "projects.lock"}
+
+
+# The other way round: a folder is there now where a link was, and another run here keeps things where that led to, or has
+# put a folder, a file or another link in its place itself.
+@pytest.mark.parametrize("here", ["in it", "folder", "file", "link"])
+def test_a_folder_that_takes_the_place_of_a_link(home, trip, here):
+    (home / "s2").mkdir()
+    (home / "s2/old.jsonl").write_text("old\n")
+    os.symlink("s2", home / "sessions")
+    t = trip()
+    (t.there / "sessions").unlink()
+    (t.there / "s2").rename(t.there / "sessions")
+    (t.there / "sessions/there.jsonl").write_text("there\n")
+    if here != "in it":
+        (home / "sessions").unlink()
+    if here == "folder":
+        (home / "sessions").mkdir()
+    if here in ("in it", "folder"):
+        (home / "sessions/here.jsonl").write_text("here\n")
+    elif here == "file":
+        (home / "sessions").write_text("here\n")
+    else:
+        os.symlink("other", home / "sessions")
+    said = t.back()
+    files = _files(home)
+    if here == "in it":
+        assert said == "" and files == {"s2/here.jsonl": "here\n", "sessions/old.jsonl": "old\n", "sessions/there.jsonl": "there\n"}
+    elif here == "folder":
+        assert said == "" and files == {"sessions/here.jsonl": "here\n", "sessions/old.jsonl": "old\n",
+                                        "sessions/there.jsonl": "there\n"}
+    else:
+        assert "sessions/old.jsonl, sessions/there.jsonl" in said
+        assert (home / "sessions").read_text() == "here\n" if here == "file" else os.readlink(home / "sessions") == "other"
+        assert sorted(v for n, v in files.items() if n.startswith("from-machines/")) == ["old\n", "there\n"]
+
+
+# A link both put in one place, to different things: the one here stays.
+def test_two_links_in_one_place(home, trip):
+    t = trip()
+    os.symlink("there", t.there / "l")
+    os.symlink("here", home / "l")
+    assert "another run changed l of" in t.back()
+    assert os.readlink(home / "l") == "here"
+    assert [os.readlink(p) for p in (home / "from-machines").glob("*/l")] == ["there"]
+
+
 def test_a_file_of_lines_that_grew_on_both_sides_has_the_lines_of_both(home, trip):
     (home / "s.jsonl").write_text('{"n": 1}\n')
     (home / "cut.jsonl").write_text('{"n": 1}\n{"n": 2}\n')
@@ -493,6 +581,18 @@ def test_a_database_open_here_is_not_replaced(home, trip):
         t = trip()
         _say(t.there, "a", "on there", 2)
         assert SESSIONS in t.back()
+        assert later() == 2
+    assert set(_said(home)) == {"a", "later"}
+
+
+# The run there took it away, and an agent here has it open: it goes on in it.
+def test_a_database_open_here_is_not_taken_away(home, trip):
+    _db(home, "a")
+    with _agent(home) as later:
+        t = trip()
+        for end in ("", "-wal", "-shm"):
+            (t.there / (SESSIONS + end)).unlink(missing_ok=True)
+        t.back()
         assert later() == 2
     assert set(_said(home)) == {"a", "later"}
 

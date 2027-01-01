@@ -310,7 +310,7 @@ class _Back:
             self._apart(rel)
             return True
 
-    # Keeps file ``rel`` as it came back (a database with its log) in the folder for that.
+    # Keeps file or link ``rel`` as it came back (a database with its log) in the folder for that.
     def _apart(self, rel: str) -> None:
         for name in (rel, *(rel + end for end in LOGS)):
             root, at = self._there(name)
@@ -318,6 +318,10 @@ class _Back:
                 anchored.put_file(root, at, self.home, f"{self.apart}/{name}")
                 if name == rel:
                     self.beside.append(rel)
+            elif thing is not None and thing[0] == "link":
+                with anchored.own_way(self.home, f"{self.apart}/{name}") as (d, last):
+                    anchored.symlink_at(d, last, thing[2])
+                self.beside.append(name)
 
     # Puts ``rel``, no database, in its place.
     # Returns: False when a folder is there, which may be gone in a moment (not when this is the ``last`` time).
@@ -327,7 +331,8 @@ class _Back:
         if new is None or here == new:
             return True
         free = here is None or here == had
-        if had is not None and had[0] == new[0] and here is not None and here[0] == had[0] and self._lines(rel, had, here, new):
+        if had is not None and here is not None and had[0] == here[0] == new[0] and new[0] in ("file", "program") \
+                and self._lines(rel, had, here, new):
             # (Also where nothing else changed it: a run here may have it open to go on with.)
             return True
         if here == ("folder", 0, "") and not last:
@@ -337,15 +342,15 @@ class _Back:
         # (A link on the way that another run made here is no way for it.)
         with contextlib.suppress(FileNotFoundError), anchored.parent_of(self.home, rel):
             pass
-        if here is not None and "folder" in (here[0], new[0]):
+        # (What another run has put there since it was looked at, or in the folder that is there, is never taken away: then
+        # this cannot be put there, and is kept beside.)
+        if here is not None and (new[0] == "link" or "folder" in (here[0], new[0])):
             self._gone(rel)
         if new[0] == "folder":
             if free:
                 anchored.folder(self.home, rel)
         elif new[0] == "link":
             with anchored.own_way(self.home, rel) as (d, name):
-                if here is not None:
-                    anchored.remove_at(d, name)
                 anchored.symlink_at(d, name, new[2])
         else:
             anchored.put_file(root, at, self.home, rel)
@@ -420,7 +425,8 @@ class _Back:
         free = here == [self.sent.own.get(db + end) for end in ("", *LOGS)]
         how = self.sent.databases.get(db)
         if new[0] is None:
-            if free:
+            # (One that somebody has open here stays: what they write then would be in a file without a name.)
+            if free and here[0] is not None and not _is_open(self.home, db):
                 self._alone(db)
                 anchored.unlink(self.home, db)
             return True
@@ -434,9 +440,13 @@ class _Back:
                     root, at = Path(room), "whole"
                 ready = f"{db}.{os.urandom(4).hex()}"
                 anchored.put_file(root, at, self.home, ready)
-                self._alone(db)
-                with anchored.parent_of(self.home, db) as (d, name):
-                    os.replace(ready.rpartition("/")[2], name, src_dir_fd=d, dst_dir_fd=d)
+                try:
+                    with anchored.parent_of(self.home, db) as (d, name):
+                        self._alone(db)
+                        os.replace(ready.rpartition("/")[2], name, src_dir_fd=d, dst_dir_fd=d)
+                finally:
+                    # (Not there any more, unless a folder is in its place.)
+                    anchored.unlink(self.home, ready)
             return True
         if how is None:
             self._apart(db)
