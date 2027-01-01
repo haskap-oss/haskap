@@ -392,7 +392,7 @@ impl<'py> Look<'py> {
         let n = match waiting.filter(|_| !done.contains(&waits)) {
             Some(k) => k + 1,
             None => {
-                let finished = ids.iter().filter(|id| done.contains(id)).count();
+                let finished = ids.iter().filter(|id| done.contains(*id)).count();
                 let working = ids
                     .iter()
                     .any(|id| began.contains(id) && !done.contains(id));

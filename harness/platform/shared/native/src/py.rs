@@ -292,6 +292,13 @@ pub fn joined(parts: &[&dyn AsRef<[u8]>]) -> Text {
     out
 }
 
+// (A text is found in a set by its bytes alone.)
+impl std::borrow::Borrow<[u8]> for Text {
+    fn borrow(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 impl AsRef<[u8]> for Text {
     fn as_ref(&self) -> &[u8] {
         &self.0

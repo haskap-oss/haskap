@@ -1,8 +1,8 @@
 # tests/host/test_kept_copies.py
 # Purpose: Checks that a working copy is kept and put back exactly as it was (harness.host.kept_copies):
 #   its files, their modes and times, links, empty folders and Git's own state; that what did not change
-#   costs no room; that a large folder .gitignore names is only listed, and said to be left out once it
-#   changed; that a damaged or missing file is never put back as if it were whole; and that no link a run left
+#   costs no room, nor all that did not beside what did; that Git is asked what is ignored only when that can
+#   matter; that a large folder .gitignore names is only listed, and said to be left out once it changed; that a damaged or missing file is never put back as if it were whole; and that no link a run left
 #   is followed.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -13,6 +13,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -95,6 +96,96 @@ def test_what_did_not_change_takes_no_room(ws, tmp_path):
     assert kept and all(p.stat().st_nlink > 1 for p in kept)
 
 
+# Returns: ``ws`` with a hundred more files, and the commit it is at.
+def _wide(ws: Path) -> str:
+    (ws / "src").mkdir()
+    for n in range(100):
+        (ws / "src" / f"{n}.py").write_text(f"file {n}\n")
+    return _git(ws, "rev-parse", "HEAD").strip()
+
+
+def test_a_list_tells_only_what_is_another_than_before(ws, tmp_path):
+    k, base = Kept(tmp_path / "kept"), _wide(ws)
+    first = k.keep(ws, base=base)
+    (ws / "src" / "1.py").write_text("changed\n")
+    (ws / "src" / "2.py").unlink()
+    (ws / "src" / "new.py").write_text("new\n")
+    os.symlink("1.py", ws / "src" / "link")
+    was, second = _all(ws), k.keep(ws, base=base)
+    kept = k.get_json(second)
+    assert kept["on"] == first and set(kept["changed"]) == {"src/1.py", "src/new.py"} and kept["gone"] == ["src/2.py"]
+    assert kept["links"] == {"src/link": "1.py"} and "dirs" not in kept
+    # The same copy has the same list, and what is as it was once more is told no more.
+    assert k.keep(ws, base=base) == second
+    (ws / "src" / "new.py").unlink()
+    assert set(k.get_json(k.keep(ws, base=base))["changed"]) == {"src/1.py"}
+    # Another run that is given the list has the one it is told on as well.
+    other = Kept(tmp_path / "other")
+    k.share(other, [second])
+    for n, of in enumerate((k, other)):
+        assert of.missing(second, [ws]) == {"files": [], "folders": []}
+        assert of.restore(second, tmp_path / f"back{n}", [ws]) == [] and _all(tmp_path / f"back{n}") == was
+    k._path(first).unlink()
+    with pytest.raises(KeptError):
+        k.restore(second, tmp_path / "no", [ws])
+    assert not (tmp_path / "no").exists()
+    # A list whose ground is gone is told whole again.
+    assert "on" not in k.get_json(k.keep(ws, base=base))
+
+
+def test_a_copy_that_is_much_another_is_listed_whole(ws, tmp_path):
+    k, base = Kept(tmp_path / "kept"), _wide(ws)
+    k.keep(ws, base=base)
+    for n in range(60):
+        (ws / "src" / f"{n}.py").write_text(f"another {n}\n")
+    was, sha = _all(ws), k.keep(ws, base=base)
+    assert "on" not in k.get_json(sha)
+    assert k.restore(sha, tmp_path / "back", [ws]) == [] and _all(tmp_path / "back") == was
+
+
+# (What is on the disk of what was read may be behind: it is written again only once much is another.)
+def test_a_program_that_goes_on_with_the_copy_of_another_lists_it_the_same(ws, tmp_path):
+    k, base = Kept(tmp_path / "kept"), _wide(ws)
+    time.sleep(0.1)                                # (A file changed just before it is read is read once more.)
+    k.keep(ws, base=base)
+    on_disk = k._index(ws).read_bytes()
+    (ws / "src" / "1.py").write_text("changed\n")
+    (ws / "app.py").write_text("changed too\n")
+    sha = k.keep(ws, base=base)
+    assert k._index(ws).read_bytes() == on_disk
+    shutil.copytree(k.folder, tmp_path / "next")
+    later = Kept(tmp_path / "next")
+    assert later.list_of(later.keep(ws, base=base)) == k.list_of(sha)
+    # Once much is another, it is written.
+    for n in range(20):
+        (ws / "src" / f"{n}.py").write_text(f"another {n}\n")
+    k.keep(ws, base=base)
+    assert k._index(ws).read_bytes() != on_disk
+
+
+def test_git_is_asked_what_is_ignored_only_when_it_can_matter(ws, tmp_path, monkeypatch):
+    monkeypatch.setattr(kept_copies, "GROUP_FILES", 5)
+    asked, real = [], Kept._ignored
+    monkeypatch.setattr(Kept, "_ignored", lambda self, at: asked.append(at) or real(self, at))
+    k, base = Kept(tmp_path / "kept"), _git(ws, "rev-parse", "HEAD").strip()
+    k.keep(ws, base=base)
+    (ws / "app.py").write_text("two\n")
+    k.keep(ws, base=base)
+    assert not asked
+    for folder in ("libs", ".cache"):
+        (ws / folder).mkdir()
+        for n in range(9):
+            (ws / folder / str(n)).write_text(f"{folder} {n}\n")
+    sha = k.keep(ws, base=base)
+    assert asked and set(k.list_of(sha)["groups"]) == {"libs", ".cache"}
+    assert k.keep(ws, base=base) == sha
+    # Only the list of the folder that changed is another.
+    (ws / "libs" / "1").write_text("another\n")
+    was, now = k.list_of(sha)["groups"], k.list_of(k.keep(ws, base=base))["groups"]
+    assert was[".cache"] == now[".cache"] and was["libs"] != now["libs"]
+    assert k.missing(sha, [ws]) == {"files": [], "folders": ["libs"]}
+
+
 def test_a_large_folder_git_ignores_is_listed_and_left_out_once_it_changed(ws, tmp_path, monkeypatch):
     monkeypatch.setattr(kept_copies, "GROUP_FILES", 5)
     k, base = Kept(tmp_path / "kept"), _git(ws, "rev-parse", "HEAD").strip()
@@ -151,6 +242,11 @@ def test_the_run_keys_are_not_kept(ws, tmp_path):
     assert not (tmp_path / "none" / ".env").exists()
     k.restore(k.keep(ws, instead={".env": b"OWN=1\n"}), tmp_path / "own", [ws])
     assert (tmp_path / "own" / ".env").read_bytes() == b"OWN=1\n"
+    # (Given once, it is not in the next list unless it is given there.)
+    k.restore(k.keep(ws, instead={".env": None}), tmp_path / "gone", [ws])
+    assert not (tmp_path / "gone" / ".env").exists()
+    k.restore(k.keep(ws), tmp_path / "theirs", [ws])
+    assert (tmp_path / "theirs" / ".env").read_text() == "KEY=secret-of-the-person\n"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="there a folder is gone over by its path")
