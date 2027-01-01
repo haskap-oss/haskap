@@ -1,6 +1,8 @@
 # tests/ui/test_long_run_ui.py
-# Purpose: Checks how the page of a run reads it, in a real Chrome (page/conversation_run.js crRun): by one reader, however
-#   often it is asked for.
+# Purpose: Checks the page of a run that did very much, in a real Chrome (page/activity_panel.js paReader,
+#   page/conversation_run.js crRun): where it stands and the last it did are shown at once, all it did before
+#   that arrives by itself, whole and in order, also when the connection is lost on the way and while the run
+#   goes on; and however often it is asked for, a run is read by one reader.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -10,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from harness.entries import signals
+from harness.record import events
 from harness.ui import host_runs
 from tests.journeys.test_ui_journey import CHROME
 from tests.support import host_records as hr
@@ -59,6 +63,36 @@ def _opened(journey, tmp_path, monkeypatch):
     page.js(f"location.hash = '#entryrun/{RID}'; await until(() => typeof wsNow !== 'undefined' && wsNow.run && wsNow.run.v, 30000);"
             " wsOpen('activity'); await until(() => document.querySelector('[data-part=activity-line][data-kind=step]'), 30000); return 1")
     return page
+
+
+def test_the_last_of_a_long_run_is_shown_at_once_and_the_rest_arrives(journey, tmp_path, monkeypatch):
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    d, first, second = _long(state.host_runs_root, 4700)
+    page = _opened(journey, tmp_path, monkeypatch)
+    shown = """() => { const list = document.querySelector('[data-part=ws-activity]') || document.querySelector('[data-part=activity-list]').parentNode;
+      const wait = list.querySelector('[data-part=activity-loading]'), line = n => { const x = list.querySelector('[data-part=activity-line][data-node="' + n + '"]'); return x && x.innerText; };
+      return {wait: !!wait && !!wait.querySelector('.ui-arc'), has: wsNow.run.act.all.length, first: line('FIRST'), second: line('SECOND')}; }""".replace("FIRST", first).replace("SECOND", second)
+    try:
+        # The step at work and the one before it, with how long it took; what that one did is on its way, and it is said.
+        got = page.js(f"return ({shown})()")
+        assert got["wait"] and got["has"] == 500 + 3 and got["first"] and got["second"], got
+        assert "1 h 18 min" in got["first"], got
+        # What is written meanwhile comes too.
+        hr.append(d, *(events.AdapterSignal(ticket_id=RID, state=second, entry_id="mini-swe-agent", signal="file", path="workspace/new.py",
+                                            change="added", size=1, lines_added=1, lines_removed=0) for _ in range(3)))
+        page.js("window.go = 1; await until(() => !wsNow.run.act.loading, 30000); return 1")
+        page.js("await until(() => !document.querySelector('[data-part=activity-loading]'), 10000); return 1")
+        told = page.js("return wsNow.run.act.all.map(e => e.id)")
+        whole = [e["id"] for e in signals.collect(d)["events"]]
+        assert len(told) == len(set(told)) and set(told) == set(whole)
+        assert [x for x in whole if x in set(told[:5303])] == told[:5303]
+        got = page.js(f"return ({shown})()")
+        assert not got["wait"] and "4700 files" in got["first"].replace(",", ""), got
+        assert page.js("return asked.filter(x => x === '?before').length") == 4      # three parts, one of them asked for twice
+        assert not page.errors, page.errors
+    finally:
+        page.close()
 
 
 def test_a_run_is_read_by_one_reader_however_often_it_is_asked_for(journey, tmp_path, monkeypatch):

@@ -286,7 +286,7 @@ async function erFilesRead(me){
   let out;
   try { out = await api('/api/entry-runs/' + e + '/deliverables'); } catch (err) { return null; }
   const all = (out.groups || []).flatMap(g => g.deliverables || []), code = all.filter(d => d.view === 'code-diff' && !d.pending);
-  const key = JSON.stringify([v.state, v.applied, code.map(d => [d.id, d.version, d.in_progress]), me.act.all.filter(x => x.kind === 'file').length]);
+  const key = JSON.stringify([v.state, v.applied, code.map(d => [d.id, d.version, d.in_progress]), (me.act.all.filter(x => x.kind === 'file').pop() || {}).id]);
   const change = !code.length ? null : was.changeKey === key && was.change ? was.change : await api('/api/entry-runs/' + e + '/change').catch(() => null);
   let others = [], results = new Map();
   if ((v.events || []).some(x => x.event === 'adapter_finished')) {

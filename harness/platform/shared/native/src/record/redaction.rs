@@ -2,7 +2,7 @@
 // Purpose: Takes secrets out of what a person is shown: the rules of harness/record/redaction.py, in the order
 //   they are tried in, on one text or on every text of a nested record. A rule is tried only on a text
 //   that holds a word every match of it has, all of those words being looked for at once.
-// Used by: lib.rs (harness/record/redaction.py, whose header says what is found and what is not).
+// Used by: lib.rs (harness/record/redaction.py, whose header says what is found and what is not), entries/signals.rs.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -748,8 +748,8 @@ impl Rule {
 
 // Replaces secrets in text and in nested records. `counts` maps each rule's name to how many values it
 // replaced, so a report can state what was removed (never the values).
-#[pyclass(name = "Redactor", module = "harness.record.redaction")]
-struct Redactor {
+#[pyclass(name = "Redactor", module = "harness.record.redaction", frozen)]
+pub struct Redactor {
     cleaner: Cleaner,
     counts: Mutex<Counts>,
 }
@@ -757,6 +757,14 @@ struct Redactor {
 type Any<'py> = Bound<'py, PyAny>;
 
 impl Redactor {
+    // Returns: ``s`` as free_text gives it: itself where nothing in it is a secret. (What it replaces is not counted.)
+    pub fn cleaned<'a>(&self, s: &'a str) -> Cow<'a, str> {
+        match self.cleaner.once(s.as_bytes(), &mut Counts::new()) {
+            Some(new) => String::from_utf8_lossy(&new).into_owned().into(),
+            None => s.into(),
+        }
+    }
+
     // Returns: ``s`` cleaned: itself where nothing in it is a secret.
     fn clean<'py>(&self, s: &Bound<'py, PyString>) -> PyResult<Any<'py>> {
         let py = s.py();

@@ -525,7 +525,8 @@ const CR_MADE = 3;
 // is on the page: its graph can be drawn), dv (what it made: page/entry_run.js erFilesRead), pick (a
 // deliverable to show first), dvReady (how many it made), drawFiles(), again(), stop(), said}.
 function crRun(rid, hooks){
-  const me = {rid, v: null, proposals: [], dvReady: 0, dv: null, pick: '', said: el('span', 'cr-said'), stopped: false, act: paReader(rid)};
+  const me = {rid, v: null, proposals: [], dvReady: 0, dv: null, pick: '', said: el('span', 'cr-said'), stopped: false};
+  me.act = paReader(rid, {alive: () => !me.stopped && (!hooks.alive || hooks.alive()), whole: () => { me.drawFiles(); soon(0); }});
   me.said.setAttribute('role', 'status'); me.said.dataset.part = 'run-said';
   // Says words where Haskap's card says what a press did.
   const tell = words => { me.said.textContent = words;
@@ -636,7 +637,8 @@ function crRun(rid, hooks){
       if (hooks.stateInto) hooks.stateInto(crCard(v, {say: me.said, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}));
     }
     crAfterRead(v, me);
-    const dk = JSON.stringify([live && live.files, live && live.count, v.state]);
+    // (Older events that arrive are nothing new.)
+    const dk = JSON.stringify([live && live.last, v.state]);
     if (dk !== dvKey) { dvKey = dk; erFilesRead(me).then(got => { if (got && !me.stopped) { me.dv = got; me.drawFiles(); } }); }
     if (key + lk !== liveKey) {
       liveKey = key + lk;
@@ -698,15 +700,12 @@ function crDraw(cid, v, page, msgs){
   crPlaceAll(c, v);
 }
 
-// Reads run rid once (its view, every live signal, its proposals) for its notes.
+// Reads run rid once (its view, the live signals its notes are made of, its proposals) for its notes.
 // Returns: {v, events, proposals}.
 async function crReadOnce(rid){
   const e = encodeURIComponent(rid);
   const v = await api('/api/entry-runs/' + e).catch(() => null);
-  const events = [];
-  let cur = '', got;
-  do { got = await api('/api/entry-runs/' + e + '/live' + (cur ? '?after=' + encodeURIComponent(cur) : '')).catch(() => null);
-    if (!got) break; events.push(...(got.events || [])); cur = got.next; } while (got.more);
+  const got = await api('/api/entry-runs/' + e + '/live?want=notes').catch(() => null), events = (got && got.events) || [];
   const props = await api('/api/entry-runs/' + e + '/proposal').catch(() => ({}));
   return {v: v && !v.error ? v : null, events, proposals: (props || {}).proposals || []};
 }
