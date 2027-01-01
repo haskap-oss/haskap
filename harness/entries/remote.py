@@ -78,6 +78,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -622,7 +623,7 @@ def _kept(keep, more: str = "") -> str:
 #   so that no link is there yet for one of them to go through, then its links, each where nothing is.
 # Returns: What was left out of each path's copy, by its index: (its name there, what it leads to) of a link that leads out of
 #   it, or to one of the path's ``covered`` places (Machine.fetch), or whose name something else has; ("its name", "") of a
-#   pipe or a device.
+#   pipe or a device; ("its name", brought_home.SAME) of a file whose name this computer takes for that of another one in it.
 # Errors: RemoteRefused, before anything is unpacked, for an archive that Haskap did not pack so (a name outside, a name that is
 #   twice in it, a hard link to no file in it), for a copy that is itself a link, and for a folder on the way to a covered
 #   place that came back as a link; tarfile.TarError, OSError.
@@ -645,7 +646,14 @@ def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, li
             left.setdefault(index, []).append((rel, to))
         led = {number for number, *_ in out}
         keep = covered_filter(covered)
-        tar.extractall(into, [m for m in members if m.isreg() or m.isdir() or m.islnk()], filter=keep)
+        again = _again(members)
+        tar.extractall(into, [m for m in members if (m.isreg() or m.isdir() or m.islnk()) and m.name not in again], filter=keep)
+        for member in (m for m in members if m.name in again):
+            if os.path.lexists(into / os.path.normpath(member.name)):
+                index, _, rel = os.path.normpath(member.name).replace(os.sep, "/").partition("/")
+                left.setdefault(int(index), []).append((rel, brought_home.SAME))
+            else:
+                tar.extract(member, into, filter=keep)
         for number, member in enumerate(members):
             if member.issym() and number not in led and not _covers(member.name, covered):
                 if not _make_link(tar, member, into, keep):
@@ -653,6 +661,17 @@ def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, li
             elif not (member.issym() or member.isreg() or member.isdir() or member.islnk()):
                 leave(member)
     return left
+
+
+# Returns: The names of the files among ``members`` that some systems take for that of one before them ("A" for "a", or an
+#   accent written another way).
+def _again(members: list[tarfile.TarInfo]) -> set[str]:
+    seen, again = set(), set()
+    for m in members:
+        if m.isreg() or m.islnk():
+            name = m.name.lower() if m.name.isascii() else unicodedata.normalize("NFD", m.name).casefold()
+            (again if name in seen else seen).add(m.name if name in seen else name)
+    return again
 
 
 # Makes link ``member`` of ``tar`` in ``into``. Returns: Whether that could be: its folder is one, and nothing is there.
@@ -788,10 +807,10 @@ def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tupl
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
-    links = [(rel, to) for rel, to in left if to]
+    links = [(rel, to) for rel, to in left if brought_home.kind_of(to) == "link"]
     said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows)
     at = named(dst.name) if sent is None else "the project"
-    return [*brought_home.told(at, [*said, *(("other", rel, "") for rel, to in left if not to)], apart),
+    return [*brought_home.told(at, [*said, *((kind, rel, "") for rel, to in left if (kind := brought_home.kind_of(to)) != "link")], apart),
             *([] if sent is None else _led_nowhere(dst, own, sent))]
 
 

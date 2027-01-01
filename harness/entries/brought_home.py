@@ -64,6 +64,9 @@ LOGS, SHARED = ("-wal", "-journal"), "-shm"
 Thing = tuple[str, int, str]
 # What is no thing that is sent: a pipe, or something on the way that is no folder.
 OTHER: Thing = ("other", 0, "")
+# What a file leads to that was left out of what came back since this computer takes its name for that of another one in it
+# (harness.entries.remote.unpack): nothing that a link can lead to.
+SAME = "\0"
 
 
 # What was sent of a place in a home: a folder of it, or one file.
@@ -198,7 +201,7 @@ def changed(got: Path, sent: Sent, covered: Iterable[str] = (), left: Iterable[t
 # Errors: OSError when the disk is full or broken: what came back is in ``got`` still, what was put in place is whole.
 def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str, left: Iterable[tuple[str, str]] = ()
              ) -> list[str]:
-    said = [("link" if to else "other", _joined(sent.at, rel), to) for rel, to in left
+    said = [(kind_of(to), _joined(sent.at, rel), to) for rel, to in left
             if sent.was.get(_joined(sent.at, rel)) != ("link", 0, to)]
     back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
     if made or gone:
@@ -218,7 +221,7 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
             finally:
                 if links.came or links.before:
                     said += [(kind, _joined(sent.at, rel), to) for kind, rel, to in _PLACES.righted(
-                        sent.home, sent.at, links.before, links.own, links.came, os.name == "nt")]
+                        sent.home, sent.at, links.before, links.came, os.name == "nt")]
             beside, back.beside = back.beside, []
             for rel in (r for r in made if kept[r]):
                 is_link = (_thing(*back._there(rel)) or OTHER)[0] == "link"
@@ -244,9 +247,8 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
 @dataclass
 class _Links:
 
-    # Those in the place now, those of them that lead out of it, and those that came.
+    # Those in the place now, and those that came.
     before: list[tuple[str, str]] = field(default_factory=list)
-    own: list[tuple[str, str]] = field(default_factory=list)
     came: list[tuple[str, str]] = field(default_factory=list)
     # Those that came and are left out, as told takes them.
     left: list[tuple[str, str, str]] = field(default_factory=list)
@@ -294,6 +296,11 @@ def some(names: Iterable[str]) -> str:
     return " and ".join(p for p in (", ".join(names[:-1]), *names[-1:]) if p)
 
 
+# Returns: What told calls what was left out of a copy, by what it leads to (harness.entries.remote.unpack).
+def kind_of(to: str) -> str:
+    return "same" if to == SAME else "link" if to else "other"
+
+
 # Returns: What is ``said`` of what came back to the place that the person knows as ``at``, a sentence for each kind: (what it
 #   is, its name there, what it leads to); ``apart``: where what could not be put in place is.
 def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str]:
@@ -309,6 +316,8 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
         "gone": f"These links {stays}, though the run took them away on the machine: {{names}}.",
         "changed": f"These links {stays}, though the run made them lead elsewhere on the machine: {{names}}.",
         "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}.",
+        "same": f"Left out of what came back from the machine to {at}, since this computer takes their names for the names of "
+                "others that came back, \"A\" for \"a\": {names}.",
         "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
     return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
