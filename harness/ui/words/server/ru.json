@@ -3553,5 +3553,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Файлы указаны так, что Haskap не может это прочитать ({what}), поэтому Haskap не видит, когда запуск их меняет.",
  "when it runs or what it is given": "когда оно запускается или что ему передаётся",
  "Changed: {what}.": "Изменено: {what}.",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Его собственный запуск записал {files}. Задание продолжает работать само, только если записанный файл назван лишь в его инструкциях и ни одна команда его не запускает и не загружает, а здесь Haskap не уверен."
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Его собственный запуск записал {files}. Задание продолжает работать само, только если записанный файл назван лишь в его инструкциях и ни одна команда его не запускает и не загружает, а здесь Haskap не уверен.",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "Запланированное задание «{job}» ({name}) не запустилось: оно ждёт вас. Прочитайте, что оно теперь делает, и включите его в настройке."
 }

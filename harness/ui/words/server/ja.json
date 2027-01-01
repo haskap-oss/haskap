@@ -3223,5 +3223,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Haskap が読み取れない形でファイルを指定しているため（{what}）、実行がそれらを変更しても Haskap にはわかりません。",
  "when it runs or what it is given": "実行する時刻や渡される値",
  "Changed: {what}.": "変更されたもの: {what}。",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "このジョブ自身の実行が {files} を書き込みました。ジョブがそのまま続くのは、書き込んだファイルが指示の中だけに出てきて、どのコマンドもそれを起動も読み込みもしない場合だけです。ここでは Haskap には確信が持てません。"
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "このジョブ自身の実行が {files} を書き込みました。ジョブがそのまま続くのは、書き込んだファイルが指示の中だけに出てきて、どのコマンドもそれを起動も読み込みもしない場合だけです。ここでは Haskap には確信が持てません。",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} のスケジュールされたジョブ「{job}」は開始されませんでした。あなたを待っています。今の内容を読んで、セットアップでオンにしてください。"
 }

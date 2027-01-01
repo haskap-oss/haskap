@@ -14,7 +14,8 @@
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it, "why" what of
 #   it; "project", nobody noted which it was made in) says so with what it does as it is ("shows"), and starts
-#   once they turned it on, which names just what they were shown ("does", a digest of it).
+#   once they turned it on, which names just what they were shown ("does", a digest of it). When its time comes
+#   meanwhile, that it did not start is said once as a skipped one is ("held"; not of one they had turned off).
 #   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
 #   that run worked on (``works_on``), and a change it makes waits for the person's decision as
@@ -94,6 +95,7 @@ def due(now: float | None = None) -> list[tuple]:
         s = setup.setup_of(e)
         if s is None or not s.get("installed"):
             continue
+        _say_held(e, point, s["schedules"], now)
         jobs = []
         for j in s["schedules"]:
             next_at = _when(j.get("next"))
@@ -102,6 +104,24 @@ def due(now: float | None = None) -> list[tuple]:
         if jobs:
             out.append((e, point, jobs))
     return out
+
+
+# Says of each of ``jobs``, those of ``entry``, that waits for the person and would have started at its time but for that
+#   (its adapter's "held"), that it did not: once while it waits.
+def _say_held(entry, point: str, jobs: list, now: float) -> None:
+    from harness.entries import services
+
+    held = {str(j.get("id") or ""): j for j in jobs if j.get("waits") and j.get("held")}
+    with services._LOCK:
+        doc = services._load(entry.id, point)
+        had = [i for i in doc.get("held") or () if i in held]
+        new = [i for i, j in held.items() if i not in had and (at := _when(j.get("next"))) is not None and at <= now]
+        for i in new:
+            services._event(doc, "skipped", saying(
+                "{name}'s scheduled job \u201c{job}\u201d did not start: it waits for you. Read what it does now, and turn it "
+                "on in its Setup.", name=services.short_name(entry), job=str(held[i].get("name") or i)[:120]), "", now)
+        if [*had, *new] != (doc.get("held") or []):
+            services._save(entry.id, point, {**doc, "held": [*had, *new]})
 
 
 # Returns: The connection reference an unattended run of ``entry_id`` starts on: the first one

@@ -3223,5 +3223,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Tugas ini menyebut berkas dengan cara yang tidak dapat dibaca Haskap ({what}), jadi Haskap tidak melihat ketika sebuah proses mengubahnya.",
  "when it runs or what it is given": "kapan dijalankan atau apa yang diberikan kepadanya",
  "Changed: {what}.": "Berubah: {what}.",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Prosesnya sendiri menulis {files}. Tugas berlanjut sendiri hanya bila berkas yang ditulisnya cuma disebut dalam instruksinya dan tidak ada perintah yang menjalankan atau memuatnya, dan di sini Haskap tidak yakin."
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Prosesnya sendiri menulis {files}. Tugas berlanjut sendiri hanya bila berkas yang ditulisnya cuma disebut dalam instruksinya dan tidak ada perintah yang menjalankan atau memuatnya, dan di sini Haskap tidak yakin.",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "Tugas terjadwal {name} “{job}” tidak dimulai: tugas itu menunggu Anda. Baca apa yang dilakukannya sekarang, lalu nyalakan di Penyiapannya."
 }

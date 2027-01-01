@@ -3235,5 +3235,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "تحدد هذه المهمة ملفات بطريقة لا يستطيع Haskap قراءتها ({what})، لذلك لا يرى Haskap متى يغيّرها تشغيل ما.",
  "when it runs or what it is given": "وقت تشغيلها أو ما يُعطى لها",
  "Changed: {what}.": "تغيّر: {what}.",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "كتب تشغيلها نفسه {files}. لا تستمر المهمة من تلقاء نفسها إلا إذا كان الملف الذي كتبته مذكورًا في تعليماتها وحدها ولا يشغّله أو يحمّله أي أمر، وHaskap غير متأكد هنا."
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "كتب تشغيلها نفسه {files}. لا تستمر المهمة من تلقاء نفسها إلا إذا كان الملف الذي كتبته مذكورًا في تعليماتها وحدها ولا يشغّله أو يحمّله أي أمر، وHaskap غير متأكد هنا.",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "لم تبدأ المهمة المجدولة “{job}” الخاصة بـ {name}: إنها تنتظرك. اقرأ ما تفعله الآن ثم شغّلها من الإعداد."
 }

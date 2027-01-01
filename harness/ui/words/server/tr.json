@@ -3223,5 +3223,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Dosyaları Haskap'ın okuyamadığı bir biçimde belirtiyor ({what}); bu yüzden bir çalıştırma onları değiştirdiğinde Haskap bunu görmez.",
  "when it runs or what it is given": "ne zaman çalıştığı veya ona ne verildiği",
  "Changed: {what}.": "Değişen: {what}.",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Kendi çalıştırması {files} dosyasını yazdı. Bir iş ancak yazdığı dosya yalnızca yönergelerinde geçiyorsa ve hiçbir komut onu başlatmıyor veya yüklemiyorsa kendi kendine sürer; Haskap burada emin değil."
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "Kendi çalıştırması {files} dosyasını yazdı. Bir iş ancak yazdığı dosya yalnızca yönergelerinde geçiyorsa ve hiçbir komut onu başlatmıyor veya yüklemiyorsa kendi kendine sürer; Haskap burada emin değil.",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} için zamanlanmış “{job}” işi başlamadı: sizi bekliyor. Şimdi ne yaptığını okuyun ve kurulumunda açın."
 }

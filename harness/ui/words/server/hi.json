@@ -3226,5 +3226,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "यह फ़ाइलों को ऐसे तरीके से बताता है जिसे Haskap नहीं पढ़ सकता ({what}), इसलिए कोई रन उन्हें बदले तो Haskap को पता नहीं चलता।",
  "when it runs or what it is given": "यह कब चलता है या इसे क्या दिया जाता है",
  "Changed: {what}.": "बदला गया: {what}।",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "इसके अपने रन ने {files} लिखा। कोई काम अपने आप तभी चलता रहता है जब लिखी गई फ़ाइल का नाम केवल उसके निर्देशों में हो और कोई कमांड उसे शुरू या लोड न करे, और यहाँ Haskap को यकीन नहीं है।"
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "इसके अपने रन ने {files} लिखा। कोई काम अपने आप तभी चलता रहता है जब लिखी गई फ़ाइल का नाम केवल उसके निर्देशों में हो और कोई कमांड उसे शुरू या लोड न करे, और यहाँ Haskap को यकीन नहीं है।",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} का शेड्यूल किया गया काम “{job}” शुरू नहीं हुआ: यह आपका इंतज़ार कर रहा है। पढ़ें कि यह अब क्या करता है, और इसे इसके सेटअप में चालू करें।"
 }

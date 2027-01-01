@@ -3229,5 +3229,6 @@
  "It names files in a way Haskap cannot read ({what}), so Haskap does not see when a run changes them.": "Ela indica arquivos de uma forma que o Haskap não consegue ler ({what}), por isso o Haskap não vê quando uma execução os altera.",
  "when it runs or what it is given": "quando ela é executada ou o que recebe",
  "Changed: {what}.": "Alterado: {what}.",
- "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "A própria execução dela gravou {files}. Uma tarefa só continua sozinha quando o arquivo gravado é citado apenas em suas instruções e nenhum comando o inicia nem carrega, e aqui o Haskap não tem certeza."
+ "Its own run wrote {files}. A job goes on by itself only after writing a file that just its instructions name and that no command starts or loads, and Haskap is not sure of this one.": "A própria execução dela gravou {files}. Uma tarefa só continua sozinha quando o arquivo gravado é citado apenas em suas instruções e nenhum comando o inicia nem carrega, e aqui o Haskap não tem certeza.",
+ "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "A tarefa agendada “{job}” de {name} não começou: ela espera por você. Leia o que ela faz agora e ative-a na configuração."
 }

@@ -47,7 +47,8 @@ SCHEDULE, SECRETS = "schedule.json", "secrets.yaml"
 # Haskap's notes on its schedules: {job: {"from" (the Haskap run it was made in), "workspace"
 # (that run's working copy), "was" (the one its folder was in before), "since" (when Haskap first saw it), "tried"
 # (its last start), "does" (a digest of what it does), "parts" (what that is of: recipes.Look), "off" (whether it was
-# off), "changed" ({"runs", "at", "files", "own"}: the runs that were going on when it was changed, which of its parts
+# off), "quiet" (whether it was off before it waited, or the person turned it off since: then nothing is said when its time
+# comes), "changed" ({"runs", "at", "files", "own"}: the runs that were going on when it was changed, which of its parts
 # were, and which of those its own scheduled run wrote, until the person turned it on), "agreed" (the person turned it on
 # themself), "gone" (since when goose's list lacks it: one that comes back under its name is a changed one)}}.
 NOTES = "haskap-schedules.json"
@@ -396,7 +397,10 @@ def _noted(home: Path, data: Path, run: str = "", workspace: str = "", own=()) -
             n = {**n, "changed": {"runs": [r["run"] for r in going], "at": time.time(),
                                   "files": list(dict.fromkeys((*before.get("files", ()), *files)))[:NAMED],
                                   "own": list(dict.fromkeys((*before.get("own", ()), *(f for f in files if f in own))))[:NAMED]}}
-        new[i] = {**{k: v for k, v in n.items() if k != "gone"}, "does": does, "parts": parts, "off": off}
+        before = notes.get(i)
+        quiet = off if before is None else bool(before.get("quiet", before.get("off"))) if waits(before) else \
+            bool(before.get("off", off)) if waits(n) else off
+        new[i] = {**{k: v for k, v in n.items() if k != "gone"}, "does": does, "parts": parts, "off": off, "quiet": quiet}
     if new != notes:
         _write(path, json.dumps(new, indent=1))
     return found, new, looks
@@ -466,7 +470,8 @@ def _when(text) -> float:
 #   the minute). "run": the run each goes on from, whose project it works on, and its task;
 #   "does": what it does, as a digest the person's turning it on names (turn); "waits": why one waits
 #   for the person (waits), "why": what of it changed ([{"file" ("" for its own values: its times, its parameters, its
-#   folder), "own" (whether its own run wrote it)}]), and "shows" what they are shown of it then; "unknown": the paths it
+#   folder), "own" (whether its own run wrote it)}]), and "shows" what they are shown of it then, "held": whether it would have
+#   started but for that; "unknown": the paths it
 #   names that Haskap cannot tell (recipes.Look).
 def jobs(home: Path, data: Path) -> list[dict]:
     from harness.record import schedule_times
@@ -490,7 +495,8 @@ def jobs(home: Path, data: Path) -> list[dict]:
         out.append({"id": jid, "name": jid, "schedule": " ".join(line),
                     "next": iso, "next_run_at": iso, "enabled": not j.get("paused") and not why,
                     "does": n["does"], "unknown": looks[jid].unknown,
-                    **({"waits": why, "why": _why(n), "shows": looks[jid].shown()} if why else {}),
+                    **({"waits": why, "why": _why(n), "shows": looks[jid].shown(), "held": not n.get("quiet")}
+                       if why else {}),
                     "created_at": datetime.fromtimestamp(float(n.get("since") or 0),
                                                          UTC).isoformat(),
                     "last_run_at": j.get("last_run") or "",
@@ -531,11 +537,11 @@ def turn(home: Path, data: Path, jid: str, on: bool, seen: str = "") -> str:
                 j["paused"] = not on
         # (Its next time counts from now: what it missed while off is not made up for.)
         if not on:
-            notes[jid] = {**n, "off": not on}
+            notes[jid] = {**n, "off": True, "quiet": True}
         else:
             # (What the person agrees to is what was read above, its "does" and "parts": nothing is read again.)
             notes[jid] = {**{k: v for k, v in n.items() if k != "changed"}, "since": time.time(),
-                          "off": False, "agreed": True}
+                          "off": False, "quiet": False, "agreed": True}
         # (Stopped between the two, a job is off, or waits: it never goes on unasked.)
         _write(Path(data) / SCHEDULE, json.dumps(found, indent=2))
         _write(Path(home) / NOTES, json.dumps(notes, indent=1))
