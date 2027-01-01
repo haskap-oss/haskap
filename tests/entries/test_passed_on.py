@@ -412,6 +412,17 @@ def test_a_memory_too_deep_to_be_written(at, deep, known):
         assert json.loads((mine / own_runs.MODEL).read_text())["likes"] == "tea"
 
 
+# One that an earlier version left so in the home, where every project's were: a project new to it starts as well.
+def test_a_kept_memory_too_deep_to_be_written(at):
+    from adapters.openhands_adapter import own_runs
+
+    place, deep = at("openhands"), '{"x": %s}' % ("[" * 5000 + "]" * 5000)
+    own_sessions.put(place.home, own_runs.MODEL, deep)
+    own_runs.folder(place)
+    assert "was not given to this run" in _said("openhands_adapter", place)
+    assert (place.home / own_runs.MODEL).read_text() == deep
+
+
 # A kept memory that cannot be read any more is not told to say nothing now.
 def test_a_memory_that_cannot_be_read_any_more_is_not_gone(at):
     place = at("jcode")

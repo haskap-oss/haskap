@@ -52,7 +52,7 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
     read = {k: v for k, v in _doc(at.home, READ).items() if k in ids}
     if read:
         own_sessions.put(making, READ, json.dumps(read, indent=2))
-    model = own_sessions.remembered(at.home, MODEL)
+    model = own_sessions.remembered(at.home, MODEL, _fits)
     if model:
         own_sessions.put(making, MODEL, json.dumps({**model, SUMMARIES: [
             s for s in _summaries(model) if isinstance(s, dict) and s.get("session_id") in ids]}, indent=2))
