@@ -1,0 +1,1295 @@
+# adapters/browser_use_adapter/person_chrome.py
+# Purpose: browser-use in the Chrome the person has open, for a task with a "browser: chrome" line
+#   (upstream's Browser('chrome'), "the Chrome you have open, with your logins"): a relay on this
+#   computer between the run's jail and that Chrome. The jail never reaches Chrome itself: it
+#   speaks to this relay's socket, in the run's sealed folder of senders, and each of its DevTools
+#   commands is judged here (rule):
+#   * one that only looks goes on. JavaScript is first run in V8's own way to look without
+#     changing (throwOnSideEffect), which stops before the first change; only what it stops is
+#     a change;
+#   * one that changes something (opens an address, clicks, types, runs such JavaScript, gives a
+#     page a file, closes a tab of the person's, or is not known here) is asked first, with what it
+#     is, unless the person's approval mode is Full auto or they allowed that site for the run;
+#   * a login, a payment or a purchase, and reading the browser's cookies, which are the person's
+#     sign-ins, are asked in every mode, as in Haskap's own browser (browser_guard.js and the
+#     check of each request, harness.runtime.browser_relay);
+#   * one that reaches past the pages (closing the browser, its settings and extensions, files of
+#     this computer, its download folder) is refused, and such pages are not shown to it.
+#   Chrome opens that way only once the person turned it on there (chrome://inspect/#remote-debugging,
+#   Chrome 144 or newer), and asks them itself, in every mode, before each new connection: this relay
+#   makes one a run. What the person does in tabs browser-use is not attached to is never looked at
+#   or held.
+#   An answer can take the person longer than browser-use waits for a command. So a command that is
+#   asked about is answered at once with the word ASKS and a ticket, and the question is asked once
+#   its REPL's side (shim/haskap_browser_use_chrome.py) comes back with that ticket, which it does
+#   until the answer is there ("Haskap.answer").
+# Used by: adapters/browser_use_adapter/sender.py, tests/entries/test_browser_use_own_chrome.py.
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import copy
+import json
+import os
+import re
+import secrets
+import socket
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from urllib.parse import urlsplit
+
+RECORD = "own-chrome.jsonl"
+SOCKET = "own-chrome.sock"
+# What a command that is asked about is answered with, before its ticket.
+ASKS = "haskap-asks:"
+# How long one "Haskap.answer" waits for the person before it says that there is no answer yet.
+POLL_S = 2.0
+# How long Chrome may take for one command of the relay's own, and the person for Chrome's own question.
+CALL_S, COMMAND_S = 30.0, 120.0
+ALLOW_S = 600.0
+# How long one yes to a login, a payment or a purchase lets that action's own requests through.
+APPROVED_FOR_S = 30.0
+MAX_MESSAGE = 128 * 1024 * 1024
+# The most of a command one question shows (harness.entries.ask_person.MAX_QUESTION, less its words).
+SHOWN = 3000
+WORLD, BINDING = "haskap-guard", "__haskapGuard"
+
+# How long what it did in a tab of the person's counts as the cause of what the tab opens or sends; and how
+# long the page's guard holds anything without a word from the relay (which gives one every BEAT_S): when
+# the relay is gone, the page is the person's alone again.
+DROVE_S = 30.0
+ALONE_S, BEAT_S = 60, 15.0
+# Where browsers of Chrome's kind keep what they know on Linux (browser-harness's daemon.py, in its
+# order): in it a browser whose debugging the person turned on names its port and its address.
+PROFILES = (".config/google-chrome", ".config/chromium", ".config/chromium-browser",
+         ".config/microsoft-edge", ".config/microsoft-edge-beta", ".config/microsoft-edge-dev",
+         ".var/app/org.chromium.Chromium/config/chromium",
+         ".var/app/com.google.Chrome/config/google-chrome",
+         ".var/app/com.brave.Browser/config/BraveSoftware/Brave-Browser",
+         ".var/app/com.microsoft.Edge/config/microsoft-edge")
+_ENDPOINT = re.compile(r"/devtools/browser/[0-9A-Za-z-]{1,80}")
+
+# ---- what each command is
+
+LOOKS = frozenset({
+    "Browser.getVersion", "Browser.getWindowForTarget", "Browser.getWindowBounds",
+    "Target.getTargets", "Target.getTargetInfo", "Target.setDiscoverTargets",
+    "Target.detachFromTarget", "Target.activateTarget",
+    "Page.enable", "Page.disable", "Page.getFrameTree", "Page.getLayoutMetrics",
+    "Page.captureScreenshot", "Page.printToPDF", "Page.getNavigationHistory", "Page.bringToFront",
+    "Page.createIsolatedWorld", "Page.setLifecycleEventsEnabled", "Page.getResourceTree",
+    "Page.getResourceContent", "Page.searchInResource", "Page.captureSnapshot",
+    "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck", "Page.stopLoading",
+    "Runtime.enable", "Runtime.disable", "Runtime.releaseObject", "Runtime.releaseObjectGroup",
+    "Runtime.getProperties", "Runtime.awaitPromise", "Runtime.runIfWaitingForDebugger",
+    "Runtime.globalLexicalScopeNames", "Runtime.discardConsoleEntries",
+    "DOM.enable", "DOM.disable", "DOM.focus", "DOM.getDocument", "DOM.getFlattenedDocument", "DOM.describeNode",
+    "DOM.resolveNode", "DOM.requestNode", "DOM.requestChildNodes", "DOM.querySelector",
+    "DOM.querySelectorAll", "DOM.getBoxModel", "DOM.getContentQuads", "DOM.getNodeForLocation",
+    "DOM.getAttributes", "DOM.getOuterHTML", "DOM.getFrameOwner", "DOM.performSearch",
+    "DOM.getSearchResults", "DOM.discardSearchResults", "DOM.scrollIntoViewIfNeeded",
+    "DOM.pushNodesByBackendIdsToFrontend", "DOM.pushNodeByPathToFrontend",
+    "DOM.getNodesForSubtreeByStyle", "DOM.collectClassNamesFromSubtree",
+    "DOMSnapshot.enable", "DOMSnapshot.disable", "DOMSnapshot.captureSnapshot",
+    "DOMDebugger.getEventListeners",
+    "Accessibility.enable", "Accessibility.disable", "Accessibility.getFullAXTree",
+    "Accessibility.getPartialAXTree", "Accessibility.getRootAXNode",
+    "Accessibility.getChildAXNodes", "Accessibility.getAXNodeAndAncestors",
+    "Accessibility.queryAXTree",
+    "CSS.enable", "CSS.disable", "CSS.getComputedStyleForNode", "CSS.getMatchedStylesForNode",
+    "CSS.getInlineStylesForNode", "CSS.getStyleSheetText", "CSS.getPlatformFontsForNode",
+    "Network.enable", "Network.disable", "Network.getResponseBody", "Network.getRequestPostData",
+    "Network.searchInResponseBody", "Log.enable", "Log.disable", "Log.clear",
+    "Performance.enable", "Performance.disable", "Performance.getMetrics",
+    "Overlay.enable", "Overlay.disable", "Overlay.hideHighlight", "Overlay.highlightNode",
+    "Overlay.highlightRect", "Overlay.highlightQuad",
+    "Emulation.setEmulatedMedia", "Emulation.setDeviceMetricsOverride",
+    "Emulation.clearDeviceMetricsOverride", "Emulation.setFocusEmulationEnabled",
+    "Emulation.setDefaultBackgroundColorOverride",
+    "IO.read", "IO.close", "Schema.getDomains"})
+# Those of them a page can answer with something of its own.
+_STIRS = frozenset({"Target.createTarget", "Input.dispatchKeyEvent", "Input.dispatchMouseEvent", "DOM.focus"})
+# The browser's cookies: whoever has them is signed in as the person, anywhere; changed or cleared, the
+# person is signed in as another, or nowhere.
+SIGN_INS = frozenset({"Network.getCookies", "Network.getAllCookies", "Storage.getCookies",
+                      "Page.getCookies"})
+CHANGED_SIGN_INS = frozenset({
+    "Network.setCookie", "Network.setCookies", "Network.deleteCookies", "Network.clearBrowserCookies",
+    "Storage.setCookies", "Storage.clearCookies", "Storage.clearDataForOrigin",
+    "Storage.clearDataForStorageKey", "Page.deleteCookie"})
+# What a site may do from then on (its camera, its microphone, the place it is at).
+PERMISSIONS = frozenset({"Browser.setPermission", "Browser.grantPermissions", "Browser.resetPermissions"})
+NOT_HERE = "Haskap does not let a run do that in the person's own browser"
+OWN_CHECK = "Haskap checks the browser's requests itself"
+FLAT = "attach with flatten: true"
+REFUSED = {
+    "Target.exposeDevToolsProtocol": NOT_HERE, "Target.setRemoteLocations": NOT_HERE,
+    "Target.sendMessageToTarget": FLAT, "Target.autoAttachRelated": FLAT,
+    "Target.openDevTools": NOT_HERE, "Target.createBrowserContext":
+    "the person's own browser is used as it is: open a tab in it",
+    "Target.disposeBrowserContext": NOT_HERE, "Target.getBrowserContexts": NOT_HERE,
+    "Browser.close": "the person closes their browser", "Browser.crash": NOT_HERE,
+    "Browser.crashGpuProcess": NOT_HERE, "Browser.executeBrowserCommand": NOT_HERE,
+    "Browser.getBrowserCommandLine": NOT_HERE, "Page.crash": NOT_HERE,
+    "Browser.setDownloadBehavior": "downloads go to the person's own download folder, as always",
+    "Page.setDownloadBehavior": "downloads go to the person's own download folder, as always",
+    "Security.setIgnoreCertificateErrors": "certificate errors are never ignored",
+    "Security.setOverrideCertificateErrors": "certificate errors are never ignored",
+    "Security.handleCertificateError": "certificate errors are never ignored",
+    "Network.setRequestInterception": OWN_CHECK, "Network.continueInterceptedRequest": OWN_CHECK,
+    "Network.loadNetworkResource": "open the address as a page",
+    "Emulation.setScriptExecutionDisabled": "Haskap's own check of each page is a script in it",
+    "Page.setBypassCSP": NOT_HERE}
+# Whole parts of Chrome that are no page's: its settings, extensions, saved passwords and cards,
+# security keys, apps, the computer and the network it is on.
+REFUSED_PARTS = frozenset({"Fetch", "Extensions", "Autofill", "WebAuthn", "FedCm", "PWA", "Tethering",
+                           "SystemInfo", "Tracing", "BluetoothEmulation", "DeviceAccess", "Cast",
+                           "Memory", "HeapProfiler", "Debugger", "FileSystem", "SmartCardEmulation"})
+# What its JavaScript may be given to be tried without changing anything.
+_TRIED = {"Runtime.evaluate": frozenset({"expression", "objectGroup", "silent", "contextId",
+                                         "uniqueContextId", "returnByValue", "generatePreview",
+                                         "timeout", "awaitPromise", "userGesture", "replMode",
+                                         "serializationOptions", "disableBreaks"}),
+          "Runtime.callFunctionOn": frozenset({"functionDeclaration", "objectId", "arguments",
+                                               "silent", "returnByValue", "generatePreview",
+                                               "userGesture", "awaitPromise", "executionContextId",
+                                               "uniqueContextId", "objectGroup",
+                                               "serializationOptions"})}
+_SIDE_EFFECT = "EvalError: Possible side-effect in debug-evaluate"
+# An address a browser reads in another way than Python does (as in jcode's person_browser.py).
+_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
+_OBJECT = re.compile(r"-?\d+\.(\d+)\.\d+")
+_UNSEEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
+# What stands at a point of a page or has its keys, told in the relay's own world of it.
+_AT = """(x, y) => { const e = x === null ? document.activeElement : document.elementFromPoint(x, y);
+ if (!e || e === document.body && x === null) return ''; const own = e.closest('button,a,input,select,textarea,label,[role],[onclick]') || e;
+ const a = (n) => own.getAttribute(n) || ''; const said = own.type === 'password' ? '' :
+ (own.innerText || (own.type === 'submit' || own.type === 'button' ? own.value : '') || '');
+ return JSON.stringify({tag: e.tagName, edits: e.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.tagName),
+ secret: e.type === 'password', n: Array.prototype.indexOf.call(document.getElementsByTagName(e.tagName), e), kind: own.tagName + (own.type ? ' ' + own.type : ''),
+ says: [a('aria-label'), said, a('placeholder'), a('title'), a('name')].map((t) => t.trim()).find((t) => t) || '',
+ to: own.href ? String(own.href) : own.form && own.form.action ? String(own.form.action) : '',
+ src: e.tagName === 'IFRAME' || e.tagName === 'FRAME' ? String(e.src) : ''}); }"""
+
+
+# Returns: ``text`` as a question shows it: one line of it, no unseen characters, the curly quotes it
+#   is shown in not its to end, at most ``most``.
+def plain(text, most: int = 200) -> str:
+    said = _UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
+    return said if len(said) <= most else said[:most - 1] + "…"
+
+
+# Returns: The site of address ``url`` (its host), "" for none and for one read in two ways.
+def site(url) -> str:
+    text = str(url or "")
+    if _TWO_WAYS.search(text):
+        return ""
+    try:
+        u = urlsplit(text)
+        return (u.hostname or "") if u.scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
+def _origin(url: str) -> str:
+    u = urlsplit(url)
+    with contextlib.suppress(ValueError):
+        return f"{u.scheme}://{(u.hostname or '').lower()}:{u.port or (443 if u.scheme == 'https' else 80)}"
+    return ""
+
+
+# Returns: Whether browser-use may know of ``info``, a target of Chrome's: a page or a frame of the web's.
+def shown(info: dict) -> bool:
+    return info.get("type") in ("page", "iframe") and str(info.get("url") or "about:blank").startswith(
+        ("http://", "https://", "about:blank", "about:srcdoc"))
+
+
+# Returns: (the address of the open browser whose debugging the person turned on, its folder's name), or
+#   None when there is none.
+def endpoint() -> tuple[str, str] | None:
+    for base in (Path.home() / p for p in PROFILES):
+        at = base / "DevToolsActivePort"
+        try:
+            fd = os.open(at, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "r", encoding="ascii") as f:
+                port, path = f.read(200).splitlines()[:2]
+            if not 0 < int(port) < 65536 or not _ENDPOINT.fullmatch(path):
+                continue
+            socket.create_connection(("127.0.0.1", int(port)), timeout=0.5).close()
+        except (OSError, ValueError):
+            continue
+        return f"ws://127.0.0.1:{int(port)}{path}", base.name
+    return None
+
+
+class Gone(RuntimeError):
+    pass
+
+
+# What one command waits for the person with: what is asked, and what is done on their yes.
+class _Ticket:
+
+    def __init__(self, run: Callable[[], dict]) -> None:
+        self.run, self.done, self.answer = run, threading.Event(), {}
+        self.begun = False
+
+
+# The requests looked at before they are sent.
+PATTERNS = {"patterns": [{"urlPattern": "*", "resourceType": kind, "requestStage": "Request"}
+                         for kind in ("Document", "XHR", "Fetch", "Ping", "Other")]}
+
+
+# The relay of one run.
+#   ``ask``: (question, choices) -> the person's answer, as harness.entries.ask_person gives it;
+#   ``mode``: the approval mode in force now; ``keep``: adds a row to the run's record of what was
+#   asked and decided; ``record``: to the run's record of its browser (browser.jsonl); ``upload``: a
+#   copy of a file of the run's for a page, where the jail cannot change it meanwhile (ValueError for
+#   any other file); ``pages``: how many more the run may open; ``hide``: a text without the secret
+#   values the person gave the run; ``harmless``: code of browser-use's own that changes nothing of a page's
+#   but its own marks, and the name it has there.
+class Relay:
+
+    def __init__(self, ws, *, ask, mode, keep, record, upload, guard: str, pages: int = 20,
+                 local: bool = False, harmless: dict[str, str] | None = None,
+                 hide: Callable[[str], str] = str) -> None:
+        self.called = frozenset(f"({code})()" for code in harmless or () if code.startswith("()"))
+        self.ws, self.ask, self.mode, self.keep, self.record = ws, ask, mode, keep, record
+        self.upload, self.local, self.harmless, self.hide = upload, local, harmless or {}, hide
+        self.guard = f"globalThis.__haskapGuardUntil = Date.now() + {ALONE_S}000;\n{guard}"
+        self.pages, self.opened = pages, 0
+        self.lock, self.watching = threading.Lock(), threading.RLock()
+        self.sending, self.asking = threading.Lock(), threading.Lock()
+        self.last = 0
+        self.waits: dict[int, Callable[[dict], None]] = {}
+        self.targets: dict[str, dict] = {}
+        # The relay's own session on each page and frame browser-use is attached to (by target), and back.
+        self.own: dict[str, str] = {}
+        self.owned: dict[str, str] = {}
+        # The page each frame and worker is of; the guard's worlds of each of its sessions; and the
+        # worlds known of each page or frame ({its number or unique id: whether it is the guard's}).
+        self.page_of: dict[str, str] = {}
+        self.worlds: dict[str, set[int]] = {}
+        self.known: dict[str, dict[int | str, bool]] = {}
+        # The address each page had when browser-use came to it, which stays open to it.
+        self.came: dict[str, str] = {}
+        # When it last did something in a page, and the pages its own JavaScript changed something in.
+        self.drove: dict[str, float] = {}
+        self.scripted: set[str] = set()
+        # The tabs browser-use opened itself, and the sites the person allowed for the run.
+        self.tabs: set[str] = set()
+        self.sites: set[str] = set()
+        self.passes: dict[tuple[str, str], float] = {}
+        self.pressed: set[str] = set()
+        self.typing: dict[str, tuple] = {}
+        # What browser-use drew in a page (the object it was told of it by), the fields it gives files it made
+        # itself (the object the relay looked each up as), and the sizes of the pieces
+        # of each file it made itself and is handing to a page ({(page, its key): {file: {piece: size}}}).
+        self.marks: set[str] = set()
+        self.inputs: set[str] = set()
+        self.pieces: dict[tuple[str, str], dict[int, dict[int, int]]] = {}
+        self.tickets: dict[str, _Ticket] = {}
+        self.clients: dict[int, _Client] = {}
+        self.closed = threading.Event()
+        threading.Thread(target=self._read, daemon=True, name="own-chrome").start()
+        self.version = self.call("Browser.getVersion")
+        self.call("Target.setDiscoverTargets", {"discover": True})
+        threading.Thread(target=self._beat, daemon=True, name="own-chrome-beat").start()
+
+    # ---- Chrome's side
+
+    def _write(self, msg: dict) -> None:
+        if self.closed.is_set():
+            raise Gone("the person's browser is closed")
+        with self.sending:
+            try:
+                self.ws.send(json.dumps(msg))
+            except Exception as exc:
+                raise Gone("the person's browser is closed") from exc
+
+    # Sends one command, its whole answer given to ``then`` by the reader.
+    def send(self, method: str, params: dict | None, session: str, then) -> None:
+        with self.lock:
+            self.last += 1
+            n = self.last
+            self.waits[n] = then
+        try:
+            self._write({"id": n, "method": method, "params": params or {},
+                         **({"sessionId": session} if session else {})})
+        except Gone:
+            self.waits.pop(n, None)
+            raise
+
+    # Returns: The whole answer ({"result"} or {"error"}) to one command (never from the reader).
+    def told(self, method: str, params: dict | None = None, session: str = "",
+             wait: float = CALL_S) -> dict:
+        done, box = threading.Event(), {}
+
+        def then(msg: dict) -> None:
+            box.update(msg)
+            done.set()
+
+        self.send(method, params, session, then)
+        if not done.wait(wait):
+            raise Gone(f"the browser did not answer {method}")
+        return box
+
+    # Returns: The result of one command of the relay's own. Errors: Gone for a refused one.
+    def call(self, method: str, params: dict | None = None, session: str = "") -> dict:
+        got = self.told(method, params, session)
+        if "result" not in got:
+            raise Gone(f"{method}: {(got.get('error') or {}).get('message') or 'refused'}")
+        return got["result"]
+
+    def _read(self) -> None:
+        try:
+            for raw in self.ws:
+                with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError, Gone):
+                    msg = json.loads(raw)
+                    if "id" in msg:
+                        then = self.waits.pop(msg["id"], None)
+                        if then is not None:
+                            then(msg)
+                    else:
+                        self._event(msg)
+        except Exception:  # noqa: BLE001, S110 - the browser closed, or the connection ended
+            pass
+        self.close()
+
+    # Ends the relay: every connection of the run's, and the one to Chrome, which takes every session
+    #   and everything the relay put in a page's way with it.
+    def close(self) -> None:
+        if self.closed.is_set():
+            return
+        self.closed.set()
+        with contextlib.suppress(Exception):
+            self.ws.close()
+        for then in list(self.waits.values()):
+            then({"error": {"code": -32000, "message": "the person's browser is closed"}})
+        for t in list(self.tickets.values()):
+            t.done.set()
+        for c in list(self.clients.values()):
+            c.close()
+
+    def _event(self, msg: dict) -> None:
+        sid, method, p = msg.get("sessionId") or "", msg.get("method") or "", msg.get("params") or {}
+        if sid == "":
+            if method in ("Target.targetCreated", "Target.targetInfoChanged"):
+                info = p["targetInfo"]
+                self.targets[info["targetId"]] = info
+            elif method == "Target.targetDestroyed":
+                self.targets.pop(p["targetId"], None)
+                self.owned.pop(self.own.pop(p["targetId"], ""), None)
+            return
+        if sid in self.owned:
+            # (What takes the browser's answers, or the person, is done beside the reader.)
+            threading.Thread(target=self._own_event, args=(sid, method, p), daemon=True).start() \
+                if method in ("Fetch.requestPaused", "Runtime.bindingCalled", "Target.attachedToTarget") \
+                else self._own_event(sid, method, p)
+            return
+        for c in list(self.clients.values()):
+            if sid in c.sessions:
+                c.event(sid, method, p, msg)
+
+    # ---- the relay's own look at the pages browser-use is attached to
+
+    # Gives the relay a session of its own on page or frame ``target`` before browser-use has one:
+    #   what holds a login, a payment or a purchase there is in its way from then on.
+    # Errors: Gone when it cannot be had.
+    def watch(self, target: str) -> None:
+        with self.watching:
+            if target in self.own:
+                return
+            sid = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
+            self._watched(sid, target)
+
+    def _watched(self, sid: str, target: str) -> None:
+        self.worlds.setdefault(sid, set())
+        self.owned[sid], self.own[target] = target, sid
+        self.came.setdefault(target, str((self.targets.get(target) or {}).get("url") or ""))
+        try:
+            self.call("Runtime.addBinding", {"name": BINDING, "executionContextName": WORLD}, sid)
+            self.call("Runtime.enable", {}, sid)
+            self.call("Page.enable", {}, sid)
+            self.call("Page.addScriptToEvaluateOnNewDocument",
+                      {"source": self.guard, "worldName": WORLD, "runImmediately": True}, sid)
+            self.call("Fetch.enable", PATTERNS, sid)
+            self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
+                                               "flatten": True}, sid)
+            # (browser-use works in tabs behind the one the person looks at, where Chrome draws nothing and
+            # never answers a turn of the wheel: to the page it has the focus while the relay is there.)
+            if (self.targets.get(target) or {}).get("type") == "page":
+                self.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, sid)
+        except Gone:
+            self.own.pop(target, None)
+            self.owned.pop(sid, None)
+            raise
+
+    def _own_event(self, sid: str, method: str, p: dict) -> None:
+        with contextlib.suppress(Gone, KeyError, ValueError):
+            target = self.owned.get(sid, "")
+            if method == "Runtime.executionContextCreated":
+                c, known = p["context"], self.known.setdefault(target, {})
+                own = c.get("name") == WORLD
+                known[c["id"]] = own
+                if c.get("uniqueId"):
+                    known[c["uniqueId"]] = own
+                if own:
+                    self.worlds[sid].add(c["id"])
+            elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
+                self.scripted.discard(target)
+            elif method == "Target.attachedToTarget":
+                self._child(target, p["targetInfo"], p["sessionId"])
+            elif method == "Target.detachedFromTarget":
+                self.own.pop(self.owned.pop(p["sessionId"], ""), None)
+            elif method == "Runtime.bindingCalled" and p.get("name") == BINDING \
+                    and p.get("executionContextId") in self.worlds.get(sid, ()):
+                self._held_in_page(sid, p)
+            elif method == "Fetch.requestPaused":
+                self._paused(sid, p)
+
+    # A frame or a worker of page ``target``, waiting for the relay's session ``sid`` on it: held to the
+    #   same as its page before it runs.
+    def _child(self, target: str, info: dict, sid: str) -> None:
+        child = info["targetId"]
+        self.page_of[child] = self.page_of.get(target, target)
+        try:
+            if info.get("type") == "iframe" and child not in self.own:
+                self.targets.setdefault(child, info)
+                self._watched(sid, child)
+            elif info.get("type") != "iframe":
+                self.owned[sid] = child
+                self.told("Fetch.enable", PATTERNS, sid)
+        finally:
+            self.told("Runtime.runIfWaitingForDebugger", {}, sid)
+
+    # Says to the guard in every page every BEAT_S seconds that the relay is there.
+    def _beat(self) -> None:
+        while not self.closed.wait(BEAT_S):
+            self._say(f"globalThis.__haskapGuardUntil = Date.now() + {ALONE_S}000; 0")
+
+    # Runs ``code`` in every guard's world, without waiting for its answers.
+    def _say(self, code: str) -> None:
+        for sid, worlds in list(self.worlds.items()):
+            for context in list(worlds):
+                with contextlib.suppress(Gone):
+                    self.send("Runtime.evaluate", {"expression": code, "contextId": context}, sid,
+                              lambda got, w=worlds, c=context: "error" in got and w.discard(c))
+
+    # Returns: Whether what page (or frame, or worker) ``target`` opens or sends now can be browser-use's
+    #   doing: always in a tab it opened itself, in one of the person's after it did something there.
+    def drives(self, target: str) -> bool:
+        page = self.page_of.get(target, target)
+        return page in self.tabs or page in self.scripted or (
+            page in self.drove and time.monotonic() - self.drove[page] < DROVE_S)
+
+    # A login, a payment or a purchase the page's guard holds: asked, then done again or not.
+    def _held_in_page(self, sid: str, p: dict) -> None:
+        doc, target = json.loads(p["payload"]), self.owned.get(sid, "")
+        action, url = doc.get("kind"), self._url(target)
+        if action not in ("login", "payment", "purchase"):
+            return
+        yes = not self.drives(target) or self._real(
+            action, url, str(doc.get("what") or ""), str(doc.get("target") or ""))
+        if yes:
+            self.passes[action, _origin(str(doc.get("target") or "") or url)] = \
+                time.monotonic() + APPROVED_FOR_S
+        self.told("Runtime.evaluate", {
+            "expression": f"__haskapGuardRelease({int(doc['id'])}, {'true' if yes else 'false'})",
+            "contextId": p["executionContextId"], "userGesture": True}, sid)
+
+    # A request of a page browser-use is attached to, before it is sent: one that logs in, pays or buys
+    #   is asked about, and a page is opened only where Haskap opens any, as many as the run may; the
+    #   rest goes on, and so does all the person does themselves.
+    def _paused(self, sid: str, p: dict) -> None:
+        req, rid = p["request"], p["requestId"]
+        target, ok = self.owned.get(sid, ""), False
+        try:
+            ok = not self.drives(target) or self._may_send(target, p, req)
+        finally:
+            self.told(*(("Fetch.continueRequest", {"requestId": rid}) if ok else
+                        ("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"})), sid)
+
+    def _may_send(self, target: str, p: dict, req: dict) -> bool:
+        from harness.runtime import browser_relay
+
+        url, method = str(req.get("url") or ""), str(req.get("method") or "GET")
+        if p.get("resourceType") == "Document":
+            main = p.get("frameId") == target
+            why = "" if _origin(url) == _origin(self.came.get(target, "")) else \
+                browser_relay.url_refusal(url, local=self.local)
+            if main and not why and not p.get("redirectedRequestId"):
+                if self.opened >= self.pages:
+                    why = f"the run's page-visit limit is reached ({self.pages} more when it began)"
+                else:
+                    self.opened += 1
+            self.record({"kind": "page" if main else "frame", "url": url[:4000], "where": "own-chrome",
+                         **({"status": "refused", "why": why} if why else {"status": "opened"})})
+            if why:
+                return False
+        action = browser_relay.sensitive_request(method, url, _body(req), _header(req, "content-type"))
+        return not action or time.monotonic() < self.passes.get((action, _origin(url)), 0.0) \
+            or self._real(action, self._url(target), f"{method} {url}", url)
+
+    # Asks whether a login, a payment or a purchase may be done, whatever the approval mode.
+    def _real(self, action: str, url: str, what: str, target: str) -> bool:
+        from harness.ui.words import tr
+
+        name = {"login": tr("sign in"), "payment": tr("pay"), "purchase": tr("buy something")}[action]
+        head = tr("Browser Use wants to do this in your own Chrome, on {site}: {what}", site=site(url)
+                  or plain(url), what=name) + " " + tr("Haskap asks you this in every approval mode.")
+        return self._asked(action, [site(url)], head, self.hide(_lines(
+            (tr("button or request"), plain(what, 400)), (tr("address"), plain(target, 400)))), whole=False)
+
+    # Asks the person ``head`` with ``body`` (as they see it), and, with ``whole``, offers the whole site.
+    # Returns: Whether they said yes.
+    def _asked(self, what: str, sites: list[str], head: str, body: str, *, whole: bool) -> bool:
+        from harness.ui.words import tr
+
+        named = [s for s in sites if s]
+        whole = whole and len(sites) == 1 and bool(named)
+        choices = [tr("Allow it"),
+                   *([tr("Allow everything on {site} for this run", site=named[0])] if whole else []),
+                   tr("Don't allow it")]
+        with self.asking:
+            got = self.ask(f"{head}\n\n{body}".strip(), choices)
+        n = got.get("choice") if got.get("answered") else None
+        yes = n is not None and n < len(choices) - 1
+        self.keep({"asked": what, "site": ", ".join(named), "what": body,
+                   "decision": "unanswered" if n is None else "yes" if yes else "no"})
+        if yes and whole and n == 1:
+            self.sites.add(named[0])
+        return yes
+
+    # ---- what browser-use asks for
+
+    def _url(self, target: str) -> str:
+        return str((self.targets.get(target) or {}).get("url") or "")
+
+    # Returns: What is at a point of page ``target`` (None: what has its keys), as the page says it
+    #   ({"tag", "kind", "says", "to", "src"}), {} when it cannot be told.
+    def _at(self, target: str, x=None, y=None) -> dict:
+        sid = self.own.get(target, "")
+        for context in sorted(self.worlds.get(sid, ()), reverse=True):
+            got = self.told("Runtime.callFunctionOn", {
+                "functionDeclaration": _AT, "executionContextId": context, "returnByValue": True,
+                "arguments": [{"value": x}, {"value": y}]}, sid)
+            value = ((got.get("result") or {}).get("result") or {}).get("value")
+            if isinstance(value, str):
+                with contextlib.suppress(ValueError):
+                    return json.loads(value) if value else {}
+            self.worlds[sid].discard(context)
+        return {}
+
+    # Returns: Why a command names the guard's own world of page ``target``, or one not known, as a
+    #   context or by an object of it (V8's object ids are "<isolate>.<context>.<number>"), at any
+    #   depth; "" when it names none. Code run there could answer the guard for the person.
+    def _own_world(self, params, target: str) -> str:
+        known = self.known.get(target, {})
+        for k, v in params.items() if isinstance(params, dict) else enumerate(params):
+            if k in ("contextId", "executionContextId", "uniqueContextId"):
+                named = v
+            elif str(k).endswith("bjectId"):
+                # (One written in another way could still be read as one of the guard's.)
+                if not (m := _OBJECT.fullmatch(str(v))):
+                    return "that is no object of a page"
+                named = int(m[1])
+            elif (k in ("worldName", "executionContextName") and v == WORLD) or (
+                    k == "name" and str(v).startswith("__haskap")):
+                return "that world is Haskap's own"
+            elif isinstance(v, dict | list):
+                if why := self._own_world(v, target):
+                    return why
+                continue
+            else:
+                continue
+            # (One just made is told of within the moment.)
+            for _ in range(40):
+                if named in known or target not in self.own:
+                    break
+                time.sleep(0.05)
+            if known.get(named, target in self.own):
+                return "that context is Haskap's own, or gone"
+        return ""
+
+    # Returns: What ``method`` is: "looks", "asks", "always" (asked in every mode) or why it is refused.
+    def rule(self, method: str, params: dict, target: str) -> str:
+        from harness.runtime import browser_relay
+
+        part = method.partition(".")[0]
+        if why := self._own_world(params, target):
+            return why
+        if method in REFUSED:
+            return REFUSED[method]
+        if part in REFUSED_PARTS:
+            return OWN_CHECK if part == "Fetch" else NOT_HERE
+        if method in LOOKS or (method == "Page.addScriptToEvaluateOnNewDocument"
+                               and params.get("source") in self.harmless and params.get("worldName")):
+            return "looks"
+        if method in SIGN_INS | CHANGED_SIGN_INS | PERMISSIONS:
+            return "always"
+        if method in ("Page.navigate", "Target.createTarget"):
+            url = str(params.get("url") or "")
+            if why := browser_relay.navigation_refusal(url, local=self.local):
+                return why
+            if url not in ("", "about:blank") and self.opened >= self.pages:
+                return f"the run's page-visit limit is reached ({self.pages} more when it began)"
+            return "looks" if method != "Page.navigate" and url in ("", "about:blank") else "asks"
+        if method in ("Target.closeTarget", "Page.close"):
+            return "looks" if str(params.get("targetId") or target) in self.tabs else "asks"
+        if method == "Target.attachToTarget":
+            if params.get("flatten") is not True:
+                return FLAT
+            info = self.targets.get(str(params.get("targetId")), {})
+            # (One a page of its own opened is held to where Haskap opens any.)
+            return "there is no such page" if not shown(info) else \
+                info.get("openerId") in self.own and info["targetId"] not in self.own and \
+                browser_relay.navigation_refusal(str(info.get("url") or ""), local=self.local) or "looks"
+        if method == "Target.setAutoAttach":
+            if params.get("autoAttach") and (params.get("flatten") is not True or not target):
+                return FLAT
+            return "looks"
+        if method == "DOM.setFileInputFiles":
+            return "asks" if isinstance(params.get("files"), list) else "its files are no list"
+        if method == "Input.dispatchDragEvent" and (params.get("data") or {}).get("files"):
+            return "a page is given files with upload_file"
+        if method == "Page.handleJavaScriptDialog":
+            return "asks" if params.get("accept") else "looks"
+        if method == "Input.dispatchMouseEvent":
+            return "asks" if params.get("type") == "mousePressed" else \
+                "asks" if params.get("type") == "mouseReleased" and target not in self.pressed else \
+                "looks" if params.get("type") in ("mouseMoved", "mouseWheel", "mouseReleased") else "asks"
+        if method == "Input.dispatchKeyEvent" and params.get("type") == "keyUp":
+            return "looks"
+        return "asks"
+
+    # Returns: (what the person is told of the command, the sites it works on, what it was told from):
+    #   asked again after their yes, it has to be the same.
+    def _told_of(self, method: str, params: dict, target: str) -> tuple[str, list[str], str]:
+        from harness.ui.words import tr
+
+        url = self._url(target)
+        sites, lines, at = [site(url)], [], {}
+        if method in ("Page.navigate", "Target.createTarget"):
+            to = str(params.get("url") or "")
+            what, lines = tr("open an address"), [(tr("address"), plain(to, SHOWN))]
+            sites = [site(to)]
+            if method == "Page.navigate" and target not in self.tabs and site(url) not in self.sites \
+                    and site(url) != site(to):
+                sites = ["", *sites]
+                lines.append((tr("in place of"), plain(url, 400)))
+        elif method == "Input.dispatchMouseEvent":
+            at = self._at(target, params.get("x"), params.get("y"))
+            what = tr("click")
+        elif method == "Input.dispatchKeyEvent":
+            at = self._at(target)
+            key = str(params.get("key") or params.get("text") or params.get("code") or "")
+            enter = _enters(params)
+            what = tr("press {key}", key=plain(key, 40)) if enter or len(key) != 1 or not at else \
+                tr("type in a field, key by key (your yes is for this field)")
+        elif method == "Input.insertText":
+            at = self._at(target)
+            what = tr("type text")
+            text = str(params.get("text") or "")
+            lines = [(tr("text"), tr("{n} characters, hidden here: a password field", n=len(text))
+                      if at.get("secret") else text)]
+        elif method in _TRIED and params.get("objectId") in self.inputs:
+            what = tr("give a page files")
+            key, meta = (a["value"] for a in params["arguments"])
+            sizes = self.pieces.get((target, key), {})
+            lines = [(tr("files"), "\n".join(f"{plain(m[0])} ({sum(sizes.get(n, {}).values()):,} B)"
+                                         for n, m in enumerate(meta)))]
+        elif method in _TRIED:
+            what = tr("run JavaScript that changes something")
+            lines = [(tr("code"), str(params.get("expression") or params.get("functionDeclaration") or "")),
+                     *([(tr("its values"), json.dumps(params["arguments"], ensure_ascii=False))]
+                       if params.get("arguments") else [])]
+        elif method == "DOM.setFileInputFiles":
+            what = tr("give a page files")
+            lines = [(tr("files"), "\n".join(f"{Path(f).name} ({os.path.getsize(f):,} B)"
+                                         for f in params["files"]))]
+        elif method in ("Target.closeTarget", "Page.close"):
+            what = tr("close a tab of yours")
+            closed = self._url(str(params.get("targetId") or target))
+            sites, lines = [""], [(tr("tab"), plain(closed, 400))]
+        elif method in SIGN_INS:
+            what = tr("read your browser's cookies, which are your sign-ins")
+            sites = [""]
+        elif method in CHANGED_SIGN_INS:
+            what = tr("change or clear your browser's cookies, which are your sign-ins")
+            sites, lines = [""], _named(params)
+        elif method == "Page.reload":
+            what = tr("load the page again")
+        elif method == "Page.handleJavaScriptDialog":
+            what, lines = tr("say yes to what the page asks"), _named(params)
+        else:
+            what = plain(method, 100)
+            lines = _named(params)
+        if at:
+            lines = [(tr("element"), " ".join(x for x in (plain(at.get("kind"), 40).lower(),
+                                                 f"“{plain(at.get('says'))}”" if at.get("says") else "")
+                                     if x)),
+                     *([(tr("leads to"), plain(at["to"], 400))] if at.get("to") else []),
+                     *([(tr("in a frame of"), plain(at["src"], 400))] if at.get("src") else []), *lines]
+            if at.get("tag") in ("IFRAME", "FRAME"):
+                # (A frame can be another site's: the page's own yes does not cover it.)
+                sites = ["", *sites]
+        return what, sites, self.hide(_lines(*lines))
+
+    # Returns: None when the command may be done, else why not. Asks when the mode or the command's
+    #   kind has it asked (``always``).
+    def _allowed(self, method: str, params: dict, target: str, always: bool) -> str | None:
+        from harness.ui.words import tr
+
+        if not always and self.mode() == "full_auto":
+            return None
+        what, sites, body = self._told_of(method, params, target)
+        whole = not always
+        if whole and len(sites) == 1 and sites[0] and sites[0] in self.sites:
+            return None
+        named = ", ".join(s for s in sites if s)
+        head = tr("Browser Use wants to do this in your own Chrome, on {site}: {what}", site=named,
+                  what=what) if named else \
+            tr("Browser Use wants to do this in your own Chrome: {what}", what=what)
+        parts = [body[i:i + SHOWN] for i in range(0, len(body), SHOWN)] or [""]
+        for n, part in enumerate(parts[:-1], 1):
+            with self.asking:
+                got = self.ask("{}\n\n{}\n\n{}".format(head, tr("(Part {n} of {total})", n=n, total=len(parts)),
+                                                   part), [tr("Show the rest"), tr("Don't allow it")])
+            if not got.get("answered") or got.get("choice") != 0:
+                self.keep({"asked": method, "site": named, "what": body,
+                           "decision": "no" if got.get("answered") else "unanswered"})
+                return "the person did not allow it: nothing was done"
+        if not self._asked(method, sites, head, parts[-1], whole=whole):
+            return "the person did not allow it: nothing was done"
+        if self._told_of(method, params, target) != (what, sites, body):
+            return ("the page changed while the person was asked: nothing was done. Look at it again "
+                    "before you try once more")
+        return None
+
+    # Does one command of ``client`` the person may have to be asked about first.
+    # Returns: Its whole answer, {"result"} or {"error"}.
+    def _do(self, client: _Client, method: str, params: dict, sid: str, target: str, always: bool) -> dict:
+        try:
+            why = self._allowed(method, params, target, always)
+            if why is not None:
+                return _error(why)
+            if method == "Input.dispatchKeyEvent":
+                self.typing[target] = self._field(target)
+            return self._change(client, method, params, sid, target)
+        except Gone as exc:
+            return _error(str(exc))
+
+    # Does a command that changes something, which the person, their approval mode or their yes to the
+    #   whole site allowed. Returns: Its whole answer.
+    def _change(self, client: _Client, method: str, params: dict, sid: str, target: str) -> dict:
+        page = self.page_of.get(target, target)
+        if method in _TRIED or method.startswith(("Runtime.", "Page.add", "Page.setDocument", "DOM.set")):
+            self.scripted.add(page)
+        self.drove[page] = time.monotonic()
+        if method == "Target.createTarget":
+            return self._open(params)
+        got = self.told(method, params, sid, wait=COMMAND_S)
+        self.drove[page] = time.monotonic()
+        if method == "Input.dispatchMouseEvent" and params.get("type") == "mousePressed" \
+                and "result" in got:
+            self.pressed.add(target)
+        return self._after(method, params, got)
+
+    # Opens a tab, watched from before it has a page. Returns: The whole answer to its command.
+    def _open(self, params: dict) -> dict:
+        got = self.told("Target.createTarget", {"url": "about:blank", **{
+            k: v for k, v in params.items() if k in ("width", "height", "newWindow", "background")}})
+        target = (got.get("result") or {}).get("targetId")
+        if target:
+            self.tabs.add(target)
+            self.watch(target)
+            if (url := str(params.get("url") or "about:blank")) != "about:blank":
+                self.told("Page.navigate", {"url": url}, self.own[target], wait=COMMAND_S)
+        return got
+
+    def _after(self, method: str, params: dict, got: dict) -> dict:
+        result = got.get("result")
+        if isinstance(result, dict):
+            if method == "Target.getTargets":
+                result["targetInfos"] = [t for t in result.get("targetInfos") or [] if shown(t)]
+            elif method == "Target.getTargetInfo" and not shown(result.get("targetInfo") or {}):
+                return _error("there is no such page")
+        return got
+
+    # Returns: The field of page ``target`` that has its keys, as it is told from another.
+    def _field(self, target: str) -> tuple:
+        at = self._at(target)
+        return (self._url(target), *(at.get(k) for k in ("tag", "n", "kind", "says", "to"))) \
+            if at.get("edits") else ()
+
+    # One command of ``client``: answered at once (with what Chrome says, why it is refused, or the
+    #   ticket it is asked about with).
+    def command(self, client: _Client, msg: dict) -> dict:
+        method, params = str(msg.get("method") or ""), msg.get("params") or {}
+        sid = str(msg.get("sessionId") or "")
+        if not isinstance(params, dict):
+            return _error("its parameters are no object")
+        if method == "Haskap.answer":
+            return self._answer(str(params.get("ticket") or ""))
+        if sid and sid not in client.sessions:
+            return {"error": {"code": -32001, "message": f"Session with given id not found: {sid}"}}
+        target = client.sessions.get(sid, "")
+        if method == "Target.attachToBrowserTarget":
+            return self._attached(client, self.told(method, params), "")
+        if method == "Target.getTargetInfo" and not params.get("targetId") and target:
+            params = {"targetId": target}
+        if method == "Target.detachFromTarget" and str(params.get("sessionId") or "") not in client.sessions:
+            return _error("that session is not this connection's")
+        rule = self.rule(method, params, target)
+        if rule == "asks" and self._looks_after_all(method, params, sid, target):
+            rule = "looks"
+        # (In Full auto too: only what changed something is its doing from then on.)
+        if rule == "asks" and method in _TRIED and (got := self._tried(method, params, sid)) is not None:
+            return got
+        if rule == "asks" and method == "DOM.setFileInputFiles":
+            try:
+                params = {**params, "files": [self.upload(str(f)) for f in params["files"]]}
+            except ValueError as exc:
+                rule = f"a page is given files of the run's Library only: {exc}"
+        if rule not in ("looks", "asks", "always"):
+            self.record({"kind": "command", "status": "refused", "method": method[:100], "why": rule,
+                         "where": "own-chrome"})
+            return _error(f"Haskap refused {method}: {rule}")
+        if rule == "asks" and self.mode() == "full_auto":
+            return self._change(client, method, params, sid, target)
+        if rule == "looks":
+            if method == "Target.attachToTarget":
+                self.watch(str(params["targetId"]))
+                return self._attached(client, self.told(method, params), str(params["targetId"]))
+            # (What the page does on it is browser-use's doing.)
+            if method in _STIRS:
+                if params.get("type") == "mouseReleased":
+                    self.pressed.discard(target)
+                return self._change(client, method, params, sid, target)
+            got = self._after(method, params, self.told(method, params, sid, wait=COMMAND_S))
+            if method == "Runtime.callFunctionOn" and \
+                    (drawn := ((got.get("result") or {}).get("result") or {}).get("objectId")):
+                self.marks.add(drawn)
+            return got
+        ticket = secrets.token_hex(16)
+        self.tickets[ticket] = _Ticket(
+            lambda: self._do(client, method, params, sid, target, rule == "always"))
+        return {"error": {"code": -32050, "message":
+                          f"Haskap asks the person about this first ({ASKS}{ticket})"}}
+
+    # Returns: Whether a command that is a change is none to ask about: the marks browser-use draws
+    #   around what it reached (its own fixed code, highlight.py), and the next key in the field the
+    #   person let it type in.
+    def _looks_after_all(self, method: str, params: dict, sid: str, target: str) -> bool:
+        if method == "Runtime.callFunctionOn":
+            return self._own_code(params, sid, target)
+        if method == "Runtime.evaluate" and params.get("expression") in self.called \
+                and not set(params) - _OWN_LOOK:
+            # (Its look at the page is no click of the person's, which would let the page open windows.)
+            params["userGesture"] = False
+            return True
+        if method == "Input.dispatchKeyEvent" and not _enters(params) and self.typing.get(target):
+            return self._field(target) == self.typing[target]
+        return False
+
+    # Returns: Whether a call is of browser-use's own code that changes nothing of a page's. That code says
+    #   "this", which an object made for it could answer with code of its own: an element of the page is looked
+    #   up anew for it (``params`` then names that one), and only what it drew itself is taken away.
+    def _own_code(self, params: dict, sid: str, target: str) -> bool:
+        code = str(params.get("functionDeclaration") or "")
+        name, given = self.harmless.get(code), params.get("arguments") or []
+        if name is None or set(params) - _OWN_CALL or not isinstance(given, list) \
+                or any(set(a) - {"value"} for a in given):
+            return False
+        values = [a.get("value") for a in given]
+        if name == "TAKES_AWAY":
+            return params.get("objectId") in self.marks
+        if name in _HANDS_OVER and not (values and _KEY.fullmatch(str(values[0]))):
+            return False
+        named = _OBJECT.fullmatch(str(params.get("objectId")))
+        node = (self.told("DOM.describeNode", {"objectId": params.get("objectId")}, sid).get("result") or {}
+                ).get("node")
+        if not named or not node:
+            return False
+        real = self.told("DOM.resolveNode", {
+            "backendNodeId": node["backendNodeId"], "executionContextId": int(named[1]),
+            **{k: v for k, v in params.items() if k == "objectGroup"}}, sid).get("result")
+        if not real:
+            return False
+        params["objectId"] = real["object"]["objectId"]
+        if name == "PUT":
+            _key, n, piece, data = values
+            self.pieces.setdefault((target, str(_key)), {}).setdefault(int(n), {})[int(piece)] = \
+                len(base64.b64decode(data))
+        if name == "SET":
+            _key, files = values
+            if all(isinstance(x, str) for f in files for x in f):
+                self.inputs.add(params["objectId"])
+            return False
+        return True
+
+    # Runs JavaScript in V8's way to look without changing.
+    # Returns: Its answer, None when it was stopped at a change (nothing was done then).
+    def _tried(self, method: str, params: dict, sid: str) -> dict | None:
+        if set(params) - _TRIED[method]:
+            return None
+        made = ""
+        if method == "Runtime.callFunctionOn":
+            # (That way holds for what the function does, not for what its text does while it is read as
+            # one: read first as an expression, for which it does.)
+            named = _OBJECT.fullmatch(str(params.get("objectId") or ""))
+            where = {"contextId": int(named[1])} if named else {
+                k: params[n] for k, n in (("contextId", "executionContextId"),
+                                          ("uniqueContextId", "uniqueContextId")) if n in params}
+            read = self.told("Runtime.evaluate", {
+                "expression": f"({params.get('functionDeclaration')})", "throwOnSideEffect": True,
+                "silent": True, **where}, sid, wait=COMMAND_S)
+            result = read.get("result") or {}
+            if not where or "error" in read or _stopped(result):
+                return None
+            if "exceptionDetails" in result:
+                return read
+            made = (result.get("result") or {}).get("objectId") or ""
+            if (result.get("result") or {}).get("type") != "function":
+                return _error("Given expression does not evaluate to a function")
+            params = {**params, "functionDeclaration": "function (f, ...a) { return f.apply(this, a) }",
+                      "arguments": [{"objectId": made}, *(params.get("arguments") or [])]}
+        try:
+            return self._looked(method, params, sid)
+        finally:
+            if made:
+                self.send("Runtime.releaseObject", {"objectId": made}, sid, lambda _m: None)
+
+    def _looked(self, method: str, params: dict, sid: str) -> dict | None:
+        look = {**params, "throwOnSideEffect": True, "awaitPromise": False, "userGesture": False}
+        # (A promise handed over as a value is an empty one: seen first as what it is, and waited for by
+        # no look.)
+        for more in ([{"returnByValue": False}] if params.get("awaitPromise") else []) + [{}]:
+            got = self.told(method, {**look, **more}, sid, wait=COMMAND_S)
+            result = got.get("result") or {}
+            if _stopped(result) or (more and (result.get("result") or {}).get("subtype") == "promise"):
+                return None
+        return got
+
+    def _attached(self, client: _Client, got: dict, target: str) -> dict:
+        if opened := (got.get("result") or {}).get("sessionId"):
+            client.sessions[opened] = target
+        return got
+
+    # Returns: The answer of the command asked about under ``ticket``, or that there is none yet.
+    def _answer(self, ticket: str) -> dict:
+        t = self.tickets.get(ticket)
+        if t is None:
+            return _error("Haskap asks nobody about that")
+        with self.lock:
+            first, t.begun = not t.begun, True
+        if first:
+
+            def run() -> None:
+                try:
+                    t.answer = t.run()
+                except Exception as exc:  # noqa: BLE001 - told, and nothing was done
+                    t.answer = _error(f"Haskap could not ask ({exc}): nothing was done")
+                finally:
+                    t.done.set()
+
+            threading.Thread(target=run, daemon=True, name="own-chrome-ask").start()
+        if not t.done.wait(POLL_S):
+            return {"error": {"code": -32050, "message": f"the person was asked ({ASKS}{ticket})"}}
+        self.tickets.pop(ticket, None)
+        return t.answer or _error("the person's browser is closed")
+
+    # Serves one connection of the run's (a websocket) until it ends.
+    def serve(self, ws) -> None:
+        c = _Client(ws)
+        self.clients[id(c)] = c
+        try:
+            for raw in ws:
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict):
+                    threading.Thread(target=self._one, args=(c, msg), daemon=True).start()
+        except Exception:  # noqa: BLE001, S110 - the connection ended
+            pass
+        finally:
+            self.clients.pop(id(c), None)
+            for sid in [s for s, t in c.sessions.items() if t]:
+                with contextlib.suppress(Gone):
+                    self.send("Target.detachFromTarget", {"sessionId": sid}, "", lambda _m: None)
+
+    def _one(self, c: _Client, msg: dict) -> None:
+        try:
+            got = self.command(c, msg)
+        except (Gone, ValueError, TypeError, KeyError, AttributeError) as exc:
+            got = _error(f"Haskap could not do that ({exc})")
+        c.send({"id": msg.get("id"), **{k: got[k] for k in ("result", "error") if k in got},
+                **({"sessionId": msg["sessionId"]} if msg.get("sessionId") else {})})
+
+    # Gives every page back to the person, and closes the empty tabs browser-use opened and left; one
+    #   with a page in it stays for them.
+    def tidy(self) -> None:
+        self._say("globalThis.__haskapGuardUntil = 0")
+        for target in self.tabs:
+            if self._url(target) in ("", "about:blank"):
+                with contextlib.suppress(Gone):
+                    self.told("Target.closeTarget", {"targetId": target}, wait=3)
+
+
+# One connection of the run's: its sessions ({session: its page, "" for the browser's}).
+class _Client:
+
+    def __init__(self, ws) -> None:
+        self.ws, self.sessions, self.lock = ws, {}, threading.Lock()
+
+    def send(self, msg: dict) -> None:
+        with self.lock, contextlib.suppress(Exception):
+            self.ws.send(json.dumps(msg))
+
+    def close(self) -> None:
+        with contextlib.suppress(Exception):
+            self.ws.close()
+
+    # Hands on one of Chrome's events on session ``sid``: nothing of pages it may not know of, and no
+    #   cookies, which the headers as they were sent hold.
+    def event(self, sid: str, method: str, p: dict, msg: dict) -> None:
+        if method in ("Target.targetCreated", "Target.targetInfoChanged") \
+                and not shown(p.get("targetInfo") or {}):
+            return
+        if method == "Target.attachedToTarget":
+            if not shown(p.get("targetInfo") or {}):
+                return
+            self.sessions[p["sessionId"]] = p["targetInfo"]["targetId"]
+        elif method == "Target.detachedFromTarget":
+            self.sessions.pop(p.get("sessionId"), None)
+        elif method in ("Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo"):
+            p = {k: v for k, v in p.items() if k not in (
+                "associatedCookies", "blockedCookies", "exemptedCookies", "headersText")}
+            p["headers"] = {k: v for k, v in (p.get("headers") or {}).items() if k.lower() not in (
+                "cookie", "set-cookie", "authorization", "proxy-authorization")}
+            if method == "Network.requestWillBeSentExtraInfo":
+                p["associatedCookies"] = []
+            else:
+                p["blockedCookies"] = []
+            msg = {**msg, "params": p}
+        self.send(msg)
+
+
+def _named(params: dict) -> list[tuple[str, str]]:
+    return [(plain(k, 60), v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+            for k, v in params.items()]
+
+
+# Returns: Whether ``result`` of some JavaScript says that V8 stopped it at a change.
+def _stopped(result: dict) -> bool:
+    said = (result.get("exceptionDetails") or {}).get("exception") or {}
+    return str(said.get("description") or "").startswith(_SIDE_EFFECT)
+
+
+def _error(why: str) -> dict:
+    return {"error": {"code": -32000, "message": why}}
+
+
+def _lines(*rows) -> str:
+    return "\n".join(f"{k}: {_UNSEEN.sub('', str(v))}" for k, v in rows if v)
+
+
+# Returns: Whether the key of ``params`` is one that may send or leave (Enter, Tab, Escape, a shortcut).
+def _enters(params: dict) -> bool:
+    text = str(params.get("text") or "")
+    key = str(params.get("key") or "")
+    plain_key = len(key) == 1 or key in ("Backspace", "Delete", "ArrowLeft", "ArrowRight", "Home", "End")
+    held = int(params.get("modifiers") or 0) & ~8
+    chosen = str(params.get("commands") or "[]").lower() in ("[]", "['selectall']")
+    return "\r" in text or "\n" in text or not plain_key or not chosen or (
+        bool(held) and key.lower() != "a")
+
+
+def _header(req: dict, name: str) -> str:
+    return next((str(v) for k, v in (req.get("headers") or {}).items() if k.lower() == name), "")
+
+
+# Returns: The body of Chrome's paused request ``req`` as text.
+def _body(req: dict) -> str:
+    parts = [base64.b64decode(e.get("bytes") or "") for e in (req.get("postDataEntries") or [])[:64]]
+    return b"".join(parts).decode("utf-8", "replace")[:1_000_000] or str(req.get("postData") or "")[:1_000_000]
+
+
+# The code of browser-use's own (its pinned source) that V8 cannot tell from a change, and that changes
+# nothing of a page's: the corners it draws around what it reached, its look at a node (scrolled to first), its
+# taking a mark of its own off a tab's title, and the pieces of a file it made, put beside the page until the
+# person is asked whether the page is given it (SET, which is a change).
+_HARMLESS = {"browser_use/repl/highlight.py": ("DRAW_JS",),
+             "browser_use/repl/worker.py": ("UNMARK_JS",),
+             "browser_use/remote_upload.py": ("PUT", "SET"),
+             "browser_use/ax.py": ("PROBE_JS", "VISIBLE_JS", "POINT_JS", "CENTER_JS", "KIND_JS", "MOVED_JS",
+                                   "ACTIVE_VALUE_JS", "VALUE_JS")}
+# (Written in its functions, not as constants.)
+_IN_CODE = {"function () { this.remove() }": "TAKES_AWAY",
+            "function (key) { delete this.ownerDocument.defaultView[key] }": "CLEAR"}
+_HANDS_OVER, _KEY = frozenset({"PUT", "SET", "CLEAR"}), re.compile(r"__buUpload[0-9a-f]{8}")
+_OWN_CALL = frozenset({"functionDeclaration", "objectId", "arguments", "returnByValue", "objectGroup",
+                       "awaitPromise", "silent"})
+_OWN_LOOK = frozenset({"expression", "timeout", "awaitPromise", "returnByValue", "userGesture"})
+
+
+# Returns: {that code: its name}, read from the pinned source ``source``.
+def harmless(source: Path) -> dict[str, str]:
+    import ast
+
+    out = dict(_IN_CODE)
+    for name, constants in _HARMLESS.items():
+        try:
+            tree = ast.parse((Path(source) / name).read_text("utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) \
+                    and node.targets[0].id in constants:
+                with contextlib.suppress(ValueError):
+                    out[ast.literal_eval(node.value)] = node.targets[0].id
+    return out
+
+
+# Connects to the person's open browser, asking them to turn its debugging on while it is off.
+# Returns: (the connection, the browser's name). Errors: Gone, saying why, when there is none.
+def connect(ask) -> tuple[object, str]:
+    from websockets.sync.client import connect as ws_connect
+
+    from harness.ui.words import tr
+
+    while (found := endpoint()) is None:
+        got = ask(tr(
+            "Browser Use is to work in the Chrome you have open, and Chrome does not let it in yet. In "
+            "Chrome, open chrome://inspect/#remote-debugging and tick “Allow remote debugging for this "
+            "browser instance” (Chrome 144 or newer). Chrome then asks you itself each time a run "
+            "connects."), [tr("I turned it on"), tr("Don't use my Chrome")])
+        if not got.get("answered") or got.get("choice") != 0:
+            raise Gone("The person's own Chrome is not open to Browser Use: nothing was done.")
+    try:
+        return ws_connect(found[0], max_size=MAX_MESSAGE, open_timeout=ALLOW_S, compression=None,
+                          ping_interval=None, proxy=None), found[1]
+    except Exception as exc:
+        raise Gone("Chrome did not let Browser Use in (its own question was declined, or nobody "
+                   f"answered it): {type(exc).__name__}.") from exc
+
+
+# Returns: A text without the secret values the person gave the run (``folder``/browser-sensitive.json, as
+#   its adapter wrote it): each as <secret:its name>.
+def hiding(folder: Path) -> Callable[[str], str]:
+    values: list[tuple[str, str]] = []
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        doc = json.loads((folder / "browser-sensitive.json").read_text("utf-8"))
+        for name, v in doc.items():
+            values += v.items() if isinstance(v, dict) else [(name, v)]
+    values = sorted(((n, v) for n, v in values if isinstance(v, str) and len(v) > 3),
+                    key=lambda x: -len(x[1]))
+
+    def hide(text: str) -> str:
+        for name, v in values:
+            for form in {v, json.dumps(v)[1:-1]}:
+                text = text.replace(form, f"<secret:{name}>")
+        return text
+
+    return hide
+
+
+# The runs whose relay was asked for (their folder of senders): one each.
+_HELD: set[str] = set()
+
+
+# The relay of the run whose sender context is ``ctx``, for as long as the run lasts: its socket stands in the
+#   run's folder of senders, where the jail may reach and not change it.
+# Returns: {"sent", "text"}: why it ended, or could not begin.
+def hold(ctx) -> dict:
+    from harness import paths
+    from harness.runtime import browser_relay
+    from harness.ui.words import tr
+
+    def no(why: str) -> dict:
+        return {"sent": False, "text": why}
+
+    folder, scratch = Path(ctx.folder), Path(ctx.folder).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    if str(folder) in _HELD:
+        return no("This run was given the person's Chrome, or refused it, already.")
+    _HELD.add(str(folder))
+    # (Read before any code of the run's model is there to change it.)
+    hide = hiding(scratch)
+
+    def keep(doc: dict) -> None:
+        fd = os.open(folder / RECORD, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with open(fd, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(doc, ensure_ascii=False) + "\n")
+
+    if ctx.approval() != "full_auto":
+        got = ctx.ask(tr(
+            "Let Browser Use work in the Chrome you have open, for this run? You asked for it in the "
+            "task. It can then read every page open there, with your sign-ins. Before it opens, clicks, "
+            "types or changes anything, Haskap asks you and shows you what. Chrome asks you once more "
+            "itself."), [tr("Let it"), tr("Don't let it")])
+        yes = bool(got.get("answered")) and got.get("choice") == 0
+        keep({"asked": "use", "decision": "yes" if yes else "no" if got.get("answered") else "unanswered"})
+        if not yes:
+            return no("The person does not let Browser Use work in their own Chrome in this run.")
+    try:
+        ws, browser = connect(ctx.ask)
+    except Gone as exc:
+        return no(str(exc))
+
+    # The run's Library files alone, each as a copy its jail cannot change while the person is asked.
+    library = copy.copy(ctx)
+    library.places = (scratch / "workspace" / "library",)
+
+    def upload(path: str) -> str:
+        return str(library.file(path, ctx.work("upload") / Path(path).name))
+
+    run_dir = Path(ctx.record).parent if ctx.record else None
+    log = browser_relay.Record(run_dir / browser_relay.RECORD if run_dir else None, entry_id=ctx.entry.id)
+    at, relay, server = folder / SOCKET, None, None
+    try:
+        relay = Relay(ws, ask=ctx.ask, mode=ctx.approval, keep=keep, record=log.add, upload=upload,
+                      guard=(Path(browser_relay.__file__).parent / "browser_guard.js").read_text("utf-8"),
+                      pages=max(0, ctx.pages - (browser_relay.pages_visited(run_dir) if run_dir else 0)),
+                      local=paths.local_only(), harmless=harmless(ctx.entry.source_dir),
+                      hide=hide)
+        log.add({"kind": "browser", "status": "started", "where": "own-chrome", "browser": browser})
+        server = _door(relay, folder)
+        while not ctx.gone() and not relay.closed.wait(0.3):
+            pass
+        ended = relay.closed.is_set()
+        relay.tidy()
+        return no("The person's Chrome was closed.") if ended else {"sent": True, "text": ""}
+    except (Gone, OSError) as exc:
+        return no(f"The person's Chrome could not be used: {exc}")
+    finally:
+        if server is not None:
+            server.shutdown()
+        if relay is not None:
+            relay.close()
+        else:
+            with contextlib.suppress(Exception):
+                ws.close()
+        at.unlink(missing_ok=True)
+
+
+# Returns: The server of ``relay``'s socket in ``folder``, serving.
+def _door(relay: Relay, folder: Path):
+    from websockets.sync.server import unix_serve
+
+    (folder / SOCKET).unlink(missing_ok=True)
+    # (By its folder's descriptor: a Unix socket's path is capped at 108 bytes. No pings: the run is
+    # stopped, and answers none, while the person is asked.)
+    fd = os.open(folder, os.O_PATH | os.O_DIRECTORY)
+    try:
+        server = unix_serve(relay.serve, f"/proc/self/fd/{fd}/{SOCKET}", max_size=MAX_MESSAGE,
+                            compression=None, ping_interval=None)
+    finally:
+        os.close(fd)
+    (folder / SOCKET).chmod(0o600)
+    threading.Thread(target=server.serve_forever, daemon=True, name="own-chrome-door").start()
+    return server

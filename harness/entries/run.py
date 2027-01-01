@@ -371,7 +371,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               stops: tuple[str, ...] = (), watch_files: bool = True,
               capabilities: frozenset[str] | None = None, as_check: bool = False,
               key_hosts: tuple[str, ...] = (), team=None, tools=None, project: str = "",
-              _vm=None) -> Outcome:
+              approval: str = "", _vm=None) -> Outcome:
     if team is not None and (machine or _vm is not None):
         # Its members' work is merged into its working copy while it works, which is here.
         raise EntryRefused("{name} leads a team, so it has to run on this computer itself",
@@ -1112,6 +1112,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
             from harness.entries import ask_person, senders
+            from harness.runtime import approval_settings
 
             # Its tools' senders on this computer (harness.entries.senders: browser-use's
             # browser_feedback), asked through the same socket.
@@ -1123,7 +1124,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (And the folders it was given to read, its documents or Library files.)
                 places=tuple(p for p in (
                     workspace, workdir if pack else None, outputs_dir,
-                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p),
+                task=inputs.get("task"),
+                approval=lambda: approval or approval_settings.current()["mode"],
+                pages=_page_limit(proxy_state))
             # What they write there is written on this computer, outside its jail: its jail may
             # read that folder and not change it, so no link of its own leads them elsewhere.
             kept = senders.sealed(scratch / "senders", plan.rw) \
@@ -2628,6 +2632,17 @@ class _BrowserRun:
         file_lock.rmtree(src, ignore_errors=True)
 
 
+# Returns: The run's page-visit limit (``proxy_state.page_limit``, set by the run, else
+#   browser_relay.PAGE_LIMIT).
+def _page_limit(proxy_state) -> int:
+    from harness.runtime import browser_relay
+
+    limit = getattr(proxy_state, "page_limit", None)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        limit = browser_relay.PAGE_LIMIT
+    return min(limit, browser_relay.MAX_PAGE_LIMIT)
+
+
 # Returns: The _BrowserRun of an entry run whose manifest (or its pack's) needs a browser, or
 #   None: its record is the run's browser.jsonl (beside its other records, else in the
 #   scratch), its downloads go to a folder of its own beside it, and it may visit the pages
@@ -2658,10 +2673,7 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
             plan = dataclasses.replace(
                 plan, browser_profile=homes.home(pack.id) / "browser-profiles" / "sign-in")
     folder = Path(getattr(checker, "run_dir", None) or scratch)
-    limit = getattr(proxy_state, "page_limit", None)
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
-        limit = browser_relay.PAGE_LIMIT
-    left = max(0, min(limit, browser_relay.MAX_PAGE_LIMIT) - browser_relay.pages_visited(folder))
+    left = max(0, _page_limit(proxy_state) - browser_relay.pages_visited(folder))
     downloads = folder / "browser-downloads" / uuid.uuid4().hex[:12]
     downloads.mkdir(parents=True, exist_ok=True)
     request = {"record": str(folder / browser_relay.RECORD), "downloads": str(downloads),

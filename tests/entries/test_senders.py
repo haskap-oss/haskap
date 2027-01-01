@@ -111,7 +111,7 @@ def test_the_ask_socket_hands_a_send_to_its_sender_which_asks_the_person(tmp_pat
 def test_a_run_has_only_its_own_entrys_and_packs_senders(tmp_path):
     got = senders.for_run((_pack(), registry.get("codex")), broker_path="/x", tmp=tmp_path,
                           folder=tmp_path / "s")
-    assert set(got) == {"browser-use-feedback"}
+    assert set(got) == {"browser-use-feedback", "browser-use-chrome"}
     assert senders.for_run((registry.get("codex"), None), broker_path="/x", tmp=tmp_path,
                            folder=tmp_path / "s") == {}
 

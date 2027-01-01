@@ -14,6 +14,8 @@
 #   With ``browser: cloud`` (its options' "browser") its browser is its own default, a Browser
 #   Use Cloud browser on the person's account (Browser() with its cloud options), reached
 #   through the run's one way out (its adapter sets it up).
+#   With ``browser: chrome`` it is the Chrome the person has open, through Haskap's relay to it
+#   (haskap_browser_use_chrome.py).
 #   Its secret values (Agent(sensitive_data=...)) come from --sensitive (a JSON mapping the
 #   adapter wrote): the model types each with type_secret("name") and only ever sees
 #   <secret:name>; the values travel to the REPL worker over that worker's loopback channel.
@@ -209,9 +211,15 @@ async def _run(args) -> int:
                 + ", ".join(str(where / n) for n in library) + ".")
         options["extend_system_message"] = "\n\n".join(
             x for x in (options.get("extend_system_message"), note) if x)
-    agent = Agent(task, llm=model_for(args.model, args.provider),
-                  browser=(Browser(**browser_opts) if kind == "cloud" else
-                           Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"], **browser_opts)),
+    if kind == "chrome":
+        import haskap_browser_use_chrome
+
+        print("Asking for your Chrome", flush=True)
+        own_browser = await asyncio.to_thread(haskap_browser_use_chrome.browser, **browser_opts)
+    else:
+        own_browser = (Browser(**browser_opts) if kind == "cloud" else
+                       Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"], **browser_opts))
+    agent = Agent(task, llm=model_for(args.model, args.provider), browser=own_browser,
                   workspace=args.workspace, web_search=search is not None,
                   sensitive_data=sensitive, **options)
     said, steps, downloads = [], 0, []

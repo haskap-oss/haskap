@@ -95,6 +95,12 @@ entry's browser is about to make stops the entry until you answer it, whatever
 the approval mode (`harness/entries/browser_approval.py`). The request's body is
 read as its Content-Type says, and a body that cannot be read counts as a login.
 An approval covers the same kind of action to the same origin for 30 seconds.
+One entry can work in a browser of your own: browser-use, for a task whose first
+lines say `browser: chrome`. Its jail still does not reach that browser: a relay on
+your computer (`adapters/browser_use_adapter/person_chrome.py`) judges each command,
+asks you before each change unless your approval mode is Full auto, and asks before a
+login, a payment, a purchase or any use of the browser's cookies in every mode. It
+can read every page open there, so text on such a page can reach the run's model.
 See [What every entry gets](../guides/entries.md#what-every-entry-gets).
 
 **Network access is a named permission.** A jail has no network of its own,
