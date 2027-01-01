@@ -953,7 +953,16 @@ def test_a_file_that_only_has_the_name_of_what_sqlite_shares_is_any_other(home, 
     t = trip()
     assert (t.there / "notes-shm").read_text() == "mine" and (t.there / "alone-shm").read_text() == "mine too"
     (t.there / "alone-shm").write_text("there")
+    (t.there / "notes-shm").write_text("changed there")
     assert t.back() == "" and (home / "alone-shm").read_text() == "there"
+    assert (home / "notes").read_text() == "text" and (home / "notes-shm").read_text() == "changed there"
+    # Nor is it taken away with a change of the file it is beside, or stays when a run took it away.
+    t = trip()
+    (t.there / "notes").write_text("new text")
+    assert t.back() == "" and (home / "notes").read_text() == "new text" and (home / "notes-shm").read_text() == "changed there"
+    t = trip()
+    (t.there / "notes-shm").unlink()
+    assert t.back() == "" and (home / "notes").read_text() == "new text" and not (home / "notes-shm").exists()
 
 
 # A run there that only reads the database changes nothing here; one in a place it cannot write reads it with its log too.

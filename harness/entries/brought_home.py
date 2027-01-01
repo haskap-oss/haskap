@@ -323,6 +323,14 @@ def _held(home: Path, db: str, was: Thing) -> Iterator[bool]:
         os.close(fd)
 
 
+def _is_database(root: Path, at: str) -> bool:
+    with contextlib.suppress(OSError):
+        if _thing(root, at) not in (None, OTHER):
+            with anchored.opened(root, at) as fh:
+                return fh.read(16) == b"SQLite format 3\0"
+    return False
+
+
 @dataclass
 class _Back:
 
@@ -361,15 +369,17 @@ class _Back:
         out, there = set(), {*made, *self.sent.was}
         for rel in (*made, *gone):
             db = _base(rel)
-            if db in self.sent.databases or db != rel and db in there:
+            if db in self.sent.databases or db != rel and db in there and (not rel.endswith(SHARED) or self._has_shared(db, there)):
                 out.add(db)
-            elif rel in made and _thing(*self._there(rel)) not in (None, OTHER):
-                with contextlib.suppress(OSError), anchored.opened(*self._there(rel)) as fh:
-                    if fh.read(16) == b"SQLite format 3\0":
-                        out.add(rel)
-            elif any(rel + end in self.sent.was for end in (*LOGS, SHARED)):
+            elif rel in made and _is_database(*self._there(rel)) or any(rel + end in self.sent.was for end in LOGS) \
+                    or rel + SHARED in self.sent.was and self._has_shared(rel, there):
                 out.add(rel)
         return out
+
+    # Returns: Whether the file named like what SQLite shares of ``db`` is that, and no file of its own: ``db`` is a database,
+    #   here or there, or has a log in ``there`` (one that is encrypted does not say what it is).
+    def _has_shared(self, db: str, there: set[str]) -> bool:
+        return any(db + end in there for end in LOGS) or _is_database(*self._there(db)) or _is_database(self.home, db)
 
     # Has ``do`` put ``rel`` in place, or keeps it beside. Returns: What ``do`` gave; True when it could not.
     def _tried(self, rel: str, do: Callable[[str], bool]) -> bool:
