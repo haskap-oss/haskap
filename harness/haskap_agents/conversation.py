@@ -579,7 +579,8 @@ class Conversation:
     def holding(self) -> str:
         return ""
 
-    # Returns: The conversation so far, for a new session (the most recent part).
+    # Returns: The conversation so far, for a new session (the most recent part). A key the person gave it to use stays in it:
+    #   they do not see that a new session starts, and the work would fail without a word.
     def transcript(self) -> str:
         lines = []
         for m in self.doc["messages"][-HANDOFF_MESSAGES:]:

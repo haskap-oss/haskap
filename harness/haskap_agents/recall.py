@@ -224,11 +224,14 @@ def search(cid: str, query: str, *, scope: str = "conversation", limit: int = 8,
 
     found = _SEARCHER.work({"do": "search", "namespace": namespace, "query": str(query or ""),
                             "limit": max(1, min(int(limit), 20))}, answer)
-    out = []
+    from harness.record import redaction
+
+    # (What was archived with a secret in it is told without, whatever Haskap knew of secrets then.)
+    out, clean = [], redaction.cleaning()
     for m in found:
         v = m.get("value") or {}
         out.append({"kind": v.get("kind"), "who": v.get("who") or "", "said": v.get("said"),
-                    "text": str(v.get("content") or "")[:HIT_CHARS], "cid": v.get("cid"),
+                    "text": clean(str(v.get("content") or ""))[:HIT_CHARS], "cid": v.get("cid"),
                     "score": m.get("score")})
     return out
 
@@ -360,6 +363,7 @@ def fold_behind(conv, opener=None) -> threading.Thread | None:
 
 def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
     from harness.haskap_agents import conversation, hosting
+    from harness.record import redaction
 
     server = tools.Server([])
     session = None
@@ -374,7 +378,7 @@ def _fold(conv, opener, kept: dict, spoken: list, n_older: int) -> dict:
                                            agent="summarizer")
         left = None if conv.on_plan() else max(conv.request_allowance()
                                                - conv.requests_used() - used["requests"], 1)
-        r = session.turn(text=text, images=[], output_schema=None, effort=None,
+        r = session.turn(text=redaction.for_others(text), images=[], output_schema=None, effort=None,
                          timeout=FOLD_SECONDS, cancelled=lambda: keeping.gone(conv.id, conv.root),
                          max_requests=left)
         r = r if isinstance(r, dict) else {}
@@ -420,7 +424,10 @@ def summary_block(conv) -> str:
     s = summary(conv.id, root=conv.root)
     if not s["text"]:
         return ""
-    text = s["text"] if len(s["text"]) <= SUMMARY_CHARS else s["text"][:SUMMARY_CHARS] + " ..."
+    from harness.record import redaction
+
+    text = redaction.for_others(str(s["text"]))
+    text = text if len(text) <= SUMMARY_CHARS else text[:SUMMARY_CHARS] + " ..."
     return (f"[Summary of the earlier conversation: its first {s['folded']} messages, kept by "
             f"Haskap; search_memory finds their details.]\n{text}\n\n")
 

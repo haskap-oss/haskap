@@ -88,6 +88,37 @@ def test_the_older_messages_fold_into_a_summary_kept_and_extended_with_only_new_
                             "messages") and DECISION in block
 
 
+# What is kept of earlier talk, or found in it, holds no secret: the messages to sum up, a summary kept since before, what the memory
+#   search finds. The conversation itself is told its own words as they were said, in a new session too: a key the person gave it in
+#   an earlier message is there to be used. The record stays as it is.
+def test_a_summary_and_a_search_hold_no_secret_and_the_conversation_keeps_its_key(tmp_path):
+    from tests.record.test_private_keys import key
+
+    root, st, lines = tmp_path / "c", MemoryStandin(), key()
+    old, late, now = ("ghp_" + x * 9 for x in ("aB3d", "cD5e", "eF7g"))
+    conv = planner.create(f"Build the upload service with {old}", CLAUDE, root=root)
+    conv.add("person", "We decided on this key:\n" + "\n".join(lines) + f"\nand always {old}.")
+    conv.add("planner", "x " * (recall.HIT_CHARS // 2 - 12) + f"decided uploads {old}")
+    for k in range(97):
+        conv.add("person" if k % 2 == 0 else "planner", f"Message {k} about the form layout.")
+    conv.add("person", f"The newest token is {late}.")
+    conv.save()
+    ledger.update(conv.id, {"kind": "decision", "key": "k", "text": f"Upload with {old}"}, root=root)
+    recall.fold(conv, st.open, force=True)
+    planner.say(conv.id, f"Upload it with {now}", root=root, opener=st.open)
+    told, folded = st.texts[-1], "\n".join(st.summary_inputs)
+    found = json.dumps(recall.search(conv.id, "decided uploads key", root=root))
+    assert folded.count("[redacted") >= 3 and "decided uploads" in found
+    for text in (folded, found):
+        assert not [x for x in (old[:12], late[:12], *lines[1:-1]) if x in text]
+    assert f"The newest token is {late}." in told and told.rstrip().endswith(f"Upload it with {now}")
+    assert f"Upload with {old}" in ledger.text(conv.id, root=root)
+    # A summary written before the rules knew it, and the record.
+    recall._save_summary(conv.id, {**recall.summary(conv.id, root=root), "text": f"They use {old}."}, root)
+    assert "They use [redacted" in recall.summary_block(conv)
+    assert old in (root / f"{conv.id}.json").read_text(encoding="utf-8")
+
+
 # A turn in a session that is open waits for no summary: it is written beside the conversation after the answer, and a
 #   conversation deleted for good meanwhile comes back in no file.
 def test_no_turn_waits_for_a_summary_and_a_deleted_conversation_gets_none(tmp_path):
