@@ -591,7 +591,7 @@ class KeySearch:
             raise self._refused(conn, status, raw, call)
         try:
             found = read(conn, json.loads(raw))
-        except (ValueError, TypeError, AttributeError, KeyError):
+        except (ValueError, TypeError, AttributeError, KeyError, OverflowError, RecursionError):
             raise SearchError(f"{key_name(conn)} answered with something that is not a search "
                               "result", status=status, cost_usd=self.last["cost_usd"] or 0.0
                               ) from None

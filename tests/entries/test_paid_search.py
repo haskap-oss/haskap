@@ -312,6 +312,18 @@ def test_a_malformed_answer_is_charged_and_not_sent_again(world, conn):
     assert b.last["cost_usd"] >= key_search.price(conn).per_search
 
 
+# Nor does an answer no reader can take in: a count past every whole number of 64 bits, or lists in lists without end.
+@pytest.mark.parametrize("odd", [str(2 ** 64), "-" + str(2 ** 64), "[" * 900 + "]" * 900])
+def test_an_answer_that_cannot_be_read_is_no_search_result(world, odd):
+    p, ledger = world.start()
+    doc = sv.found("openrouter")
+    doc["usage"]["server_tool_use_details"] = {"web_search_requests": "ODD"}
+    world.v.script = [json.dumps(doc).replace('"ODD"', odd).encode()]
+    with pytest.raises(SearchError, match="not a search result"):
+        world.go("openrouter", p).search("haskap", 5)
+    assert len(world.v.seen) == 1 and ledger.spent() + ledger.reserved() > 0
+
+
 @pytest.mark.parametrize("conn", ("kimi", "anthropic"))
 def test_an_answer_cut_off_on_the_wire_stays_charged_at_its_estimate(world, conn):
     p, _ledger = world.start()
