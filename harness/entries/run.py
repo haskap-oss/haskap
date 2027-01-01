@@ -745,6 +745,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from adapters._shared import terminal as _terminal
 
             terminal_words.begin(scratch, _terminal.PORT)
+        if pack is None and _vm is None and not entry.custom:
+            # What its own runs keep apart for each project (an entry that is a pack as well), as this one is given it.
+            try:
+                kept_said = pack_kept.before(entry, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(

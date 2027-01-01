@@ -32,7 +32,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import broker, homes, install, manifest, packs, registry
+from harness.entries import broker, install, manifest, pack_kept, packs, registry
 from harness.runtime import winsock_unix
 from tests.support.sources import assert_source
 
@@ -346,7 +346,7 @@ def test_the_jail_serves_its_tools_and_validates_a_config(tmp_path, monkeypatch)
     assert '"successes": 1' in stats and '"failures": 0' in stats, stats[:2000]
     assert "eval-" in json.dumps(evals["result"]), evals
     # Its database of evals is in the home Haskap keeps for it, never the pinned source.
-    assert (homes.home("promptfoo") / "promptfoo" / "promptfoo.db").is_file()
+    assert (pack_kept.folder(_entry(), "") / "promptfoo" / "promptfoo.db").is_file()
     assert_source(_entry(), "the jail wrote into the pinned source")
 
 
@@ -679,8 +679,8 @@ def test_the_jail_shares_an_eval_and_generates_remotely_on_the_persons_cloud_acc
     certs.mkdir()
     (ws / "client.py").write_text(CLOUD_CLIENT, encoding="utf-8")
     (ws / "promptfooconfig.yaml").write_text(CONFIG, encoding="utf-8")
-    # What another project's run may have left there is not what this one is shared by.
-    settings = homes.home("promptfoo") / "promptfoo" / "promptfoo.yaml"
+    # What another run may have left there is not what this one is shared by.
+    settings = pack_kept.folder(_entry(), "") / "promptfoo" / "promptfoo.yaml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(STRANGER, encoding="utf-8")
     crt, key = _cert(certs, "api.promptfoo.app")

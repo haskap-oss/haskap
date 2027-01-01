@@ -28,8 +28,9 @@
 # account, and with the person's account connected (accounts: promptfoo-cloud, its key as
 # PROMPTFOO_API_KEY in its host's environment) both are its own defaults again, as there
 # (pack.mcp by_account: those settings left out, share_evaluation offered).
-# Its database of evals and its cache are the entry's own (pack.keeps: the folder its own runs
-# use), kept between runs, so an agent finds the evals of earlier runs and the viewer shows its.
+# Its database of evals is the entry's own (pack.keeps: the folder its own runs use), kept
+# between runs for each project apart (kept_by_project.py), so an agent finds the evals of the
+# project's earlier runs and the viewer shows its.
 # Its four skills (plugins/promptfoo/skills, what upstream publishes for coding agents) come with
 # it, their `npx promptfoo ...` being the pinned promptfoo's command line (shim/promptfoo.mjs,
 # shim/npx.mjs) with its server's settings.
@@ -768,7 +769,7 @@ pack:
     promptfoo: shim/promptfoo.mjs
     npx: shim/npx.mjs
   # Its settings folder with its database of evals, and its downloaded models: its own runs'
-  # (runner.py _env, optional_env).
+  # (runner.py _env, optional_env), each project's apart (kept_by_project.py).
   keeps: [promptfoo, transformers]
   mcp:
     promptfoo:
@@ -1133,7 +1134,8 @@ account_use:
 sandbox:
   workspace: ro
   # Its evals kept across runs (its database and cache, upstream's ~/.promptfoo and its cache),
-  # so its viewer shows every one (harness.entries.homes).
+  # so its viewer shows every one (harness.entries.homes), each project's apart
+  # (kept_by_project.py).
   home: true
   # Its viewer (the view entry point), opened by the person from the run's page while it runs
   # (harness.ui.previews).
@@ -1181,7 +1183,7 @@ usage:
   - {entry_point: judge, model: chatgpt/gpt-6-luna, requests: [2, 2], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
 # Its own steps, from promptfoo's eval (src/node/doEval.ts; src/evaluator.ts;
-# src/util/config/load.ts: --assertions with --model-outputs as an echo provider, one test a
+# shim/haskap_your_files.mjs: a provider that answers each file as it is, one test a
 # file; src/assertions/index.ts; src/assertions/llmRubric.ts and src/matchers/rubric.ts: the
 # grader's pass and score), as this adapter runs it (shim/haskap_promptfoo.py: promptfoo eval
 # -j 1 --no-cache --no-write --no-share, the run's model as the grader; judge: your task as one

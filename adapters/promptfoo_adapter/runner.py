@@ -6,8 +6,8 @@
 #   ("openai:chat:<model>", OPENAI_BASE_URL) or, for an Anthropic API connection, its
 #   Anthropic one ("anthropic:messages:<model>", ANTHROPIC_BASE_URL):
 #   * judge: the task is the rubric; the files judged are those of the ``files`` folder, else
-#     the working copy (a check of results gets their copies there); promptfoo's standalone
-#     assertions mode grades each with its llm-rubric assertion;
+#     the working copy (a check of results gets their copies there); an eval of each as it is,
+#     graded with its llm-rubric assertion;
 #   * eval: the person's promptfooconfig.yaml (the ``config`` input, else the working copy's),
 #     its providers and grader replaced by the run's model.
 #   * view: its own web viewer (`promptfoo view`), served in its jail for the person to open
@@ -40,9 +40,10 @@
 #   reach their models at the run's tool routes, each shell command they would run shown to
 #   Haskap's command check first (its PreToolUse hook); its openai:agents run in its process.
 #   Its telemetry, update check, sharing and remote generation are off by its own documented
-#   settings. Its config folder (its database of evals, upstream's ~/.promptfoo) and its cache
-#   are in the home Haskap keeps for it across runs (harness.entries.homes, manifest
-#   sandbox.home); its HOME is the run's scratch.
+#   settings. Its config folder (its database of evals, upstream's ~/.promptfoo), its cache and
+#   its downloaded models are in the home Haskap keeps for it across runs, each project's apart
+#   (kept_by_project.py); its HOME is the run's scratch. A judge and a check evaluate with an
+#   empty database and no cache, and their eval is put in the project's after (--clean).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -56,6 +57,7 @@ from adapters._shared.injail import plain_file
 from adapters._shared.jail_path import jail_path
 from harness.entries.contract import LaunchPlan
 from harness.entries.install import platform_key
+from harness.runtime import anchored
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_promptfoo.py"
@@ -140,9 +142,7 @@ def replaces(ctx) -> bool:
 #   with the person's promptfoo Cloud account connected (accounts: promptfoo-cloud), its key
 #   (PROMPTFOO_API_KEY: signed in) and its sharing and remote generation as its own defaults.
 def _env(ctx) -> dict[str, str]:
-    from harness.entries import homes
-
-    home = homes.home(ctx.entry.id)
+    home = _home(ctx)
     cloud = cloud_key(ctx)
     quiet = {k: v for k, v in QUIET.items() if not (cloud and k in CLOUD_SWITCHES)}
     return {**scanner.env(ctx, PATH=jail_path(SHIM.parent / "bin",
@@ -155,14 +155,25 @@ def _env(ctx) -> dict[str, str]:
             **({"PROMPTFOO_API_KEY": cloud} if cloud else {}), **provider_keys(ctx)}
 
 
-# Returns: The home Haskap keeps for it across runs (manifest sandbox.home: its database of
-#   evals, its cache, its Transformers.js models), bound writable in its jail.
-def _home(ctx) -> Path:
-    from harness.entries import homes
+# What it keeps for the project across runs: its settings folder with its database of evals, its cache, its
+# Transformers.js models.
+KEPT = ("promptfoo", "cache", "transformers")
 
-    home = homes.home(ctx.entry.id)
-    home.mkdir(parents=True, exist_ok=True)
-    return home
+
+# Returns: The project's folder in the home Haskap keeps for it across runs (kept_by_project.py).
+# Errors: ValueError when it cannot be made.
+def _home(ctx) -> Path:
+    from harness.entries import pack_kept
+
+    try:
+        return pack_kept.folder(ctx.entry, ctx.project)
+    except OSError as exc:
+        raise ValueError(f"what it keeps for this project cannot be read: {exc}") from exc
+
+
+# Returns: The folders of it (KEPT), made, which its jail may write in.
+def _kept(ctx) -> tuple[Path, ...]:
+    return tuple(anchored.folder(_home(ctx), k, mode=0o700) for k in KEPT)
 
 
 # Returns: What its optional packages need in its jail: the pinned browser where Playwright
@@ -577,6 +588,7 @@ class _Runner:
         argv = [PYTHON, "-I", str(SHIM), "--node", str(ctx.install_dir / NODE),
                 "--promptfoo", str(ctx.install_dir / PROMPTFOO), "--mode", mode,
                 *(("--cloud",) if cloud_key(ctx) else ()),
+                *(("--clean",) if mode == "judge" or ctx.as_check else ()),
                 "--provider", provider_of(ctx) if mode not in MODEL_FREE else "",
                 "--work", str(ctx.scratch / "promptfoo"), "--out", str(ctx.outputs_dir),
                 "--preload", str(PRELOAD),
@@ -645,7 +657,7 @@ class _Runner:
         plan = scanner.plan(ctx, argv, env, ro=[SHIM.parent, INJAIL, *extra_ro],
                             chdir=ctx.scratch)
         return LaunchPlan(argv=plan.argv, env=plan.env, chdir=plan.chdir, ro=plan.ro,
-                          rw=(*plan.rw, _home(ctx)), hosts=hosts, host_patterns=patterns)
+                          rw=(*plan.rw, *_kept(ctx)), hosts=hosts, host_patterns=patterns)
 
     # Returns: The launch of its web viewer on VIEW_PORT, on the evals kept in its home; an eval
     #   made there runs its providers on their tool routes, as an eval's do.
@@ -665,7 +677,7 @@ class _Runner:
         from adapters._shared.injail import ollama_api
 
         return LaunchPlan(argv=plan.argv, env=plan.env, chdir=plan.chdir, ro=plan.ro,
-                          rw=(*plan.rw, _home(ctx)), hosts=hosts, host_patterns=patterns,
+                          rw=(*plan.rw, *_kept(ctx)), hosts=hosts, host_patterns=patterns,
                           # Haskap's Ollama API in its jail is not a page for the person.
                           preview_exclude=(ollama_api.PORT,))
 

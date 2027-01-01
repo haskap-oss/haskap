@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from harness.entries import homes, manifest, packs, registry
+from harness.entries import homes, manifest, pack_kept, packs, registry
 from tests.support import pack_run
 
 ID = "promptfoo"
@@ -51,6 +51,7 @@ def test_its_history_is_the_folder_its_own_runs_use(monkeypatch, tmp_path):
     runner = (e.adapter_dir / "runner.py").read_text("utf-8")
     assert 'PROMPTFOO_CONFIG_DIR=str(home / "promptfoo")' in runner
     assert '"HASKAP_TRANSFORMERS_CACHE": str(home / "transformers")' in runner
+    assert pack_kept.apart(e) == tuple(e.manifest.pack.keeps)
 
 
 def test_a_kept_folder_is_never_a_homes_own_settings():
@@ -78,7 +79,7 @@ def test_jailed_a_skills_commands_run_and_the_next_run_has_its_history(tmp_path,
     # Another version is not here, and none is fetched or stood in for.
     assert "0.125.1" not in said[3], said[3]
     assert "v24." in said[4], said[4]
-    assert (tmp_path / "homes" / ID / "promptfoo" / "promptfoo.db").is_file()
+    assert list((tmp_path / "homes" / ID).glob("by-project/*/promptfoo/promptfoo.db"))
     said, *_ = pack_run.commands(tmp_path / "two", monkeypatch, ID, "test",
                                  ["promptfoo list evals"], files=files)
     assert "Greeting" in said[0] or re.search(r"eval-\w+", said[0]), said[0]
