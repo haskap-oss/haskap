@@ -17,8 +17,9 @@
 #     this computer, its download folder) is refused, and such pages are not shown to it.
 #   Chrome opens that way only once the person turned it on there (chrome://inspect/#remote-debugging,
 #   Chrome 144 or newer), and asks them itself, in every mode, before each new connection: this relay
-#   makes one a run. What the person does in tabs browser-use is not attached to is never looked at
-#   or held.
+#   makes one a run. Every new window, and each request of a page opened since, passes the relay before it goes on, as
+#   Chrome tells of some too late otherwise (a window's first requests, a frame in a sandbox, what a page sends while it
+#   is left): what is none of browser-use's doing goes on at once, and is neither kept nor asked about.
 #   An answer can take the person longer than browser-use waits for a command. So a command that is
 #   asked about is answered at once with the word ASKS and a ticket, and the question is asked once
 #   its REPL's side (shim/haskap_browser_use_chrome.py) comes back with that ticket, which it does
@@ -32,6 +33,7 @@ import contextlib
 import copy
 import json
 import os
+import queue
 import re
 import secrets
 import socket
@@ -40,6 +42,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from adapters._shared.shown_address import UNSEEN, site, spelled
 
 RECORD = "own-chrome.jsonl"
 SOCKET = "own-chrome.sock"
@@ -166,10 +170,7 @@ _NUMBER = re.compile(r"-?[0-9]{1,1000}n|NaN|-?Infinity|-0")
 _COPY = """function () { return JSON.stringify(this, function (k, v) {
  return typeof this[k] === 'function' ? {} : this[k]; }); }"""
 _SIDE_EFFECT = "EvalError: Possible side-effect in debug-evaluate"
-# An address a browser reads in another way than Python does (as in jcode's person_browser.py).
-_TWO_WAYS = re.compile(r"[\\@\s\x00-\x1f\x7f]")
 _OBJECT = re.compile(r"-?\d+\.(\d+)\.\d+")
-_UNSEEN = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
 # What stands at a point of a page or has its keys, told in the relay's own world of it.
 _AT = """(x, y) => { const e = x === null ? document.activeElement : document.elementFromPoint(x, y);
  if (!e || e === document.body && x === null) return ''; const own = e.closest('button,a,input,select,textarea,label,[role],[onclick]') || e;
@@ -186,20 +187,8 @@ _AT = """(x, y) => { const e = x === null ? document.activeElement : document.el
 # Returns: ``text`` as a question shows it: one line of it, no unseen characters, the curly quotes it
 #   is shown in not its to end, at most ``most``.
 def plain(text, most: int = 200) -> str:
-    said = _UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
+    said = UNSEEN.sub("", " ".join(str(text or "").split())).replace("“", '"').replace("”", '"')
     return said if len(said) <= most else said[:most - 1] + "…"
-
-
-# Returns: The site of address ``url`` (its host), "" for none and for one read in two ways.
-def site(url) -> str:
-    text = str(url or "")
-    if _TWO_WAYS.search(text):
-        return ""
-    try:
-        u = urlsplit(text)
-        return (u.hostname or "") if u.scheme in ("http", "https") else ""
-    except ValueError:
-        return ""
 
 
 def _origin(url: str) -> str:
@@ -250,6 +239,17 @@ PATTERNS = {"patterns": [{"urlPattern": "*", "resourceType": kind, "requestStage
                          for kind in ("Document", "XHR", "Fetch", "Ping", "Other")]}
 
 
+# Every new window, and every worker that pages share, held until the relay lets it go.
+HOLD = {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": True}
+SHARED = ("shared_worker", "service_worker")
+KINDS = {"filter": [*({"type": kind} for kind in ("page", *SHARED)), {"exclude": True}]}
+# How long a request that one look let through is not asked about at the next one's, and how long it is looked for
+# whose a frame is.
+LET_S, WHOSE_S = 5.0, 2.0
+# The most that waits for one connection of the run's to read it.
+UNREAD = 512 * 1024 * 1024
+
+
 # The relay of one run.
 #   ``ask``: (question, choices) -> the person's answer, as harness.entries.ask_person gives it;
 #   ``mode``: the approval mode in force now; ``keep``: adds a row to the run's record of what was
@@ -279,6 +279,15 @@ class Relay:
         # The page each frame and worker is of; the guard's worlds of each of its sessions; and the
         # worlds known of each page or frame ({its number or unique id: whether it is the guard's}).
         self.page_of: dict[str, str] = {}
+        # The page or frame with a session that each frame seen is in; the sites that browser-use's pages had open;
+        # each worker that pages share, by its site; the windows held, by target; the requests let through (the
+        # looks they passed, until when).
+        self.frames: dict[str, str] = {}
+        self.origins: dict[str, set[str]] = {}
+        self.reached: set[str] = set()
+        self.workers: dict[str, str] = {}
+        self.holding: dict[str, str] = {}
+        self.let: dict[tuple, tuple[float, set[str]]] = {}
         self.worlds: dict[str, set[int]] = {}
         self.known: dict[str, dict[int | str, bool]] = {}
         self.unique: dict[str, dict[int, str]] = {}
@@ -302,10 +311,14 @@ class Relay:
         self.pieces: dict[tuple[str, str], dict[int, dict[int, int]]] = {}
         self.tickets: dict[str, _Ticket] = {}
         self.clients: dict[int, _Client] = {}
-        self.closed = threading.Event()
+        self.closed, self.starting = threading.Event(), True
         threading.Thread(target=self._read, daemon=True, name="own-chrome").start()
         self.version = self.call("Browser.getVersion")
         self.call("Target.setDiscoverTargets", {"discover": True})
+        # (Before any page's own: a page's look at its requests, once begun, then has this one behind it.)
+        self.call("Fetch.enable", PATTERNS)
+        self.call("Target.setAutoAttach", {**HOLD, **KINDS})
+        self.starting = False
         threading.Thread(target=self._beat, daemon=True, name="own-chrome-beat").start()
 
     # ---- Chrome's side
@@ -332,26 +345,34 @@ class Relay:
             self.waits.pop(n, None)
             raise
 
-    # Returns: The whole answer ({"result"} or {"error"}) to one command (never from the reader).
-    def told(self, method: str, params: dict | None = None, session: str = "",
-             wait: float = CALL_S) -> dict:
+    # Sends one command. Returns: What waits for its whole answer ({"result"} or {"error"}; never from the reader).
+    def begun(self, method: str, params: dict | None = None, session: str = "") -> Callable[[float], dict]:
         done, box = threading.Event(), {}
 
         def then(msg: dict) -> None:
             box.update(msg)
             done.set()
 
+        def answer(wait: float = CALL_S) -> dict:
+            if not done.wait(wait):
+                raise Gone(f"the browser did not answer {method}")
+            return box
+
         self.send(method, params, session, then)
-        if not done.wait(wait):
-            raise Gone(f"the browser did not answer {method}")
-        return box
+        return answer
+
+    # Returns: The whole answer to one command (never from the reader).
+    def told(self, method: str, params: dict | None = None, session: str = "",
+             wait: float = CALL_S) -> dict:
+        return self.begun(method, params, session)(wait)
+
+    # Sends one command that nothing waits for.
+    def tell(self, method: str, params: dict | None = None, session: str = "") -> None:
+        self.send(method, params, session, lambda _got: None)
 
     # Returns: The result of one command of the relay's own. Errors: Gone for a refused one.
     def call(self, method: str, params: dict | None = None, session: str = "") -> dict:
-        got = self.told(method, params, session)
-        if "result" not in got:
-            raise Gone(f"{method}: {(got.get('error') or {}).get('message') or 'refused'}")
-        return got["result"]
+        return _result(method, self.told(method, params, session))
 
     def _read(self) -> None:
         try:
@@ -389,15 +410,32 @@ class Relay:
             if method in ("Target.targetCreated", "Target.targetInfoChanged"):
                 info = p["targetInfo"]
                 self.targets[info["targetId"]] = info
+                if info.get("type") in SHARED:
+                    at = str(info.get("url") or "").removeprefix("blob:")
+                    # ("": of no site that is told.)
+                    self.workers[info["targetId"]] = _origin(at) if at.startswith(("http", "chrome")) else ""
                 # (A window of a page it drives is that page's doing too, from before it is looked at.)
                 opener = info.get("openerId") or ""
                 if method == "Target.targetCreated" and info.get("type") == "page" and opener in self.own \
                         and self.drives(opener):
                     self.page_of[info["targetId"]] = self.page_of.get(opener, opener)
-                    threading.Thread(target=self._watch_window, args=(info["targetId"],), daemon=True).start()
+                elif info.get("type") == "iframe" and info["targetId"] not in self.page_of and (
+                        inside := self._in(str(info.get("parentFrameId") or info.get("parentId") or ""))):
+                    self.page_of[info["targetId"]] = self.page_of.get(inside, inside)
             elif method == "Target.targetDestroyed":
                 self.targets.pop(p["targetId"], None)
+                self.holding.pop(p["targetId"], None)
                 self.owned.pop(self.own.pop(p["targetId"], ""), None)
+            elif method == "Target.attachedToTarget":
+                self._new(p["targetInfo"], p["sessionId"], p.get("waitingForDebugger") is True)
+            elif method == "Target.detachedFromTarget":
+                self.own.pop(self.owned.pop(p["sessionId"], ""), None)
+            elif method == "Fetch.requestPaused":
+                whose = self._in(p.get("frameId") or "")
+                if whose and not self.drives(whose):
+                    self.tell("Fetch.continueRequest", {"requestId": p["requestId"]})
+                else:
+                    threading.Thread(target=self._last_look, args=(p,), daemon=True).start()
             return
         if sid in self.owned:
             # (What takes the browser's answers, or the person, is done beside the reader.)
@@ -421,30 +459,62 @@ class Relay:
         with self.watching:
             if target in self.own:
                 return
-            sid = self.call("Target.attachToTarget", {"targetId": target, "flatten": True})["sessionId"]
-            self._watched(sid, target)
+            held = self.holding.pop(target, "")
+            self._watched(held or self.call("Target.attachToTarget", {
+                "targetId": target, "flatten": True})["sessionId"], target, held=bool(held))
+
+    # A window or shared worker Chrome holds for session ``sid`` of the relay's (or, at the start, one that is open already):
+    #   one a page of browser-use's opened waits until it is watched, any other goes on at once. (By the reader:
+    #   nothing here waits.)
+    def _new(self, info: dict, sid: str, waits: bool) -> None:
+        target = info["targetId"]
+        if info.get("type") in SHARED and str(info.get("url") or "").startswith(("http", "blob:http", "data:")):
+            self.owned[sid] = target
+            self.tell("Fetch.enable", PATTERNS, sid)
+            self.tell("Target.setAutoAttach", HOLD, sid)
+            self.tell("Runtime.runIfWaitingForDebugger", {}, sid)
+        elif not waits and not self.starting:
+            # (A session that was asked for.)
+            return
+        elif info.get("type") == "page" and target in self.page_of and target not in self.own:
+            self.holding[target] = sid
+            threading.Thread(target=self._watch_window, args=(target,), daemon=True).start()
+        else:
+            self.tell("Runtime.runIfWaitingForDebugger", {}, sid)
+            self.tell("Target.detachFromTarget", {"sessionId": sid})
 
     def _watch_window(self, target: str) -> None:
-        with contextlib.suppress(Gone):
+        try:
             self.watch(target)
+        except Gone:
+            # (One that cannot be watched is not left open.)
+            with contextlib.suppress(Gone):
+                self.tell("Target.closeTarget", {"targetId": target})
 
-    def _watched(self, sid: str, target: str) -> None:
+    # Sets up session ``sid`` on ``target``. ``held``: Chrome holds it, and some of it answers only once it is let go: it
+    #   is, as soon as its requests are looked at.
+    def _watched(self, sid: str, target: str, *, held: bool = False) -> None:
         self.worlds.setdefault(sid, set())
         self.owned[sid], self.own[target] = target, sid
         self.came.setdefault(target, str((self.targets.get(target) or {}).get("url") or ""))
-        try:
-            self.call("Runtime.addBinding", {"name": BINDING, "executionContextName": WORLD}, sid)
-            self.call("Runtime.enable", {}, sid)
-            self.call("Page.enable", {}, sid)
-            self.call("Page.addScriptToEvaluateOnNewDocument",
-                      {"source": self.guard, "worldName": WORLD, "runImmediately": True}, sid)
-            self.call("Fetch.enable", PATTERNS, sid)
-            self.call("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
-                                               "flatten": True}, sid)
+        steps = [
+            ("Fetch.enable", PATTERNS), ("Target.setAutoAttach", HOLD),
+            ("Runtime.addBinding", {"name": BINDING, "executionContextName": WORLD}),
+            ("Runtime.enable", {}), ("Page.enable", {}),
+            ("Page.addScriptToEvaluateOnNewDocument",
+             {"source": self.guard, "worldName": WORLD, "runImmediately": True}),
             # (browser-use works in tabs behind the one the person looks at, where Chrome draws nothing and
             # never answers a turn of the wheel: to the page it has the focus while the relay is there.)
-            if (self.targets.get(target) or {}).get("type") == "page":
-                self.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, sid)
+            *([("Emulation.setFocusEmulationEnabled", {"enabled": True})]
+              if (self.targets.get(target) or {}).get("type") == "page" else [])]
+        try:
+            begun = [(m, self.begun(m, p, sid)) for m, p in steps]
+            tree = self.begun("Page.getFrameTree", {}, sid)
+            for n, (method, answer) in enumerate(begun):
+                _result(method, answer())
+                if n == 1 and held:
+                    self.tell("Runtime.runIfWaitingForDebugger", {}, sid)
+            self._frames_of(target, tree().get("result") or {})
         except Gone:
             self.own.pop(target, None)
             self.owned.pop(sid, None)
@@ -467,8 +537,12 @@ class Relay:
                 for n in [p["executionContextId"]] if "executionContextId" in p else list(known):
                     known.pop(unique.pop(n, None), None)
                     known.pop(n, None)
-            elif method == "Page.frameNavigated" and not p["frame"].get("parentId"):
-                self.scripted.discard(target)
+            elif method == "Page.frameAttached":
+                self.frames[p["frameId"]] = target
+            elif method == "Page.frameNavigated":
+                if not p["frame"].get("parentId"):
+                    self.scripted.discard(target)
+                self._frames_of(target, {"frameTree": {"frame": p["frame"]}})
             elif method == "Target.attachedToTarget":
                 self._child(target, p["targetInfo"], p["sessionId"])
             elif method == "Target.detachedFromTarget":
@@ -492,10 +566,48 @@ class Relay:
                 self.owned[sid] = child
                 self.told("Fetch.enable", PATTERNS, sid)
                 # (The workers it starts itself.)
-                self.told("Target.setAutoAttach", {"autoAttach": True, "waitForDebuggerOnStart": True,
-                                                   "flatten": True}, sid)
+                self.told("Target.setAutoAttach", HOLD, sid)
         finally:
             self.told("Runtime.runIfWaitingForDebugger", {}, sid)
+
+    # Notes the frames of ``target`` in ``tree`` (Page.getFrameTree's answer), and their sites.
+    def _frames_of(self, target: str, tree: dict) -> None:
+        page, left = self.page_of.get(target, target), [tree.get("frameTree") or {}]
+        for one in left:
+            left += one.get("childFrames") or []
+            if frame := one.get("frame"):
+                self.frames[frame["id"]] = target
+                self.origins.setdefault(page, set()).add(_origin(str(frame.get("url") or "").removeprefix("blob:")))
+        if self.drives(page):
+            self.reached |= self.origins.get(page, set())
+
+    # Returns: The page, frame or worker that frame ``frame`` is or is in, "" when it is not known.
+    def _in(self, frame: str) -> str:
+        if frame in self.page_of or frame in self.tabs or frame in self.workers \
+                or (self.targets.get(frame) or {}).get("type") == "page":
+            return frame
+        return self.frames.get(frame, "")
+
+    # Returns: As _in, looked for a moment: in the pages browser-use is attached to, then in the others, of which nothing
+    #   but the numbers of their frames is asked. "" when it is in none.
+    def _whose(self, frame: str) -> str:
+        until = time.monotonic() + WHOSE_S
+        while not (found := self._in(frame)) and time.monotonic() < until and not self.closed.wait(0.05):
+            for target, sid in list(self.own.items()):
+                with contextlib.suppress(Gone):
+                    self._frames_of(target, self.told("Page.getFrameTree", {}, sid, wait=0.5).get("result") or {})
+            for target in [] if self._in(frame) else [t for t, i in list(self.targets.items()) if i.get("type") in (
+                    "page", "iframe") and t not in self.own and shown(i)]:
+                with contextlib.suppress(Gone, KeyError):
+                    sid = self.told("Target.attachToTarget", {"targetId": target, "flatten": True})["result"]["sessionId"]
+                    try:
+                        tree = self.told("Page.getFrameTree", {}, sid, wait=0.5)
+                    finally:
+                        self.tell("Target.detachFromTarget", {"sessionId": sid})
+                    self._frames_of(target, tree.get("result") or {})
+                    if self._in(frame):
+                        break
+        return found
 
     # Says to the guard in every page every BEAT_S seconds that the relay is there.
     def _beat(self) -> None:
@@ -514,6 +626,9 @@ class Relay:
     #   doing: always in a tab it opened itself, in one of the person's after it did something there.
     def drives(self, target: str) -> bool:
         page = self.page_of.get(target, target)
+        if page in self.workers:
+            # (Pages share it: whose word it does is not told.)
+            return bool(self.reached) and self.workers[page] in {"", *self.reached}
         return page in self.tabs or page in self.scripted or (
             page in self.drove and time.monotonic() - self.drove[page] < DROVE_S)
 
@@ -539,16 +654,17 @@ class Relay:
         req, rid = p["request"], p["requestId"]
         target, ok = self.owned.get(sid, ""), False
         try:
-            ok = not self.drives(target) or self._may_send(target, p, req)
+            ok = not self.drives(target) or self._may_send(sid, target, p, req)
         finally:
             self.told(*(("Fetch.continueRequest", {"requestId": rid}) if ok else
                         ("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"})), sid)
 
-    def _may_send(self, target: str, p: dict, req: dict) -> bool:
+    def _may_send(self, sid: str, target: str, p: dict, req: dict) -> bool:
         from harness.runtime import browser_relay
 
         url, method = str(req.get("url") or ""), str(req.get("method") or "GET")
         if p.get("resourceType") == "Document":
+            self.reached.add(_origin(url.removeprefix("blob:")))
             main = p.get("frameId") == target
             why = "" if _origin(url) == _origin(self.came.get(target, "")) else \
                 browser_relay.url_refusal(url, local=self.local)
@@ -562,8 +678,51 @@ class Relay:
             if why:
                 return False
         action = browser_relay.sensitive_request(method, url, _body(req), _header(req, "content-type"))
-        return not action or time.monotonic() < self.passes.get((action, _origin(url)), 0.0) \
-            or self._real(action, self._url(target), f"{method} {url}", url)
+        return not action or self._let(sid, action, method, url, _body(req), target)
+
+    # Returns: Whether request ``method`` ``url`` with ``body``, a login, a payment or a purchase, may be sent: one that
+    #   was let through at another look (``sid``: this one's session) is not asked about again.
+    def _let(self, sid: str, action: str, method: str, url: str, body: str, target: str) -> bool:
+        key, now = (method, url, body), time.monotonic()
+        with self.lock:
+            self.let = {k: v for k, v in self.let.items() if v[0] > now}
+            if key in self.let and sid not in self.let[key][1]:
+                self.let[key][1].add(sid)
+                return True
+        if now >= self.passes.get((action, _origin(url)), 0.0) \
+                and not self._real(action, self._url(target).removeprefix("blob:") or url, f"{method} {url}", url):
+            return False
+        with self.lock:
+            self.let[key] = (time.monotonic() + LET_S, {sid})
+        return True
+
+    # The last look at a request, whatever page, frame or worker of the browser's it is of, before it leaves: those of
+    #   browser-use's pages that no look of the page's own saw are held to the same.
+    def _last_look(self, p: dict) -> None:
+        from harness.runtime import browser_relay
+
+        ok = False
+        try:
+            req, frame = p["request"], str(p.get("frameId") or "")
+            url, method, body = str(req.get("url") or ""), str(req.get("method") or "GET"), _body(req)
+            action = browser_relay.sensitive_request(method, url, body, _header(req, "content-type"))
+            why = browser_relay.url_refusal(url, local=self.local) if p.get("resourceType") == "Document" else ""
+            if not action and not why:
+                ok = True
+                return
+            whose = self._whose(frame) if action else self._in(frame)
+            # (Whose a frame is that came and went is not told: a login, a payment or a purchase of one is asked
+            # about, once browser-use did something in any page.)
+            if not (self.drives(whose) if whose else action and self.reached):
+                ok = True
+            elif why and _origin(url) != _origin(self.came.get(whose, "")):
+                self.record({"kind": "frame", "url": url[:4000], "where": "own-chrome", "status": "refused", "why": why})
+            else:
+                ok = not action or self._let("", action, method, url, body, whose)
+        finally:
+            with contextlib.suppress(Gone):
+                self.tell(*(("Fetch.continueRequest", {"requestId": p["requestId"]}) if ok else (
+                    "Fetch.failRequest", {"requestId": p["requestId"], "errorReason": "BlockedByClient"})))
 
     # Asks whether a login, a payment or a purchase may be done, whatever the approval mode.
     def _real(self, action: str, url: str, what: str, target: str) -> bool:
@@ -614,6 +773,12 @@ class Relay:
                     return json.loads(value) if value else {}
             self.worlds[sid].discard(context)
         return {}
+
+    # Returns: The address of the page of tab ``target``'s history that ``params`` names, "" for none.
+    def _entry(self, params: dict, target: str) -> str:
+        got = self.told("Page.getNavigationHistory", {}, self.own.get(target, "")).get("result") or {}
+        return next((str(e.get("url") or "") for e in got.get("entries") or []
+                     if e.get("id") == params.get("entryId")), "")
 
     # Returns: Why a command names the guard's own world of page ``target``, or one not known, as a
     #   context or by an object of it (V8's object ids are "<isolate>.<context>.<number>"), at any
@@ -684,6 +849,8 @@ class Relay:
             if url not in ("", "about:blank") and self.opened >= self.pages:
                 return f"the run's page-visit limit is reached ({self.pages} more when it began)"
             return "looks" if method != "Page.navigate" and url in ("", "about:blank") else "asks"
+        if method == "Page.navigateToHistoryEntry":
+            return browser_relay.navigation_refusal(self._entry(params, target) or "none:", local=self.local) or "asks"
         if method in ("Target.closeTarget", "Page.close"):
             return "looks" if str(params.get("targetId") or target) in self.tabs else "asks"
         if method == "Target.attachToTarget":
@@ -775,6 +942,9 @@ class Relay:
         elif method in CHANGED_SIGN_INS:
             what = tr("change or clear your browser's cookies, which are your sign-ins")
             sites, lines = [""], _named(params)
+        elif method == "Page.navigateToHistoryEntry":
+            to = self._entry(params, target)
+            what, sites, lines = tr("open an address"), ["", site(to)], [(tr("address"), plain(to, SHOWN))]
         elif method == "Page.reload":
             what = tr("load the page again")
         elif method == "Page.handleJavaScriptDialog":
@@ -844,6 +1014,7 @@ class Relay:
         if method in _TRIED or method.startswith(("Runtime.", "Page.add", "Page.setDocument", "DOM.set")):
             self.scripted.add(page)
         self.drove[page] = time.monotonic()
+        self.reached |= self.origins.get(page, set())
         if method == "Target.createTarget":
             return self._open(params)
         got = self.told(method, params, sid, wait=COMMAND_S)
@@ -877,6 +1048,10 @@ class Relay:
                 result["targetInfos"] = [t for t in result.get("targetInfos") or [] if shown(t)]
             elif method == "Target.getTargetInfo" and not shown(result.get("targetInfo") or {}):
                 return _error("there is no such page")
+            elif method == "Page.getNavigationHistory":
+                # (A file or a settings page the person had open in that tab is not named.)
+                result["entries"] = [e if shown({"type": "page", "url": e.get("url")}) else {
+                    **e, **{k: "" for k in ("url", "userTypedURL", "title") if k in e}} for e in result.get("entries") or []]
         return got
 
     # Returns: The field of page ``target`` that has its keys, as it is told from another.
@@ -903,6 +1078,12 @@ class Relay:
             params = {"targetId": target}
         if method == "Target.detachFromTarget" and str(params.get("sessionId") or "") not in client.sessions:
             return _error("that session is not this connection's")
+        if method in ("Page.navigate", "Target.createTarget") and params.get("url"):
+            # (What the person is shown is what is opened, to the letter.)
+            try:
+                params = {**params, "url": spelled(str(params["url"]))}
+            except ValueError:
+                return _error(f"Haskap refused {method}: the address cannot be read")
         rule = self.rule(method, params, target)
         params = self._by_unique(method, params, target)
         if rule == "asks" and self._looks_after_all(method, params, sid, target):
@@ -1093,6 +1274,7 @@ class Relay:
         except Exception:  # noqa: BLE001, S110 - the connection ended
             pass
         finally:
+            c.out.put(None)
             self.clients.pop(id(c), None)
             for sid in [s for s, t in c.sessions.items() if t]:
                 with contextlib.suppress(Gone):
@@ -1121,12 +1303,31 @@ class _Client:
 
     def __init__(self, ws) -> None:
         self.ws, self.sessions, self.lock = ws, {}, threading.Lock()
+        self.out: queue.SimpleQueue[str | None] = queue.SimpleQueue()
+        self.unread = 0
+        threading.Thread(target=self._write, daemon=True, name="own-chrome-out").start()
 
+    # (Never waited for: a run that is stopped while the person is asked reads nothing, and the person's whole browser
+    #   waits for the relay.)
     def send(self, msg: dict) -> None:
-        with self.lock, contextlib.suppress(Exception):
-            self.ws.send(json.dumps(msg))
+        text = json.dumps(msg)
+        with self.lock:
+            self.unread += len(text)
+            over = self.unread > UNREAD
+        if over:
+            threading.Thread(target=self.close, daemon=True).start()
+        else:
+            self.out.put(text)
+
+    def _write(self) -> None:
+        with contextlib.suppress(Exception):
+            while (text := self.out.get()) is not None:
+                self.ws.send(text)
+                with self.lock:
+                    self.unread -= len(text)
 
     def close(self) -> None:
+        self.out.put(None)
         with contextlib.suppress(Exception):
             self.ws.close()
 
@@ -1187,12 +1388,19 @@ def _stopped(result: dict) -> bool:
     return str(said.get("description") or "").startswith(_SIDE_EFFECT)
 
 
+# Returns: The result in ``got``, the answer to the relay's own command ``method``. Errors: Gone for a refused one.
+def _result(method: str, got: dict) -> dict:
+    if "result" not in got:
+        raise Gone(f"{method}: {(got.get('error') or {}).get('message') or 'refused'}")
+    return got["result"]
+
+
 def _error(why: str) -> dict:
     return {"error": {"code": -32000, "message": why}}
 
 
 def _lines(*rows) -> str:
-    return "\n".join(f"{k}: {_UNSEEN.sub('', str(v))}" for k, v in rows if v)
+    return "\n".join(f"{k}: {UNSEEN.sub('', str(v))}" for k, v in rows if v)
 
 
 # The keys by name that stay in a field, those that may leave it, and their numbers; the names of the keys that write

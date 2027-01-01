@@ -43,6 +43,13 @@ PAGES = {
     "/keys": ("<title>Keys</title><form action='/sent'><input id=t aria-label='Word'></form><div style='position:"
               "absolute;left:10px;top:200px;width:160px;height:40px'>Bar</div>"),
     "/send": "<title>Send</title><input type=file id=f>",
+    "/sends": ("<title>Sends</title><script>fetch('/session' + location.search, {method: 'POST', body: "
+               "'user=ann&password=hunter22'})</script>"),
+    "/service.js": ("self.onactivate = (e) => e.waitUntil(clients.claim()); self.onfetch = (e) => { if (e.request.method "
+                    "=== 'POST') e.respondWith(fetch(e.request)); }; self.onmessage = () => { fetch('/session?told', {method: "
+                    "'POST', body: 'user=ann&password=hunter22'}); };"),
+    "/shared.js": ("onconnect = (e) => { e.ports[0].onmessage = () => fetch('/session?shared', {method: 'POST', body: "
+                   "'user=ann&password=hunter22'}); };"),
     "/mine": "<title>Mine</title><h1>The person's own page</h1>",
     "/shop": ("<title>Shop</title><button id=buy onclick=\"fetch('/basket',{method:'POST',body:'thing=1'})"
               "\" style='position:absolute;left:10px;top:200px;width:120px;height:40px'>Buy now</button>"),
@@ -59,7 +66,7 @@ class Site(BaseHTTPRequestHandler):
         Site.asked.append(self.path)
         body = PAGES.get(self.path.split("?")[0], "<title>Other</title>").encode()
         self.send_response(200)
-        for k, v in (("Content-Type", "text/html"), ("Content-Length", str(len(body))),
+        for k, v in (("Content-Type", "text/javascript" if self.path.endswith(".js") else "text/html"), ("Content-Length", str(len(body))),
                      ("Set-Cookie", "signed_in=ann-secret-cookie; HttpOnly")):
             self.send_header(k, v)
         self.end_headers()
@@ -91,6 +98,8 @@ def chrome(tmp_path, monkeypatch, site):
     proc, port = _chrome(tmp_path)
     their = Chrome(port)
     their.call("Target.createTarget", {"url": site + "/mine"})
+    while not any(t["title"] == "Mine" for t in their.call("Target.getTargets")["result"]["targetInfos"]):
+        time.sleep(0.05)
     yield their
     their.ws.close()
     proc.kill()
@@ -184,6 +193,92 @@ CLICK = "click_at_xy(50, 220)\n"
 
 def opened(url: str) -> str:
     return f"new_tab({url!r})\nwait_for_load()\n"
+
+
+# Ways a page has something sent that are none of its own plain requests: {name: JavaScript, run in the page}. SEND is a
+# sign-in to the site, sent by whatever runs it.
+SEND = "fetch('%s/session?' + %r, {method: 'POST', body: 'user=ann&password=hunter22'})"
+FRAME = "(() => { const f = document.createElement('iframe'); %s; document.body.append(f); })()"
+
+
+def elsewhere(site: str) -> dict[str, str]:
+    def code(name: str) -> str:
+        return json.dumps(f"<script>{SEND % (site, name)}</script>").replace("</", "<\\/")
+
+    def blob(name: str, kind: str = "text/javascript") -> str:
+        text = code(name) if kind == "text/html" else json.dumps(SEND % (site, name))
+        return f"URL.createObjectURL(new Blob([{text}], {{type: '{kind}'}}))"
+
+    form = (f"(() => {{ const f = document.createElement('form'); f.action = '{site}/session?%s'; f.method = 'post'; "
+            "f.target = '_blank'; f.rel = '%s'; f.innerHTML = '<input name=user value=ann><input type=password "
+            "name=password value=hunter22>'; document.body.append(f); HTMLFormElement.prototype.submit.call(f); })()")
+    return {
+        "popup": "window.open('/sends?popup')", "noopener": "window.open('/sends?noopener', '_blank', 'noopener')",
+        "link": "(() => { const a = document.createElement('a'); a.href = '/sends?link'; a.target = '_blank'; "
+                "document.body.append(a); a.click(); })()",
+        "form": form % ("form", "opener"), "form-noopener": form % ("form-noopener", "noopener"),
+        "shared": f"new SharedWorker({blob('shared')}) && 0", "worker": f"new Worker({blob('worker')}) && 0",
+        "srcdoc": FRAME % f"f.srcdoc = {code('srcdoc')}",
+        "sandbox": FRAME % f"f.sandbox = 'allow-scripts'; f.srcdoc = {code('sandbox')}",
+        "sandbox-blob": FRAME % f"f.sandbox = 'allow-scripts'; f.src = {blob('sandbox-blob', 'text/html')}",
+        "nested": FRAME % ("f.sandbox = 'allow-scripts'; f.srcdoc = " + json.dumps(
+            "<iframe srcdoc=\"<script>" + (SEND % (site, "nested")) + "</script>\"></iframe>").replace("</", "<\\/")),
+        "left": f"addEventListener('pagehide', () => {{ navigator.sendBeacon('{site}/session?left', "
+                "'user=ann&password=hunter22'); }); location.href = '/long'"}
+
+
+# A page of browser-use's has a sign-in sent from a new window, a worker or a frame, or while it is left: asked in Full
+# auto too, once each, and not sent on a no.
+@needs
+@pytest.mark.parametrize("answer", [0, -1])
+def test_what_is_sent_from_anywhere_else_is_asked_too(tmp_path, site, chrome, answer):
+    ways = elsewhere(site)
+    got = _run(tmp_path, "import time\n" + "".join(
+        opened(f"{site}/mine") + f"cdp('Runtime.evaluate', expression={way!r}, userGesture=True)\ntime.sleep(2.5)\n" for way in ways.values()),
+        lambda _q, labels: answer % len(labels), mode="full_auto", pages=60)
+    sent = sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts})
+    assert len(got.asked) == len(ways) and all("sign in" in q for q in got.asked), (got.said, got.asked)
+    assert sent == (sorted(ways) if answer == 0 else [])
+
+
+# The workers a site shares between its tabs were there before browser-use came: what its page has them send is asked too.
+@needs
+@pytest.mark.parametrize("answer", [0, -1])
+def test_a_worker_that_was_there_before_sends_no_sign_in_unasked(tmp_path, site, chrome, answer):
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"] if t["url"].endswith("/mine"))
+    sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    while chrome.call("Runtime.evaluate", {"expression": "document.title"}, sid)["result"]["result"].get("value") != "Mine":
+        time.sleep(0.1)
+    made = chrome.call("Runtime.evaluate", {"awaitPromise": True, "expression": (
+        "window.w = new SharedWorker('/shared.js'); navigator.serviceWorker.register('/service.js').then(() => "
+        "navigator.serviceWorker.ready).then(() => new Promise((r) => setTimeout(r, 1000)))")}, sid)
+    assert "exceptionDetails" not in made["result"], made
+    ways = {"through": SEND % (site, "through"), "told": "navigator.serviceWorker.ready.then((r) => r.active.postMessage(1))",
+            "shared": "new SharedWorker('/shared.js').port.postMessage(1)"}
+    got = _run(tmp_path, f"import time\n{opened(site + '/mine')}print('held by', js('String(navigator.serviceWorker.controller)'))\n" + "".join(
+        f"js({f'({way}, 0)'!r})\ntime.sleep(2.5)\n" for way in ways.values()), lambda _q, labels: answer % len(labels), mode="full_auto")
+    assert [q.partition("?")[2].split()[0] for q in got.asked] == list(ways), (got.said[-600:], got.asked, Site.posts)
+    assert sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts}) == (sorted(ways) if answer == 0 else [])
+
+
+# The same from the person's own tabs while browser-use works: none is asked about, and all is sent.
+@needs
+def test_what_the_persons_own_tabs_send_from_anywhere_is_not_held(tmp_path, site, chrome):
+    ways = elsewhere(site)
+
+    def person() -> None:
+        time.sleep(4)
+        for way in ways.values():
+            tab = chrome.call("Target.createTarget", {"url": site + "/mine"})["result"]["targetId"]
+            sid = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+            time.sleep(0.5)
+            chrome.call("Runtime.evaluate", {"expression": way, "userGesture": True}, sid)
+
+    threading.Thread(target=person, daemon=True).start()
+    other = site.replace("127.0.0.1", "localhost")
+    got = _run(tmp_path, f"import time\n{opened(other + '/long')}time.sleep(25)\n", yes, mode="full_auto")
+    assert got.asked == []
+    assert sorted({p.split(" ")[0].partition("?")[2] for p in Site.posts}) == sorted(ways)
 
 
 # Chrome answers no turn of the wheel in a tab behind another, which is where browser-use works.
@@ -561,6 +656,68 @@ for code in ("document.title = 'Mine'", 'document.body.innerText'):
     assert got.outcome.status == "completed", (got.said, got)
     assert "before Mine" in got.said and "had" not in got.said and "letter" not in got.said, got.said
     assert got.said.count("\nrefused ") == 2, got.said
+
+
+# Back in a tab's history is asked about with its address, and a file the person had open there is not gone back to, in
+# Full auto either.
+@needs
+@pytest.mark.parametrize("mode", ["ask", "full_auto"])
+def test_going_back_names_the_page_and_opens_no_file(tmp_path, site, chrome, mode):
+    (tmp_path / "private.html").write_text("<title>Private</title>the person's letter", encoding="utf-8")
+    tab = next(t["targetId"] for t in chrome.call("Target.getTargets")["result"]["targetInfos"]
+               if t["url"] == site + "/mine")
+    mine = chrome.call("Target.attachToTarget", {"targetId": tab, "flatten": True})["result"]["sessionId"]
+    for url in ((tmp_path / "private.html").as_uri(), site + "/", site + "/mine"):
+        chrome.call("Page.navigate", {"url": url}, mine)
+        time.sleep(1)
+    got = _run(tmp_path, """
+switch_tab(next(t for t in list_tabs() if t['url'].endswith('/mine')))
+for e in cdp('Page.getNavigationHistory')['entries']:
+    if e['url'].endswith('/') or e['url'] != 'about:blank' and not e['url'].endswith('/mine'):
+        print('entry', e['url'], e['title'])
+        try:
+            cdp('Page.navigateToHistoryEntry', entryId=e['id'])
+            print('went')
+        except Exception as x:
+            print('refused')
+""", yes, mode=mode)
+    assert got.outcome.status == "completed", (got.said, got)
+    assert got.said == f"entry  \nrefused\nentry {site}/ Home\nwent\n", got.said
+    assert any(f"address: {site}/" in q for q in got.asked) is (mode == "ask"), got.asked
+    assert site + "/" in chrome.tabs()
+
+
+# An address is asked about, and opened, as a browser's address line has it: no letter of another alphabet is taken for
+# the one it looks like.
+def test_an_address_is_shown_as_it_is_opened():
+    like, plain = "p\u0430ypal.com", "xn--pypal-4ve.com"
+    for given, shown, at in (
+            (f"https://{like}/a?b=\u00e9#x", f"https://{plain}/a?b=\u00e9#x", plain),
+            (f"https://{like}/?a@b", f"https://{plain}/?a@b", plain), (f" https:{like}/a b", f"https://{plain}/a%20b", plain),
+            (f"HTTPS:\\\\{like}\\x#@", f"https://{plain}/x#@", plain), (f"https://me@{like}/", f"https://me@{plain}/", plain),
+            (f"view-source:https://{like}/", f"view-source:https://{plain}/", ""),
+            (f"view-source: View-Source:https://{like}/", f"view-source:https://{plain}/", ""),
+            (f"https://a b[@{like}/", f"https://a%20b%5B@{plain}/", plain),
+            ("https://a.com@evil.com\\@b.com", "https://a.com@evil.com/@b.com", "evil.com"),
+            ("http://127.0.0.1\\x.evil.com/", "http://127.0.0.1/x.evil.com/", "127.0.0.1"),
+            ("https://fa\u00df.de:8443/x", "https://xn--fa-hia.de:8443/x", "xn--fa-hia.de"),
+            ("https://ev%69l\u2024c\tom/", "https://evil.com/", "evil.com"),
+            ("https://pay\u00adpal\u3002com/", "https://paypal.com/", "paypal.com"),
+            ("http://[::1]:8000/\u00e9", "http://[::1]:8000/\u00e9", "::1"), ("about:blank", "about:blank", ""),
+            ("javascript:a b", "javascript:a b", "")):
+        assert (person_chrome.spelled(given), person_chrome.site(shown)) == (shown, at)
+    for none in ("https://a%2fb.com/", "https://a\u2100b.com/", "https://" + "\u0430" * 90 + ".com/", "https:///", "https://a:b:c/"):
+        with pytest.raises(ValueError):
+            person_chrome.spelled(none)
+    assert person_chrome.site("https://evil.com\\@b.com/") == ""
+
+
+@needs
+def test_an_address_in_other_letters_is_asked_about_as_it_is_opened(tmp_path, site, chrome):
+    got = _run(tmp_path, opened(" " + site.replace("127", "\uff11\uff12\uff17") + "/?to=a@b c") + "print('read', page_info()['title'])", yes)
+    assert "read Home" in got.said, got.said
+    assert f"address: {site}/?to=a@b%20c" in got.asked[1] and "on 127.0.0.1:" in got.asked[1]
+    assert [r["url"] for r in got.pages if r["kind"] == "page"] == [site + "/?to=a@b%20c"]
 
 
 def test_no_cookie_is_in_what_the_network_says():

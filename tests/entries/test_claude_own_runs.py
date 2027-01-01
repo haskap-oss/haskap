@@ -587,7 +587,7 @@ def test_a_run_on_the_plan_has_its_projects_sign_ins_to_tool_servers(tmp_path, m
         pass
 
     @contextlib.contextmanager
-    def during(project):
+    def during(project, *_from):
         raise Given(project)
         yield
 

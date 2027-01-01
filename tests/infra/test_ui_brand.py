@@ -90,14 +90,14 @@ def test_nothing_outside_the_asset_table_is_served(ui, path):
     assert b"import" not in body and b"<html" not in body.lower()
 
 
-# Checks that the page's Content-Security-Policy is server.PAGE_POLICY: nothing by default,
-#   and fonts, connections and images (plus data: images) from this server only.
+# Checks that the page's Content-Security-Policy is server.PAGE_POLICY: nothing by default, scripts from this server's own
+#   /page/ alone, and fonts, connections and images (plus data: images) from this server only.
 def test_the_page_may_load_only_from_this_server(ui):
     _status, headers, _body = _fetch(ui["base"] + "/")
     policy = headers["Content-Security-Policy"]
     assert "default-src 'none'" in policy and "font-src 'self'" in policy
     assert "connect-src 'self'" in policy and "img-src 'self' data:" in policy
-    assert server.PAGE_POLICY == policy
+    assert policy == server.PAGE_POLICY.format(scripts=ui["base"].partition("://")[2] + "/page/")
 
 
 # Checks that the served page's title and brand text and the web app manifest's names are

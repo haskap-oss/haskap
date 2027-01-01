@@ -321,7 +321,8 @@ def _offline(options: list[str]) -> bool:
 #   run downloads it ``anew``; without one there, notes that what comes is not theirs (DB_OWN).
 def _old_db(home: Path, anew: bool) -> None:
     if anchored.read_bytes(home, DB_OWN) is None and (
-            anew or not any(p.is_file() for p in (home / OFFLINE_DB).rglob("*"))):
+            anew or not (set(anchored.names_in(home, OFFLINE_DB)) - {"osv-scalibr"}
+                         or anchored.names_in(home, f"{OFFLINE_DB}/osv-scalibr"))):
         anchored.remove(home, OFFLINE_DB)
         anchored.put_bytes(home, DB_OWN, b"")
 

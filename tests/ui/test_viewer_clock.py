@@ -59,8 +59,8 @@ def test_the_page_sends_its_time_zone_with_every_api_call():
     api_raw = page[page.index("const apiRaw = async (p, o) => {"):page.index("const reachError")]
     assert f"'{clock.HEADER}': VIEWER_ZONE" in api, api
     assert f"'{clock.HEADER}': VIEWER_ZONE" in api_raw, api_raw
-    assert "const VIEWER_ZONE = (() => { try { return Intl.DateTimeFormat().resolvedOptions()" \
-           ".timeZone" in page
+    assert "const VIEWER_ZONE = (() => { try { return (window.Temporal ? Temporal.Now.timeZoneId() : " \
+           "Intl.DateTimeFormat().resolvedOptions().timeZone)" in page
     # The only fetch that carries the session inline (not through api()/apiRaw(), which assemble it
     # into their options with the zone) is the /api/auth/status bootstrap.
     inline = [page[m.start():m.end()] for m in re.finditer(r"fetch\([^)]*X-Haskap-Session", page)]

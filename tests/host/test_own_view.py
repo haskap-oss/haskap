@@ -213,6 +213,33 @@ def test_the_base_is_read_from_the_project(run, tmp_path):
     assert look.changed == ("a.py",) and "+evil" in look.patch
 
 
+# (A copy borrows objects from nowhere: what an agent writes there is waited for, or followed, by nothing of Haskap's.)
+@pytest.mark.parametrize("trick", ["pipe", "endless", "elsewhere", "linked"])
+def test_what_the_copy_says_it_borrows_is_not_believed(run, tmp_path, monkeypatch, trick):
+    base, objects, others = git(run, "rev-parse", "HEAD"), run / ".git" / "objects", tmp_path / "others"
+    others.mkdir()
+    lent = objects / "info" / "alternates"
+    if trick == "pipe":
+        os.mkfifo(lent)
+    elif trick == "endless":
+        lent.symlink_to("/dev/zero")
+    elif trick == "elsewhere":
+        lent.write_text(f"{others}\n", encoding="utf-8")
+    else:
+        objects.rename(others / "objects")
+        objects.symlink_to(others / "objects")
+    quietly(run)
+    monkeypatch.setattr(host_git, "MOST_MEMORY", 1 << 30)
+    began = time.monotonic()
+    try:
+        changed = own_view.look(run.parent, run, base).changed
+    except host_git.GitError:
+        changed = None
+    assert time.monotonic() - began < 30
+    assert changed == ("a.py",) or trick != "elsewhere"
+    assert not any(p.is_relative_to(others) for p in own_view.repository(run.parent)[1])
+
+
 # (No program an agent named runs for the look, a repository inside the copy among them.)
 def test_a_look_runs_nothing_of_the_agents(run, tmp_path):
     ran = run / "ran"
