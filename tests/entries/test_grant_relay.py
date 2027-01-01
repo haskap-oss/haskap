@@ -73,8 +73,10 @@ cat /proc/[0-9]*/environ 2>/dev/null | tr '\\0' '\\n' | grep -c -e hx-aaaa -e hs
 print(json.dumps({"own": ask(os.environ["KEY"]), "key": os.environ["KEY"],
                   "tool_env": os.environ["TOOL"], "again": os.environ["AGAIN"],
                   "other": other, "tty": os.environ["HTTPS_PROXY"],
-                  "tool": subprocess.run(["/usr/bin/python3", "-I", os.environ["SCRIPT"], "x", "y"],
-                                         capture_output=True, text=True).stdout}))
+                  **{name: subprocess.run([*by, "/usr/bin/python3", "-I", os.environ["SCRIPT"], "x", "y"],
+                                          capture_output=True, text=True).stdout for name, by in {
+                      "tool": [], "behind": ["/bin/bash", os.environ["FRONT"], os.environ["SCRIPT"]],
+                      "other_tool": ["/bin/bash", os.environ["FRONT"], "x"]}.items()}}))
 raise SystemExit(7)
 '''
 
@@ -96,6 +98,8 @@ def test_only_the_program_itself_asks_with_the_grant(tmp_path):
     program, script = tmp_path / "program.py", tmp_path / "tool.py"
     program.write_text(PROGRAM, encoding="utf-8")
     script.write_text(PROGRAM, encoding="utf-8")
+    # (What waits in a tool server's place, as haskap-helper does, and starts it behind itself.)
+    (tmp_path / "front.sh").write_text('shift; "$@"; exit 0\n', encoding="utf-8")
     # (The tool server's own interpreter is another file than the program's: a copy.)
     own = tmp_path / "own"
     shutil.copy(os.path.realpath("/usr/bin/python3"), own)
@@ -103,7 +107,7 @@ def test_only_the_program_itself_asks_with_the_grant(tmp_path):
     argv[argv.index("--port") + 1] = str(port)
     env = {"PATH": "/usr/bin:/bin", "KEY": GRANT, "AGAIN": GRANT, "TOOL": TOKEN,
            "BASE": f"http://127.0.0.1:{to}", "HTTPS_PROXY": f"http://127.0.0.1:{to}",
-           "SCRIPT": str(script), "PYTHONHOME": "/usr"}
+           "SCRIPT": str(script), "FRONT": str(tmp_path / "front.sh"), "PYTHONHOME": "/usr"}
     try:
         got = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60,
                              check=False)
@@ -116,9 +120,10 @@ def test_only_the_program_itself_asks_with_the_grant(tmp_path):
     assert said["tty"].endswith(f":{to}")
     assert "403" in said["other"].splitlines()[0] and said["other"].splitlines()[1] == "0", said
     # The tool server's own token is used for it; the grant's stand-in stays a stand-in.
-    assert said["tool"].strip() == "one two|one two"
+    assert said["tool"].strip() == said["behind"].strip() == "one two|one two"
+    assert said["other_tool"].strip() == "403|403"
     auths = [s["auth"].removeprefix("Bearer ") for s in Proxy.seen]
-    assert sorted(auths) == sorted([GRANT, TOKEN, said["key"]])
+    assert sorted(auths) == sorted([GRANT, *[TOKEN, said["key"]] * 2])
     assert all(s["body"] == "hello" and s["path"] == "/v1/x" for s in Proxy.seen)
 
 

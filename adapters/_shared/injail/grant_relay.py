@@ -125,8 +125,9 @@ def runs(pid, ident):
 
 
 # Returns: Whether process ``pid`` is one of Haskap's tool servers (``scripts``) that the
-#   program itself (``ident``) started.
-def tool_server(pid, scripts, ident):
+#   program itself (``ident``) started, or that one started behind itself (``front``): haskap-helper
+#   waits in a server's place and starts it once a tool of it is called.
+def tool_server(pid, scripts, ident, front=True):
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             args = f.read().decode("utf-8", "replace").split("\0")
@@ -134,7 +135,8 @@ def tool_server(pid, scripts, ident):
             parent = int(f.read().rpartition(")")[2].split()[1])
     except (OSError, ValueError, IndexError):
         return False
-    return any(a in scripts for a in args[1:3]) and runs(parent, ident)
+    return any(a in scripts for a in args[1:3]) and (
+        runs(parent, ident) or front and tool_server(parent, scripts, ident, front=False))
 
 
 # Copies ``a`` to ``b`` until ``a`` ends.
