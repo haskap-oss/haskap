@@ -389,7 +389,7 @@ def test_the_daily_limit_holds_over_all_computers(tmp_path, monkeypatch):
         at("")
         _before("p-1")
         here = pack_kept.there(entry, "p-1", computer)
-        pack_kept.starts(entry, computer)
+        counting = pack_kept.starts(entry, computer)
         at(computer)
         pack_kept.given_there(entry, "p-1", json.loads(json.dumps(here)))
         _before("p-1")
@@ -397,7 +397,7 @@ def test_the_daily_limit_holds_over_all_computers(tmp_path, monkeypatch):
         _costs("p-1", "log", call, cost)
         now = {} if lost else json.loads(json.dumps(vm_guest._pack_over(entry.id, "p-1")))
         at("")
-        pack_kept.brought(entry, "p-1", here, now.get("here") or {}, computer)
+        pack_kept.brought(entry, "p-1", here, now.get("here") or {}, computer, counting)
         return began
 
     _before("p-2")
@@ -411,6 +411,12 @@ def test_the_daily_limit_holds_over_all_computers(tmp_path, monkeypatch):
     assert run("big-pc", "0") == 10.75
     assert "not known to the end" not in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 10.75
     assert _costs("p-2", "check", call)["status"] == "blocked"
+    assert "(of them, as named there: 2.50 by the Linux VM, 7.25 by big-pc)" in _before("p-2")[1]
+    # A run there without DataForSEO's account has nothing to say of it.
+    accounts.disconnect("dataforseo")
+    run("big-pc", "500")
+    assert "not known to the end" not in _before("p-2")[1] and _costs("p-2", "today")["total_usd"] == 10.75
+    accounts.save("dataforseo", {"DATAFORSEO_LOGIN": "L", "DATAFORSEO_PASSWORD": "K"})
     # Nothing a computer says lowers it or is no amount; and another day begins anew.
     for said in ({"usd": 0}, {"usd": -1}, {"usd": "9"}, {"usd": float("nan")}, {"usd": 1e12}, {"usd": True}, {}, None, 5):
         kept.count_of(homes.home(entry.id), "big-pc", said)

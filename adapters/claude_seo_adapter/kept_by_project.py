@@ -537,9 +537,12 @@ def _reached(mine: Path, name: str) -> list[str]:
                 for e in (_ledger(mine, LEDGER) or {}).get("entries", ()) if _is_today(e))
     if type(limit) not in (int, float) or not spent or spent + LEAST_USD <= limit:
         return []
+    from_there = [f"{x['usd']:.2f} by {computer or 'your other computers'}" for computer, x in _computers(mine.parents[1]).items()
+                  if x["usd"] >= 0.01]
+    named = f" (of them, as named there: {', '.join(from_there)})" if from_there else ""
     own = f", or empty it (then each project's own limit holds, {DAILY:g} dollars where it has none)" \
         if _note(mine).get("limited") else ""
-    return [(f"DataForSEO: {spent:.2f} dollars are counted as spent today on all your projects together, and the daily "
+    return [(f"DataForSEO: {spent:.2f} dollars are counted as spent today on all your projects together{named}, and the daily "
             f"limit is {limit:g}, so {name} asks it for nothing more until midnight. To go on today, or "
             f"if so much was not spent (a run may have noted too much), raise the limit in Setup, with DataForSEO's "
             f"account{own}.")]
@@ -565,10 +568,14 @@ def counted(home: Path, machine: str) -> dict:
     return {"usd": spent + sum(x["usd"] for name, x in _computers(home).items() if name != machine)}
 
 
-# Notes that a run is about to start on ``machine``: until it said what it cost (count_of) that is not known.
-def starts(home: Path, machine: str) -> None:
+# Notes that a run ``given`` these accounts' variables is about to start on ``machine``: until it said what it cost (count_of)
+#   that is not known. Returns: Whether what it says counts: a run without DataForSEO's account has nothing to say of it.
+def starts(home: Path, machine: str, given: dict) -> bool:
+    if not given.get(LOGIN):
+        return False
     there = _computers(home)
     _computers(home, {**there, machine: {"usd": 0, **there.get(machine, {}), "going": True}})
+    return True
 
 
 # Takes note of what ``machine`` said of itself so. The largest it said today counts, as of a project.

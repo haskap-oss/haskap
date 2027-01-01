@@ -303,23 +303,24 @@ def _counted(entry, machine: str) -> dict:
         return {r.__name__.split(".")[1]: r.counted(home, machine) for r in rules}
 
 
-# Notes that a run starts on computer ``machine`` now, whose counts are known once it ended (brought). Errors: ValueError.
-def starts(entry, machine: str) -> None:
-    home = homes.home(entry.id)
-    for r in _rules(entry) if machine else ():
-        if hasattr(r, "starts"):
-            try:
-                with alone(home):
-                    r.starts(home, machine)
-            except OSError as exc:
-                raise ValueError(f"what {entry.manifest.name} keeps cannot be written: {exc}") from exc
+# Notes that a run starts on computer ``machine`` now, whose counts are known once it ended (brought).
+# Returns: The adapters whose counts it has something to say of, by its accounts. Errors: ValueError.
+def starts(entry, machine: str) -> tuple[str, ...]:
+    home, rules = homes.home(entry.id), [r for r in _rules(entry) if hasattr(r, "starts")] if machine else []
+    given = _given(entry) if rules else {}
+    try:
+        with alone(home) if rules else contextlib.nullcontext():
+            return tuple(r.__name__.split(".")[1] for r in rules if r.starts(home, machine, given))
+    except OSError as exc:
+        raise ValueError(f"what {entry.manifest.name} keeps cannot be written: {exc}") from exc
 
 
-# Takes note of the ``counts`` that computer ``machine`` gave.
-def _count_of(entry, machine: str, counts) -> None:
+# Takes note of the ``counts`` that computer ``machine`` gave, of the adapters ``counting`` (None: of all).
+def _count_of(entry, machine: str, counts, counting: tuple[str, ...] | None = None) -> None:
     home = homes.home(entry.id)
     for r in _rules(entry):
-        if hasattr(r, "count_of") and isinstance(counts, dict) and (name := r.__name__.split(".")[1]) in counts:
+        if hasattr(r, "count_of") and isinstance(counts, dict) and (
+                name := r.__name__.split(".")[1]) in counts and (counting is None or name in counting):
             with alone(home):
                 r.count_of(home, machine, counts[name])
 
@@ -349,12 +350,13 @@ def readable(said) -> dict:
 
 
 # Puts in ``project``'s files what was changed in them since they said ``was`` and until they said ``now``; what was changed
-#   here meanwhile stays. ``machine``: the computer that said it. Returns: What the person is told: a file there that could
+#   here meanwhile stays. ``machine``: the computer that said it; ``counting``: what ``starts`` said. Returns: What the person is told: a file there that could
 #   not be read, or that was never heard of (the connection broke). Errors: as ``folder``'s.
-def brought(entry, project: str, was: dict, now: dict | None, machine: str = "") -> list[str]:
+def brought(entry, project: str, was: dict, now: dict | None, machine: str = "",
+            counting: tuple[str, ...] = ()) -> list[str]:
     name, told = entry.manifest.name, readable(now)
     if machine:
-        _count_of(entry, machine, told.get(COUNTS))
+        _count_of(entry, machine, told.get(COUNTS), counting)
     with alone(homes.home(entry.id)):
         _merged(entry, project, was, {rel: v for rel, v in told.items() if v is not None})
     if here(entry) and now is None:

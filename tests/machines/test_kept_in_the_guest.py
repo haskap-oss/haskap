@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import shutil
 import signal
@@ -298,11 +299,63 @@ def test_its_outcome_says_what_is_kept_there():
     assert run._as_there(here, {"problem": "why"}).problems == ("why",)
 
 
+# The guest of a skill pack's run in world ``w`` of remote_world's: this computer.
+class _Guest:
+    backend, where = None, "my-machine"
+    there = staticmethod(str)
+
+    def __init__(self, w) -> None:
+        self.w = w
+
+    def pack_installed(self, _pack, _said=None):
+        pass
+
+    def optional(self, _pack, _name=""):
+        return frozenset(), ""
+
+    def installed(self, _entry, _said):
+        return self.w["inst"]
+
+    def prepare(self, ctx, extra=(), kept=None):
+        return run.load_runner(ctx.entry).prepare(ctx)
+
+    def broker(self, _request, tmp):
+        return str(tmp / broker.SOCKET_NAME)
+
+    def finish(self):
+        return ""
+
+
+# Makes the world of a skill pack "key-pack" that keeps ``keeps``.
+# Returns: (the world, what runs the pack in a guest on a project, what closes the world).
+def _pack_world(tmp_path, monkeypatch, keeps: list[str]):
+    monkeypatch.setattr(remote_world, "KEY_CHECK",
+                        "import os, pathlib\npathlib.Path(os.environ['OUT'], 'report.md').write_text('done')\n")
+    w, close = remote_world._world(tmp_path, monkeypatch, stand_in=False)
+    remote_world._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = keeps, {"home": True}
+    at.write_text(yaml.safe_dump(m))
+
+    def go(guest, project: str, n: int = 1):
+        d = w["run"] / str(n)
+        (d / "ws").mkdir(parents=True)
+        return run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=d / "ws",
+            outputs_dir=d / "out", scratch=d / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=remote_world._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], project=project, _vm=guest)
+
+    return w, go, close
+
+
 # A skill pack's run there: of what its scripts keep, the file that Haskap itself reads goes there as it is here, what the
 # run made of it comes back, its adapter looks at it here before and after, and what was said there is in the outcome. So
 # does a count that holds over all computers, which is not known from when the run starts there until it came back. What
 # cannot be read, or is never heard of, changes nothing here, ends no run, and is said.
-@pytest.mark.parametrize("how", ["heard", "nested", "unreadable there", "lost"])
+@pytest.mark.parametrize("how", ["heard", "nested", "unreadable there", "lost", "not its to say"])
 def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, monkeypatch, how):
     nested = json.loads("[" * 3000 + "]" * 3000)
     looked, counted = [], []
@@ -315,47 +368,20 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
         BY_PROJECT=(".cache/kp",), HERE=(".cache/kp/table.json",), first=lambda _home, _making: None,
         __name__="adapters.key_pack_adapter.kept_by_project", before=look, after=look,
         counted=lambda _home, machine: counted.append(("sent to", machine)) or 5,
-        starts=lambda _home, machine: counted.append(("starts on", machine)),
+        starts=lambda _home, machine, _given: counted.append(("starts on", machine)) or how != "not its to say",
         count_of=lambda _home, machine, said: counted.append((said, machine))),))
-    monkeypatch.setattr(remote_world, "KEY_CHECK",
-                        "import os, pathlib\npathlib.Path(os.environ['OUT'], 'report.md').write_text('done')\n")
-    w, close = remote_world._world(tmp_path, monkeypatch, stand_in=False)
-    remote_world._add_key_pack(w)
-    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
-    m = yaml.safe_load(at.read_text())
-    del m["pack"]["accounts_env"], m["accounts"]
-    m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
-    at.write_text(yaml.safe_dump(m))
+    w, go, close = _pack_world(tmp_path, monkeypatch, [".cache/kp"])
     table = homes.home("key-pack") / "by-project/app-1/.cache/kp/table.json"
     shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
     table.parent.mkdir(parents=True)
     table.write_text('{"old": 1, "gone": 1}')
     given = []
 
-    # (The guest is this computer.)
-    class Guest:
-        backend, where = None, "my-machine"
-        there = staticmethod(str)
-
-        def pack_installed(self, _pack, _said=None):
-            pass
-
-        def optional(self, _pack, _name=""):
-            return frozenset(), ""
-
+    class Guest(_Guest):
         def pack(self, _pack, _point, *, here, kept, project, **_more):
             given.append((project, here))
             kept.append("Said as it was made ready there.")
             return "", None
-
-        def installed(self, _entry, _said):
-            return w["inst"]
-
-        def prepare(self, ctx, extra=(), kept=None):
-            return run.load_runner(ctx.entry).prepare(ctx)
-
-        def broker(self, _request, tmp):
-            return str(tmp / broker.SOCKET_NAME)
 
         def finish(self):
             table.write_text('{"old": 1, "gone": 1, "meanwhile": 1}')
@@ -365,7 +391,7 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
             if how == "lost":
                 return {"problem": "the connection was lost"}
             said = {"kept": ["Said as it ended there."], "here": {"/counts": {"key_pack_adapter": 7}, ".cache/kp/table.json": {
-                "heard": {"old": 1, "new": 1}, "nested": {"old": nested}}.get(how)}}
+                "heard": {"old": 1, "new": 1}, "nested": {"old": nested}, "not its to say": {"old": 1, "gone": 1}}.get(how)}}
             # (As the session gives it.)
             monkeypatch.setattr(vm_session, "_mapping", lambda _b=None: SimpleNamespace(host_path=str))
             one = vm_session.Session.__new__(vm_session.Session)
@@ -373,16 +399,13 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
             return one.over(0)
 
     try:
-        outcome = run.run_entry(
-            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
-            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
-            model="gpt-x", checker=remote_world._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
-            base=w["co"], project="app-1", _vm=Guest())
+        outcome = go(Guest(w), "app-1")
     finally:
         close()
     assert outcome.status == "completed", outcome
     assert given == [("app-1", {".cache/kp/table.json": {"old": 1, "gone": 1}, "/counts": {"key_pack_adapter": 5}})]
-    assert counted == [("sent to", "my-machine"), ("starts on", "my-machine"), *([] if how == "lost" else [(7, "my-machine")])]
+    assert counted == [("sent to", "my-machine"), ("starts on", "my-machine"), *(
+        [] if how in ("lost", "not its to say") else [(7, "my-machine")])]
     assert looked == [{"old": 1, "gone": 1}, {"old": 1, "new": 1, "meanwhile": 1} if how == "heard" else {
         "old": 1, "gone": 1, "meanwhile": 1}]
     for said in ("Looked 1.", "Said as it was made ready there.", "Looked 2.", *(
@@ -391,6 +414,63 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
         assert said in outcome.detail
     assert ("cannot be read" in outcome.detail, "not heard of" in outcome.detail) == (
         how in ("nested", "unreadable there"), how == "lost")
+
+
+# A daily limit holds over all computers together: a run there begins with what was spent here, and the next one here with
+# what it spent there; but not with what a run there says that was not given the account. (Claude SEO's rules and its own
+# script, in the Linux VM or on a saved machine from Windows.)
+@pytest.mark.parametrize(("account", "here_then"), [({"DATAFORSEO_LOGIN": "me"}, 5), ({}, 1)])
+def test_a_daily_limit_counts_what_runs_on_other_computers_cost(tmp_path, monkeypatch, account, here_then):
+    from adapters.claude_seo_adapter import kept_by_project as rules
+    from harness.entries import registry
+    from tests.support import agent_runs
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (rules,))
+    monkeypatch.setattr(pack_kept, "_given", lambda _entry: account)
+    w, go, close = _pack_world(tmp_path, monkeypatch, list(rules.BY_PROJECT))
+    script = registry.get("claude-seo").source_dir / "scripts/dataforseo_costs.py"
+
+    def at(computer: str) -> None:
+        agent_runs.homes_in(tmp_path / computer, monkeypatch)
+
+    def spent(pack, project: str, *cost: str) -> float:
+        env = {**os.environ, "CLAUDE_SEO_CONFIG_DIR": str(pack_kept.folder(pack, project) / rules.CONFIG)}
+        for of in ([["log", "serp_organic_live_advanced", *cost]] if cost else []) + [["today"]]:
+            out = subprocess.run([sys.executable, "-I", str(script), *of], env=env, capture_output=True, text=True, check=True,
+                                 timeout=60).stdout
+        return json.loads(out)["total_usd"]
+
+    began = []
+
+    class Guest(_Guest):
+        def pack(self, pack, _point, *, here, kept, project, **_more):
+            self.of = pack, project
+            at("there")
+            pack_kept.given_there(pack, project, json.loads(json.dumps(here)))
+            kept += pack_kept.before(pack, project, None)
+            began.append(spent(pack, project))
+            at("here")
+            return "", None
+
+        def over(self, _returncode):
+            at("there")
+            spent(*self.of, "2")
+            said = {"kept": pack_kept.after(*self.of, None), "here": pack_kept.back_there(*self.of)}
+            at("here")
+            return json.loads(json.dumps(said))
+
+    at("here")
+    try:
+        mine = registry.get("key-pack", w["co"])
+        pack_kept.before(mine, "app-2", None)
+        spent(mine, "app-2", "1")
+        outcomes = [go(Guest(w), "app-1", n) for n in (1, 2)]
+        pack_kept.before(mine, "app-2", None)
+        here = spent(mine, "app-2")
+    finally:
+        close()
+    assert [o.status for o in outcomes] == ["completed"] * 2, outcomes
+    assert (began, here) == ([1, 3], here_then)
 
 
 # What a run there left so deep in itself that whoever reads it would stop is said to be unreadable, and is not what the

@@ -48,7 +48,8 @@
 #
 # Protocol: one JSON object per line over a Unix socket, one connection per launch. The run
 # sends {"op": "launch", ...}; the broker answers {"event": "started"} or {"event":
-# "refused", "reason"}, before that {"event": "waits", "cache"} when its model cache takes a while; then the run may send {"op": "pause" | "resume" | "stop"}; the
+# "refused", "reason"}, before that {"event": "waits", "cache"} when its model cache takes a while (a "stop" ends that
+# wait: "refused" with "stopped"); then the run may send {"op": "pause" | "resume" | "stop"}; the
 # broker ends with {"event": "exited", "returncode", "stopped"}. A launch may ask for
 # less than its manifest gives, never more: "no_way_out" starts it with no network at all
 # (an orchestrator whose agents each have a jail and a way out of their own), "sender"
@@ -476,6 +477,20 @@ def _protections() -> dict:
 
     v = confine.abi()
     return {"start_env": "descriptor", "landlock": v if v >= confine.MIN_ABI else 0}
+
+
+# Returns: Whether the run at the other end of ``conn`` asks for a stop before its program started, or went away. (What it
+#   sent stays there to be read.)
+def _asked_to_stop(conn: socket.socket) -> bool:
+    if sys.platform == "win32":
+        return False            # (Nothing there takes that long: entry_cache.)
+    try:
+        said = conn.recv(1 << 16, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True
+    return not said or b'"stop"' in said
 
 
 # Closes each descriptor of ``fds`` still open.
@@ -1125,7 +1140,7 @@ class Broker:
     #   machine, whose jail reaches it through the tunnel home.
     # Errors: Refused, as command.
     def _launch(self, req: dict, *, display=None, remote: bool = False,
-                browser=None, waits=lambda _report: None) -> _Launch:
+                browser=None, waits=lambda _report: None, stop=lambda: False) -> _Launch:
         entry = registry.get(str(req.get("entry") or ""), self.base)
         if entry is None:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
@@ -2246,7 +2261,7 @@ class Broker:
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
         cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env,
-                                              str(req.get("project") or ""), waits)
+                                              str(req.get("project") or ""), waits, stop)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -2516,10 +2531,11 @@ class Broker:
     # set. On a machine it is not given (the run there downloads its own copy: harness.entries
     # .run says so), nor while another launch of the entry holds it, nor when it cannot be
     # checked; the launch is never refused for it. What it keeps beside the pinned revisions is the
-    # launch's ``project``'s alone. ``waits``: told when the launch waits for it a while.
-    # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
+    # launch's ``project``'s alone. ``waits``: told when the launch waits for it a while; ``stop``:
+    # whether the person stopped the run meanwhile.
+    # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache). Errors: entry_cache.Stopped.
     def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = "",
-                   waits=lambda _report: None):
+                   waits=lambda _report: None, stop=lambda: False):
         from harness.entries import entry_cache
 
         holder = entry_cache.keeper(entry, pack)
@@ -2528,7 +2544,7 @@ class Broker:
         what = holder.manifest.cache.what
         try:
             session = entry_cache.Session(holder, project)
-            report = session.begin(waits)
+            report = session.begin(waits, stop)
         except entry_cache.Busy:
             return None, {"phase": "busy", "what": what}
         except (OSError, ValueError) as exc:
@@ -3190,7 +3206,8 @@ class Broker:
                     # must be there: so its browser is up before its jail is built, not after.
                     browser.start()
                 got = self._launch(req, display=screen, browser=browser,
-                                   waits=lambda report: send({"event": "waits", "cache": report}))
+                                   waits=lambda report: send({"event": "waits", "cache": report}),
+                                   stop=lambda: _asked_to_stop(conn))
                 # Its environment reaches its program through a descriptor (JailSpec.env_fd),
                 # never through the start environment of bubblewrap or the forwarder.
                 env_r, env_w = os.pipe()
@@ -3226,7 +3243,10 @@ class Broker:
                 if got is not None:
                     got.unmake()
                 _close_fds(env_r, env_w)
-                send({"event": "refused", "reason": str(exc)})
+                from harness.entries import entry_cache
+
+                send({"event": "refused", "reason": str(exc),
+                      **({"stopped": True} if isinstance(exc, entry_cache.Stopped) else {})})
                 return
             if isinstance(got.signin, _start_hold()):
                 # Waits for any other Claude Code of the account where it may renew the sign-in.
