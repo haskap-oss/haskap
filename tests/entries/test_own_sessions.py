@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pytest
 from adapters._shared import own_sessions
 from adapters.goose_adapter import kept
 from harness.entries import homes
+from harness.runtime import anchored
 
 KIND = {"valued": ("--effort", "--dir"), "alone": ("--continue",), "either": ("--resume",),
         "aliases": {"-c": "--continue"}, "refused": {"--model": "the model is the run's"},
@@ -234,3 +236,29 @@ def test_a_session_is_fetched_from_where_it_went_on_last(tmp_path, monkeypatch):
     mine.mkdir()
     assert own_sessions.fetched(at, mine, "s/1") and own_sessions.fetched(at, mine, "s/2.json", "s/2.more")
     assert [(mine / "s" / f).read_text() for f in ("1/words", "2.json", "2.more")] == ["1"] * 3
+
+
+# What was changed last is looked for through no link, wherever on the way a run put one: what is behind it counts for
+# nothing, and is not walked. Folders without an end hold nothing up.
+@pytest.mark.skipif(sys.platform == "win32", reason="it makes links")
+def test_no_link_is_followed_to_what_was_changed_last(tmp_path):
+    place, person = tmp_path / "place", tmp_path / "person"
+    for f, when in ((person / "chats" / "new", 2_000_000_000), (place / "mine" / "chats" / "old", 1_700_000_000)):
+        f.parent.mkdir(parents=True)
+        f.write_text("x")
+        os.utime(f, (when, when))
+    (place / "all").symlink_to(person)
+    (place / "mine" / "chats" / "more").symlink_to(person / "chats")
+    (place / "mine" / "chats" / "file").symlink_to(person / "chats" / "new")
+    assert own_sessions.changed(place, "mine") == own_sessions.changed(place, "mine/chats/old", "gone") == 1_700_000_000
+    assert own_sessions.changed(place, "all") == own_sessions.changed(place, "all/chats", "all/chats/new") == 0.0
+    d = os.open(place / "mine", os.O_RDONLY)
+    for _ in range(1500):
+        os.mkdir("deep", dir_fd=d)
+        d, was = os.open("deep", os.O_RDONLY, dir_fd=d), d
+        os.close(was)
+    os.close(d)
+    began = len(os.listdir("/proc/self/fd")) if sys.platform == "linux" else 0
+    assert own_sessions.changed(place, "mine") == 1_700_000_000
+    assert not began or len(os.listdir("/proc/self/fd")) == began
+    anchored.delete_tree(place)
