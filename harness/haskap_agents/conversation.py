@@ -698,8 +698,9 @@ class Conversation:
             self.doc["host"] = hosting.host_of(connection)
             self.doc["effort"] = str(effort or "") or None
             self.moved_to = ""
-        if moved:
-            self.close()
+            # (In one step with the choice: no turn finds the new model beside the old one's session.)
+            ended = self._take_session() if moved else (None, None)
+        self._end_session(*ended)
         self.save()
 
     # Ends the session (the record stays); its runtime is ended even when its tool server's
@@ -707,9 +708,19 @@ class Conversation:
     #   writes the record, so what is changed meanwhile is changed here, never in a copy read from the disk.
     def close(self) -> None:
         with self.mu:
-            s, srv, self.session, self.server = self.session, self.server, None, None
-            self._closes += 1
-            self._rest()
+            ended = self._take_session()
+        self._end_session(*ended)
+
+    # Returns: The session and its tool server, no longer this conversation's: for _end_session. (Hold ``mu``.)
+    def _take_session(self) -> tuple:
+        ended, self.session, self.server = (self.session, self.server), None, None
+        self._closes += 1
+        self._rest()
+        return ended
+
+    # Ends session ``s`` and its tool server ``srv`` (None for none).
+    @staticmethod
+    def _end_session(s, srv) -> None:
         try:
             if srv is not None:
                 srv.close()

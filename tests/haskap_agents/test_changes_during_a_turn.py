@@ -13,6 +13,7 @@ import itertools
 import json
 import shutil
 import threading
+import time
 
 import pytest
 
@@ -334,3 +335,30 @@ def test_a_message_keeps_its_retry_when_haskap_ends_between_two_models(world):
     assert [m["text"] for m in v["messages"]].count(ASKED) == 1
     planner.retry(w.cid, root=w.root, opener=w.open)
     assert w.record()["messages"][-1]["text"] == "Noted." and w.record()["pending"] is None
+
+
+# Another model is chosen as a message is about to be sent, and ending the old session takes its time: the message goes to the
+# new model, never to the old one's session beside the new choice.
+def test_what_is_sent_as_another_model_is_chosen_goes_to_that_one(world):
+    w, sent, threads = world(), threading.Event(), []
+    real, chosen_since = planner.Planner.close, planner.Planner._chosen_since
+
+    def slowly(conv):
+        sent.wait(1)
+        real(conv)
+
+    def first(conv, tried):
+        if not threads:
+            w.patch.setattr(planner.Planner, "close", slowly)
+            threads.append(threading.Thread(target=opus, args=(w,)))
+            threads[0].start()
+            while conv.doc["connection"] != OPUS:
+                time.sleep(0.01)
+        return chosen_since(conv, tried)
+
+    w.patch.setattr(planner.Planner, "_chosen_since", first)
+    w.at["answer"] = sent.set
+    w.say(ASKED)
+    threads[0].join(30)
+    assert [model for model, _memory, text in w.sent if ASKED in text] == [OPUS.split("/")[1]]
+    assert w.record()["connection"] == OPUS and w.record()["stop"] is None
