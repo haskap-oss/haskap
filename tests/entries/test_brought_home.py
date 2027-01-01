@@ -924,6 +924,20 @@ def test_a_link_through_what_stayed_here_is_judged_by_what_is_here(home, trip, t
     assert (home / "fine").read_text() == "a sign-in" and (home / "outside").read_text() == "there"
 
 
+# Nor does a link that is here already and goes by what stayed here count what the run had made in its place.
+def test_a_link_that_is_here_goes_by_what_stayed_here(home, trip):
+    (home / "keys").mkdir()
+    (home / "keys/token").write_text("a sign-in")
+    (home / "notes").write_text("mine")
+    (home / "see").symlink_to("keys/../notes")
+    t = trip(stays=lambda rel, _at: rel == "keys" or rel.startswith("keys/"), name="Key pack")
+    (t.there / "keys").symlink_to(".")
+    (t.there / "new").write_text("there")
+    assert t.back() == ""
+    assert (home / "see").read_text() == "mine" and (home / "keys/token").read_text() == "a sign-in"
+    assert (home / "new").read_text() == "there"
+
+
 # What a program that was ended left beside it says nothing of one at work.
 def test_a_database_a_program_was_ended_with_is_replaced(home, trip):
     _db(home, "a")
