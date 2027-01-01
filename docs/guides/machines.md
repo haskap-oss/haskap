@@ -158,6 +158,10 @@ no agent or X forwarding, and ends when Haskap does.
   Setup. Haskap checks that folder there and gives it read-only to the run.
 * **Another machine's programs** (Google's x86-64 Android SDK on arm64) run on a machine through
   the installation's pinned emulator; that machine needs Linux 6.7 or later.
+* **Links in your project:** what a link leads to outside the project is not sent, so a run there
+  works without it, and says so before it starts and in its outcome. Your own links stay as they are,
+  whatever the run did with them there. A new link out of the project is left out and named; one that
+  gives a project file's whole path comes back as a relative link to that file.
 * **Its results:** packed in the instance with a fingerprint for the archive and each file,
   pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
   then checked here as always.

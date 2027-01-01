@@ -510,9 +510,16 @@ impl Events {
                 url = url
             );
         }
-        if (is("presigned_left") || is("wire_withheld") || is("model_cache")) && reasoned {
+        let in_words = [
+            "presigned_left",
+            "wire_withheld",
+            "model_cache",
+            "links_not_sent",
+        ];
+        if in_words.iter().any(|known| is(known)) && reasoned {
             // (A presigned URL it wrote on a machine, not signed again here, a password the key gate did not
-            // give a server, or its model cache: what was checked, deleted and recorded. Already in words.)
+            // give a server, its model cache: what was checked, deleted and recorded, or what its project's links lead to that
+            // no machine gets. Already in words.)
             return Ok(cut(why, 800).into_pyobject(py)?.into_any());
         }
         if is("pause") && reasoned {

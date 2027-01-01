@@ -481,6 +481,8 @@ def test_event_words():
                                   "detail": "the workflow reached its end"}).startswith("Finished")
     assert "branch haskap/x" in host_runs.event_words(
         {"event": "host_applied", "branch": "haskap/x", "repo": "/r"})
+    without = "These links in your project lead out of it, and what they lead to is not sent to the machine: data."
+    assert host_runs.event_words({"event": "adapter_control", "control": "links_not_sent", "reason": without}) == without
     assert host_runs.event_words({"event": "something_else"}) == ""
 
 

@@ -1356,6 +1356,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "other_models": sorted({*plan.role_models.values(), *plan.other_models}
                                          - {model.split("/", 1)[-1]}),
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
+            if (machine or _vm is not None) and workspace_of(m, point) != "none":
+                # (Before it starts: what it works without may be what it was started for.)
+                from harness.entries import remote
+
+                if left := remote.not_sent(Path(workspace), [
+                        scratch, outputs_dir, *plan.ro, *plan.rw, *_installations(entry, pack)]):
+                    emit({"event": "adapter_control", "control": "links_not_sent", "reason": left})
             if machine:
                 # Its model cache stays on this computer (harness.entries.entry_cache): on a
                 # machine its run downloads its own copy, which the record says.
