@@ -26,7 +26,7 @@ import pytest
 
 from adapters._shared import project_home
 from harness.cli import main
-from harness.entries import broker, homes, project_names, registry, setup, step
+from harness.entries import broker, homes, install, project_names, registry, setup, step
 from harness.host import cli, workflow
 from harness.runtime import proxy, socket_path
 from tests.entries import (
@@ -382,18 +382,39 @@ def test_mutmuts_records_are_read_for_their_form(tmp_path, home):
         "calc.x_add__mutmut_1": 1, "calc.x_sub__mutmut_1": None}
 
 
-# What ShinkaEvolve itself writes there is still loaded; what names anything else is taken away, never loaded.
+# What of the record of its models names anything but numbers is taken away, never loaded.
 def test_shinkas_record_of_its_models_is_numbers(tmp_path, capsys):
     from adapters.shinka_evolve_adapter.shim import haskap_shinka_run as shim
 
-    np = pytest.importorskip("numpy")
-    path = tmp_path / shim.BANDIT
-    path.write_bytes(pickle.dumps({"n": np.zeros(3), "obs_max": np.float64(1.5), "arm_names": ["a"], "obs_min": -float("inf")}))
+    path, ran = tmp_path / shim.BANDIT, tmp_path / "ran"
+    path.write_bytes(pickle.dumps({"n": [1.0], "arm_names": ["a"]}))
     shim.plain_numbers(tmp_path)
     assert path.is_file()
-    path.write_bytes(pickle.dumps({"n": _Planted(tmp_path / "ran")}))
+    for left in (pickle.dumps({"n": _Planted(ran)}), pickle.dumps([1]), b"no pickle"):
+        path.write_bytes(left)
+        shim.plain_numbers(tmp_path)
+        assert not path.exists() and not ran.exists() and "Not loaded" in capsys.readouterr().out
+    path.symlink_to(tmp_path / "elsewhere")
     shim.plain_numbers(tmp_path)
-    assert not path.exists() and not (tmp_path / "ran").exists() and "Not loaded" in capsys.readouterr().out
+    assert not path.is_symlink()
+
+
+# And what ShinkaEvolve writes there itself stays, with the arrays of the numpy it is installed with.
+@pytest.mark.skipif(not test_shinka_evolve_adapter._ready(), reason="ShinkaEvolve is not installed here, or no sandbox")
+def test_shinkas_own_record_of_its_models_stays(tmp_path):
+    entry = registry.get("shinka-evolve")
+    python = install.venv_python(install.installed(entry) / "venv")
+    got = subprocess.run([str(python), "-c", (
+        "import sys, pathlib\nimport haskap_shinka_run as shim\n"
+        "from shinka.llm.prioritization import AsymmetricUCB, ThompsonSampler\n"
+        "at = pathlib.Path(sys.argv[1])\n"
+        "for kind in (AsymmetricUCB, ThompsonSampler):\n"
+        "    kind(arm_names=['a', 'b'], seed=1).save_state(at / shim.BANDIT)\n"
+        "    shim.plain_numbers(at)\n"
+        "    kind(arm_names=['a', 'b'], seed=1).load_state(at / shim.BANDIT)\n"), str(tmp_path)],
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
+            (str(entry.source_dir), str(entry.adapter_dir / "shim")))}, capture_output=True, text=True, check=False)
+    assert got.returncode == 0 and "Not loaded" not in got.stdout, got.stderr
 
 
 @pytest.mark.parametrize("entry_id,top,before", [
