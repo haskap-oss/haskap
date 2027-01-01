@@ -1094,7 +1094,6 @@ class Conversation:
                         (r.get("requests") if isinstance(r, dict) else 0) or 0)
                     if isinstance(r, dict) and isinstance(r.get("usd"), int | float):
                         usage["usd"] = round(float(r["usd"]), 6)
-                    self.doc["pending"] = None
                 if isinstance(r, dict) and (r.get("context") or {}).get("compactions"):
                     # Its client condensed the thread: what it was given is given again.
                     self.given.forget()
@@ -1127,7 +1126,8 @@ class Conversation:
                 usage["input_tokens"] += int(u.get("input_tokens") or u.get("inputTokens") or 0)
                 usage["output_tokens"] += int(u.get("output_tokens") or u.get("outputTokens")
                                               or 0)
-                self.doc["stop"] = None
+                # (Kept until here, also while it went from one model to another: a Haskap that ends before says so, with Retry.)
+                self.doc["pending"] = self.doc["stop"] = None
                 turned.tell(tried[-1])
                 # Its message takes its draft's place in one step (drafts): the finished text is
                 # what is kept, never the draft.

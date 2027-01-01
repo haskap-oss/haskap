@@ -308,3 +308,29 @@ def test_a_choice_stays_when_a_declined_turn_ends(world, chosen):
         planner.set_model(w.cid, OPUS, root=w.root)
         turned.back()
         assert conv.doc["connection"] == OPUS
+
+
+# Its model fails and the next one opens; the person adds a Library item, which writes the record; Haskap ends just then.
+def test_a_message_keeps_its_retry_when_haskap_ends_between_two_models(world):
+    from harness.haskap_agents import spread
+
+    w, left = world(), {}
+    w.patch.setattr(spread, "backup", lambda _doc, _who, tried: "" if OPUS in tried else OPUS)
+    w.patch.setattr(conversation.Conversation, "_acted", lambda _conv: False)
+    real = conversation.open_now(w.cid).session._session
+    real.turn = lambda **_kw: {"status": "failed", "requests": 1, "failure": {"detail": "HTTP 500 server error"}}
+
+    def ends():
+        library(w)
+        left.update(w.record())
+
+    w.at["open"] = ends
+    w.say(ASKED)
+    assert left["connection"] == OPUS and w.record()["pending"] is None and w.record()["stop"] is None
+    planner.close(w.cid, root=w.root)
+    w.file().write_text(json.dumps(left), encoding="utf-8")
+    v = planner.get(w.cid, root=w.root)
+    assert v["stop"]["kind"] == "failed" and v["stop"]["prompt"] == ASKED
+    assert [m["text"] for m in v["messages"]].count(ASKED) == 1
+    planner.retry(w.cid, root=w.root, opener=w.open)
+    assert w.record()["messages"][-1]["text"] == "Noted." and w.record()["pending"] is None
