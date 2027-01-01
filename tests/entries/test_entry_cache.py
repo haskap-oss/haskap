@@ -620,6 +620,37 @@ def test_no_folder_a_run_on_one_project_made_in_the_pinned_files_is_there_for_an
     assert there(s) == {n for n in whole if not n.startswith(f"snapshots/{REV}/sub")}
 
 
+# Nor can it say anything in the name of a file itself: the Hub names each by its sha256 or its git id.
+def test_a_pinned_file_kept_by_another_name_than_the_hubs_is_downloaded_again(tc, hub):
+    s = entry_cache.Session(_deepspot(), "theirs-1")
+    s.begin()
+    _run_client(s.files, hub)
+    link, blobs = s.files / SNAP / "config.json", s.files / SNAP.parts[0] / "blobs"
+    link.resolve().rename(blobs / "the key is 1234")
+    link.unlink()
+    link.symlink_to("../../blobs/the key is 1234")
+    tokens = s.files / SNAP / "tokens.csv"
+    git = _in_git(FILES["tokens.csv"])["git"]
+    tokens.resolve().rename(blobs / git)
+    tokens.unlink()
+    tokens.symlink_to(f"../../blobs/{git}")
+    done = s.finish()
+    assert done["foreign"] == [f"{REPO}/config.json"]
+    assert {p.name for p in blobs.iterdir()} == {git, hashlib.sha256(FILES["model.safetensors"]).hexdigest()}
+    # One that is recorded and called something else then goes before the next run begins, which downloads it anew.
+    s = entry_cache.Session(_deepspot(), "theirs-1")
+    s.begin()
+    (blobs / git).rename(blobs / "the key is 1234")
+    tokens.unlink()
+    tokens.symlink_to("../../blobs/the key is 1234")
+    s.finish()
+    s = entry_cache.Session(_deepspot(), "mine-2")
+    assert s.begin()["foreign"] == [f"{REPO}/tokens.csv"]
+    assert "the key is 1234" not in {p.name for p in s.files.rglob("*")}
+    _run_client(s.files, hub)
+    assert s.finish()["files"] == len(FILES)
+
+
 def test_a_file_changed_during_a_run_is_deleted(tc, hub):
     e = _deepspot()
     s = entry_cache.Session(e)
