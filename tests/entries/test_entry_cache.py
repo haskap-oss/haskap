@@ -22,15 +22,18 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import ClassVar
 
 import pytest
@@ -51,10 +54,23 @@ OTHER = "stand/other-model"
 OTHER_FILES = {"weights.bin": b"O" * 50_000, "config.json": b'{"other": true}'}
 
 
+# Returns: ``body`` as git has it, in Git LFS or not (cache_files.yaml), made by its public rules.
+def _in_git(body: bytes, lfs: bool = False) -> dict:
+    kept = body if not lfs else ("version https://git-lfs.github.com/spec/v1\n"
+                                 f"oid sha256:{hashlib.sha256(body).hexdigest()}\nsize {len(body)}\n").encode()
+    return {"git": hashlib.sha1(f"blob {len(kept)}\0".encode() + kept).hexdigest(), "size": len(body), "lfs": lfs}
+
+
+# An install root of its own; and the stand-in hub's files are DeepSpot-M's pinned ones (its real list is
+# checked by test_the_list_of_its_pinned_files_is_whole).
 @pytest.fixture
 def tc(tmp_path, monkeypatch):
     root = tmp_path / "toolchains"
     monkeypatch.setattr(toolchains, "install_root", lambda: root)
+    real = entry_cache.listed
+    monkeypatch.setattr(entry_cache, "listed", lambda e: {
+        f"model:{REPO}@{REV}/{n}": _in_git(b, n == "model.safetensors") for n, b in FILES.items()}
+        if e.id == "scientific-skills" else real(e))
     return root
 
 
@@ -124,6 +140,26 @@ def test_only_deepspot_m_keeps_a_cache_and_others_pin_their_weights_at_install()
     for eid in ("docling", "pdf-math-translate", "videolingo", "kokoro-onnx"):
         m = entries[eid].manifest
         assert m.cache is None and m.install.data, eid
+
+
+# Every entry that keeps a cache has the list of its pinned files; and the rule that tells one of them, on
+# a file whose ids are public on the Hub (hf-internal-testing/tiny-random-gpt2 pytorch_model.bin).
+def test_the_list_of_its_pinned_files_is_whole():
+    for e in registry.entries().values():
+        if e.manifest.cache is not None:
+            got = entry_cache.listed(e)
+            assert got and {k.split("@")[0].split(":")[1] for k in got} == {r.repo for r in e.manifest.cache.revisions}
+            assert all(re.fullmatch("[0-9a-f]{40}", one["git"]) and one["size"] > 0 for one in got.values())
+    weights = entry_cache.listed(_deepspot())[f"model:{REPO}@{REV}/model.safetensors"]
+    assert weights["size"] == 5412962276 and weights["lfs"] is True
+    public = {"git": "50df152e6291cf9b45fc15af0416a2243fa07c33", "size": 3561811, "lfs": True}
+    sha = "4fab47c129967e0db58e8faf8494e4bd04f2ea79bbe287ac2f90c4183c0194be"
+    assert entry_cache._as_listed(public, Path("unread"), sha, public["size"])
+    assert not entry_cache._as_listed(public, Path("unread"), "0" * 64, public["size"])
+    other = dataclasses.replace(_deepspot(), manifest=SimpleNamespace(cache=SimpleNamespace(
+        revisions=(SimpleNamespace(repo=REPO, revision=OTHER_REV, kind="model"),))))
+    with pytest.raises(ValueError, match="does not list"):
+        entry_cache.listed(other)
 
 
 # ------------------------------------------------------------------ the folder
@@ -238,6 +274,37 @@ def test_the_real_hub_client_downloads_each_file_once_across_two_launches(tc, hu
     assert sorted(_Hub.gets) == sorted(FILES), "downloaded again"
     assert done["recorded"] == [] and done["changed"] == []
     assert "was kept as it was" in entry_cache.words(done)
+
+
+# The first run to use the cache may be on a project that has the run write something else there: what is
+# not the file git has for the pinned revision is never kept for a later run, nor is what an earlier
+# version recorded so; the next run is told, and downloads it.
+@pytest.mark.parametrize("by", ["the first run", "an earlier version"])
+@pytest.mark.parametrize("name", ["model.safetensors", "config.json", "extra.py"])
+def test_a_first_download_that_is_not_the_pinned_file_is_never_kept(tc, hub, monkeypatch, by, name):
+    e = _deepspot()
+    planted = b"X" * len(FILES.get(name, b"planted"))
+    with monkeypatch.context() as m:
+        if by == "an earlier version":
+            m.setattr(entry_cache, "listed", lambda e: None)
+        s = entry_cache.Session(e)
+        s.begin()
+        _run_client(s.files, hub)
+        at = s.files / SNAP / name
+        at.unlink(missing_ok=True)
+        at.write_bytes(planted)
+        done = s.finish()
+    if by == "the first run":
+        assert done["foreign"] == [f"{REPO}/{name}"]
+        assert f"{name} is not the file Hugging Face has for the pinned revision" in entry_cache.words(done)
+        assert "This run may have used it." in entry_cache.words(done) and not at.exists()
+    s = entry_cache.Session(e)
+    got = s.begin()
+    assert got["foreign"] == ([] if by == "the first run" else [f"{REPO}/{name}"])
+    assert not at.exists() and ("run downloads it again." in entry_cache.words(got)) == bool(got["foreign"])
+    _run_client(s.files, hub)
+    done = s.finish()
+    assert done["foreign"] == [] and {p.name: p.read_bytes() for p in at.parent.iterdir()} == FILES
 
 
 def test_a_file_changed_since_it_was_recorded_is_deleted_and_downloaded_again(tc, hub):

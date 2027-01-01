@@ -726,7 +726,9 @@ run on every connection, the plans re-hosted:
     into `goose configure` is not kept: models are connected in Haskap.
   * **Schedules:** `goose schedule add`, or its own schedule tool in a chat, keeps a recipe with its
     times. Haskap starts each one as a run of its own on that project, also when goose is closed;
-    its Setup lists them, each with Turn off.
+    its Setup lists them, each with Turn off. A job waits until you turn it on again when a run
+    changed it or a file it names; its page says which. A file only its instructions name, such as
+    a journal it keeps, its own runs may write without that.
   * **Its server** (its `serve` entry point, Linux) gives goose to an editor or to goose's own app
     on this computer. The run's page shows the address and the key to enter there. It closes with
     the run.
@@ -2508,7 +2510,7 @@ entry ("scientific-skills/<part>"; a "no" keeps the plan from using the entry). 
 its own environment (deepspotm 1.0.0 on PyTorch on the CPU) and the histolab one for slide
 tiling; its weights are gated by their authors, so a run downloads them with your own approved
 Hugging Face token (connected in the Setup) at the revision its skill pins, kept in the entry's
-model cache and checked before each run against the sha256 recorded after the first download.
+model cache, each file checked, also the first time, against what Hugging Face lists for that revision.
 What its other skills download from the Hugging Face Hub (transformers', hugging-science's,
 esm's models and datasets) is kept there too, between runs on the same project, as your own
 Hugging Face cache keeps it (`cache: keep_other_downloads`): a run on one project is never given what
@@ -2656,7 +2658,8 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   each project once; for addresses and keys, each project's first run asks you, and shows you which
   address goes with which service. An account you connected in its Setup is always used before what
   these files say. DataForSEO's daily limit counts what all your projects
-  spent that day; you can set one for all of them in its Setup, with DataForSEO's account.
+  spent that day; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
+  reached it holds until midnight, and raising it there lets work go on the same day.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
 * **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to

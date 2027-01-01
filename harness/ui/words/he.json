@@ -5817,5 +5817,7 @@
  "Part of this change, but not as the run’s copy has it now: {names}": "חלק מהשינוי הזה, אבל לא כפי שהוא עכשיו בעותק של ההרצה: {names}",
  "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "הפרויקט שלך כבר לא מכיל את הקומיט שממנו התחילה ההרצה הזו. Haskap השווה לזה שבעותק של ההרצה עצמה, שהסוכנים שלה יכולים לשנות.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "זה נשמר ב-{folder}, לשם העברתם אותו: כל מה שבתיקייה הזו יימחק.",
- "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "הערך הזה קצר, מורכב ממילים רגילות או הוא כתובת דוא״ל. Haskap מסתיר את ערך המפתח בכל מה שהוא נותן לסוכנים ולבודקים, ולכן גם אותו טקסט בקוד ובתוצאות שלך מוסתר מהם. ערך ארוך ואקראי יותר מונע זאת."
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "הערך הזה קצר, מורכב ממילים רגילות או הוא כתובת דוא״ל. Haskap מסתיר את ערך המפתח בכל מה שהוא נותן לסוכנים ולבודקים, ולכן גם אותו טקסט בקוד ובתוצאות שלך מוסתר מהם. ערך ארוך ואקראי יותר מונע זאת.",
+ "What it starts itself:": "מה שהיא מפעילה בעצמה:",
+ "What it says now:": "מה שכתוב בה עכשיו:"
 }

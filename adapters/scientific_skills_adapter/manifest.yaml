@@ -2399,7 +2399,7 @@ sandbox:
   # to sign in or type a card themselves.
   preview: true
 # DeepSpot-M's gated weights (its deepspot-m part), kept between its runs at their pinned
-# revision and checked against the sha256 recorded after their first download
+# revision, each file checked against what git has for it there (cache_files.yaml), also the first time
 # (harness.entries.entry_cache); and what its other skills' Hugging Face clients download
 # (transformers', hugging-science's, esm's models and datasets...), kept between its runs as a
 # person's own Hugging Face cache keeps them (keep_other_downloads), so none is downloaded on
@@ -2440,7 +2440,7 @@ risk:
     - "Each workflow it submits runs on Rowan's hosted service and spends your Rowan credits, billed to your account, outside your spending limit. Each command is checked first."
     - "It sends the molecules, sequences and protein structures of the task to Rowan (api.rowansci.com), where they are kept on your account under Rowan's terms."
     - "Its host runs rowan-python and RDKit, installed with it (each wheel checked against its hash), in the sandbox."
-    - "It downloads DeepSpot-M's gated weights (5.4 GB) from Hugging Face with your token, at the pinned revision; Hugging Face sees the download as yours. Haskap keeps them for later runs in a folder of this entry's own, each file checked against the sha256 it recorded after the first download (Hugging Face shows no hash Haskap could check that first download against)."
+    - "It downloads DeepSpot-M's gated weights (5.4 GB) from Hugging Face with your token, at the pinned revision; Hugging Face sees the download as yours. Haskap keeps them for later runs in a folder of this entry's own, each file checked against what Hugging Face lists for that revision, also the first time."
     - "Its host runs the model and histolab on your slides in the sandbox, with the packages installed with it (each wheel checked against its hash); each command is checked first."
     - "Its weights and code are non-commercial only, and its access form limits it to academic and public non-profit research; its predictions are for research, not clinical use."
 tests:

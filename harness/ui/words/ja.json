@@ -5796,5 +5796,7 @@
  "Part of this change, but not as the run’s copy has it now: {names}": "この変更に含まれますが、実行のコピーの現在の内容とは異なります: {names}",
  "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "この実行の開始元のコミットは、プロジェクトにはもうありません。Haskap は実行自身のコピーにあるコミットと比較しました。このコピーは実行のエージェントが変更できます。",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "移動先の {folder} に保存されています。そのフォルダーの中身はすべて削除されます。",
- "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "この値は短いか、普通の単語でできているか、メールアドレスです。Haskap はエージェントとレビュアーに渡すすべての内容でキーの値を伏せるため、コードや結果にある同じ文字列も伏せられます。長くランダムな値にすると避けられます。"
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "この値は短いか、普通の単語でできているか、メールアドレスです。Haskap はエージェントとレビュアーに渡すすべての内容でキーの値を伏せるため、コードや結果にある同じ文字列も伏せられます。長くランダムな値にすると避けられます。",
+ "What it starts itself:": "このジョブ自体が起動するもの:",
+ "What it says now:": "現在の内容:"
 }

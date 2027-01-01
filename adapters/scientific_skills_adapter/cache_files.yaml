@@ -1,0 +1,22 @@
+# adapters/scientific_skills_adapter/cache_files.yaml
+# Purpose: Every file of the pinned revisions this entry's model cache keeps (manifest cache), as git
+#   knows it: what Hugging Face lists for that revision to anyone, without an account
+#   (https://huggingface.co/api/models/ratschlab/DeepSpotM/tree/<revision>?recursive=true, read
+#   2026-12-31). A file a run left there that is none of these is never kept for a later run, also not the
+#   first time. ``git`` is the file's git id; for one kept in Git LFS (``lfs``) that of its pointer, the
+#   small text git holds in its place, which says the file's sha256 and its size. (Of a gated model Hugging
+#   Face shows no sha256 to who has no approved account: the pointer's id is made from the file's here.)
+# Used by: harness.entries.entry_cache (listed), tests/entries/test_entry_cache.py.
+revisions:
+  - repo: ratschlab/DeepSpotM
+    revision: 48be27af436a50e5c74175680ac2b7b2596a506b
+    files:
+      .gitattributes: {git: 37ea1b77e1734c252145b52de41b4b767cebfee7, size: 1574}
+      CITATION.cff: {git: 61c221855e49035987407923ef3c401322656d0c, size: 1237}
+      README.md: {git: 20c9e0f794b9d4fd8e7e0234020c7b56592e32d9, size: 10812}
+      THIRD_PARTY_LICENSES.md: {git: 1a1e9536bf52f52600a60c575cc104aa7812b382, size: 983}
+      WEIGHTS_LICENSE.md: {git: 33df4db2c4e89aa551e3e07e4884c8c09561086a, size: 821}
+      config.json: {git: 22ed011176c8a78f2f2b8568243d3157c46b6d26, size: 680}
+      model.safetensors: {git: a438546284b043202bf6e85505414af287d38130, size: 5412962276, lfs: true}
+      model_overview.png: {git: f5c09d9dea175616deb2e68be43c13807b59678a, size: 569316, lfs: true}
+      tokens.csv: {git: a5ca8787db1274907a6d8aa5f43b402d710a12ff, size: 346581}

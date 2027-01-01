@@ -28,7 +28,8 @@
 #     (shim/haskap_crewai_cli.py, adapters/_shared/terminal.py; Linux).
 #   Each project's crewAI storage (its memory, its knowledge, its last kickoff's task outputs
 #   that replay reads), its checkpoints and its trained agents are kept in the home Haskap keeps
-#   for it (harness.entries.homes), one folder per project, so a later run goes on from them.
+#   for it (harness.entries.homes), one folder per project, the report crew's too, so a later run on
+#   the project goes on from them and one on another never reads them.
 #   Everything is set through its documented settings and variables: every model is the run's own
 #   connection's, at Haskap's proxy on the run's grant (its hosted_vllm provider, an
 #   OpenAI-compatible client: VLLM_BASE_URL, VLLM_API_KEY, on every connection; crewAI's
@@ -231,20 +232,20 @@ def role_models(ctx, names: list[str]) -> tuple[dict[str, str], dict[str, str], 
     return overlay, roles, allowed
 
 
-# Returns: The folder its storage, checkpoints and trained agents are kept in for this
-#   project (the working copy's folder ``project``, or "report" for the report crew), in its
-#   home.
+# Returns: The folder its storage, checkpoints and trained agents are kept in for the folder
+#   ``project`` of the person's project the run is on ("" for its report crew), in its home. A run on
+#   another project is given none of it: a crew acts on what it remembers, and its trained agents are a
+#   pickle. (Earlier versions kept the report crew's for every project together: it is not used.)
 def storage_of(ctx, project: str) -> Path:
     import hashlib
-    import os
 
-    from harness.entries import homes
+    from harness.entries import homes, project_names
+    from harness.runtime import anchored
 
-    key = "report" if project == "report" else hashlib.sha256(
-        f"{os.path.realpath(ctx.workspace)}\0{project}".encode()).hexdigest()[:16]
-    folder = homes.home(ctx.entry.id) / "projects" / key
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
+    whose = getattr(ctx, "project", "") or project_names.of(ctx.workspace)
+    key = "report-crew" if not project else hashlib.sha256(
+        os.path.normpath(project).encode()).hexdigest()[:16]
+    return anchored.folder(homes.home(ctx.entry.id), f"projects/{whose}/{key}")
 
 
 # Returns: A JSON file of crew/ (its comment lines left out).
@@ -345,7 +346,7 @@ class _Runner:
             inputs = write_report_crew(project, request, settings, model,
                                        web=bool(ctx.search_token), documents=documents, root=root)
             words, result = "", "report.md"
-            storage = storage_of(ctx, "report")
+            storage = storage_of(ctx, "")
         else:
             asked = terminal_task(text) if screen else run_task(text)
             inputs, words, result = asked["inputs"], asked["words"], "result.md"

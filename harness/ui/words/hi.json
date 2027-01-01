@@ -5796,5 +5796,7 @@
  "Part of this change, but not as the run’s copy has it now: {names}": "इस बदलाव का हिस्सा, लेकिन वैसा नहीं जैसा अब रन की कॉपी में है: {names}",
  "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "आपके प्रोजेक्ट में अब वह कमिट नहीं है जिससे यह रन शुरू हुआ था। Haskap ने रन की अपनी कॉपी वाले कमिट से तुलना की, जिसे उसके एजेंट बदल सकते हैं।",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "यह {folder} में रखा है, जहाँ आपने इसे ले जाया था: उस फ़ोल्डर की हर चीज़ हटा दी जाएगी।",
- "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "यह मान छोटा है, आम शब्दों से बना है या एक ईमेल पता है। Haskap एजेंटों और समीक्षकों को जो कुछ भी देता है, उसमें कुंजी का मान छिपा देता है, इसलिए आपके कोड और नतीजों में वही टेक्स्ट भी उनसे छिप जाता है। लंबा, रैंडम मान इससे बचाता है।"
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "यह मान छोटा है, आम शब्दों से बना है या एक ईमेल पता है। Haskap एजेंटों और समीक्षकों को जो कुछ भी देता है, उसमें कुंजी का मान छिपा देता है, इसलिए आपके कोड और नतीजों में वही टेक्स्ट भी उनसे छिप जाता है। लंबा, रैंडम मान इससे बचाता है।",
+ "What it starts itself:": "यह खुद क्या शुरू करता है:",
+ "What it says now:": "अब इसमें क्या लिखा है:"
 }

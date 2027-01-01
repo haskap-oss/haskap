@@ -30,7 +30,7 @@ from typing import ClassVar
 
 import pytest
 
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, install, project_names, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
 from tests.support.sources import assert_source
@@ -169,7 +169,7 @@ def tiny_pdf(text: str) -> bytes:
 # Runs the answer entry point over ``run_dir``/papers with the scripted model: the paper is
 #   the text notes, or (``pdf``) the same notes as a PDF; the task's first lines ``head``.
 # Returns: (its Outcome, the requests the scripted model saw).
-def scenario(run_dir: Path, head: str = "", pdf: bool = False, runner=None
+def scenario(run_dir: Path, head: str = "", pdf: bool = False, runner=None, project: str = ""
              ) -> tuple[entry_run.Outcome, list[dict]]:
     ScriptedModel.seen = []
     ScriptedModel.agent_turns = 0
@@ -192,7 +192,7 @@ def scenario(run_dir: Path, head: str = "", pdf: bool = False, runner=None
             workspace=run_dir / "ws", outputs_dir=run_dir / "out",
             scratch=run_dir / "scratch", inputs={"task": task, "documents": papers},
             connection="api_key", model="openai/gpt-4.1-mini", checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=runner)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=runner, project=project)
     finally:
         b.stop()
         srv.shutdown()
@@ -389,6 +389,15 @@ def test_zotero_desktops_pdfs_are_copies(tmp_path):
     held.symlink_to(other)
     runner.zotero_cache(storage, cache)
     assert other.read_text() == "theirs" and held.read_bytes() == mine.read_bytes()
+    # One it left in the folder's own place is no way to the person's files: one of theirs with two names keeps both.
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    os.link(other, theirs / "again.txt")
+    shutil.rmtree(cache)
+    cache.symlink_to(theirs, target_is_directory=True)
+    runner.zotero_cache(storage, cache)
+    assert [p.name for p in theirs.iterdir()] == ["again.txt"]
+    assert not cache.is_symlink() and [p.name for p in cache.iterdir()] == [held.name]
 
 
 # Its local embeddings, Zotero papers and Qdrant vector store, from the task's first lines.
@@ -471,12 +480,13 @@ def test_its_search_lists_the_papers_that_match_from_a_kept_index(tmp_path, monk
     assert [r["file"] for r in found["results"]][:1] == ["haskap-notes.txt"], found
     assert "haskap-notes.txt" in (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
     # Its index is kept in its home for the next question or search.
-    assert any((tmp_path / "home" / "paper-qa" / "indexes").iterdir())
+    assert any((tmp_path / "home" / "paper-qa" / "projects" / project_names.of(tmp_path / "ws") / "indexes").iterdir())
 
 
 # Its prior-answers index ("index: answers"): an answer writes its answer into the index kept
 # for the papers folder, and a later search reads those answers back, so earlier work is reused
-# (PaperQA's `pqa --index answers search`); the search answers from the index, no model asked.
+# (PaperQA's `pqa --index answers search`); the search answers from the index, no model asked. A search on
+# another project is given none of them.
 @pytest.mark.skipif(not _ready(), reason="PaperQA is not installed here, or no sandbox")
 def test_its_answers_index_lets_a_later_search_reuse_earlier_work(tmp_path, monkeypatch):
     from harness.entries import homes
@@ -484,9 +494,9 @@ def test_its_answers_index_lets_a_later_search_reuse_earlier_work(tmp_path, monk
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     # First answer a question: its answer is written into the prior-answers index in its home.
     (tmp_path / "a" / "ws").mkdir(parents=True)
-    outcome, _ = scenario(tmp_path / "a")
+    outcome, _ = scenario(tmp_path / "a", project="lab-1")
     assert outcome.status == "completed", outcome
-    answers_index = tmp_path / "home" / "paper-qa" / "indexes" / "answers"
+    answers_index = tmp_path / "home" / "paper-qa" / "projects" / "lab-1" / "indexes" / "answers"
     assert answers_index.is_dir(), list((tmp_path / "home").rglob("*"))[:20]
     # Now search those prior answers (no papers index read, no model asked).
     ScriptedModel.seen = []
@@ -495,20 +505,29 @@ def test_its_answers_index_lets_a_later_search_reuse_earlier_work(tmp_path, monk
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
-    (tmp_path / "b" / "ws").mkdir(parents=True)
     papers = tmp_path / "b" / "papers"
-    papers.mkdir()
+    papers.mkdir(parents=True)
     (papers / "haskap-notes.txt").write_text(PAPER)
     task = tmp_path / "b" / "task.md"
     task.write_text("index: answers\nhaskap\n")
-    try:
-        outcome = entry_run.run_entry(
+
+    def search(project: str):
+        for d in ("ws", "out", "scratch"):
+            shutil.rmtree(tmp_path / "b" / d, ignore_errors=True)
+        (tmp_path / "b" / "ws").mkdir()
+        return entry_run.run_entry(
             "paper-qa", "search", proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=srv.server_address[1], provider="openai", workspace=tmp_path / "b" / "ws",
             outputs_dir=tmp_path / "b" / "out", scratch=tmp_path / "b" / "scratch",
             inputs={"task": task, "documents": papers}, connection="api_key",
-            model="openai/gpt-4.1-mini", checker=Checker(),
+            model="openai/gpt-4.1-mini", checker=Checker(), project=project,
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+
+    try:
+        other = search("other-2")
+        said = tmp_path / "b" / "out" / "search.json"
+        assert not said.exists() or not json.loads(said.read_text())["results"], other
+        outcome = search("lab-1")
     finally:
         b.stop()
         srv.shutdown()
@@ -682,7 +701,7 @@ def test_its_qdrant_vector_store_is_kept_in_its_home(tmp_path, monkeypatch):
     monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     for run in ("a", "b"):
         (tmp_path / run / "ws").mkdir(parents=True)
-        outcome, seen = scenario(tmp_path / run, head="qdrant: local berries\n")
+        outcome, seen = scenario(tmp_path / run, head="qdrant: local berries\n", project="lab-1")
         assert outcome.status == "completed", outcome
         record = json.loads((tmp_path / run / "out" / "answer.json").read_text(encoding="utf-8"))
         assert record["qdrant"] == {"where": "local", "collection": "berries"}
@@ -690,7 +709,7 @@ def test_its_qdrant_vector_store_is_kept_in_its_home(tmp_path, monkeypatch):
             tmp_path / run / "out" / "report.md").read_text(encoding="utf-8")
         asked_citation = any("Provide the citation" in json.dumps(s["body"]) for s in seen)
         assert asked_citation == (run == "a"), run
-    assert (tmp_path / "home" / "paper-qa" / "qdrant" / "collection" / "berries").is_dir()
+    assert (tmp_path / "home/paper-qa/projects/lab-1/qdrant/collection/berries").is_dir()
 
 
 # A stand-in for Zotero's web API: the library's one item with its PDF attached, and that file.
@@ -1086,7 +1105,7 @@ def test_its_zotero_papers_come_from_zotero_desktop_on_this_computer(tmp_path, m
                for e in record["evidence"]), record["evidence"]
     assert "-46 C" in record["answer"]
     assert "/api/users/0/items/top" in StandInZoteroDesktop.seen
-    kept = tmp_path / "home" / "paper-qa" / "zotero-desktop" / "PDF00001.pdf"
+    [kept] = (tmp_path / "home" / "paper-qa" / "projects").glob("*/zotero-desktop/PDF00001.pdf")
     assert kept.read_bytes() == (data / "storage" / "PDF00001" / "haskap-notes.pdf").read_bytes()
 
 

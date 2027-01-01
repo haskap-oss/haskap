@@ -5796,5 +5796,7 @@
  "Part of this change, but not as the run’s copy has it now: {names}": "属于此更改，但与运行副本中现在的内容不同：{names}",
  "Your project no longer holds the commit this run began from. Haskap compared with the one in the run’s own copy, which its agents can change.": "你的项目中已不再有此次运行开始时的提交。Haskap 与运行自身副本中的提交进行了比较，而该副本可被其智能体更改。",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "它保存在你移动到的 {folder} 中：该文件夹中的所有内容都会被删除。",
- "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短、由普通单词组成，或是一个电子邮件地址。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。"
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "此值较短、由普通单词组成，或是一个电子邮件地址。Haskap 会在提供给智能体和审查者的所有内容中隐去密钥的值，因此你的代码和结果中相同的文本也会对它们隐藏。使用更长的随机值可避免这种情况。",
+ "What it starts itself:": "它自己会启动的内容：",
+ "What it says now:": "它现在的内容："
 }
