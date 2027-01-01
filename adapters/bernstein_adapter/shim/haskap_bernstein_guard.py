@@ -106,6 +106,11 @@ def keep(words: list[str], cwd: Path) -> None:
             own.settled(cwd.parents[2], own.BRANCHES + cwd.name)
             if "checkout" in words:
                 own.restored(cwd)
+        elif words[1:3] == ["worktree", "remove"]:
+            at = Path(os.path.abspath(cwd / words[-1]))
+            if at.parent == cwd / own.WORKTREES and (at / ".git").is_file():
+                cwd = at
+                own.leaving(at)
     except Exception as exc:  # noqa: BLE001 - Bernstein's own work goes on, and the person is told
         own.aside(cwd / own.WORKTREES / words[-1].removeprefix(own.BRANCHES) if "merge" in words else cwd, exc)
     finally:

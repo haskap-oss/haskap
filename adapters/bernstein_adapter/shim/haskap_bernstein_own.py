@@ -81,6 +81,17 @@ def _without_orders(text: list[str], had: str) -> list[str]:
     return [*out, *text[at:]]
 
 
+# Returns: None where ``now`` is the ``orders`` and what was made of them; where it is a text of its own (written anew in
+#   their place, or the project's ``own``, which git put there again, and what was made of it), which share of the project's
+#   is in it.
+def _anew(now: bytes, own: bytes | None, orders: bytes) -> float | None:
+    text, mine = _lines(now), _lines(own)
+    # (By what only the orders say: the project's text may have some of it too.)
+    had = {_said(x) for x in mine}
+    there, share = _share([x for x in _lines(orders) if _said(x) not in had], text), _share(mine, text)
+    return share if there == 0 or there < 0.5 and share > there else None
+
+
 def _orders(now: bytes, own: bytes | None, orders: bytes | None) -> bytes | None:
     text, had = _lines(now), "".join(_lines(own)).strip("\r\n")
     if orders is None:
@@ -89,8 +100,7 @@ def _orders(now: bytes, own: bytes | None, orders: bytes | None) -> bytes | None
             return now
     else:
         was = _lines(orders)
-        # (Written anew in their place, or the project's own, which git put there again, and what was made of it.)
-        if (there := _share(was, text)) == 0 or own is not None and _share(_lines(own), text) > there:
+        if _anew(now, own, orders) is not None:
             return now
         steps = difflib.SequenceMatcher(None, [*map(_said, was)], [*map(_said, text)], autojunk=False)
         new = [x for how, _, _, a, b in steps.get_opcodes() if how in ("insert", "replace") for x in text[a:b]]
@@ -130,6 +140,42 @@ def _times(now: bytes, own: bytes | None) -> bytes | None:
 
 
 # ---- In a repository of a run's
+
+# Has git keep what both sides wrote where two agents' branches change the same place of ORDERS, or of the file it is a link
+#   to, in ``repo`` with the project at commit ``base``: an addition there costs no agent its other work. It goes before any
+#   rule of the project's (gitattributes), and is in no file of its.
+def both_sides(repo: Path, base: str) -> None:
+    rules = []
+    for path in dict.fromkeys((ORDERS, _file(repo, base, ORDERS)[0])):
+        if "\n" not in path:
+            name = re.sub(r'(["\\])', r"\\\1", re.sub(r"([\\*?\[])", r"\\\1", path))
+            rules.append(f'"/{name}" merge=union\n')
+    at = _in_git(repo, "info", "--git-common-dir")
+    at.mkdir(exist_ok=True)
+    _write(at / "attributes", os.fsencode("".join(rules)))
+
+
+# Notes for the person, once the run is over, where those hold two versions of a line of the project's: what came to
+#   ``branch`` of ``repo`` since commit ``base`` changed it twice.
+def look_at_both(repo: Path, branch: str, base: str) -> None:
+    for path in dict.fromkeys((ORDERS, _file(repo, base, ORDERS)[0])):
+        for row in (_git(repo, "rev-list", "--merges", "--parents", f"{base}..{branch}") or b"").decode().splitlines():
+            _, one, two, *_ = row.split()
+            start = (_git(repo, "merge-base", one, two) or b"").decode().strip()
+            sides = [_held(repo, at, path) for at in (one, start, two)]
+            if any(mode not in ("100644", "100755") for mode, _ in sides):
+                continue
+            with tempfile.TemporaryDirectory() as d:
+                files = [Path(d) / n for n in ("one", "start", "two")]
+                for at, (_, data) in zip(files, sides, strict=True):
+                    at.write_bytes(data or b"")
+                got = subprocess.run(["git", "merge-file", "-p", "--diff3", *map(str, files)], cwd=d, capture_output=True,
+                                     check=False).stdout
+            # (Of each place both changed, what was there before; nothing where both only added.)
+            if re.search(rb"^\|{7}[^\n]*\n(?!={7}\r?\n)", got, re.MULTILINE):
+                tell(repo, f"Two agents changed the same lines of {path}: it holds both versions now, look at it.")
+                break
+
 
 # Returns: What git ``args`` say in ``cwd``, None when they fail.
 def _git(cwd: Path, *args: str, give: bytes | None = None, env: dict | None = None) -> bytes | None:
@@ -213,22 +259,32 @@ def told(repo: Path) -> list[str]:
     return [x[:600] for x in lines if x][:20]
 
 
+# Keeps what an agent left of ``path`` in ``worktree`` for the run's outputs. Returns: Its name there, "" for nothing.
+def _left(worktree: Path, path: str) -> str:
+    there, at = _read(worktree / path), _in_git(worktree, LEFT, "--git-common-dir")
+    if there is None or at is None:
+        return ""
+    at.mkdir(exist_ok=True)
+    name = f"{worktree.name}-{posixpath.basename(path)}"
+    _write(at / name, there)
+    return f"{LEFT}/{name}"
+
+
 # Keeps what an agent left in ``worktree`` of SHARED, where it cannot be put on its branch (``why``), for the run's outputs.
 def aside(worktree: Path, why: Exception) -> None:
     for path in SHARED:
-        there, at = _read(worktree / path), _in_git(worktree, LEFT, "--git-common-dir")
-        if there is not None and at is not None:
-            at.mkdir(exist_ok=True)
-            _write(at / f"{worktree.name}-{posixpath.basename(path)}", there)
+        _left(worktree, path)
     tell(worktree, f"What an agent wrote in {ORDERS} or {TIMES} could not be put with the rest of its work ({why!r}): "
                    f"what it left there is in the folder {LEFT} of the run's outputs.")
 
 
 # Makes branch ``branch`` of ``repo`` hold of SHARED what its agent wrote there, and nothing of Bernstein's, before it is
-#   merged. ``start``: a commit from before its work, None for where it left the branch that is checked out. Errors: OSError,
-#   RuntimeError when that could not be (then the branch is as it was).
-def settled(repo: Path, branch: str, start: str | None = None) -> None:
-    tree = repo / WORKTREES / branch.removeprefix(BRANCHES) if branch.startswith(BRANCHES) else None
+#   merged. ``start``: a commit from before its work, None for where it left the branch that is checked out. ``tree``: the
+#   worktree it is checked out in, where that has another name. Errors: OSError, RuntimeError when that could not be (then
+#   the branch is as it was).
+def settled(repo: Path, branch: str, start: str | None = None, tree: Path | None = None) -> None:
+    if tree is None and branch.startswith(BRANCHES):
+        tree = repo / WORKTREES / branch.removeprefix(BRANCHES)
     if tree is not None and not (tree / ".git").is_file():
         tree = None
     tip = (_git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}") or b"").decode().strip()
@@ -247,6 +303,14 @@ def settled(repo: Path, branch: str, start: str | None = None) -> None:
                     rows.append(("100644", there, path))
     if rows:
         _put(repo, tree, branch, tip, rows)
+
+
+# The same for what an agent left in ``worktree``, which Bernstein is about to delete without having merged it.
+def leaving(worktree: Path) -> None:
+    repo = worktree.parents[len(Path(WORKTREES).parts)]
+    branch = (_git(worktree, "symbolic-ref", "-q", "--short", "HEAD") or b"").decode("utf-8", "replace").strip()
+    if branch and _git(repo, "merge-base", "--is-ancestor", branch, "HEAD") is None:
+        settled(repo, branch, tree=worktree)
 
 
 # Returns: What is to be changed of ``path`` on a branch, as _put takes it. ``orders``: those noted in ``tree``, if any.
@@ -282,13 +346,21 @@ def _rows(repo: Path, tree: Path | None, start: str, tip: str, path: str, orders
     was = own
     if held is not None and now_at == at and kept(path, held, own) == held:
         was = _before_it(tree, path, held)
+    anew = _anew(now, own, orders) if orders and now is not None and (own or b"").strip() else None
     if orders and there is None and not os.path.lexists(tree / path):
         # An agent that deletes its orders has not seen what the project has there.
         want = own
         if own is not None:
             tell(repo, f"An agent deleted {path}, where it had Bernstein's orders and not your text, so yours stays.")
+    elif anew == 0:
+        # Nor has one that writes it anew with nothing of the project's text in it.
+        want = own
+        tell(repo, f"An agent wrote {path} anew, where it had Bernstein's orders and not your text, so yours stays. What it "
+                   f"wrote is {_left(tree, path)} in the run's outputs.")
     else:
         want = kept(path, now, was, orders)
+        if anew is not None and anew < 1:
+            tell(repo, f"An agent put its own version of {path} in place of yours: look at what it took out.")
     if want != (held if now_at == at else own):
         rows.append((mode, want, at, *([was] if path == ORDERS else [])))
     return rows
