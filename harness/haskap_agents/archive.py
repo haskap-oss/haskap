@@ -37,12 +37,17 @@ class Kept(NamedTuple):
 # Items by namespace and key in one SQLite file, their text (the value's "content") indexed for a search by words
 #   (FTS5, porter stemming, ranked by BM25; Chinese, Japanese and Korean as pairs of characters) and one by meaning
 #   (harness.memory.meaning), the two rankings put together. No server. ``held`` gives the file open for several
-#   changes made together, which the others are given.
+#   changes made together, which the others are given. The file stays open after them until ``rest``: as its
+#   last user closes it, SQLite writes its whole journal into it, which waits for the disk three times more.
 class Archive:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._mu = threading.Lock()
+        # The file kept open, which one it is, and when it was last used.
+        self._open: sqlite3.Connection | None = None
+        self._is: tuple[int, int] | None = None
+        self._used = 0.0
         with self._db() as db:
             db.executescript(
                 "PRAGMA journal_mode=WAL;"
@@ -57,16 +62,53 @@ class Archive:
     # Yields: The open file, one user at a time.
     @contextlib.contextmanager
     def held(self):
-        with self._mu, self._db() as db:
-            yield db
+        with self._mu:
+            db = self._kept()
+            try:
+                with db:
+                    yield db
+            except sqlite3.Error:
+                self._close()    # (the next user has it opened anew)
+                raise
+            finally:
+                self._used = time.monotonic()
+
+    # Returns: The file as it is kept open, opened anew where another is there now. (Called with ``_mu`` held.)
+    def _kept(self) -> sqlite3.Connection:
+        try:
+            there = self.path.stat()
+            which = (there.st_dev, there.st_ino)
+        except OSError:
+            which = None
+        if self._open is not None and which != self._is:
+            self._close()
+        if self._open is None:
+            self._open, self._is = self._opened(), which
+        return self._open
+
+    def _close(self) -> None:
+        db, self._open = self._open, None
+        if db is not None:
+            db.close()
+
+    # Closes the file when nobody has used it for ``idle`` seconds: its journal is then in it, safe on the disk.
+    def rest(self, idle: float = 0.0) -> None:
+        with self._mu:
+            if time.monotonic() - self._used >= idle:
+                self._close()
+
+    def _opened(self) -> sqlite3.Connection:
+        # (One thread at a time: each has _mu while it uses it.)
+        db = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+        db.execute("PRAGMA secure_delete=ON")     # what is forgotten is overwritten
+        # (What is kept is safe on the disk as soon as it is kept: one flush of the journal for each write.)
+        db.execute("PRAGMA synchronous=FULL")
+        return db
 
     @contextlib.contextmanager
     def _db(self):
-        db = sqlite3.connect(self.path, timeout=30)
+        db = self._opened()
         try:
-            db.execute("PRAGMA secure_delete=ON")     # what is forgotten is overwritten
-            # (The journal makes a cut write whole again: no write waits for the disk, forget's checkpoint does.)
-            db.execute("PRAGMA synchronous=NORMAL")
             with db:
                 yield db
         finally:

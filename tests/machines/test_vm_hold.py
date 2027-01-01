@@ -14,10 +14,11 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 
-from harness.machines import kvm_vm, local_vm, vm_hold
+from harness.machines import kvm_vm, local_vm, vm_hold, windows_vm
 from harness.runtime import run_control
 
 HOLD = """import sys, time
@@ -181,3 +182,19 @@ def test_what_is_set_apart_outlives_the_run_that_started_it():
         run.stdout.close()
         for one in (vm, tool):
             run_control.send(one, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+
+# The app's own look at whether its VM is idle loads the VM's module only once some program used one here.
+def test_the_app_looks_after_a_vm_only_once_there_was_one(monkeypatch):
+    from harness.ui import server
+
+    assert {"linux": kvm_vm.ID, "darwin": local_vm.ID, "win32": windows_vm.ID} == {
+        system: server._VM_IDS.get(system, "pc-linux-vm") for system in ("linux", "darwin", "win32")}
+    watched, asked = threading.Event(), []
+    monkeypatch.setattr(vm_hold, "LOOK_S", 0.02)
+    monkeypatch.setattr(server, "_linux_vm", lambda: asked.append(1) or types.SimpleNamespace(watch=watched.set))
+    server._watch_vm()
+    time.sleep(0.2)
+    assert not asked
+    with vm_hold.Holds(server._VM_IDS.get(sys.platform, "pc-linux-vm")).using():
+        assert watched.wait(30)

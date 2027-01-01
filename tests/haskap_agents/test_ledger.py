@@ -231,7 +231,7 @@ def _run_folder(root: Path, run_id: str) -> Path:
     return d
 
 
-def test_a_runs_own_records_bring_the_ledger_up_to_it_and_are_archived(tmp_path):
+def test_a_runs_own_records_bring_the_ledger_up_to_it_and_are_archived(tmp_path, monkeypatch):
     conv = planner.create("Fix my login bug", CLAUDE, root=tmp_path / "c")
     with conv.mu:
         conv.doc["task"] = {"version": 1, "title": "Fix login", "goal": "Users log in"}
@@ -259,6 +259,20 @@ def test_a_runs_own_records_bring_the_ledger_up_to_it_and_are_archived(tmp_path)
     from harness.ui import host_runs
 
     host_runs._note_ledger({"conversation": "not a conversation"}, folder)   # never fails
+    # (Nor is anything written for a line of the record that is not the ledger's, however often it is asked.)
+    at, kept = ledger._path(conv.id, tmp_path / "c"), ledger._write
+    was, wrote = at.read_bytes(), []
+    monkeypatch.setattr(ledger, "_write", lambda *a: wrote.append(1) or kept(*a))
+    with open(folder / "audit.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"event": "adapter_signal", "node": "plan", "signal": "log", "text": "at work"}) + "\n")
+    assert [ledger.sync_run(conv.id, folder, root=tmp_path / "c") for _ in range(3)] == [False] * 3
+    assert not wrote and at.read_bytes() == was
+    # What was written to the ledger meanwhile does not hide what the run records next.
+    ledger.update(conv.id, {"kind": "decision", "text": "Use argon2"}, root=tmp_path / "c")
+    with open(folder / "audit.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"event": "host_step", "node": "approve", "node_type": "person", "outcome": "revise", "detail": "again"}) + "\n")
+    assert ledger.sync_run(conv.id, folder, root=tmp_path / "c") is True and len(wrote) == 2
+    assert ledger.of(conv.id, root=tmp_path / "c")["approvals"][-1]["decision"] == "revise"
     # The run's record is in the archive, found by its words.
     hits = recall.search(conv.id, "run completed superpowers", root=tmp_path / "c")
     assert any(h["kind"] == "run" and "run-a1" in h["text"] for h in hits)

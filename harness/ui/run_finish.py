@@ -672,19 +672,7 @@ def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
 #   (the failing check's name), "who" (who asked for changes), "workflow" (its name while held)}, or
 #   None.
 def listing_pr(folder: Path) -> dict | None:
-    from harness.host import publish
-    from harness.ui import before_merge
-
-    w = publish.watched(folder)
-    if not w.get("number") or not w.get("phase"):
-        return None
-    failed = ((w.get("checks") or {}).get("failed") or [{}])[0] or {}
-    who = ((w.get("changes") or [{}])[0] or {}).get("who") or ""
-    held = w["phase"] in before_merge.READY and before_merge.holds(w, w)
-    b = w.get("before") or {}
-    phase = w["phase"] if not held else "blocked" if b.get("state") == "blocked" else "before"
-    return {"number": w["number"], "phase": phase, "check": failed.get("name") or "", "who": who,
-            "workflow": str(b.get("name") or "") if held else ""}
+    return native.part("run_lists").pull_request(Path(folder))
 
 
 # ------------------------------------------------------------------ GitHub
@@ -1606,6 +1594,13 @@ def ensure(state, rid: str, folder: Path | None = None, *, intent: dict | None =
     live = _pr_rec(folder) is not None and phase not in DONE
     if not (pending or live or isinstance(sch, dict)):
         return
+    watch(state, rid)
+
+
+# Has run ``rid``, which has something yet to come (ensure), looked after by the watcher, started when it is not at work.
+def watch(state, rid: str) -> None:
+    if not _RUN_ID.match(rid or ""):
+        return
     with _LOCK:
         _WATCHED[rid] = state
         if AUTO and not (_THREAD and _THREAD[0].is_alive()):
@@ -1671,7 +1666,7 @@ def watch_all(state) -> None:
     from harness.host import runs
     from harness.ui import host_runs
 
-    for r in runs.list_runs(host_runs.root_of(state))[:200]:
+    for r in runs.list_runs(host_runs.root_of(state), 200):
         ensure(state, r["run_id"], Path(r["folder"]))
 
 

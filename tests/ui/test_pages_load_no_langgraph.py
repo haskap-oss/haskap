@@ -29,7 +29,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 session = signin.owner_session(base)
 LARGE = ("langgraph", "langchain_core", "pydantic", "pydantic_core", "PIL", "asyncio")
-print("at rest", [m for m in (*LARGE, "yaml") if m in sys.modules])
+print("at rest", [m for m in (*LARGE, "yaml", "harness.machines.kvm_vm", "harness.machines.windows_vm") if m in sys.modules])
 for path in sys.argv[3:]:
     status, got, _ = signin.call(base, path, session=session)
     print(path, status, [m for m in LARGE if m in sys.modules])

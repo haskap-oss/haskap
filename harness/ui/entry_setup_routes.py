@@ -108,7 +108,7 @@ def running_services(state, entry_id: str) -> dict[str, str]:
 
     out: dict[str, str] = {}
     try:
-        listed = runs.list_runs(host_runs.root_of(state))[:200]
+        listed = runs.list_runs(host_runs.root_of(state), 200)
     except Exception:  # noqa: BLE001 - no runs folder yet: nothing runs
         return out
     for r in listed:
@@ -394,7 +394,7 @@ def _any_running(state, entry_id: str) -> bool:
     from harness.ui import host_runs
 
     try:
-        listed = runs.list_runs(host_runs.root_of(state))[:200]
+        listed = runs.list_runs(host_runs.root_of(state), 200)
     except Exception:  # noqa: BLE001 - no runs folder yet: nothing runs
         return False
     for r in listed:

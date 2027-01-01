@@ -14,6 +14,6 @@ pub mod plan_asks;
 pub mod plan_checks;
 pub mod plan_flow;
 pub mod plan_said;
-mod say;
+pub mod say;
 pub mod tool_search;
 pub mod workspace;

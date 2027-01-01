@@ -826,7 +826,7 @@ pub fn attempts(wf: &Val, tries: &[Text]) -> PyResult<IndexMap<Text, (Text, Text
 // Returns: The ids of the nodes of ``wf`` in the order they are first reached from its start, then any left. A
 //   routes node comes after its routes' steps, route by route: it is where their work is brought together. An
 //   agent that leads a team comes before its members'.
-fn in_order(wf: &Val) -> PyResult<Vec<Text>> {
+pub fn in_order(wf: &Val) -> PyResult<Vec<Text>> {
     let mut nodes: IndexMap<Text, &Val> = IndexMap::new();
     for n in dicts(wf, "nodes")? {
         nodes.insert(n.get("id").map_or_else(|| Ok("None".into()), text_of)?, n);

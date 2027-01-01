@@ -1,7 +1,7 @@
 // harness/platform/shared/native/src/host/runs.rs
 // Purpose: What a run is listed as, from the files of its folder: each read again only once it is another file, so that
 //   the run list, asked again and again, costs a look at each file.
-// Used by: lib.rs (harness/host/runs.py, harness/host/run_files.py).
+// Used by: lib.rs (harness/host/runs.py, harness/host/run_files.py), ui/run_lists.rs.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -30,13 +30,13 @@ const LIVE: usize = 2;
 const WORKFLOW: usize = 3;
 const LEDGER: usize = 4;
 const APPLIED: usize = 5;
-// The settings of a run that are kept: those that are words, and its allowance.
+// The settings of a run that are kept: those that are words, its allowance, and when it was started as a number.
 const WORDS: [&str; 4] = ["goal", "model", "repo", "started"];
 // How many bytes of files' worth is held of all runs together.
 const HELD: u64 = 16 << 20;
 
 // What is needed of each file, None for one that cannot be read or holds something else.
-type Read = [Arc<Val>; 6];
+pub type Read = [Arc<Val>; 6];
 type Known = [Option<(Look, Arc<Val>)>; 6];
 
 #[derive(Default)]
@@ -55,38 +55,53 @@ fn needed(which: usize, held: Option<Val>) -> PyResult<Val> {
     let mut one = |key: &str| held.swap_remove(&crate::val::Key(key.as_bytes()));
     Ok(match which {
         RUN => {
-            let mut out: Vec<Val> = Vec::with_capacity(5);
+            let mut out: Vec<Val> = Vec::with_capacity(6);
             for key in WORDS {
                 out.push(Val::Str(word(one(key).as_ref())?));
             }
             out.push(one("max_usd").unwrap_or_default());
+            let started = std::str::from_utf8(out[3].text().unwrap_or_default());
+            let started = started.ok().map(crate::py::instant).transpose();
+            out.push(Val::Float(
+                started
+                    .ok()
+                    .flatten()
+                    .flatten()
+                    .unwrap_or(f64::NEG_INFINITY),
+            ));
             Val::List(out)
         }
         LIVE => one("pid").unwrap_or_default(),
-        WORKFLOW => Val::Str(word(one("name").as_ref())?),
+        WORKFLOW => {
+            let name = Val::Str(word(one("name").as_ref())?);
+            let nodes = one("nodes").unwrap_or_default();
+            let mut nodes = nodes.list().unwrap_or_default().iter();
+            let first = nodes.find(|n| n.get("type").is_some_and(|t| t.is("entry")));
+            let entry = first.and_then(|n| n.get("entry")).filter(|e| e.truthy());
+            Val::List(vec![name, entry.cloned().unwrap_or(Val::str(""))])
+        }
         LEDGER => one("usd").unwrap_or_default(),
         APPLIED if !crate::val::get(&held, "ok").is_some_and(Val::truthy) => Val::None,
         _ => Val::Dict(held),
     })
 }
 
-// Returns: What the files of run folder ``run`` hold; None when it is not a run's. Errors: Python's PermissionError for a
-//   folder that may not be looked into; needed's.
-fn looked(run: &Path) -> PyResult<Option<Read>> {
+// Returns: What the first ``most`` of the files of run folder ``run`` hold, None for the others; None when it is not a
+//   run's. Errors: Python's PermissionError for a folder that may not be looked into; needed's.
+fn looked(run: &Path, most: usize) -> PyResult<Option<Read>> {
     let host = run.join("host");
     let all = || ALL.lock().unwrap_or_else(|e| e.into_inner());
     let mut was: Known = all().runs.get(run).cloned().unwrap_or_default();
-    let mut now: Known = Known::default();
+    let mut now: Known = was.clone();
     let mut read = Read::default();
     let mut is_new = false;
-    for which in 0..FILES.len() {
+    for which in 0..most {
         let path = host.join(FILES[which]);
         let look = Look::at(&path);
         let known = was[which].take();
         let is_same = |k: &(Look, Arc<Val>)| look.as_ref() == Some(&k.0);
         if let Some(known) = known.filter(is_same) {
             read[which] = known.1.clone();
-            now[which] = Some(known);
         } else {
             is_new = true;
             read[which] = Arc::new(needed(which, files::json(&path)?)?);
@@ -131,8 +146,63 @@ fn keep(all: &mut All, run: &Path, now: Known) {
     }
 }
 
+// A run's folder, and what its files hold.
+pub struct Run {
+    pub folder: PathBuf,
+    pub read: Read,
+}
+
+impl Run {
+    // Returns: The name of its folder.
+    pub fn name(&self) -> Text {
+        files::named(self.folder.file_name().unwrap_or_default())
+    }
+
+    // Returns: What host/status.json holds, None where it is none.
+    pub fn status(&self) -> &Val {
+        &self.read[STATUS]
+    }
+
+    // Returns: The first entry its workflow names as a step's, "" for none.
+    pub fn entry(&self) -> &Val {
+        static NONE: LazyLock<Val> = LazyLock::new(|| Val::str(""));
+        let held = self.read[WORKFLOW].list().and_then(|l| l.get(1));
+        held.unwrap_or(&NONE)
+    }
+
+    // Returns: When it was started, in seconds since 1970; before all others where that is not known.
+    fn started(&self) -> f64 {
+        let held = self.read[RUN].list().and_then(|l| l.last());
+        held.and_then(Val::number).unwrap_or(f64::NEG_INFINITY)
+    }
+}
+
+// Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, then by their names. Only of
+//   those is more read than when they were started. Errors: looked's.
+pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
+    let mut all = Vec::new();
+    for folder in folders(base).unwrap_or_default() {
+        if let Some(read) = looked(&folder, RUN + 1)? {
+            let run = Run { folder, read };
+            all.push((run.started(), run.name(), run));
+        }
+    }
+    all.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| b.1.as_ref().cmp(a.1.as_ref()))
+    });
+    all.truncate(most.unwrap_or(usize::MAX));
+    let mut out = Vec::with_capacity(all.len());
+    for (_, _, run) in all {
+        if let Some(read) = looked(&run.folder, FILES.len())? {
+            out.push(Run { read, ..run });
+        }
+    }
+    Ok(out)
+}
+
 // Returns: Run folder ``shown``, called ``name``, as it is listed. ``alive`` says whether a process id runs here.
-fn told<'py>(
+pub fn told<'py>(
     py: Python<'py>,
     read: &Read,
     shown: Text,
@@ -157,10 +227,8 @@ fn told<'py>(
         Val::None => out.set_item("status", PyDict::new(py))?,
         status => out.set_item("status", status)?,
     }
-    match &*read[WORKFLOW] {
-        Val::None => out.set_item("workflow", "")?,
-        name => out.set_item("workflow", name)?,
-    }
+    let held = read[WORKFLOW].list().and_then(|l| l.first());
+    out.set_item("workflow", held.unwrap_or(&none))?;
     out.set_item("goal", word(0))?;
     out.set_item("model", word(1))?;
     out.set_item("repo", word(2))?;
@@ -209,33 +277,23 @@ pub mod part {
         name: Text,
         alive: &Bound<'py, PyAny>,
     ) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let read = py.detach(|| looked(&run))?;
+        let read = py.detach(|| looked(&run, FILES.len()))?;
         let shown = files::shown(py, &run)?;
         read.map(|r| told(py, &r, shown, name, alive)).transpose()
     }
 
-    // Returns: Every run in folder ``base`` as describe has it, in no order.
+    // Returns: The ``most`` runs in folder ``base`` started last (all for None), newest first, each as describe has it.
     #[pyfunction]
     fn listed<'py>(
         py: Python<'py>,
         base: PathBuf,
+        most: Option<usize>,
         alive: &Bound<'py, PyAny>,
     ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-        let read = py.detach(|| {
-            let mut out = Vec::new();
-            for run in folders(&base).unwrap_or_default() {
-                if let Some(read) = looked(&run)? {
-                    out.push((run, read));
-                }
-            }
-            PyResult::Ok(out)
-        })?;
-        let mut out = Vec::with_capacity(read.len());
-        for (run, read) in read {
-            let name = files::named(run.file_name().unwrap_or_default());
-            out.push(told(py, &read, files::shown(py, &run)?, name, alive)?);
-        }
-        Ok(out)
+        let all = py.detach(|| newest(&base, most))?;
+        all.iter()
+            .map(|r| told(py, &r.read, files::shown(py, &r.folder)?, r.name(), alive))
+            .collect()
     }
 
     // Returns: The runs in folder ``base`` whose host folder has a file ``name``, in the order of their names.

@@ -18,6 +18,7 @@
 #                    and the stored shape)
 #   standing.py      the person's standing requests: found, confirmed (remember_request),
 #                    followed by the plan's steps, ended (forget_request, plain words)
+#   keeping.py       one writer at a time of what is kept of a conversation, and none once it is deleted
 #   recall.py        the rolling summary (LangMem) and the searchable archive (search_memory)
 #   planner.py       Haskap's API: start (create, first_turn), say, answer, get, listing,
 #                    close, record_run; plan_to_workflow and checked (no model)
