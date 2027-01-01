@@ -53,7 +53,7 @@ from pathlib import Path
 
 from harness.platform import native
 from harness.record.jsonl import MAX_ARTIFACT, run_steps
-from harness.ui.words import _WORDS, N_, tr
+from harness.ui.words import _WORDS, N_, saying_text, tr
 
 SETTINGS = "finish.json"
 INTENT = "finish.json"
@@ -589,8 +589,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
 #   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
-#   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (it asked for the last session of a
-#   project that has none: where that project may have been before, or "")}, or None.
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints), "moved" (None, or when it asked for the last
+#   session of a project that has none: {"place" that project may have been at before, "words" for the person})}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -602,7 +602,11 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     from harness.ui import fix_hints
 
     repo = str((_read(Path(folder) / "host" / "run.json") or {}).get("repo") or "")
-    out["moved"] = next(iter(project_names.gone(repo)), "") if repo and project_names.COMMAND in str(out["detail"]) else ""
+    place, out["moved"] = out["moved"], None
+    if place and repo:
+        with contextlib.suppress(project_names.NoteUnread):
+            same = project_names.gone(repo).get(place)
+            out["moved"] = None if same is None else {"place": place, "words": saying_text(project_names.found(place, same))}
     if out["moved"]:
         # (What follows its first sentence says the same.)
         out["reason"] = re.split(r"[.] |。", str(out["reason"]))[0].rstrip(".") + "."
@@ -1495,9 +1499,13 @@ def act(state, rid: str, body) -> tuple[int, dict]:
 
         folder = _folder(state, rid)
         repo = str((_read(folder / "host" / "run.json") or {}).get("repo") or "") if folder is not None else ""
-        if repo and str(body.get("from") or "") in project_names.gone(repo):
-            project_names.moved(str(body["from"]), repo)
-        elif not live_again(state, rid):   # (Pressed twice: the round that goes on.)
+        try:
+            known = bool(repo) and str(body.get("from") or "") in project_names.gone(repo)
+            if known:
+                project_names.moved(str(body["from"]), repo)
+        except project_names.NoteUnread as exc:
+            return 409, {"error": saying_text(exc.say)}
+        if not known and not live_again(state, rid):   # (Pressed twice: the round that goes on.)
             return 409, {"error": tr("Choose what to do.")}
         action = "rerun"
     if action == "rerun":

@@ -5776,6 +5776,6 @@
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Grafikte her rengin anlamı. Bir adımın kutusu ve ona giden çizgiler aynı renktedir.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Taşıdığınız yerde, {folder} klasöründe tutuluyor: bu klasördeki her şey silinir.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Bu değer kısa, sıradan sözcüklerden oluşuyor ya da bir e-posta adresi. Haskap, ajanlara ve inceleyenlere verdiği her şeyde bir anahtarın değerini gizler, bu yüzden kodunuzdaki ve sonuçlarınızdaki aynı metin de onlardan gizlenir. Daha uzun, rastgele bir değer bunu önler.",
- "Haskap has earlier runs on a project in {place}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations. Say no for a copy: Haskap asks about one with the same name too.": "Haskap'ın {place} konumundaki bir projede önceki çalıştırmaları var, ama orada artık bir şey yok. Bu klasör o proje mi? Evet derseniz o projenin konuşmalarını alır. Bir kopyaysa hayır deyin: Haskap aynı adlı bir kopya için de sorar.",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "Bu o proje mi? Evet derseniz o projenin konuşmalarını alır.",
  "Yes, it is that project": "Evet, bu o proje"
 }

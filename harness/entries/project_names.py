@@ -29,9 +29,12 @@ import shlex
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
+from harness.ui.words import Said, saying
 
 # The name of the runs that work on no project folder: what they keep is one place, as a folder is.
 NONE = "no-project"
@@ -44,11 +47,16 @@ FORM = 3
 # What a run's record (host/run.json) says since every adapter keeps what it keeps under the project's name ("project_form":
 # FORM). Versions before that wrote "project" there too for a while, and still kept under the repository's first commit.
 RECORDED = "project_form"
-# Haskap's note of the folders whose name is not made from where they are ({folder: name}). A folder of Haskap's own
-# is noted by where it is in there (OURS and its path): it goes where Haskap's folder goes.
+# Haskap's note of the folders whose name is not made from where they are: {"names": {folder: name}, "moved": {a folder the
+# person said has the project of another place: {"place": that place, "had": the name noted for the folder until then,
+# "then": what "moved" said of that place}}, "left": {a folder said to have none of it after all, while another one was
+# at that place: the project's name}}. "place" is "" for one that had been in "left". A folder of Haskap's own is noted by
+# where it is in there (OURS and its path): it goes where Haskap's folder goes.
 PLACES, OURS = "project-places.json", "haskap:"
 # What the person says with (harness.cli) that a project was moved.
 COMMAND = "harness entries moved"
+# What an ``ident`` that says when the folder was made starts with.
+BORN = "born:"
 # How long git may take to say a repository's first commit, and how many repositories are asked at once.
 SECONDS, AT_ONCE = 30, 4
 
@@ -66,23 +74,38 @@ def _spelled(real: str, more: str = "") -> str:
     return f"{slug}-{hashlib.sha256((real + more).encode('utf-8', 'surrogateescape')).hexdigest()[:20]}"
 
 
+# Haskap's note of which project is in which folder (PLACES) is there and cannot be read.
+class NoteUnread(Said, OSError):
+    pass
+
+
 # Returns: The name of the person's project in ``folder``: as ``of``, unless it was at another place before.
+# Errors: NoteUnread.
 def named(folder: str | Path | None) -> str:
     if not folder:
         return NONE
     from harness.runtime import root_move
 
     key = _key(folder)
-    name = _places().get(key)
+    name = _places()["names"].get(key)
     if name is None and key.startswith(OURS) and root_move.relocation_pairs():
-        # (Haskap's own folder was moved: its name is that of its first run. Noted, so that it stays when the
-        # runs' records go.)
-        name = next((n for k, _r, n in _by_place(_runs()) if k == key), "") or of(folder)
+        # (Noted, so that it stays when the runs' records go.)
+        name = _own(key, folder)
         with _locked() as where:
-            places = _places()
-            name = places.setdefault(key, name)
-            _write(where / PLACES, places)
+            doc = _places()
+            name = doc["names"].setdefault(key, name)
+            _write(where / PLACES, doc)
     return name or of(folder)
+
+
+# Returns: The name of the project in ``folder`` (``key``) when PLACES says none: as ``of``; where Haskap's own folder was
+#   moved, that of the first run there.
+def _own(key: str, folder: str | Path) -> str:
+    from harness.runtime import root_move
+
+    if key.startswith(OURS) and root_move.relocation_pairs():
+        return next((n for k, _r, n in _by_place(_runs()) if k == key), "") or of(folder)
+    return of(folder)
 
 
 # Returns: What PLACES calls ``folder``, one that is there or a run's record names.
@@ -100,15 +123,32 @@ def _key(folder: str | Path) -> str:
     return os.path.realpath(given)
 
 
-# Returns: What PLACES says ({} where there is none yet).
-# Errors: OSError when it is there and cannot be read now: a run would be given another project's name, and the next
-#   note made would lose what it says.
-def _places() -> dict[str, str]:
+# Returns: What PLACES says (nothing where there is none yet).
+# Errors: NoteUnread when it is there and cannot be read: a run would be given another project's name, and the next note
+#   made would lose what it says.
+def _places() -> dict[str, dict]:
+    file = _homes() / PLACES
     try:
-        doc = json.loads((_homes() / PLACES).read_text(encoding="utf-8"))
-        return {str(k): str(v) for k, v in doc.items()}
-    except (FileNotFoundError, ValueError, AttributeError):
-        return {}
+        doc = json.loads(file.read_bytes().decode("utf-8"))
+        if isinstance(doc, dict) and set(doc) == {"names", "moved", "left"} and all(
+                isinstance(doc[part], dict) and all(isinstance(v, kind) for v in doc[part].values())
+                for part, kind in (("names", str), ("moved", dict), ("left", str))) and all(map(_is_move, doc["moved"].values())):
+            return doc
+    except FileNotFoundError:
+        return {"names": {}, "moved": {}, "left": {}}
+    except (ValueError, RecursionError, OSError):
+        pass
+    raise NoteUnread("Haskap cannot read {file}. That file says which project is in which folder. No run on a project "
+                     "starts without it, as it could be given another project's conversations. Put back a good copy of "
+                     "the file, or delete it: projects you moved are new ones to Haskap then.", file=str(file)) from None
+
+
+def _is_move(one) -> bool:
+    while isinstance(one, dict) and isinstance(one.get("place"), str) and isinstance(one.get("had"), str):
+        if one.get("then") is None:
+            return True
+        one = one["then"]
+    return False
 
 
 # Returns: ``runs``, the first first, each with what PLACES calls the folder it was started on ("" for none) and the name
@@ -141,57 +181,131 @@ def _left(done: list[tuple[str, _Ran, str]], places: dict[str, str]) -> dict[str
 # Notes that the project that was in folder ``earlier`` is in ``folder`` now, as the person says: what was kept for
 #   it is found there from now on. A folder that comes to the earlier place later is another project. (What was
 #   kept for ``folder`` itself until now stays, and is found again when the person says ``apart``.)
-# Errors: ValueError, in words for the person, when that cannot be.
+# Errors: ValueError, in words for the person, when that cannot be; NoteUnread.
 def moved(earlier: str | Path, folder: str | Path) -> None:
     was, now = _key(earlier), _key(folder)
     if not os.path.isdir(folder):
         raise ValueError(f"there is no folder {folder}")
-    if os.path.isdir(earlier):
-        raise ValueError(f"{earlier} is still there, so its project was not moved")
     done = _by_place(_runs())
     with _locked() as where:
-        places = _places()
-        name = _left(done, places).get(was)
+        doc = _places()
+        names, left = doc["names"], doc["left"].pop(was, None)
+        if os.path.isdir(earlier) and left is None:
+            raise ValueError(f"{earlier} is still there, so its project was not moved")
+        # (Said before to have another project: not any more.)
+        _undone(doc, now, folder, done)
+        name = left or _left(done, names).get(was)
         if name is None:
             raise ValueError(f"no run of Haskap's has worked on a project in {earlier}")
-        places[now] = name
-        places[was] = _spelled(was, "\0" + secrets.token_hex(16))
-        _write(where / PLACES, places)
+        if left is not None:
+            # (What is there was said to be another project's folder: there is no place to give this one back to.)
+            doc["moved"][now] = {"place": "", "had": names.get(now, ""), "then": None}
+            names[now] = name
+            _write(where / PLACES, doc)
+            return
+        doc["moved"][now] = {"place": was, "had": names.get(now, ""), "then": doc["moved"].pop(was, None)}
+        doc["left"] = {k: n for k, n in doc["left"].items() if n != name}
+        names[now] = name
+        names[was] = _made_up(was)
+        _write(where / PLACES, doc)
 
 
-# Notes that the project in ``folder`` is one of its own, not the one the person said it was (``moved``).
-# Returns: Whether that had been said.
-def apart(folder: str | Path) -> bool:
+# Returns: A name no other project has, for what is or comes at ``key``.
+def _made_up(key: str) -> str:
+    return _spelled(key, "\0" + secrets.token_hex(16))
+
+
+# Notes that the project in ``folder`` is one of its own, not the one the person said it was (``moved``): that one is at
+#   the place before again, unless another folder has come there: then ``moved`` with ``folder`` says where it is.
+# Returns: None when that had not been said; else (that place, the name of what was kept there since or ""), or ("", "")
+#   when another folder is there.
+# Errors: NoteUnread.
+def apart(folder: str | Path) -> tuple[str, str] | None:
     key = _key(folder)
-    with _locked() as where:
-        places = _places()
-        name = places.pop(key, None)
-        if name is not None:
-            _write(where / PLACES, places)
-    return name is not None
-
-
-# Returns: The places the project in ``folder`` may have been at before, the last used first: runs worked on a project
-#   there, by Haskap's records, nothing is there any more, and it was this very folder or one of the same name.
-#   Only the person can say whether it is (``moved``).
-def gone(folder: str | Path) -> list[str]:
-    here, what, base = _key(folder), ident(folder), os.path.basename(os.path.realpath(folder))
     done = _by_place(_runs())
-    was = {key: r for key, r, _name in done}
-    out = []
-    for key in _left(done, _places()):
-        at = str(_current(was[key].repo)) if key in was else key
-        if key != here and not os.path.lexists(at) \
-                and (os.path.basename(at) == base or key in was and was[key].ident == what != ""):
-            out.append(at)
+    with _locked() as where:
+        doc = _places()
+        out = _undone(doc, key, folder, done)
+        if out is not None:
+            _write(where / PLACES, doc)
     return out
 
 
-# Returns: (the place the project ``name`` may have been at before, the folder it is in now) by its last run, None when
-#   Haskap's records know none.
-def was_at(name: str) -> tuple[str, str] | None:
+# Takes back in ``doc`` (PLACES) that the folder ``key`` is the project of another place. Returns: As ``apart``.
+def _undone(doc: dict, key: str, folder: str | Path, done: list[tuple[str, _Ran, str]]) -> tuple[str, str] | None:
+    said = doc["moved"].pop(key, None)
+    if said is None:
+        return None
+    names, was = doc["names"], said["place"]
+    name, out = names.pop(key, ""), ("", "")
+    there = [r for k, r, n in done if k == was and n == name]
+    at = str(_current(there[-1].repo)) if there else was
+    if was and _is_back(at, there):
+        since = names.get(was, "")
+        names[was] = name
+        if said["then"] is not None:
+            doc["moved"][was] = said["then"]
+        out = (at, since if any(n == since for _k, _r, n in done) else "")
+    else:
+        doc["left"][key] = name
+    # (Its own name may be the one of a project that was there before and is elsewhere now.)
+    if said["had"] and said["had"] not in names.values():
+        names[key] = said["had"]
+    elif _own(key, folder) in (*names.values(), *doc["left"].values()):
+        names[key] = _made_up(key)
+    return out
+
+
+# Returns: Whether what is at ``place`` is nothing (it may be on a drive that is not connected), or the folder that was
+#   there when the runs ``there`` worked on it, the last one last.
+def _is_back(place: str, there: list[_Ran]) -> bool:
+    if not os.path.lexists(place):
+        return True
+    now = _born(place)
+    if now is None or not there:
+        return False
+    if there[-1].ident.startswith(BORN):
+        # (The number of a drive, and on some the one of a folder, is another each time it is connected.)
+        return there[-1].ident.split(":")[1] == str(now)
+    try:
+        return now <= datetime.fromisoformat(there[-1].started).timestamp() * 1e9
+    except ValueError:
+        return False
+
+
+# Returns: {a place the project in ``folder`` may have been at before: whether it was this very folder}, the last used
+#   first: runs worked on a project there, by Haskap's records, nothing is there now, and it was this folder or one of
+#   the same name. Only the person can say whether it is (``moved``).
+# Errors: NoteUnread.
+def gone(folder: str | Path) -> dict[str, bool]:
+    here, what, base = _key(folder), ident(folder), os.path.basename(os.path.realpath(folder))
+    done = _by_place(_runs())
+    was = {key: r for key, r, _name in done}
+    out = {}
+    for key in _left(done, _places()["names"]):
+        at = str(_current(was[key].repo)) if key in was else key
+        same = key in was and was[key].ident == what != ""
+        if key != here and not os.path.lexists(at) and (os.path.basename(at) == base or same):
+            out[at] = same and what.startswith(BORN)
+    return out
+
+
+# Returns: What the person is told of a place ``gone`` gives, as a saying.
+def found(place: str, same: bool) -> dict:
+    if same:
+        return saying("Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. "
+                      "This is the same folder, at another place.", place=place)
+    return saying("Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. "
+                  "Haskap cannot tell whether this is the same folder: it may be a copy, or another one with the same "
+                  "name.", place=place)
+
+
+# Returns: (the place the project ``name`` may have been at before, the folder it is in now by its last run, what the
+#   person is told of it: ``found``), None when Haskap's records know none.
+def was_at(name: str) -> tuple[str, str, dict] | None:
     now = next((r.repo for _k, r, n in reversed(_by_place(_runs())) if n == name and r.repo), "")
-    return (was[0], now) if now and (was := gone(now)) else None
+    place, same = next(iter(gone(now).items()), ("", False)) if now else ("", False)
+    return (place, now, found(place, same)) if place else None
 
 
 # Returns: The command that says so (``moved``).
@@ -199,13 +313,22 @@ def command(earlier: str, folder: str) -> str:
     return f"{COMMAND} {shlex.quote(earlier)} {shlex.quote(folder)}"
 
 
-# Returns: What says that a folder is still the same one at another place of its disk ("" where nothing does).
+# Returns: What says that a folder is still the same one at another place ("" where nothing does): when it was made and its
+#   number on its disk (BORN), which is given to another as soon as it is deleted. Where the disk does not say when, only
+#   the disk's number and its own.
 def ident(folder: str | Path | None) -> str:
     try:
         st = os.stat(folder) if folder else None
     except OSError:
         return ""
-    return f"{st.st_dev}:{st.st_ino}" if st is not None and st.st_ino else ""
+    if st is None or not st.st_ino:
+        return ""
+    made = _born(folder)
+    return f"{st.st_dev}:{st.st_ino}" if made is None else f"{BORN}{made}:{st.st_ino}"
+
+
+def _born(folder: str | Path) -> int | None:
+    return native.part("paths").born(os.fspath(folder))
 
 
 def _current(repo: str) -> Path:
@@ -331,7 +454,8 @@ def _found(where: Path, known: dict | None = None) -> dict:
 
 # Returns: Where the project ``name`` is now, which was at ``repo``.
 def _folder(name: str, repo: str) -> Path:
-    return next((Path(k) for k, v in _places().items() if v == name and not k.startswith(OURS)), None) or _current(repo)
+    return next((Path(k) for k, v in _places()["names"].items() if v == name and not k.startswith(OURS)), None) \
+        or _current(repo)
 
 
 # Adds to ``names`` the names projects had by their repository's first commit, ``found`` ({project: _by_commits}). One

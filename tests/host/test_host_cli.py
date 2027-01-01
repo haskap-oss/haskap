@@ -210,6 +210,21 @@ def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
     assert not root.exists() or not any(root.iterdir())
 
 
+# Which project is whose cannot be read: no run starts, and the person is told which file it is.
+def test_a_run_does_not_start_when_it_cannot_tell_the_project(tmp_path, monkeypatch, capsys):
+    from harness.entries import project_names
+
+    monkeypatch.setattr(project_names, "_homes", lambda: tmp_path / "homes")
+    (tmp_path / "homes").mkdir()
+    (tmp_path / "homes" / project_names.PLACES).write_text('{"names": ')
+    wf, root = tmp_path / "wf.json", tmp_path / "host-runs"
+    wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")
+    rc = main(["host", "run", str(wf), "--model", "openrouter/some/model", "--repo", str(tmp_path), "--runs-root", str(root)])
+    err = capsys.readouterr().err
+    assert rc == 2 and err.startswith("not running: ") and project_names.PLACES in err, err
+    assert not root.exists() or not any(root.iterdir())
+
+
 def test_check_export_and_import_print_workflows(tmp_path, capsys):
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps(WORKFLOW), encoding="utf-8")

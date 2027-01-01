@@ -151,9 +151,23 @@ def test_the_card_offers_the_project_that_was_elsewhere(tmp_path, monkeypatch):
             "repo": str(repo), "started": at, "project": project_names.of(repo), project_names.RECORDED: 3}))
     (runs / OLD / "host" / "workflow.json").write_text("{}")
     view = {"state": "ended", "outcome": "external_blocker", "detail": "Qwen Code cannot run this"}
-    assert run_finish.failure_of(runs / OLD, view)["moved"] == ""
+    # (What the step's agent printed calls up no question; only what Haskap's own refusal noted does.)
     view["detail"] += ": " + project_names.command(str(was), str(now))
-    assert run_finish.failure_of(runs / OLD, view)["moved"] == str(was)
+    step = {"event": "host_step", "node": "run", "node_type": "entry", "outcome": "failed", "detail": view["detail"]}
+    for more in ({}, {"moved_from": str(tmp_path / "other")}):
+        (runs / OLD / "audit.jsonl").write_text(json.dumps({**step, **more}) + "\n")
+        assert run_finish.failure_of(runs / OLD, view)["moved"] is None
+    (runs / OLD / "audit.jsonl").write_text(json.dumps({**step, "moved_from": str(was)}) + "\n")
+    asked = run_finish.failure_of(runs / OLD, view)["moved"]
+    assert asked["place"] == str(was) and "it may be a copy" in asked["words"] and "not connected" in asked["words"]
+    # (A note that cannot be read breaks no page, and is no "none".)
+    note = tmp_path / "homes" / project_names.PLACES
+    note.parent.mkdir(exist_ok=True)
+    note.write_text("[]")
+    assert run_finish.failure_of(runs / OLD, view)["moved"] is None
+    code, said = run_finish.act(state, OLD, {"action": "moved", "from": str(was)})
+    assert code == 409 and str(note) in said["error"] and note.read_text() == "[]"
+    note.unlink()
     started = []
     monkeypatch.setattr(run_finish, "relaunch", lambda st, rid, **_kw: started.append(rid) or (202, {"run_id": "new"}))
     assert run_finish.act(state, OLD, {"action": "moved", "from": str(tmp_path / "other")})[0] == 409 and not started

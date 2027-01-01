@@ -756,10 +756,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
             if isinstance(exc, own_sessions.NoSession) and (was := project_names.was_at(project)):
                 # (The person's folder of it may be one they moved: only they can say.)
-                raise EntryRefused("{name} cannot run this: {error}. Haskap has earlier runs on a project in {place}, "
-                                   "where nothing is now. If this folder is that project, and not a copy with the "
-                                   "same name, this gives it that project's conversations: {command}", name=m.name, error=str(exc), place=was[0],
-                                   command=project_names.command(*was)) from exc
+                place, now, found = was
+                refused = EntryRefused("{name} cannot run this: {error}. {found} If this folder is that project, this "
+                                       "gives it that project's conversations: {command}", name=m.name, error=str(exc),
+                                       found=found, command=project_names.command(place, now))
+                refused.moved_from = place
+                raise refused from exc
             raise EntryRefused("{name} cannot run this: {error}", name=m.name,
                                    error=getattr(exc, "say", None) or str(exc)) from exc
         if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.keys_outside:

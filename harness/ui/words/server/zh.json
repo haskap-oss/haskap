@@ -3230,5 +3230,8 @@
  "Agents of your project with a coding agent of their own: {agents}.": "你项目中拥有自己编程代理的代理：{agents}。",
  "What {name} keeps is in {folder}, which is not there now: connect its disk first.": "{name} 保存的内容位于 {folder}，但它现在不存在：请先连接它所在的磁盘。",
  "{field}: enter a number, like 10 or 2.50, or leave it empty.": "{field}：请输入一个数字，如 10 或 2.50，或者留空。",
- "{name} cannot run this: {error}. Haskap has earlier runs on a project in {place}, where nothing is now. If this folder is that project, and not a copy with the same name, this gives it that project's conversations: {command}": "{name} 不能运行这个：{error}。Haskap 以前在 {place} 的一个项目上运行过，那里现在什么都没有了。如果这个文件夹就是那个项目，而不是同名的副本，下面的命令会把那个项目的对话交给它：{command}"
+ "Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. This is the same folder, at another place.": "Haskap 以前在 {place} 的一个项目上运行过。那里现在什么都没有，或者它所在的磁盘没有连接。这是同一个文件夹，只是换了位置。",
+ "Haskap has earlier runs on a project in {place}. Nothing is there now, or its drive is not connected. Haskap cannot tell whether this is the same folder: it may be a copy, or another one with the same name.": "Haskap 以前在 {place} 的一个项目上运行过。那里现在什么都没有，或者它所在的磁盘没有连接。Haskap 无法判断这是不是同一个文件夹：它可能是副本，也可能是另一个同名的文件夹。",
+ "Haskap cannot read {file}. That file says which project is in which folder. No run on a project starts without it, as it could be given another project's conversations. Put back a good copy of the file, or delete it: projects you moved are new ones to Haskap then.": "Haskap 无法读取 {file}。这个文件记录了哪个项目在哪个文件夹里。没有它，任何项目上的运行都不会开始，因为它可能会得到另一个项目的对话。请放回一份完好的副本，或者删除这个文件：这样一来，您移动过的项目对 Haskap 来说就是新项目。",
+ "{name} cannot run this: {error}. {found} If this folder is that project, this gives it that project's conversations: {command}": "{name} 不能运行这个：{error}。{found}如果这个文件夹就是那个项目，下面的命令会把那个项目的对话交给它：{command}"
 }

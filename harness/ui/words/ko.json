@@ -5776,6 +5776,6 @@
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "그래프에서 각 색이 뜻하는 것입니다. 단계의 상자와 그 단계로 가는 선은 같은 색입니다.",
  "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "사용자가 옮긴 {folder}에 보관되어 있습니다. 그 폴더에 있는 모든 것이 삭제됩니다.",
  "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "이 값은 짧거나, 흔한 단어로 되어 있거나, 이메일 주소입니다. Haskap은 에이전트와 검토자에게 주는 모든 내용에서 키 값을 가리므로 코드와 결과에 있는 같은 텍스트도 가려집니다. 더 길고 무작위인 값을 쓰면 이를 피할 수 있습니다.",
- "Haskap has earlier runs on a project in {place}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations. Say no for a copy: Haskap asks about one with the same name too.": "Haskap에는 {place}에 있던 프로젝트의 이전 실행이 있지만, 지금 그곳에는 아무것도 없습니다. 이 폴더가 그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다. 복사본이면 아니요라고 하세요. Haskap은 이름이 같은 복사본에 대해서도 묻습니다.",
+ "Is it that project? If you say yes, it gets that project’s conversations.": "그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다.",
  "Yes, it is that project": "예, 그 프로젝트입니다"
 }

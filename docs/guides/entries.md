@@ -415,9 +415,11 @@ name it by its whole id: this project gets a copy of it. If you move or rename a
 sessions wait for you to say so: a run asked to go on with the last session says where the project
 was, and its page asks whether this folder is that project. **Yes, it is that project** gives the folder
 that project's conversations. Say it only for the project itself: Haskap asks about a copy with the
-same name too, and never decides by what is in the folder, since a fork holds the same as its original.
-The command is `harness entries moved <where it was> <where it is>`; `harness entries apart <folder>`
-takes it back.
+same name too, and says whether it can tell that this is the same folder. It never decides by what is
+in the folder, since a fork holds the same as its original. Nothing may be at the earlier place only
+because its drive is not connected. The command is `harness entries moved <where it was> <where it is>`.
+`harness entries apart <folder>` takes it back: the conversations are those of the project at the
+earlier place again.
 
 There are three ways an entry runs on a plan. Each is checked against that plan's rules in
 [providers-policy.md](../models/providers-policy.md#catalog-entries-on-a-plan).

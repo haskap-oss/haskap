@@ -161,7 +161,8 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
             project_names.RECORDED: project_names.FORM}), encoding="utf-8")
     _status(moved, {"status": "ended", "outcome": "external_blocker", "detail": "the workflow ended at blocked"})
     _audit(moved, {"ts": "2026-11-14T10:00:04Z", "event": "host_step", "node": "run", "node_type": "entry",
-                   "outcome": "failed", "detail": "pi cannot run this: there is no earlier session of pi to go on with. "
+                   "outcome": "failed", "moved_from": str(was),
+                   "detail": "pi cannot run this: there is no earlier session of pi to go on with. "
                    f"Haskap has earlier runs: {project_names.command(str(was), str(now))}"})
     # Stopped by you; cut off when Haskap stopped.
     stopped = _waiting(root, "host-20261121-090000-aaaaa5")
@@ -227,9 +228,11 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
 
         got = _card(page, moved.name, "failure")
         assert "no earlier session of pi to go on with. Nothing was kept." in got["text"], got
-        assert f"earlier runs on a project in {was}, where nothing is now. Is this folder that project? If you say yes, it gets that project’s conversations." in got["text"], got
-        assert got["buttons"][:2] == ["Yes, it is that project", "Fix it and try again"], got
-        assert got["primary"] == ["Yes, it is that project"], got
+        assert (f"earlier runs on a project in {was}. Nothing is there now, or its drive is not connected. Haskap cannot tell whether this is the same "
+                "folder: it may be a copy, or another one with the same name. Is it that project? If you say yes, it gets that project’s conversations.") in got["text"], got
+        # (Not what is pressed without reading: neither first nor highlighted.)
+        assert got["buttons"][0] == "Fix it and try again" and "Yes, it is that project" in got["buttons"][1:], got
+        assert got["primary"] == ["Fix it and try again"], got
         _looks(page, "moved")
         page.js("document.querySelector('[data-part=rc-moved]').click(); return 1")
         for _ in range(100):

@@ -377,12 +377,23 @@ def cmd_entries(args: argparse.Namespace) -> int:
             print("say which folder", file=sys.stderr)
             return 2
         if args.action == "apart":
-            said = project_names.apart(args.entry)
+            try:
+                said = project_names.apart(args.entry)
+            except OSError as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
             print(f"{args.entry} is a project of its own" + ("" if said else " already"))
+            if said:
+                place, since = said
+                print(f"the conversations it had are those of the project in {place} again" if place else
+                      "the conversations it had are no project's now, as another folder is at the place they were from; if "
+                      f"their project is elsewhere: harness entries moved {shlex.quote(args.entry)} <its folder>")
+                if since:
+                    print(f"what agents kept there since then stays in Haskap's folder, under the name {since}")
             return 0
         try:
             project_names.moved(args.entry, args.folder)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             print(str(exc), file=sys.stderr)
             return 1
         folder = os.path.abspath(args.folder)

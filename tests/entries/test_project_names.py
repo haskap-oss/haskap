@@ -25,6 +25,7 @@ import pytest
 from adapters._shared import own_sessions
 from harness.entries import homes, project_names
 from harness.host import cli
+from harness.ui.words import saying_text
 from tests.entries import test_qwen_own_runs as qwen
 from tests.support import agent_runs
 
@@ -462,48 +463,177 @@ def test_a_project_the_person_moved_goes_on_when_they_say_so(earlier):
     _git(earlier.tmp, "clone", "-q", str(one), str(fork))
     _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", repo_ident=project_names.ident(one), **_now(one))
     name = project_names.of(one)
-    assert project_names.gone(fork) == [] and project_names.was_at(name) is None
+    assert project_names.gone(fork) == {} and project_names.was_at(name) is None
     with pytest.raises(ValueError, match="still there"):
         project_names.moved(one, fork)
     new = earlier.tmp / "elsewhere" / "renamed"
     new.parent.mkdir()
     one.rename(new)
-    # (That very folder, and one of the same name: both may be it. None is it unsaid.)
-    assert project_names.gone(new) == project_names.gone(fork) == [str(one)]
+    # (That very folder, and one of the same name: both may be it, and the person is told which it is. None is it unsaid.)
+    assert project_names.gone(new) == {str(one): True} and project_names.gone(fork) == {str(one): False}
     unlike = _project(earlier.tmp / "unlike", "first")
-    assert project_names.gone(unlike) == [] and project_names.named(new) == project_names.of(new) != name
+    assert project_names.gone(unlike) == {} and project_names.named(new) == project_names.of(new) != name
     _ran(earlier.runs, "r2", new, "2026-12-31T11:00:00+00:00", repo_ident=project_names.ident(new), **_now(new))
-    assert project_names.was_at(project_names.of(new)) == (str(one), str(new))
+    place, folder, told = project_names.was_at(project_names.of(new))
+    assert (place, folder) == (str(one), str(new)) and "This is the same folder" in saying_text(told)
+    assert "drive is not connected" in saying_text(told)
+    assert "it may be a copy" in saying_text(project_names.found(str(one), project_names.gone(fork)[str(one)]))
     for bad, words in ((earlier.tmp / "never", "no run"), (one, "no folder")):
         with pytest.raises(ValueError, match=words):
             project_names.moved(bad, new if words == "no run" else earlier.tmp / "nothing")
     project_names.moved(one, new)
-    assert project_names.named(new) == name and project_names.gone(new) == project_names.gone(fork) == []
+    assert project_names.named(new) == name and project_names.gone(new) == project_names.gone(fork) == {}
     with pytest.raises(ValueError, match="no run"):
         project_names.moved(one, fork)
-    assert project_names.named(_project(one, "first")) not in (name, project_names.of(new))
+    # (What comes to the earlier place is another project, whatever is said of it there.)
+    other = project_names.named(_project(one, "first"))
+    assert other not in (name, project_names.of(new))
+    assert project_names.apart(one) is None and project_names.named(one) == other
     shutil.rmtree(one)
     # (It moves on, with no run since.)
     last = earlier.tmp / "last" / "renamed"
     last.parent.mkdir()
     new.rename(last)
-    assert project_names.gone(last) == [str(new)]
+    assert project_names.gone(last) == {str(new): True}
     project_names.moved(new, last)
     assert project_names.named(last) == name
-    assert project_names.apart(last) and not project_names.apart(last)
-    assert project_names.named(last) == project_names.of(last) and str(one) in project_names.gone(fork)
+    # (Each time it is taken back, it is at the place before again.)
+    assert project_names.apart(last) == (str(new), "") and project_names.apart(last) is None
+    assert project_names.named(last) == project_names.of(last) and project_names.named(new) == name
+    assert project_names.apart(new) == (str(one), "") and str(one) in project_names.gone(fork)
     project_names.moved(one, last)
     assert project_names.named(last) == name
-    # (A note that cannot be read now is not one that says nothing.)
+
+
+# A note of the places that is there and cannot be read is not one that says nothing: a stranger at the earlier place
+# would be given the moved project's name, and the next note made would lose what it says. Nothing is told or written
+# then, and the person is told which file it is.
+def test_a_damaged_note_of_the_places_is_refused(earlier, capsys):
+    from harness import cli as harness_cli
+
+    one, new = _project(earlier.tmp / "one", "first"), earlier.tmp / "new"
+    _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", **_now(one))
+    one.rename(new)
+    project_names.moved(one, new)
+    _project(one, "a stranger")
     note = project_names._homes() / project_names.PLACES
-    note.rename(note.with_suffix(".away"))
-    note.mkdir()
-    for ask in (project_names.named, project_names.apart):
-        with pytest.raises(OSError):
-            ask(last)
+    good = note.read_bytes()
+    for bad in (b"", good[:-9], b"[]", b"{}", b"\xff\xfe", b'{"names": [], "moved": {}, "left": {}}', b"[" * 100_000,
+                good.replace(b'"had": ""', b'"had": 1'), None):
+        if bad is None:
+            note.unlink()
+            note.mkdir()
+        else:
+            note.write_bytes(bad)
+        for ask in (project_names.named, project_names.gone, project_names.apart, lambda p: project_names.moved(new, p)):
+            with pytest.raises(project_names.NoteUnread, match=re.escape(str(note))):
+                ask(one)
+        for args in (("moved", str(new), str(one)), ("apart", str(new))):
+            assert harness_cli.main(["entries", *args]) == 1 and str(note) in capsys.readouterr().err
+        assert bad is None or note.read_bytes() == bad
     note.rmdir()
-    note.with_suffix(".away").rename(note)
-    assert project_names.named(last) == name
+    note.write_bytes(good)
+    assert project_names.named(new) == project_names.of(one) != project_names.named(one)
+
+
+# The person said of a copy that it is the project, whose drive was only not connected: with ``apart`` on the copy the
+# project has its conversations again, and what it kept meanwhile stays. A stranger that has come to the place has
+# none of them: then they are where the person says next.
+def test_a_drive_that_comes_back_has_its_conversations_again(earlier):
+    one, copy = _project(earlier.tmp / "drive" / "one", "first"), earlier.tmp / "copy" / "one"
+    _git(earlier.tmp, "clone", "-q", str(one), str(copy))
+    name = project_names.of(one)
+    _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", repo_ident=project_names.ident(one), **_now(one))
+    away = earlier.tmp / "away"
+    (earlier.tmp / "drive").rename(away)
+    project_names.moved(one, copy)
+    away.rename(earlier.tmp / "drive")
+    made = project_names.named(one)
+    assert project_names.named(copy) == name != made
+    _ran(earlier.runs, "r2", one, "2026-12-31T11:00:00+00:00", repo_ident=project_names.ident(one), **{**_now(one), "project": made})
+    assert project_names.apart(copy) == (str(one), made)
+    assert project_names.named(one) == name and project_names.named(copy) == project_names.of(copy)
+    # (Runs of earlier versions say nothing of the folder: one made before the last of them is that project's.)
+    for year, place in (("2096", str(one)), ("2001", "")):
+        for record in earlier.runs.glob("*/host/run.json"):
+            doc = json.loads(record.read_text())
+            doc.pop("repo_ident", None)
+            record.write_text(json.dumps({**doc, "started": year + doc["started"][4:]}))
+        (earlier.tmp / "drive").rename(away)
+        project_names.moved(one, copy)
+        away.rename(earlier.tmp / "drive")
+        kept = project_names.named(one)
+        assert project_names.apart(copy)[0] == place and project_names.named(one) == (name if place else kept) and kept != name
+    # (Said again of the copy, which is there: it was the project after all.)
+    project_names.moved(copy, copy)
+    assert project_names.named(copy) == name
+
+
+# Another folder that came to the place the project was at is never given its conversations.
+def test_a_stranger_at_the_earlier_place_is_given_nothing(earlier):
+    one, new = _project(earlier.tmp / "one", "first"), earlier.tmp / "new"
+    name = project_names.of(one)
+    _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", repo_ident=project_names.ident(one), **_now(one))
+    one.rename(new)
+    project_names.moved(one, new)
+    _project(one, "a stranger")
+    theirs = project_names.named(one)
+    assert project_names.apart(new) == ("", "")
+    assert project_names.named(one) == theirs != name and project_names.named(new) == project_names.of(new)
+    # (Nobody's now: the person can still say where the project is.)
+    real = _project(earlier.tmp / "real", "first")
+    with pytest.raises(ValueError, match="still there"):
+        project_names.moved(one, real)
+    project_names.moved(new, real)
+    assert project_names.named(real) == name and project_names.named(one) == theirs
+    assert project_names.apart(real) == ("", "") and project_names.named(real) == project_names.of(real)
+
+
+# A folder that was another project's place, or that had been said to be one, has its own name again with ``apart``, and
+# what was kept under it.
+def test_a_folder_has_its_own_name_again(earlier):
+    one, two, three = (_project(earlier.tmp / n, n) for n in ("one", "two", "three"))
+    for n, p in enumerate((one, two, three)):
+        _ran(earlier.runs, f"r{n}", p, f"2026-12-31T10:00:0{n}+00:00", repo_ident=project_names.ident(p), **_now(p))
+    first, second = project_names.of(one), project_names.of(two)
+    there = earlier.tmp / "there"
+    one.rename(there)
+    project_names.moved(one, there)
+    theirs = project_names.named(_project(one, "another"))
+    two.rename(earlier.tmp / "gone")
+    project_names.moved(two, one)
+    assert project_names.named(one) == second
+    assert project_names.apart(one) == (str(two), "") and project_names.named(one) == theirs
+    # (Two projects said of one folder: the one before is at its own place again.)
+    shutil.move(three, earlier.tmp / "gone too")
+    project_names.moved(two, one)
+    project_names.moved(three, one)
+    assert project_names.named(one) == project_names.of(three) and project_names.named(two) == second
+    assert project_names.apart(one) == (str(three), "") and project_names.named(one) == theirs
+    assert project_names.named(there) == first
+
+
+# The number a deleted folder had on its disk is the next one's at once: it is not the same folder by that.
+def test_a_new_folder_is_not_taken_for_a_deleted_one(tmp_path):
+    for n in range(20):
+        (tmp_path / f"a{n}").mkdir()
+        was = project_names.ident(tmp_path / f"a{n}")
+        (tmp_path / f"a{n}").rename(tmp_path / f"b{n}")
+        assert project_names.ident(tmp_path / f"b{n}") == was != ""
+        time.sleep(0.01)
+        (tmp_path / f"b{n}").rmdir()
+        (tmp_path / f"c{n}").mkdir()
+        assert project_names.ident(tmp_path / f"c{n}") != was
+
+
+# Where a disk does not say when a folder was made, its number on it names it, and Haskap does not say that it is the
+# same one.
+def test_a_disk_that_does_not_say_when_a_folder_was_made(earlier, monkeypatch):
+    monkeypatch.setattr(project_names, "_born", lambda folder: None)
+    one, new = _project(earlier.tmp / "one", "first"), earlier.tmp / "new"
+    _ran(earlier.runs, "r1", one, "2026-12-31T10:00:00+00:00", repo_ident=project_names.ident(one), **_now(one))
+    one.rename(new)
+    assert project_names.gone(new) == {str(one): False}
 
 
 # What earlier versions kept under a repository's first commit is that project's whose runs began at a commit of it. A
@@ -553,9 +683,12 @@ def test_a_run_in_a_moved_folder_says_where_it_was(kept, monkeypatch, capsys):
     with pytest.raises(ValueError, match="no earlier session") as said:
         go("r2", new, "qwen: --continue\nOn.\n", "")
     command = project_names.command(str(one), str(new))
-    assert str(one) in str(said.value) and str(said.value).endswith(command)
+    assert str(one) in str(said.value) and str(said.value).endswith(command) and said.value.moved_from == str(one)
     assert harness_cli.main(shlex.split(command)[1:]) == 0 and "goes on there" in capsys.readouterr().out
     assert "FIRST WORDS" in go("r3", new, "qwen: --continue\nOn.\n", "Fine.")
-    assert harness_cli.main(["entries", "moved", str(one), str(new)]) == 1 and "no run" in capsys.readouterr().err
+    # (Said again, it is so; of another folder, no project is there.)
+    assert harness_cli.main(["entries", "moved", str(one), str(new)]) == 0
+    assert harness_cli.main(["entries", "moved", str(one), str(kept)]) == 1 and "no run" in capsys.readouterr().err
     assert harness_cli.main(["entries", "apart", str(new)]) == 0
+    assert f"those of the project in {one} again" in capsys.readouterr().out
     assert project_names.named(new) == project_names.of(new)
