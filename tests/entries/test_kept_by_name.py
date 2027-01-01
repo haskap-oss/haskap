@@ -664,8 +664,8 @@ def test_a_beads_fields_are_known_ones_named_as_bd_names_them(tmp_path):
         + _bead(id="w-4", Issue_Type="session") + _bead(id="w-5", labels=["GC:order"]) + _bead(id="w-6", ID="w-7")
         + json.dumps({"_type": "issue", "issue_type": "task", "id": "w-8", "i\u017fsue_type": "session"}) + "\n"
         + '{"_type": "memory", "key": "k", "value": "v", "Value": "w"}\n'
-        + _bead(id="w-9", mol_type="swarm", odd=1, title=["x"], priority=True, metadata={"GC.check_path": "x", "Work_Dir": "/"}))
-    assert got == {"w-9": {"_type": "issue", "id": "w-9", "issue_type": "task", "metadata": {}}}
+        + _bead(id="w-9", mol_type="swarm", odd=1, title="t", design=["x"], priority=True, metadata={"GC.check_path": "x", "Work_Dir": "/"}))
+    assert got == {"w-9": {"_type": "issue", "id": "w-9", "title": "t", "issue_type": "task", "metadata": {}}}
     # What bd 1.3.2 writes of a person's own stays as it is, but for the counts it makes itself.
     mine = {"_type": "issue", "id": "w-pdr", "title": "three", "description": "desc", "design": "des",
             "acceptance_criteria": "acc", "notes": "a\u2028b", "spec_id": "s1", "status": "deferred", "priority": 2,
@@ -992,3 +992,48 @@ def test_its_setup_lists_each_projects_and_what_earlier_versions_left(tmp_path, 
     for item in (old, f"project:{'app-' + 'a' * 20}"):
         setup.forget_item(entry, item)
     assert [i["id"] for g in setup.kept(entry)["groups"] for i in g["items"]] == [f"project:{project_names.NONE}"]
+
+
+# Each limit of bd's own (1.3.2) is the adapter's: a bead past one is put beside the others, one at it is given.
+def test_what_bd_would_not_take_is_known_before(tmp_path):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    def sound(**more) -> bool:
+        got = kept_of.plain(_bead(**{"id": "w-1", "title": "t", **more}).encode())
+        assert len(got.lines) + len(got.out) == 1
+        return bool(got.lines)
+
+    for name in ("id", "assignee", "owner", "sender", "created_by", "external_ref"):
+        assert sound(**{name: "\u00e9" * 255}) and not sound(**{name: "\u00e9" * 256}), name
+    assert sound(spec_id="s" * 1024) and not sound(spec_id="s" * 1025)
+    assert sound(title="\u00e9" * 250) and not sound(title="\u00e9" * 251) and not sound(title="")
+    assert sound(labels=["l" * 255]) and not sound(labels=["l" * 256])
+    assert sound(comments=[{"author": "a" * 255}]) and not sound(comments=[{"author": "a" * 256}])
+    assert not sound(comments=[{"id": "1" * 37}]) and not sound(dependencies=[{"type": "t" * 33}])
+    at = "2027-01-01T10:00:00Z"
+    assert sound(status="closed", closed_at=at) and not sound(status="open", closed_at=at) and not sound(closed_at=at)
+    assert sound(ephemeral=True) and not sound(ephemeral=True, no_history=True)
+
+    def memory(key: str, value: str) -> bool:
+        return bool(kept_of.plain(json.dumps({"_type": "memory", "key": key, "value": value}).encode()).lines)
+
+    assert memory("k" * 245, "v" * 65535) and not memory("k" * 246, "v") and not memory("k", "v" * 65536)
+
+
+# The file of what was left out holds so much and no more: the person is told which beads went from it.
+def test_what_goes_from_the_beads_left_out_is_said(tmp_path, monkeypatch):
+    from adapters.gascity_adapter import kept_by_project as kept_of
+
+    kept, city = tmp_path / "kept", tmp_path / "city"
+    kept.mkdir()
+    city.mkdir()
+    had = kept_of.given(kept, city)
+    _took(city)
+    rig = city / kept_of.file_of("rig")
+    monkeypatch.setattr(kept_of, "MOST", 1500)
+    for i in range(2):
+        rig.write_text("".join(_bead(id=f"w-{i}{j}", title=f"bead {i}{j}", assignee="a" * 300) for j in range(2)), encoding="utf-8")
+        said = kept_of.brought(city, kept, had)
+        assert ("went from it for good" in said) == (i == 1), said
+    assert "1 of the beads that were left out went from it for good: bead 00." in said
+    assert _titles(kept / kept_of.ASIDE.format(store="rig")) == ["bead 01", "bead 10", "bead 11"]
