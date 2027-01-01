@@ -3042,6 +3042,34 @@ def _cache_said(report, emit, grant_id: str) -> None:
           "reason": entry_cache.words(report), "grant_id": grant_id})
 
 
+# Waits while the broker does (its event ``first``), connected by ``s`` and ``f``: the run's grant stays good, and the person
+#   may stop it. Returns: What the broker says next.
+def _while_it_waits(first: dict, s, f, proxy_state, grant_id: str, controls: Controls, emit) -> dict:
+    over = threading.Event()
+
+    def look() -> None:
+        beat = 0.0
+        while not over.wait(0.2):
+            if grant_id and time.monotonic() - beat >= HEARTBEAT:
+                proxy_state.extend(grant_id, proxy_grant_ttl())
+                beat = time.monotonic()
+            if controls.stop.is_set():
+                with contextlib.suppress(OSError):
+                    s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
+                return
+
+    looking = threading.Thread(target=look, daemon=True)
+    looking.start()
+    try:
+        while first.get("event") == "waits":
+            _cache_said(first.get("cache"), emit, grant_id)
+            first = json.loads(f.readline() or b"{}")
+    finally:
+        over.set()
+        looking.join()
+    return first
+
+
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
@@ -3049,8 +3077,12 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
     with winsock_unix.unix_connect(broker_path) as s:
         f = s.makefile("rb")
         s.sendall(json.dumps(request).encode() + b"\n")
-        while (first := json.loads(f.readline() or b"{}")).get("event") == "waits":
-            _cache_said(first.get("cache"), emit, grant_id)
+        first = json.loads(f.readline() or b"{}")
+        if first.get("event") == "waits":
+            first = _while_it_waits(first, s, f, proxy_state, grant_id, controls, emit)
+        if first.get("stopped"):
+            emit({"event": "adapter_control", "control": "stop", "reason": first["reason"], "grant_id": grant_id})
+            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"]}
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}

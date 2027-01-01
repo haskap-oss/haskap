@@ -30,6 +30,7 @@ import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -835,13 +836,13 @@ def test_a_large_file_is_copied_between_two_runs(tc, hub, monkeypatch):
     monkeypatch.setattr(entry_cache, "LARGE", 1)
     e, making, go, threads = _deepspot(), threading.Event(), threading.Event(), []
     real, later = entry_cache.Session._begin, entry_cache._copies_later
-    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a: threads.append(later(*a)) or threads[-1])
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, **k: threads.append(later(*a, **k)) or threads[-1])
 
-    def held(self, *told):
-        if threading.current_thread() in threads or threading.current_thread().name == "haskap-model-cache":
+    def held(self):
+        if threading.current_thread().name == "haskap-model-cache":
             making.set()
             assert go.wait(20)
-        return real(self, *told)
+        return real(self)
 
     monkeypatch.setattr(entry_cache.Session, "_begin", held)
     s = entry_cache.Session(e)
@@ -871,12 +872,186 @@ def test_a_large_file_is_copied_between_two_runs(tc, hub, monkeypatch):
     assert blob.stat().st_ino == now and len(said) == 1
     s.finish()
     # What was not copied then (Haskap was ended) is copied as the next run starts, which says so too.
-    monkeypatch.setattr(entry_cache, "_copies_later", lambda *_a: None)
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, **k: later(*a, **k) if k else None)
     s.begin()
     os.utime(blob)
     s.finish()
     s.begin(waits)
     assert len(said) == 2 and blob.stat().st_ino != now
+    s.finish()
+
+
+# Runs Python ``script`` with folder ``at`` on a small disk of its own in memory (``how``: the mount's options).
+# Returns: What it printed.
+def _on_a_small_disk(at: Path, how: str, script: str) -> str:
+    mounted = ["unshare", "--user", "--map-root-user", "--mount", "sh", "-c", 'mount -t tmpfs -o "$0" tmpfs "$1" && shift && exec "$@"',
+               how, str(at)]
+    if subprocess.run([*mounted, "true"], capture_output=True, check=False).returncode:
+        pytest.skip("no disk of its own can be mounted here")
+    got = subprocess.run([*mounted, sys.executable, "-c", script, str(at)], capture_output=True, text=True, check=False)
+    assert got.returncode == 0, got.stderr
+    return got.stdout
+
+
+# No file lies any more where a run put it, and no folder is the one a run wrote in.
+@pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
+def test_nothing_lies_where_a_run_put_it(tc, hub):
+    def at() -> dict[str, int]:
+        return {p.relative_to(s.files).as_posix(): p.stat().st_ino for p in (s.files / SNAP).parents[1].rglob("*")
+                if not p.is_symlink()}
+
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    was = at()
+    held = [os.open(s.files / p, os.O_RDONLY) for p in was]     # (So no number of theirs is given again.)
+    try:
+        s.begin()
+        now = at()
+    finally:
+        for fd in held:
+            os.close(fd)
+    s.finish()
+    assert set(now) == set(was) and len(was) > len(FILES) and not [p for p in was if now[p] == was[p]]
+
+
+# Haskap ended in the middle of making a folder anew (at each of the moments it can): the next start puts it together again.
+@pytest.mark.skipif(os.name == "nt", reason="no folder is made anew there")
+@pytest.mark.parametrize("which", ["files", "repo", "blobs", "snapshot"])
+@pytest.mark.parametrize("moved", ["none", "part", "all", "up"])
+def test_a_folder_half_made_anew_is_put_together_again(tc, hub, which, moved):
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    repo = s.files / SNAP.parts[0]
+    of = {"files": s.files, "repo": repo, "blobs": repo / "blobs", "snapshot": s.files / SNAP}[which]
+    (of / "haskap-anew").mkdir()
+    names = sorted(p.name for p in of.iterdir() if p.name != "haskap-anew")
+    for n in names[:{"none": 0, "part": max(1, len(names) // 2)}.get(moved, len(names))]:
+        (of / n).rename(of / "haskap-anew" / n)
+    if moved == "up":
+        (of / "haskap-anew").rename(of.parent / "haskap-whole")
+    found = s.begin()
+    assert (found["unchanged"], found["missing"], found["removed"]) == (len(FILES), [], 0)
+    assert not [p for p in s.where.rglob("haskap-*")]
+    s.finish()
+
+
+# On a disk that is full (that has no more files to give), nothing is deleted for that.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' small disks in memory")
+def test_a_full_disk_costs_no_pinned_file(tmp_path):
+    script = f"""
+import json, os, pathlib, sys
+from harness.platform import native
+files, rev = pathlib.Path(sys.argv[1], "files"), {REV!r}
+repo = files / "models--a--b"
+(repo / "blobs").mkdir(parents=True)
+(repo / "snapshots" / rev / "more").mkdir(parents=True)
+for name in ("a", "b"):
+    (repo / "blobs" / name).write_bytes(b"W" * 100_000)
+    (repo / "snapshots" / rev / name).symlink_to("../../blobs/" + name)
+(repo / "snapshots" / rev / "more" / "c").symlink_to("../../../blobs/a")
+try:
+    for n in range(1000):
+        open(f"{{sys.argv[1]}}/{{n}}", "wb").close()
+except OSError as e:
+    print(e.errno)
+was = sorted(str(p) for p in files.rglob("*"))
+made = []
+for _ in range(2):
+    made.append(native.part("entry_cache").Cache(files, [("model", "a/b", rev)], {{}}).removed)
+print(json.dumps([made, sorted(str(p) for p in files.rglob("*")) == was]))
+"""
+    assert _on_a_small_disk(tmp_path, "nr_inodes=40", script).split("\n")[:2] == ["28", "[[0, 0], true]"]
+
+
+# Haskap's copying may begin between a start's look for it and its turn at the cache: that is waited for too.
+def test_a_copying_that_has_just_begun_is_waited_for(tc, monkeypatch):
+    s, looks, held = entry_cache.Session(_deepspot()), [], []
+    s.where.mkdir(parents=True)
+
+    def copying(where) -> bool:
+        looks.append(where)
+        if len(looks) == 1:
+            held.append(entry_cache._lock(where))
+            return False
+        return bool(held)
+
+    monkeypatch.setattr(entry_cache, "_copying", copying)
+    os.close(entry_cache._lock_after_copies(s.where, lambda: os.close(held.pop())))
+    assert len(looks) == 3
+
+
+# Where the disk has no room for a copy, the file stays, with its holes filled; only where there is none for that either is it
+# deleted.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' small disks in memory")
+def test_a_file_there_is_no_room_to_copy_has_its_holes_filled(tmp_path):
+    script = f"""
+import json, os, pathlib, sys
+from harness.platform import native
+files, rev = pathlib.Path(sys.argv[1], "files"), {REV!r}
+repo = files / "models--a--b"
+(repo / "blobs").mkdir(parents=True)
+(repo / "snapshots" / rev).mkdir(parents=True)
+for name, head, size in (("a", 900_000, 1_000_000), ("b", 4096, 800_000)):
+    with open(repo / "blobs" / name, "wb") as f:
+        f.write(b"W" * head)
+        f.truncate(size)
+    (repo / "snapshots" / rev / name).symlink_to("../../blobs/" + name)
+cache = native.part("entry_cache").Cache(files, [("model", "a/b", rev)], {{}})
+print(json.dumps([cache.removed, {{p.name: [p.stat().st_size, p.stat().st_blocks * 512 >= p.stat().st_size,
+                                         p.read_bytes() == b"W" * 900_000 + bytes(100_000)] for p in (repo / "blobs").iterdir()}}]))
+"""
+    got = json.loads(_on_a_small_disk(tmp_path, "size=2400000", script))
+    # (The blob, and the link to it.)
+    assert got == [1, {"a": [1_000_000, True, True]}]
+
+
+# The person is told so as the run starts: which entry and file, and what room is needed; also when that was found as Haskap
+# made its copies between two runs.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux' files with holes")
+@pytest.mark.parametrize("between", [True, False])
+def test_a_file_deleted_for_want_of_room_is_said(tc, hub, between):
+    s = entry_cache.Session(_deepspot())
+    s.begin()
+    _run_client(s.files, hub)
+    blob = (s.files / SNAP / "model.safetensors").resolve()
+    # (As the Hub's own client writes it, it has no hole.)
+    with blob.open("rb") as f:
+        assert os.lseek(f.fileno(), 0, os.SEEK_HOLE) == 300_000
+    s.finish()
+    os.truncate(blob, shutil.disk_usage(tc).free + (1 << 40))
+    if between:
+        entry_cache._copies_later(s.entry, s.project, s.where).join(20)
+        assert not blob.exists()
+    found = s.begin()
+    assert not blob.exists() and found["missing"] == [] and found["unchanged"] == len(FILES) - 1
+    assert found["no_room"]["files"] == [f"{REPO}/model.safetensors"] and found["removed"] == 0
+    said = entry_cache.words(found)
+    assert "The disk has no room for Haskap to write model.safetensors of Scientific Skills anew" in said, said
+    assert "This run downloads it again, which needs under 1 MB on the disk." in said, said
+    found["no_room"]["short"] = 3_000_000_000
+    assert "Free at least 3.00 GB on the disk, or the download of it fails." in entry_cache.words(found)
+    s.finish()
+    assert "no room" not in entry_cache.words(s.begin())
+    s.finish()
+
+
+# What was found changed as Haskap made its copies, as a run started, is said to that run.
+@pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
+def test_what_the_copying_found_is_said_to_the_run(tc, hub, monkeypatch):
+    monkeypatch.setattr(entry_cache, "LARGE", 1)
+    s = entry_cache.Session(_deepspot())
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, _real=entry_cache._copies_later, **k: _real(*a, **k) if k else None)
+    s.begin()
+    _run_client(s.files, hub)
+    s.finish()
+    (s.files / SNAP / "config.json").resolve().write_bytes(b"tampered")
+    (s.files / "stray").mkdir()
+    found = s.begin()
+    assert found["replaced"] == [f"{REPO}/config.json"] and found["removed"] == 1 and found["missing"] == []
     s.finish()
 
 
@@ -1263,6 +1438,14 @@ def _reached_none(reach: dict) -> None:
 
 
 def _jailed(w, entry_id: str, n: int, project: str = "") -> tuple[dict, list[dict]]:
+    outcome, events = _run(w, entry_id, n, project)
+    assert outcome.status == "completed", outcome
+    return json.loads((w["run"] / f"{entry_id}-{n}" / "out" / "report.md").read_text(encoding="utf-8")), [
+        e for e in events if e.get("control") == "model_cache"]
+
+
+# Returns: How the run ended, and its events; ``heard`` is told each as it comes.
+def _run(w, entry_id: str, n: int, project: str = "", controls=None, heard=lambda _event: None) -> tuple:
     from harness.entries import run as entry_run
     from tests.entries.test_run_entry import _Checker
 
@@ -1278,10 +1461,8 @@ def _jailed(w, entry_id: str, n: int, project: str = "") -> tuple[dict, list[dic
         workspace=d / "ws", outputs_dir=d / "out", scratch=d / "scratch",
         inputs={"task": task}, connection="api_key", model="gpt-x", checker=_Checker(),
         broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"], base=w["co"],
-        project=project, on_event=events.append)
-    assert outcome.status == "completed", outcome
-    return json.loads((d / "out" / "report.md").read_text(encoding="utf-8")), [
-        e for e in events if e.get("control") == "model_cache"]
+        project=project, controls=controls, on_event=lambda e: (events.append(e), heard(e)))
+    return outcome, events
 
 
 def test_a_jailed_agent_downloads_once_keeps_it_and_downloads_a_changed_file_again(jail):
@@ -1319,11 +1500,52 @@ def test_a_jailed_agent_downloads_once_keeps_it_and_downloads_a_changed_file_aga
     assert got["hub"] == "" and said == []
 
 
+# The person's stop ends that wait at once, and the copy goes on for the next run, which has nothing to wait for, whether it is
+# made between two runs or as one starts.
+@pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
+@pytest.mark.parametrize("between", [True, False])
+def test_a_stop_ends_the_wait_for_haskaps_copy(jail, monkeypatch, between):
+    from harness.entries import run as entry_run
+
+    making, go, threads, real = threading.Event(), threading.Event(), [], entry_cache._copies_later
+    seen = entry_cache.Session._begin
+
+    def held(self, *more):
+        if threading.current_thread().name == "haskap-model-cache":
+            making.set()
+            assert go.wait(60)
+        return seen(self, *more)
+
+    monkeypatch.setattr(entry_cache, "LARGE", 1)
+    monkeypatch.setattr(entry_cache.Session, "_begin", held)
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, **k: (
+        threads.append(real(*a, **k)) or threads[-1]) if between or k else None)
+    assert len(_jailed(jail, "weights-agent", 1)[1]) == 2
+    snap = entry_cache.files_dir("weights-agent") / "models--stand--weights" / "snapshots" / STAND_REV
+    blob = (snap / "model.safetensors").resolve()
+    first, controls = blob.stat().st_ino, entry_run.Controls()
+
+    def heard(event: dict) -> None:
+        if event.get("control") == "model_cache":
+            controls.stop.set()
+
+    outcome, events = _run(jail, "weights-agent", 2, controls=controls, heard=heard)
+    assert making.is_set() and threads[0].is_alive()
+    assert outcome.status == "stopped" and [e["control"] for e in events if "control" in e][-2:] == ["model_cache", "stop"]
+    assert not (jail["run"] / "weights-agent-2" / "out" / "report.md").exists()
+    go.set()
+    threads[0].join(20)
+    assert blob.stat().st_ino != first and len(threads) == 1
+    got, said = _jailed(jail, "weights-agent", 3)
+    assert got["downloaded"] == [] and len(said) == 2 and len(threads) == 1
+
+
 # A run whose start waits while Haskap copies what an earlier one downloaded says so before it has started.
 @pytest.mark.skipif(os.name == "nt", reason="nothing is copied there")
 def test_a_run_that_waits_for_haskaps_copy_says_so(jail, monkeypatch):
     monkeypatch.setattr(entry_cache, "LARGE", 1)
-    monkeypatch.setattr(entry_cache, "_copies_later", lambda *_a: None)
+    later = entry_cache._copies_later
+    monkeypatch.setattr(entry_cache, "_copies_later", lambda *a, **k: later(*a, **k) if k else None)
     assert len(_jailed(jail, "weights-agent", 1)[1]) == 2
     got, said = _jailed(jail, "weights-agent", 2)
     assert got["downloaded"] == [] and [e["reason"].split(" (")[0] for e in said] == [

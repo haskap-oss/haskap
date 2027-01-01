@@ -12,7 +12,8 @@
 #   again), and given the one time and permissions all have, no extended attribute, and a place on the disk of
 #   Haskap's choosing: each file is copied once (after the run that wrote it, else before the next:
 #   _copies_later), each folder made anew, so nothing there says anything of an earlier run but what the files
-#   hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
+#   hold, which of the pinned files are there (one bit a file), and on a full disk, until there is room, how what an
+#   earlier run wrote lies on it; the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
 #   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
 #   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
@@ -94,6 +95,11 @@ _CHUNK = 1 << 20
 
 # (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
 class Busy(EntryRefused):
+    pass
+
+
+# The person stopped the run while it waited for Haskap's copies.
+class Stopped(Exception):
     pass
 
 
@@ -261,36 +267,53 @@ def _copying(where: Path) -> bool:
     return False
 
 
-# Returns: As _lock, once Haskap has made its copies there (``waits`` is called when that is to be waited for).
-def _lock_after_copies(where: Path, waits: Callable[[], None] = lambda: None) -> int:
+# Returns: As _lock, once Haskap has made its copies there (``waits`` is called when that is to be waited for, ``step``
+#   again and again meanwhile).
+def _lock_after_copies(where: Path, waits: Callable[[], None] = lambda: None, step: Callable[[], None] = lambda: None) -> int:
+    unseen = 0
     while True:
         copies = _copying(where)
         try:
             return _lock(where)
         except Busy:
-            if not copies:
+            # (It may have begun since that look.)
+            unseen = 0 if copies else unseen + 1
+            if unseen > 1:
                 raise
+            if unseen:
+                continue
         waits()
         waits = lambda: None
+        step()
         time.sleep(0.1)
 
 
+# What Haskap found when it made its copies (Session._begin), by the cache's folder, until a run is told.
+_FOUND: dict[Path, dict] = {}
+
+
 # Has Haskap make its copies of what a run on ``entry`` (``project``) downloaded, with the lowest priority, so that the next
-# run's start has nothing to wait for. (Haskap may end meanwhile: that start makes what is left.)
-def _copies_later(entry, project: str, where: Path) -> threading.Thread:
+# run's start has nothing to wait for. (Haskap may end meanwhile: that start makes what is left.) ``waited``: a run waits
+# for it now.
+def _copies_later(entry, project: str, where: Path, waited: bool = False) -> threading.Thread:
     def make() -> None:
         with contextlib.suppress(Exception), contextlib.ExitStack() as held:
-            if sys.platform.startswith("linux"):
+            if sys.platform.startswith("linux") and not waited:
                 os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
             held.callback(os.close, _lock(where, COPYING))
             one = Session(entry, project)
             held.callback(one.release)
             one._fd = _lock(where)
-            one._begin()
+            _FOUND[where] = one._begin()
 
     thread = threading.Thread(target=make, name="haskap-model-cache", daemon=True)
     thread.start()
     return thread
+
+
+# Returns: How much must be free for a copy of a file ``size`` long (entry_cache.rs, SPARE).
+def _for_a_copy(size: int) -> int:
+    return size + min(size, 1 << 30)
 
 
 # One launch's hold on an entry's cache (the broker's: begin before its jail starts, finish
@@ -312,6 +335,8 @@ class Session:
             self.hub = self.where / HUBS / name
         self._fd: int | None = None
         self._record: dict = {}
+        # How many things were removed before its copies were made.
+        self._removed = 0
         self._listed = listed(entry)
 
     # Returns: The binds of this launch's jail ("--bind", here, in the jail), in order: its
@@ -373,25 +398,61 @@ class Session:
     #   recorded, or that is not its pinned revision's.
     # Returns: What it found ({"phase": "checked", "what", "checked", "unchanged", "replaced",
     #   "unrecorded", "foreign", "missing", "removed", "bytes"}).
-    #   ``waits`` is given what is waited for, {"phase": "copies", "what", "bytes"}, when that takes long.
-    # Errors: Busy when another launch of it holds the cache (nothing is changed then).
-    def begin(self, waits: Callable[[dict], None] = lambda _said: None) -> dict:
+    #   ``waits`` is given what is waited for, {"phase": "copies", "what", "bytes"}, when that takes long; ``stop`` tells
+    #   whether the person stopped the run meanwhile.
+    # Errors: Busy when another launch of it holds the cache (nothing is changed then); Stopped (Haskap goes on with its
+    #   copies, for the next run).
+    def begin(self, waits: Callable[[dict], None] = lambda _said: None, stop: Callable[[], bool] = lambda: False) -> dict:
         self.where.mkdir(parents=True, exist_ok=True)
 
         def told(size: int = 0) -> None:
             waits({"phase": "copies", "what": self.cache.what, "bytes": size or _bytes(self.files)})
 
-        self._fd = _lock_after_copies(self.where, told)
+        def step() -> None:
+            if stop():
+                raise Stopped("stopped by the person")
+
+        self._fd = _lock_after_copies(self.where, told, step)
         try:
-            return self._begin(told)
+            if size := self._to_copy():
+                told(size)
+                # (Beside it, as the person may stop the run.)
+                self.release()
+                copies = _copies_later(self.entry, self.project, self.where, waited=True)
+                while copies.is_alive():
+                    step()
+                    copies.join(0.1)
+                self._fd = _lock_after_copies(self.where, step=step)
+            return self._with(self._begin(), _FOUND.pop(self.where, {}))
         except BaseException:
             self.release()
             raise
+
+    # Returns: ``found``, with what ``earlier`` says that was removed then.
+    def _with(self, found: dict, earlier: dict) -> dict:
+        found["removed"] += self._removed + earlier.get("removed", 0)
+        for k in ("replaced", "unrecorded", "foreign", "missing"):
+            found[k] = list(dict.fromkeys([*earlier.get(k, ()), *found[k]]))
+        if "no_room" in earlier:
+            found.setdefault("no_room", earlier["no_room"])
+        return found
+
+    # Returns: How many bytes Haskap has to copy before this launch, 0 where that takes a moment only.
+    def _to_copy(self) -> int:
+        _make(self.where)
+        seen = self._seen()
+        self._removed = seen.removed
+        size = self._uncopied(seen, self._recorded())
+        return size if size >= LARGE else 0
 
     # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: the record of them, when they are
     #   to be given to a run, which finds no extended attribute, access list, permissions or time there that an earlier one set.
     def _seen(self, given: dict | None = None):
         return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions], given)
+
+    def _recorded(self) -> dict:
+        pinned = tuple(_key(r, "") for r in self.cache.revisions)
+        return {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
     # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
@@ -420,30 +481,42 @@ class Session:
                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
                    if self.hub is not None else {})}
 
-    # Returns: How many bytes of the files in ``seen`` Haskap has still to copy, by ``record``; 0 where there is no room.
+    # Returns: How many bytes of the files in ``seen`` Haskap has still to write, by ``record``: a copy of each, or where
+    #   there is no room for that what fills its holes.
     def _uncopied(self, seen, record: dict) -> int:
         if os.name == "nt":
             return 0
-        changed = {blob for blob, _ in seen.files(record)}
-        # (What is not in the record is not given to a run.)
-        sizes = [int(record[keys[0]].get("size") or 0) for blob, keys in seen.files() if keys[0] in record and (
-            blob in changed or not any(record.get(k, {}).get(COPIED) for k in keys))]
-        most = max(sizes, default=0)
-        # (As much as is left free beside a copy: entry_cache.rs, SPARE.)
-        return sum(sizes) if shutil.disk_usage(self.files).free >= most + min(most, 1 << 30) else 0
+        changed, free, out = {blob for blob, _ in seen.files(record)}, shutil.disk_usage(self.files).free, 0
+        for blob, keys in seen.files():
+            # (What is not in the record is not given to a run.)
+            if keys[0] in record and (blob in changed or not any(record.get(k, {}).get(COPIED) for k in keys)):
+                with contextlib.suppress(OSError):
+                    st = (self.files / blob).lstat()
+                    out += st.st_size if free >= _for_a_copy(st.st_size) else max(0, st.st_size - st.st_blocks * 512)
+        return out
 
-    def _begin(self, told: Callable[[int], None] = lambda _size: None) -> dict:
+    def _begin(self) -> dict:
         _make(self.where)
-        pinned = tuple(_key(r, "") for r in self.cache.revisions)
-        recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
-        first = self._seen()
-        if (size := self._uncopied(first, recorded)) >= LARGE:
-            told(size)
+        recorded, first, free = self._recorded(), self._seen(), shutil.disk_usage(self.files).free
+        sizes = {blob: (self.files / blob).lstat().st_size for blob, _ in first.files()}
         seen = self._seen(given=recorded)
+        # (One whose place on the disk a run chose, and that Haskap has no room to write anew, is given to no run.)
+        lost = {blob: n for blob, n in sizes.items() if free < _for_a_copy(n) and not os.path.lexists(self.files / blob)}
         os.chmod(self.files, 0o700)
         found, self._record = seen.begin(recorded, self._read(seen.files()))
         found["removed"] += first.removed
         found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
+        if lost:
+            listed_as, needs = self._listed or {}, 0
+            for blob, keys in first.files():
+                needs += (listed_as.get(keys[0]) or {"size": lost[blob]})["size"] if blob in lost else 0
+            names = [f"{k.split(':', 1)[1].split('@')[0]}/{k.split('@', 1)[1].split('/', 1)[1]}"
+                     for blob, keys in first.files() if blob in lost for k in keys]
+            for k in ("replaced", "unrecorded", "missing"):
+                found[k] = [n for n in found[k] if n not in names]
+            found["removed"] -= len(lost)
+            found["no_room"] = {"entry": self.entry.manifest.name, "files": names, "bytes": needs,
+                                "short": max(0, needs - shutil.disk_usage(self.files).free)}
         self._link_pinned()
         return found
 
@@ -513,7 +586,7 @@ def words(report: dict) -> str:
         return f"Its model cache ({what}): {report.get('why') or 'it could not be used'}."
     out: list[str] = []
     if phase == "checked":
-        if not report.get("checked") and not report.get("missing"):
+        if not report.get("checked") and not report.get("missing") and not report.get("no_room"):
             out.append(f"Its model cache ({what}) is empty: this run downloads them, and Haskap "
                        "keeps them for later runs.")
         elif report.get("unchanged"):
@@ -531,6 +604,12 @@ def words(report: dict) -> str:
                        f"{'was' if len(report['unrecorded']) == 1 else 'were'} not recorded by "
                        "Haskap: deleted, so this run downloads "
                        f"{'it' if len(report['unrecorded']) == 1 else 'them'} again.")
+        if no_room := report.get("no_room"):
+            out.append(f"The disk has no room for Haskap to write {_list(no_room['files'])} of {no_room['entry']} anew, which an "
+                       "earlier run left with parts of it not on the disk, so it was deleted. "
+                       + (f"Free at least {_size(no_room['short'])} on the disk, or the download of it fails."
+                          if no_room["short"] else
+                          f"This run downloads it again, which needs {_size(no_room['bytes'])} on the disk."))
         gone = list(report.get("missing") or [])
         if gone:
             out.append(f"{_list(gone)} {'was' if len(gone) == 1 else 'were'} missing from its "
@@ -633,6 +712,7 @@ def clear(entry) -> int:
             _RULES.remove(d)
         with contextlib.suppress(OSError):
             (where / RECORD).unlink()
+        _FOUND.pop(where, None)
         _make(where)
         return freed
     finally:
