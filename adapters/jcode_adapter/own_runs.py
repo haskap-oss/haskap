@@ -52,7 +52,12 @@ def _bring(at: own_sessions.Place, making: Path) -> None:
     memory: dict = {}
     for folder in where:
         got = _memory(at.home, f"{HOME_DIR}/memory/{PROJECTS}/{memory_name(folder)}.json")
-        memory = own_sessions.merged({}, got, memory)
+        new = own_sessions.merged({}, got, memory)
+        if own_sessions.readable(json.dumps(new).encode()):
+            memory = new
+        else:
+            passed_on.note(at, f"What jcode remembers of {folder} was not put with the rest of the project's: it would be too "
+                               "much. It stays kept.")
     if memory:
         own_sessions.put(making, MEMORY, json.dumps(memory))
 
@@ -171,8 +176,8 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
     from adapters.jcode_adapter import wakes
 
     mine = own(at)
-    remembers = passed_on.Words("What jcode remembers of you",
-                                lambda room: _says(_memory(at.home, f"{HOME_DIR}/memory/{PERSON}"), room))
+    memory = own_sessions.remembering(at.home, f"{HOME_DIR}/memory/{PERSON}", _fits)
+    remembers = passed_on.Words("What jcode remembers of you", lambda room: _says(memory(), room))
     with own_sessions.alone(at), passed_on.around(at, remembers):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
@@ -182,15 +187,17 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
             for rel in (PERSON, *sorted(f"{PROJECTS}/{p.name}" for p in (folder / PROJECTS).glob("*.json"))):
                 where = (at.home, f"{HOME_DIR}/memory/{PERSON}") if rel == PERSON else (mine, MEMORY)
                 got, had = (own_sessions.remembered(*place, _fits) for place in ((folder, rel), where))
-                now = had or {}
+                now, why = had or {}, "Haskap cannot read it, or it is too much"
                 try:
                     new = own_sessions.merged(given.get(rel) or {}, got, now) if got else now
-                    if new != now and len(text := json.dumps(new)) <= own_sessions.REMEMBERED:
+                    if new != now and not own_sessions.readable((text := json.dumps(new)).encode()):
+                        got, why = None, "with what was remembered already it is too much"
+                    elif new != now:
                         (own_sessions.put_beside if had is None else own_sessions.put)(*where, text)
                 except RecursionError:
                     got = None      # (No memory of jcode's is that deep.)
                 if got is None:
                     passed_on.note(at, f"What this run had jcode remember of {'you' if rel == PERSON else 'the project'} was "
-                                       "not kept: Haskap cannot read it, or it is too much.")
+                                       f"not kept: {why}.")
             own_sessions.remove(folder)
             path.unlink(missing_ok=True)

@@ -659,6 +659,12 @@ PIECES = 500_000
 ASIDE = ".not-read"
 
 
+# Returns: Whether ``got``, a JSON document an agent remembers something in, is no more than is read of one. What Haskap
+#   itself writes there is held to it too: it would be read no more.
+def readable(got: bytes) -> bool:
+    return len(got) <= REMEMBERED and sum(map(got.count, (b",", b"[", b"{"))) <= PIECES
+
+
 # Returns: The JSON object the file ``rel`` of ``folder`` is, in which an agent remembers something: {} for none there,
 #   None for one that is not read (too large, or no such object; ``fits`` says whether one is).
 def remembered(folder: Path, rel: str, fits=lambda _doc: True) -> dict | None:
@@ -666,12 +672,28 @@ def remembered(folder: Path, rel: str, fits=lambda _doc: True) -> dict | None:
         got = anchored.read_bytes(folder, rel, REMEMBERED + 1)
         if got is None:
             return {}
-        if len(got) > REMEMBERED or sum(map(got.count, (b",", b"[", b"{"))) > PIECES:
+        if not readable(got):
             return None
         doc = json.loads(got.decode("utf-8", "surrogateescape"))
     except (OSError, ValueError, RecursionError):
         return None
     return doc if isinstance(doc, dict) and fits(doc) else None
+
+
+# Returns: A function that reads that file each time it is called, for passed_on.Words: {} for one that is not read.
+#   Errors (of what it returns): ValueError for one that is not read and was, the time before: that none of what it said is
+#   there is not so.
+def remembering(folder: Path, rel: str, fits=lambda _doc: True):
+    was = None
+
+    def read() -> dict:
+        nonlocal was
+        before, was = was, remembered(folder, rel, fits)
+        if was is None and before is not None:
+            raise ValueError(f"{rel} is not read")
+        return was or {}
+
+    return read
 
 
 # Writes ``text`` in place of the file ``rel`` of ``folder``, which was not read: that stays beside it (ASIDE).

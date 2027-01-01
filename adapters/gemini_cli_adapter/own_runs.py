@@ -214,7 +214,7 @@ def remembered(at: own_sessions.Place, gemini_dir: Path, notes: str) -> None:
     given = own_sessions.text(at.home, MEMORY) + (NOTES + notes if notes else "")
     # (What runs were given that were cut off is taken away once the run's folder is gone.)
     for name in anchored.names_in(at.home, GIVEN):
-        run = (anchored.read_bytes(at.home, f"{GIVEN}/{name}", 4096) or b"").partition(b"\n")[0].decode(errors="replace")
+        run = (anchored.read_bytes(at.home, f"{GIVEN}/{name}", 4096) or b"").partition(b"\n")[0].decode(errors="surrogateescape")
         if not run or not Path(run).exists():
             anchored.unlink(at.home, f"{GIVEN}/{name}")
     own_sessions.put(at.home, _given(at), f"{_run(at)}\n{given}")
@@ -335,10 +335,15 @@ def _take_over(at: own_sessions.Place, gemini_dir: Path) -> None:
     remembers = passed_on.Words(what, lambda room: room.take(own_sessions.text(at.home, MEMORY)))
     with own_sessions.alone(at), passed_on.around(at, remembers):
         now = own_sessions.text(at.home, MEMORY)
+        why = "Haskap cannot read it, or it is too much"
         if len(data) <= own_sessions.REMEMBERED and max(text.count("\n") for text in (given, left, now)) <= own_sessions.PIECES:
-            own_sessions.put(at.home, MEMORY, _merged(given, left, now))
-        else:
-            passed_on.note(at, f"{what} was not taken over from this run: Haskap cannot read it, or it is too much.")
+            new = _merged(given, left, now)
+            # (With the project's notes, as a run is given it: what is left of that would be read no more.)
+            full, why = new + "".join(given.partition(NOTES)[1:]), "with what was remembered already it is too much"
+            if len(full.encode("utf-8", "surrogateescape")) <= own_sessions.REMEMBERED and full.count("\n") <= own_sessions.PIECES:
+                own_sessions.put(at.home, MEMORY, new)
+                return
+        passed_on.note(at, f"{what} was not taken over from this run: {why}.")
 
 
 # Keeps what a run left: what it remembers of the person, and its session, noted as its project's

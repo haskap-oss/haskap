@@ -262,3 +262,12 @@ def test_a_step_without_an_id_is_passed_over():
     wf = {"start": "b", "nodes": [{"type": "entry"}, {"id": 5, "type": "entry"}, {"id": "a", "type": "entry"},
                                   {"id": "b", "type": "agent"}], "edges": []}
     assert dv.order(wf) == ["b", "a"]
+
+
+# One that was made ready and never started has an ending too: the next that starts is one that runs all the same.
+def test_an_ending_without_a_start_hides_no_running_step():
+    def going(*events: str) -> bool:
+        return dv._going([{"event": f"adapter_{e}", "state": "a"} for e in events], {"a"})
+
+    assert going("finished", "started") and going("started", "finished", "started")
+    assert not going("finished") and not going("started", "finished") and not going()

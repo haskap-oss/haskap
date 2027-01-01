@@ -76,8 +76,9 @@ def _summaries(model: dict) -> list:
 def person(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
     what = "What OpenHands' Tom agent knows of you"
+    model = own_sessions.remembering(at.home, MODEL)
     knows = passed_on.Words(what, lambda room: passed_on.texts(
-        {k: v for k, v in (own_sessions.remembered(at.home, MODEL) or {}).items() if k != SUMMARIES}, room))
+        {k: v for k, v in model().items() if k != SUMMARIES}, room))
     with own_sessions.alone(at), passed_on.around(at, knows):
         read = [own_sessions.remembered(home, MODEL) for home in (at.home, mine)]
         if read[0] is None:
@@ -92,8 +93,14 @@ def person(at: own_sessions.Place) -> None:
             known = own_sessions.merged(_doc(mine, GIVEN), b, a) if theirs and ours else a or b
         except RecursionError:
             return      # (Nothing it writes is that deep.)
-        for home, doc, had in zip((at.home, mine), (theirs, ours), read, strict=True):
-            new = {**known, SUMMARIES: _summaries(doc)}
-            if new != doc and len(text := json.dumps(new, indent=2)) <= own_sessions.REMEMBERED:
+        texts = [json.dumps(new, indent=2) if (new := {**known, SUMMARIES: _summaries(doc)}) != doc else ""
+                 for doc in (theirs, ours)]
+        if not all(own_sessions.readable(text.encode()) for text in texts):
+            # (Neither of them, nor GIVEN: what the one has not would be taken for what its run took away.)
+            passed_on.note(at, f"{what} from this project stays with this project: with what was known already it is too "
+                               "much.")
+            return
+        for home, had, text in zip((at.home, mine), read, texts, strict=True):
+            if text:
                 (own_sessions.put_beside if had is None else own_sessions.put)(home, MODEL, text)
         own_sessions.put(mine, GIVEN, json.dumps(known))

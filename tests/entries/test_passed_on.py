@@ -329,6 +329,79 @@ def test_a_memory_of_countless_things(at, tmp_path, monkeypatch):
     assert (own_sessions.own_folder(place) / (openhands.MODEL + own_sessions.ASIDE)).read_text() == countless
 
 
+# Each of two runs at once may add what there is room for, and both together not: what was kept stays readable, the other
+# run's is said not to be kept, and nothing is told to be gone.
+def test_two_runs_that_remember_too_much_together(at, tmp_path, monkeypatch):
+    from adapters.gemini_cli_adapter import own_runs as gemini
+    from adapters.jcode_adapter import own_runs as jcode
+    from adapters.openhands_adapter import own_runs as openhands
+
+    monkeypatch.setattr(own_sessions, "PIECES", 1000)
+
+    def told(adapter: str, place, who: str) -> None:
+        got = _said(adapter, place)
+        assert ("too much" in got) == (who == "b") and "no longer says" not in got and "could not read" not in got, got
+
+    def things(who: str) -> dict:
+        return {f"{who}{i}": {"content": f"{who} {i}"} for i in range(400)}
+
+    place = at("jcode")
+    at_kept = place.home / jcode.HOME_DIR / "memory" / jcode.PERSON
+    own_sessions.put(place.home, f"{jcode.HOME_DIR}/memory/{jcode.PERSON}", json.dumps({"memories": {"m": {"content": "tea"}}}))
+    runs = {who: jcode.begin(place, tmp_path / who) for who in "ab" if (tmp_path / who).mkdir() is None}
+    for who, run in runs.items():
+        for rel in ("global.json", f"{jcode.PROJECTS}/{jcode.memory_name(str(place.workspace))}.json"):
+            _put(run, rel, json.dumps({"memories": {"m": {"content": "tea"}, **things(who)}}))
+        jcode.settle(place, run.name)
+        told("jcode_adapter", place, who)
+    for kept in (at_kept, own_sessions.own_folder(place) / jcode.MEMORY):
+        assert json.loads(kept.read_text())["memories"] == {"m": {"content": "tea"}, **things("a")}
+
+    place = at("openhands")
+    openhands.folder(place)
+    own_sessions.put(place.home, openhands.MODEL, json.dumps({"likes": "tea"}))
+    openhands.person(place)
+    _said("openhands_adapter", place)
+    mine = own_sessions.own_folder(place)
+    other = json.dumps({"likes": "tea", "a": [[i] for i in range(400)]})
+    own_sessions.put(place.home, openhands.MODEL, other)        # (Another project's run.)
+    own_sessions.put(mine, openhands.MODEL, json.dumps({"likes": "tea", "b": [[i] for i in range(400)]}))
+    for _again in range(2):
+        openhands.person(place)
+        told("openhands_adapter", place, "b")
+        assert (place.home / openhands.MODEL).read_text() == other
+        assert json.loads((mine / openhands.GIVEN).read_text()) == {"likes": "tea"}
+    own_sessions.put(mine, openhands.MODEL, json.dumps({"likes": "tea", "b": 1}))
+    openhands.person(place)
+    assert json.loads((place.home / openhands.MODEL).read_text()) == {**json.loads(other), "b": 1, openhands.SUMMARIES: []}
+
+    place = at("gemini-cli")
+    own_sessions.put(place.home, gemini.MEMORY, "tea\n")
+    for who in "ab":
+        gemini.remembered(replace(place, run=str(tmp_path / who)), tmp_path / who, "the project's notes\n")
+    for who in "ab":
+        here = replace(place, run=str(tmp_path / who))
+        _put(tmp_path / who, "GEMINI.md", (tmp_path / who / "GEMINI.md").read_text() + "".join(f"{who} {i}\n" for i in range(600)))
+        gemini.ended(here, tmp_path / gemini.RECORD, tmp_path / who)
+        told("gemini_cli_adapter", here, who)
+    kept = (place.home / gemini.MEMORY).read_text()
+    assert kept.startswith("tea\n") and "a 599" in kept and "b 1\n" not in kept
+
+
+# A kept memory that cannot be read any more is not told to say nothing now.
+def test_a_memory_that_cannot_be_read_any_more_is_not_gone(at):
+    place = at("jcode")
+    own_sessions.put(place.home, "m.json", '{"k": "tea"}')
+    read = own_sessions.remembering(place.home, "m.json")
+    words = passed_on.Words("What it remembers", lambda room: passed_on.texts(read(), room))
+    with passed_on.around(place, words):
+        own_sessions.put(place.home, "m.json", "[")
+    assert passed_on.said(place).startswith("What it remembers, for all your projects: Haskap could not read it")
+    with passed_on.around(place, words):
+        own_sessions.put(place.home, "m.json", '{"k": "milk"}')
+    assert "milk" in passed_on.said(place)
+
+
 # A long key is before each line it is over: what is told of it, and the work for that, stays small, and it is said that
 # there is more.
 def test_a_long_key_over_many_lines(at):
