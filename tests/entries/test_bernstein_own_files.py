@@ -9,13 +9,22 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from adapters.bernstein_adapter.shim import haskap_bernstein_own as own
+
+with pytest.MonkeyPatch.context() as _path:
+    _path.syspath_prepend(str(Path(own.__file__).parent))
+    _path.setitem(sys.modules, "haskap_bernstein_own", own)
+    import haskap_bernstein_guard as guard
+
 from harness.entries import homes
 from tests.entries import test_bernstein_orchestrate as whole
 from tests.entries.test_bernstein_pull_request import commit, git, world  # noqa: F401
@@ -54,6 +63,184 @@ def test_what_bernstein_wrote_is_told_from_what_a_task_did():
     assert json.loads(own.kept(at, _tasks(CHECK, other), _tasks(mine))) == {"tasks": [mine, other]}
     assert own.is_own(".sdd/x") and own.is_own(".claude/skills/bernstein-signal-check.md")
     assert not own.is_own(".claude/skills/bernstein-run/SKILL.md") and not own.is_own("docs/CLAUDE.md")
+
+
+# Each other way a file may be by then: nested too deep, with orders of an earlier run in it, with characters that only some
+# programs take for the end of a line, with other line ends, its orders changed.
+def test_what_is_odd_in_these_files_costs_nothing():
+    def kept(now, had, orders=ORDERS):
+        return own.kept("CLAUDE.md", now, had, orders)
+
+    at, deep = own.TIMES, b'{"tasks": [' + b"[" * 900 + b"]" * 900 + b"]}"
+    for data in (deep, b"[" * 3000 + b"]" * 3000, _tasks(CHECK)[:-2] + b", " + b"[" * 900 + b"]" * 900 + b"]}"):
+        assert own.kept(at, data, None) is not None and own.kept(at, data, _tasks({"id": "mine"})) is not None
+    before = ORDERS.replace(b"backend-1", b"qa-7")
+    for had in (ORDERS, before, b"Ours.\n\n" + before, before + b"\nMore.\n"):
+        assert kept(had, had, None) == had and kept(had, had) == had and kept(ORDERS, had) == had
+        assert kept(ORDERS + b"\nUse tabs.\n", had) == had.rstrip(b"\n") + b"\n\nUse tabs.\n"
+        if had != ORDERS:
+            assert kept(had + b"\n" + ORDERS + b"Use tabs.\n", had, None).replace(b"\n", b"") == (had + b"Use tabs.").replace(b"\n", b"")
+            assert kept(had + b"Use tabs.\n", had, None) == had + b"Use tabs.\n"
+    for odd in ("\u2028", "\x0c", "\x85", "\x1c", "\x0b", "\r"):
+        orders = ORDERS.replace(b"You are", f"One{odd}two{odd}- three".encode() + b"\nYou are")
+        assert kept(orders, b"Ours.\n", orders) == b"Ours.\n" and kept(orders, None, None) is None
+        assert kept(orders + b"\nUse tabs.\n", None, orders) == b"Use tabs.\n"
+    for changed in (ORDERS.replace(b"# Bernstein Agent: backend (backend-1)", b"# My rules"), ORDERS.split(b"\n", 1)[1]):
+        got = kept(changed + b"\nUse tabs.\n", b"Ours.\n")
+        assert got.startswith(b"Ours.\n\n") and got.endswith(b"Use tabs.\n") and b"auto-generated" not in got
+    # (Its list with other marks, and the spaces at the ends of its lines gone, as a formatter leaves it.)
+    other = b"\n".join(x.replace(b"- ", b"* ", 1).rstrip() for x in ORDERS.split(b"\n"))
+    assert kept(other, b"Ours.\n") == b"Ours.\n" and kept(other.replace(b"\n", b"\r\n"), b"Ours.\n") == b"Ours.\n"
+    assert kept(ORDERS + b"\nUse\ntabs.\n", b"Ours.\r\n") == b"Ours.\r\n\r\nUse\r\ntabs.\r\n"
+    assert kept((ORDERS + b"\nUse\ntabs.\n").replace(b"\n", b"\r\n"), None) == b"Use\r\ntabs.\r\n"
+    # What its agent has of the project's text already is not there twice.
+    assert kept(ORDERS + b"\nOurs.\nUse tabs.\n", b"Ours.\n") == b"Ours.\nUse tabs.\n"
+    # Orders without their end: nobody can say what is not theirs.
+    assert kept(ORDERS[:90] + b"\nUse tabs.\n", b"Ours.\n", None) == ORDERS[:90] + b"\nUse tabs.\n"
+
+
+# An agent's worktree of a project that holds ``files`` (a value of {"to"} is a link), as Bernstein makes it ready: with the
+# orders in CLAUDE.md, hidden from git.
+class _Worktree:
+
+    def __init__(self, tmp_path: Path, files: dict) -> None:
+        self.repo, self.at = tmp_path / "project", tmp_path / "project/.sdd/worktrees/backend-1"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "haskap")
+        (self.repo / ".git/info/exclude").write_text("/.sdd\n/CLAUDE.md\n")
+        for name, data in {"a": b"a\n", **files}.items():
+            if isinstance(data, set):
+                (self.repo / name).symlink_to(*data)
+            else:
+                (self.repo / name).write_bytes(data)
+        git(self.repo, "add", "-A", "-f", "--", *["a", *files])
+        git(self.repo, "-c", "user.name=a", "-c", "user.email=a", "commit", "-q", "-m", "start")
+        git(self.repo, "config", "user.name", "a")
+        git(self.repo, "config", "user.email", "a")
+        self.start = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "worktree", "add", "-q", "-b", "agent/backend-1", str(self.at))
+        self.file = self.at / "CLAUDE.md"
+        self.file.unlink(missing_ok=True)
+        self.file.write_bytes(ORDERS)
+        self.git("update-index", "--skip-worktree", "CLAUDE.md")
+
+    # Git ``words`` of Bernstein's in its worktree, which is told of them first.
+    def git(self, *words: str, at: Path | None = None) -> None:
+        guard.keep(["git", *words], at or self.at)
+        subprocess.run(["git", *words], cwd=at or self.at, capture_output=True, check=False)
+
+    # As Bernstein does before the quality gates.
+    def gates(self) -> None:
+        self.git("update-index", "--no-skip-worktree", "CLAUDE.md")
+        self.git("checkout", "HEAD", "--", "CLAUDE.md")
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "made")
+
+    # Returns: What the project has of ``name`` once the agent's branch is merged and the run is over.
+    def merged(self, name: str = "CLAUDE.md") -> bytes | str | None:
+        self.git("merge", "--no-ff", "--no-edit", "agent/backend-1", at=self.repo)
+        own.settled(self.repo, "haskap", self.start)
+        p = self.repo / name
+        return os.readlink(p) if p.is_symlink() else p.read_bytes() if p.exists() else None
+
+
+@pytest.fixture
+def worktree(tmp_path, monkeypatch):
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+        monkeypatch.setenv(name, os.devnull)
+    return lambda **files: _Worktree(tmp_path, {n.replace("_", "."): data for n, data in files.items()})
+
+
+# Bernstein puts the project's own text back before its quality gates, and its agent may go on after them.
+@pytest.mark.parametrize("had", [None, b"Ours.\n", b"Ours.\n\n" + ORDERS.replace(b"backend-1", b"qa-7")])
+@pytest.mark.parametrize("gates", [0, 1, 2])
+def test_what_was_added_is_there_once_with_quality_gates_too(worktree, had, gates):
+    w = worktree(**({"CLAUDE_md": had} if had else {}))
+    w.file.write_bytes(ORDERS + b"\nUse tabs.\n")
+    for _ in range(gates):
+        w.gates()
+        w.commit()
+    text = (had.rstrip(b"\n") + b"\n\n" if had else b"") + b"Use tabs.\n"
+    if gates:
+        assert w.file.read_bytes() == text
+        w.file.write_bytes(text + b"And spaces.\n")
+        w.commit()
+        text += b"And spaces.\n"
+    assert w.merged() == text and own.told(w.repo) == []
+
+
+def test_a_run_that_writes_nothing_there_changes_nothing(worktree):
+    had = b"Ours.\n\n" + ORDERS.replace(b"backend-1", b"qa-7")
+    w = worktree(CLAUDE_md=had)
+    (w.at / "one").write_text("one\n")
+    w.commit()
+    assert w.merged() == had and git(w.repo, "diff", "--name-only", w.start, "haskap").split() == ["one"]
+
+
+# An agent that deletes CLAUDE.md where it had Bernstein's orders has not seen the project's text, which stays, and that is
+# said; once it was there, its deletion stands.
+@pytest.mark.parametrize("seen", [False, True])
+def test_a_deleted_file_stays_where_its_text_was_not_seen(worktree, seen):
+    w = worktree(CLAUDE_md=b"Ours.\n")
+    if seen:
+        w.gates()
+    w.file.unlink()
+    w.commit()
+    assert w.merged() == (None if seen else b"Ours.\n")
+    assert own.told(w.repo) == ([] if seen else [
+        "An agent deleted CLAUDE.md, where it had Bernstein's orders and not your text, so yours stays."])
+
+
+# What is added where CLAUDE.md is a link of the project's goes to the file it leads to, also where Bernstein commits after its
+# gates; where that is no file of the project, it is said.
+@pytest.mark.parametrize("gates", [False, True])
+def test_a_link_to_the_text_stays_and_its_file_gets_what_was_added(worktree, gates):
+    w = worktree(CLAUDE_md={"AGENTS.md"}, AGENTS_md=b"Ours.\n")
+    w.file.write_bytes(ORDERS + b"\nUse tabs.\n")
+    if gates:
+        w.gates()
+    w.commit()
+    assert w.merged() == "AGENTS.md" and w.merged("AGENTS.md") == b"Ours.\n\nUse tabs.\n" and own.told(w.repo) == []
+
+
+@pytest.mark.parametrize("gates", [False, True])
+def test_what_is_added_through_a_link_out_of_the_project_is_said(worktree, gates):
+    w = worktree(CLAUDE_md={"../AGENTS.md"})
+    w.file.write_bytes(ORDERS + b"\nUse tabs.\n")
+    if gates:
+        w.gates()
+    w.commit()
+    assert w.merged() == "../AGENTS.md"
+    assert own.told(w.repo) == ["What an agent wrote in CLAUDE.md is left out: it is a link that leads to no file of the project."]
+
+
+# A task may make it a link.
+def test_a_link_an_agent_made_is_kept(worktree):
+    w = worktree(AGENTS_md=b"Ours.\n")
+    w.file.unlink()
+    w.file.symlink_to("AGENTS.md")
+    w.commit()
+    assert w.merged() == "AGENTS.md" and w.merged("AGENTS.md") == b"Ours.\n"
+
+
+# Whatever goes wrong there, the agent's other work is merged, what it wrote is not lost, and the person is told.
+@pytest.mark.parametrize("wrong", ["kept", "_put"])
+def test_no_failure_there_loses_work(worktree, monkeypatch, wrong):
+    def fail(*_a):
+        raise RecursionError("too deep")
+
+    w = worktree(CLAUDE_md=b"Ours.\n")
+    w.file.write_bytes(ORDERS + b"\nUse tabs.\n")
+    (w.at / "one").write_text("one\n")
+    w.commit()
+    with monkeypatch.context() as m:
+        m.setattr(own, wrong, fail)
+        w.git("merge", "--no-ff", "--no-edit", "agent/backend-1", at=w.repo)
+    assert (w.repo / "one").read_text() == "one\n" and "too deep" in own.told(w.repo)[0]
+    left = w.repo / ".git" / own.LEFT / "backend-1-CLAUDE.md" if wrong == "_put" else w.repo / "CLAUDE.md"
+    assert left.read_bytes() == ORDERS + b"\nUse tabs.\n"
 
 
 def test_no_commit_of_a_pull_request_has_what_bernstein_wrote(world):  # noqa: F811
@@ -138,3 +325,17 @@ def test_what_a_task_wrote_there_is_kept(tmp_path, monkeypatch, had, how):
     assert sorted(files) == ["CLAUDE.md", "one.txt"]
     assert (ws / "CLAUDE.md").read_text() == ("Ours.\n\nUse tabs.\n" if had else "Use tabs.\n")
     assert (ws / own.TIMES).read_bytes() == _tasks({"id": "mine"}) if had else not (ws / own.TIMES).exists()
+
+
+# A file of times that is nested too deep to be looked through, and a CLAUDE.md that holds orders of an earlier run, cost a run
+# nothing of its work, and the project's own stays as it was.
+@whole.jailed
+def test_what_is_odd_there_costs_no_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "CLAUDE.md").write_bytes(had := b"Ours.\n\n" + ORDERS)
+    files, _ = _run(tmp_path, "echo one > one.txt; mkdir -p .claude; python3 -c \"print('[' * 3000 + ']' * 3000)\" > "
+                              f"{own.TIMES}; git add -A && git add -f {own.TIMES} && git commit -qm made")
+    assert sorted(files) == [own.TIMES, "one.txt"] and (ws / "one.txt").read_text() == "one\n"
+    assert (ws / "CLAUDE.md").read_bytes() == had and (ws / own.TIMES).read_bytes() == b"[" * 3000 + b"]" * 3000 + b"\n"

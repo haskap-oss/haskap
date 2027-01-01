@@ -502,6 +502,7 @@ class _Runner:
         record = _record(ctx.outputs_dir / "orchestration.json")
         rows, files = record.get("tasks") or [], record.get("files") or []
         done = [t for t in rows if t.get("status") in ("done", "closed")]
+        more = "".join(f" {x}" for x in record.get("told") or []) + host_agents.not_given_said(ctx.scratch)
         left = [str(t.get("title")) for t in rows if t not in done]
         said = (f"{len(done)} of {len(rows)} tasks done, {len(files)} file(s) changed"
                 + (f"; not done: {', '.join(left[:10])}" if left else ""))
@@ -515,11 +516,10 @@ class _Runner:
                 said += ("; the pull request is open: " if asked.get("sent") else "; no pull request: ") \
                     + str(asked.get("text"))
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Bernstein: {said.rstrip('.')}." + host_agents.not_given_said(ctx.scratch))
+                           detail=f"Bernstein: {said.rstrip('.')}." + more)
         why = record.get("why") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Bernstein ({said}): {why}."
-                              + host_agents.not_given_said(ctx.scratch))
+                       detail=f"Bernstein ({said}): {why}." + more)
 
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).

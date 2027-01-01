@@ -104,8 +104,10 @@ def keep(words: list[str], cwd: Path) -> None:
             own.written(cwd)
         elif in_worktree and own.ORDERS in words and ("--no-skip-worktree" in words or "checkout" in words):
             own.settled(cwd.parents[2], own.BRANCHES + cwd.name)
-    except (OSError, ValueError) as exc:
-        sys.stderr.write(f"Haskap could not keep what an agent wrote in {own.ORDERS}: {exc}\n")
+            if "checkout" in words:
+                own.restored(cwd)
+    except Exception as exc:  # noqa: BLE001 - Bernstein's own work goes on, and the person is told
+        own.aside(cwd / own.WORKTREES / words[-1].removeprefix(own.BRANCHES) if "merge" in words else cwd, exc)
     finally:
         _KEEPING.on = False
 

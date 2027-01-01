@@ -102,6 +102,8 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
     for key, value in (("user.name", "Haskap"), ("user.email", "haskap@localhost"),
                        ("commit.gpgsign", "false")):
         compete._git("config", key, value, cwd=project)
+    (project / ".git" / own.TOLD).unlink(missing_ok=True)
+    shutil.rmtree(project / ".git" / own.LEFT, ignore_errors=True)
     (project / ".git" / "info").mkdir(exist_ok=True)
     with open(project / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
         f.write("".join(f"/{p}\n" for p in own.OWN))
@@ -125,7 +127,10 @@ def prepare(workspace: Path, project: Path, *, resume: bool, skills: Path | None
 # Puts what was merged since ``base`` in the working copy.
 # Returns: The files changed.
 def bring_back(project: Path, base: str, work: Path, workspace: Path) -> list[str]:
-    own.settled(project, BRANCH, base)
+    try:
+        own.settled(project, BRANCH, base)
+    except Exception as exc:  # noqa: BLE001 - what was merged is the person's whatever went wrong here
+        own.tell(project, f"{own.ORDERS} and {own.TIMES} are as Bernstein left them: {exc!r}.")
     patch = compete._git_exact("diff", "--binary", base, BRANCH, "--", ".",
                                *(f":(exclude){p}" for p in own.OWN), cwd=project)
     if not patch.strip():
@@ -309,6 +314,11 @@ def main(argv: list[str] | None = None) -> int:
             say("putting what was merged in your working copy")
         stop(args.project)
         record["files"] = bring_back(args.project, base, args.work, args.workspace)
+        if (left := args.project / ".git" / own.LEFT).is_dir():
+            shutil.copytree(left, args.out / own.LEFT, symlinks=True, dirs_exist_ok=True)
+        record["told"] = own.told(args.project)
+        for sentence in record["told"]:
+            say(sentence)
         retro = args.project / ".sdd" / "runtime" / "retrospective.md"
         if retro.is_file():
             shutil.copyfile(retro, args.out / "retrospective.md")

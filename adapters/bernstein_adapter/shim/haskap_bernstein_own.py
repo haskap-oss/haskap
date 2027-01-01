@@ -11,10 +11,14 @@
 
 from __future__ import annotations
 
+import collections
+import contextlib
 import difflib
+import itertools
 import json
 import os
 import posixpath
+import re
 import stat
 import subprocess
 import tempfile
@@ -28,8 +32,11 @@ OWN = (".sdd", ".claude/settings.local.json", ".claude/mcp.json",
 # How the orders it writes begin and end (its core/git/worktree_claude_md.py), and its own times (core/agents/spawner_core.py).
 BEGINS, ENDS = "# Bernstein Agent: ", "- Review changes with `git diff` before committing."
 SELF_CHECK = ("hc-", "Self-check: Are you making progress on your assigned tasks?")
-# Where its agents work, the start of their branches, and the note of the orders it wrote, in the worktree's own git folder.
-WORKTREES, BRANCHES, NOTE = ".sdd/worktrees", "agent/", "haskap-orders"
+# Where its agents work, and the start of their branches. In a worktree's own git folder: the note of the orders it wrote
+# (empty once git put the project's own text there again), and what was put on the branch (_put). In the project's: what the
+# person is told, and what could not be put on a branch.
+WORKTREES, BRANCHES, NOTE, PUT = ".sdd/worktrees", "agent/", "haskap-orders", "haskap-put"
+TOLD, LEFT = "haskap-told", "left-by-agents"
 MOST = 8 << 20
 
 
@@ -41,36 +48,66 @@ def is_own(path: str) -> bool:
 # Returns: What file ``path`` (of SHARED) is without what Bernstein wrote in it: ``now`` is what it holds, ``own`` what the
 #   project had there, ``orders`` what Bernstein had written, where that is known; None for no file.
 def kept(path: str, now: bytes | None, own: bytes | None, orders: bytes | None = None) -> bytes | None:
-    if now is None:
-        return None
+    if now is None or now == own:
+        return now
     return _times(now, own) if path == TIMES else _orders(now, own, orders)
 
 
+# Returns: The lines of ``data``, each with its end. (Nothing but a line feed ends one: a task's text may hold all else.)
+def _lines(data: bytes | None) -> list[str]:
+    return re.findall(r"[^\n]*\n|[^\n]+", (data or b"").decode("utf-8", "surrogateescape"))
+
+
+# Returns: What line ``x`` says, whatever its end and the mark of its list.
+def _said(x: str) -> str:
+    return re.sub(r"^(\s*)[*+-]\s+", r"\1- ", x.rstrip())
+
+
+# Returns: Which share of the lines ``of`` that hold something are in ``there``.
+def _share(of: list[str], there: list[str]) -> float:
+    counts = collections.Counter(filter(None, map(_said, of)))
+    return (counts & collections.Counter(map(_said, there))).total() / (counts.total() or 1)
+
+
+# Returns: ``text`` without the orders in it that are not in ``had`` too, found by how they begin and end.
+def _without_orders(text: list[str], had: str) -> list[str]:
+    starts, out, at = [i for i, x in enumerate(text) if x.startswith(BEGINS)], [], 0
+    for i, after in itertools.pairwise([*starts, len(text)]):
+        end = next((n for n in range(after - 1, i, -1) if text[n].rstrip() == ENDS), None)
+        # (Without their end, nobody can say where what comes after them begins.)
+        if end is not None and "".join(text[i:end + 1]).strip() not in had:
+            out += text[at:i]
+            at = end + 1
+    return [*out, *text[at:]]
+
+
 def _orders(now: bytes, own: bytes | None, orders: bytes | None) -> bytes | None:
-    text = now.decode("utf-8", "surrogateescape").splitlines(keepends=True)
-    at = next((i for i, x in enumerate(text) if x.startswith(BEGINS)), None)
-    if at is None:
-        return now
+    text, had = _lines(now), "".join(_lines(own)).strip("\r\n")
     if orders is None:
-        end = next((i for i in range(len(text) - 1, at, -1) if text[i].rstrip() == ENDS), len(text) - 1)
-        new = [*text[:at], *text[end + 1:]]
+        new = _without_orders(text, had)
+        if len(new) == len(text):
+            return now
     else:
-        was = orders.decode("utf-8", "surrogateescape").splitlines()
-        # (By its words alone: a last line without its end is the same line once something follows it.)
-        steps = difflib.SequenceMatcher(None, was, [x.rstrip("\r\n") for x in text], autojunk=False)
+        was = _lines(orders)
+        # (Written anew in their place, or the project's own, which git put there again, and what was made of it.)
+        if (there := _share(was, text)) == 0 or own is not None and _share(_lines(own), text) > there:
+            return now
+        steps = difflib.SequenceMatcher(None, [*map(_said, was)], [*map(_said, text)], autojunk=False)
         new = [x for how, _, _, a, b in steps.get_opcodes() if how in ("insert", "replace") for x in text[a:b]]
     more = "".join(new).strip("\r\n")
     if not more.strip():
         return own
-    before = (own or b"").decode("utf-8", "surrogateescape").rstrip("\r\n")
-    return ((before + "\n\n" if before else "") + more + "\n").encode("utf-8", "surrogateescape")
+    end = "\r\n" if "\r\n" in ("".join(_lines(own)) or more) else "\n"
+    if had and had not in more:
+        more = had + end * 2 + more.replace("\r\n", "\n").replace("\n", end)
+    return (more + end).encode("utf-8", "surrogateescape")
 
 
 def _times(now: bytes, own: bytes | None) -> bytes | None:
     def read(data: bytes | None) -> dict:
         try:
             got = json.loads(data or b"{}")
-        except (ValueError, RecursionError):
+        except ValueError:
             return {}
         return got if isinstance(got, dict) and isinstance(got.get("tasks", []), list) else {}
 
@@ -78,15 +115,18 @@ def _times(now: bytes, own: bytes | None) -> bytes | None:
         return isinstance(one, dict) and str(one.get("id")).startswith(SELF_CHECK[0]) \
             and str(one.get("prompt")).startswith(SELF_CHECK[1])
 
-    doc, had = read(now), read(own)
-    tasks = doc.get("tasks", [])
-    left = [x for x in tasks if not its(x)]
-    if len(left) == len(tasks):
+    try:
+        doc, had = read(now), read(own)
+        tasks, before = doc.get("tasks", []), had.get("tasks", [])
+        left = [x for x in tasks if not its(x) or x in before]
+        if len(left) == len(tasks):
+            return now
+        if not left:
+            return own
+        return (json.dumps({**had, **doc, "tasks": [*before, *(x for x in left if x not in before)]}, indent=2) + "\n").encode()
+    except RecursionError:
+        # (Nested so deep, it is none that Bernstein wrote.)
         return now
-    if not left:
-        return own
-    before = had.get("tasks", [])
-    return (json.dumps({**had, **doc, "tasks": [*before, *(x for x in left if x not in before)]}, indent=2) + "\n").encode()
 
 
 # ---- In a repository of a run's
@@ -128,26 +168,65 @@ def _read(path: Path) -> bytes | None:
         return f.read() if stat.S_ISREG((st := os.fstat(fd)).st_mode) and st.st_size <= MOST else None
 
 
-def _note(worktree: Path) -> Path | None:
-    got = _git(worktree, "rev-parse", "--absolute-git-dir")
-    return Path(os.fsdecode(got.rstrip(b"\n"))) / NOTE if got else None
+def _in_git(at: Path, name: str, which: str = "--absolute-git-dir") -> Path | None:
+    got = _git(at, "rev-parse", "--path-format=absolute", which)
+    return Path(os.fsdecode(got.rstrip(b"\n"))) / name if got else None
+
+
+# Writes ``data`` to ``to``. (No link that another agent could have put there is written through.)
+def _write(to: Path, data: bytes) -> None:
+    fd, new = tempfile.mkstemp(dir=to.parent)
+    with open(fd, "wb") as f:
+        f.write(data)
+    os.replace(new, to)
 
 
 # Notes the orders Bernstein just wrote in ``worktree``, and has git there look at no change of a file of times of the
 #   project's own, which Bernstein writes over next.
 def written(worktree: Path) -> None:
-    data, at = _read(worktree / ORDERS), _note(worktree)
+    data, at = _read(worktree / ORDERS), _in_git(worktree, NOTE)
     if data is not None and at is not None:
-        # (No link that another agent could have put there is written through.)
-        fd, new = tempfile.mkstemp(dir=at.parent)
-        with open(fd, "wb") as f:
-            f.write(data)
-        os.replace(new, at)
+        _write(at, data)
     _git(worktree, "update-index", "--skip-worktree", TIMES)
 
 
+# Notes that git puts the project's own text in place of the orders in ``worktree`` now, where there is one: from then on
+#   its agent reads that, and git alone sees to what becomes of it.
+def restored(worktree: Path) -> None:
+    at = _in_git(worktree, NOTE)
+    if at is not None and at.is_file() and _git(worktree, "cat-file", "-e", f"HEAD:{ORDERS}") is not None:
+        _write(at, b"")
+
+
+# Notes ``sentence`` for the person whose project ``repo`` is the copy of.
+def tell(repo: Path, sentence: str) -> None:
+    with contextlib.suppress(OSError):
+        if (at := _in_git(repo, TOLD, "--git-common-dir")) is not None and sentence not in told(repo):
+            with open(at, "a", encoding="utf-8") as f:
+                f.write(" ".join(sentence.split()) + "\n")
+
+
+# Returns: What was noted so, the first of it.
+def told(repo: Path) -> list[str]:
+    at = _in_git(repo, TOLD, "--git-common-dir")
+    lines = (_read(at) or b"").decode("utf-8", "replace").split("\n") if at is not None else []
+    return [x[:600] for x in lines if x][:20]
+
+
+# Keeps what an agent left in ``worktree`` of SHARED, where it cannot be put on its branch (``why``), for the run's outputs.
+def aside(worktree: Path, why: Exception) -> None:
+    for path in SHARED:
+        there, at = _read(worktree / path), _in_git(worktree, LEFT, "--git-common-dir")
+        if there is not None and at is not None:
+            at.mkdir(exist_ok=True)
+            _write(at / f"{worktree.name}-{posixpath.basename(path)}", there)
+    tell(worktree, f"What an agent wrote in {ORDERS} or {TIMES} could not be put with the rest of its work ({why!r}): "
+                   f"what it left there is in the folder {LEFT} of the run's outputs.")
+
+
 # Makes branch ``branch`` of ``repo`` hold of SHARED what its agent wrote there, and nothing of Bernstein's, before it is
-#   merged. ``start``: a commit from before its work, None for where it left the branch that is checked out.
+#   merged. ``start``: a commit from before its work, None for where it left the branch that is checked out. Errors: OSError,
+#   RuntimeError when that could not be (then the branch is as it was).
 def settled(repo: Path, branch: str, start: str | None = None) -> None:
     tree = repo / WORKTREES / branch.removeprefix(BRANCHES) if branch.startswith(BRANCHES) else None
     if tree is not None and not (tree / ".git").is_file():
@@ -156,54 +235,120 @@ def settled(repo: Path, branch: str, start: str | None = None) -> None:
     start = start or (_git(repo, "merge-base", "HEAD", branch) or b"").decode().strip()
     if not tip or not start:
         return
-    note = _note(tree) if tree is not None else None
+    note = _in_git(tree, NOTE) if tree is not None else None
     orders, rows = _read(note) if note is not None else None, []
     for path in SHARED:
-        at, mode, own = _file(repo, start, path)
-        now_at, _, held = _file(repo, tip, path)
-        if at != path and _held(repo, tip, path)[0] != "120000":
-            # (A link of the project's to its text, which Bernstein put its orders in place of.)
-            rows.append(("120000", _held(repo, start, path)[1], path))
-        now = held
-        if tree is not None and (path == TIMES or orders is not None):
-            there = _read(tree / path)
-            # (One the agent took away is gone.)
-            now = there if there is not None or path == ORDERS and not os.path.lexists(tree / path) else held
-        # (What the branch has of it goes before what the project had, unless Bernstein's own is in it.)
-        was = own
-        if held is not None and now_at == at and kept(path, held, own) == held:
-            was = held
-        want = kept(path, now, was, orders if path == ORDERS else None)
-        if want != (held if now_at == at else own):
-            rows.append((mode, want, at))
+        if path == TIMES or orders != b"":
+            try:
+                rows += _rows(repo, tree, start, tip, path, orders if path == ORDERS else None)
+            except Exception as exc:  # noqa: BLE001 - the rest of its work is merged whatever went wrong here
+                tell(repo, f"{path} is as an agent left it: what Bernstein wrote there could not be told from it ({exc!r}).")
+                if tree is not None and (there := _read(tree / path)) is not None:
+                    rows.append(("100644", there, path))
     if rows:
         _put(repo, tree, branch, tip, rows)
 
 
-# Commits ``rows``, [(kind, contents or None for none, name)], on ``branch`` of ``repo``, which is at ``tip``; ``tree``: the
-#   worktree it is checked out in, None for ``repo`` itself.
+# Returns: What is to be changed of ``path`` on a branch, as _put takes it. ``orders``: those noted in ``tree``, if any.
+def _rows(repo: Path, tree: Path | None, start: str, tip: str, path: str, orders: bytes | None) -> list[tuple]:
+    rows: list[tuple] = []
+    (kind, link), is_now = _held(repo, start, path), _held(repo, tip, path)
+    at, mode, own = _file(repo, start, path)
+    now_at, _, held = _file(repo, tip, path)
+    there = _read(tree / path) if tree is not None else None
+    if orders and (tree / path).is_symlink():
+        # (The agent made it one.)
+        to = os.fsencode(os.readlink(tree / path))
+        return [("120000", to, path)] if is_now != ("120000", to) else []
+    if is_now[0] == "120000" != kind:
+        # (A link an agent put there goes as it is.)
+        return []
+    if kind == "120000" and is_now[0] != "120000":
+        if not orders:
+            # (So its agent would have it.)
+            return []
+        # (A link of the project's, which Bernstein put its orders in place of.)
+        rows.append(("120000", link, path))
+    if not mode:
+        if orders and there is not None and kept(path, there, None, orders) is not None:
+            tell(repo, f"What an agent wrote in {path} is left out: it is a link that leads to no file of the project.")
+        return rows
+    now = held
+    if tree is not None and (path == TIMES or orders):
+        now = there if there is not None else held
+        if there is None and os.path.lexists(tree / path):
+            tell(repo, f"What an agent left in place of {path} is left out: it is no file, or too large.")
+    # (What the branch has of it goes before what the project had, unless Bernstein's own is in it.)
+    was = own
+    if held is not None and now_at == at and kept(path, held, own) == held:
+        was = _before_it(tree, path, held)
+    if orders and there is None and not os.path.lexists(tree / path):
+        # An agent that deletes its orders has not seen what the project has there.
+        want = own
+        if own is not None:
+            tell(repo, f"An agent deleted {path}, where it had Bernstein's orders and not your text, so yours stays.")
+    else:
+        want = kept(path, now, was, orders)
+    if want != (held if now_at == at else own):
+        rows.append((mode, want, at, *([was] if path == ORDERS else [])))
+    return rows
+
+
+# Returns: What ``path`` held on the branch of ``tree`` before ``held`` was put there by _put; ``held`` when it was not.
+def _before_it(tree: Path | None, path: str, held: bytes) -> bytes | None:
+    note = _in_git(tree, PUT) if tree is not None else None
+    try:
+        was, is_ = json.loads((_read(note) if note is not None else None) or b"[]")
+    except ValueError:
+        return held
+    if path != ORDERS or is_ != _sha(tree, held):
+        return held
+    return _git(tree, "cat-file", "blob", was) if was else None
+
+
+# Returns: The name git gives ``data``, which it keeps.
+def _sha(at: Path, data: bytes) -> str:
+    if (got := _git(at, "hash-object", "-w", "--stdin", give=data)) is None:
+        raise RuntimeError("git could not keep it")
+    return got.decode().strip()
+
+
+# Commits ``rows``, [(kind, contents or None for none, name, of ORDERS what it held before that)], on ``branch`` of
+#   ``repo``, which is at ``tip``; ``tree``: the worktree it is checked out in, None for ``repo`` itself.
+#   Errors: OSError, RuntimeError when it could not.
 def _put(repo: Path, tree: Path | None, branch: str, tip: str, rows: list) -> None:
     at = tree or repo
-    git = Path(os.fsdecode((_git(at, "rev-parse", "--absolute-git-dir") or b"").rstrip(b"\n")))
-    index = {"GIT_INDEX_FILE": str(git / f"{NOTE}-index")}
-    given = b""
-    for mode, data, path in rows:
-        sha = (_git(at, "hash-object", "-w", "--stdin", give=data) or b"").decode().strip() if data is not None else "0" * 40
-        given += f"{mode if data is not None else 0} {sha}\t".encode() + os.fsencode(path) + b"\0"
+    index = {"GIT_INDEX_FILE": str(_in_git(at, f"{NOTE}-index"))}
+
+    def git(*args: str, **more) -> str:
+        if (got := _git(at, *args, **more)) is None:
+            raise RuntimeError(f"git {args[0]} failed")
+        return got.decode("utf-8", "replace").strip()
+
+    given = b"".join(f"{mode if data is not None else 0} {_sha(at, data) if data is not None else '0' * 40}\t".encode()
+                     + os.fsencode(path) + b"\0" for mode, data, path, *_ in rows)
     try:
-        new = None
-        if _git(at, "read-tree", tip, env=index) is not None and \
-                _git(at, "update-index", "-z", "--index-info", give=given, env=index) is not None and \
-                (made := _git(at, "write-tree", env=index)):
-            words = f"Update {rows[-1][2]}" if any(d is not None for _, d, _ in rows) else f"Remove {rows[-1][2]}"
-            new = _git(at, "commit-tree", made.decode().strip(), "-p", tip, "-m", words)
-        if new and _git(at, "update-ref", "-m", "commit: Haskap", f"refs/heads/{branch}", new.decode().strip(), tip) is not None:
-            if tree is None:
-                _git(at, "checkout", "-q", "-f", branch)
-                return
-            # (What its agent has checked out goes on from it, with Bernstein's own still out of git's sight.)
-            _git(at, "update-index", "-z", "--index-info", give=given)
-            if hidden := [p for _, d, p in rows if d is not None and p in SHARED]:
-                _git(at, "update-index", "--skip-worktree", *hidden)
+        git("read-tree", tip, env=index)
+        git("update-index", "-z", "--index-info", give=given, env=index)
+        last = rows[-1]
+        new = git("commit-tree", git("write-tree", env=index), "-p", tip, "-m",
+                  f"{'Update' if last[1] is not None else 'Remove'} {last[2]}")
+        git("update-ref", "-m", "commit: Haskap", f"refs/heads/{branch}", new, tip)
     finally:
         Path(index["GIT_INDEX_FILE"]).unlink(missing_ok=True)
+    if tree is None:
+        git("checkout", "-q", "-f", branch)
+        return
+    # (What its agent has checked out goes on from it, with Bernstein's own still out of git's sight.)
+    for _, data, path, *_ in rows:
+        if path not in SHARED and data is not None and (there := _read(tree / path)) is not None:
+            # (Where CLAUDE.md is a link to it: with what its agent did there itself.)
+            had = _held(repo, tip, path)[1]
+            _write(tree / path, data if there == had else kept(ORDERS, _read(tree / ORDERS), there, _read(
+                _in_git(tree, NOTE))) or data)
+    git("update-index", "-z", "--index-info", give=given)
+    if hidden := [p for _, d, p, *_ in rows if d is not None and p in SHARED]:
+        git("update-index", "--skip-worktree", *hidden)
+    for _, data, _, *was in rows:
+        if was and data is not None:
+            _write(_in_git(tree, PUT), json.dumps([_sha(at, was[0]) if was[0] is not None else "", _sha(at, data)]).encode())

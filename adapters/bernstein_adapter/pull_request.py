@@ -141,7 +141,10 @@ def _without_its_own(store: Path, start: str, rows: list[tuple[str, str, str]]) 
         now = read(sha) if mode in ("100644", "100755") and path in own.SHARED else None
         if now is not None:
             had = read(f"{start}:{path}")
-            want = own.kept(path, now, had)
+            try:
+                want = own.kept(path, now, had)
+            except Exception:  # noqa: BLE001 - it is shown to the person as it is
+                want = now
             if want == had:
                 continue
             if want != now:
