@@ -487,6 +487,14 @@ class Conversation:
                 m["text"] = saying_text(m["say"])
         if isinstance((out.get("stop") or {}).get("say"), dict):
             out["stop"]["error"] = saying_text(out["stop"]["say"])
+        # (Haskap's own lines ("Wrote ...") and the task's title, as they were recorded before a rule for secrets was there,
+        # are shown by the rules of now.)
+        clean = activity.cleaner().text
+        for m in out.get("messages") or []:
+            if isinstance(m, dict) and m.get("who") in ("system", "haskap") and isinstance(m.get("text"), str):
+                m["text"] = clean(m["text"])
+        if isinstance(out.get("task"), dict) and isinstance(out["task"].get("title"), str):
+            out["task"]["title"] = clean(out["task"]["title"])
         out["speaking"] = speaking
         out["live"] = self.session is not None
         # What Haskap and its guests did, call by call, by turn (the running one too).

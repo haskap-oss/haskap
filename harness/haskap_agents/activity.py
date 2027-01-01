@@ -66,7 +66,7 @@ _SAID = native.part("actions")
 
 # Returns: What takes the secrets out of what was done.
 @functools.cache
-def _cleaner():
+def cleaner():
     from harness.record import redaction
 
     return redaction.Redactor()
@@ -75,7 +75,7 @@ def _cleaner():
 # Returns: What says it, with every secret taken out.
 @functools.cache
 def _actions():
-    return _SAID.Actions(_cleaner())
+    return _SAID.Actions(cleaner())
 
 
 
@@ -489,7 +489,7 @@ def diff_of(cid: str, aid: str, root: Path | None = None) -> dict | None:
         return None
     f = files[0]
     f.pop("old_path", None)
-    return _cleaner().free_text(f)
+    return cleaner().free_text(f)
 
 
 # ----------------------------------------------------------------- the record
@@ -501,7 +501,7 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
     with contextlib.suppress(Exception):
         # (A call says which rules for secrets it was gone over by: it is not again until they change.)
         if rec["e"] == "act":
-            rec = {**_cleaner().free_text(rec), "rules": _cleaner().rules}
+            rec = {**cleaner().free_text(rec), "rules": cleaner().rules}
         jsonl.append(record_path(cid, root), rec)
 
 
@@ -513,7 +513,7 @@ def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict
     live, waiting = running_now(cid)
     # (One that never ended here is stopped: Haskap was. A wait for a yes nobody can give any more is not answered.)
     # (What was recorded before a rule for secrets was there is shown by the rules of now. The record stays as it is.)
-    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting), _cleaner())
+    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting), cleaner())
     return {"turns": out + live, "working": bool(live), "now": _now()}
 
 

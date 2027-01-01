@@ -466,3 +466,18 @@ def test_an_old_record_is_shown_by_the_rules_of_now(tmp_path):
     change = json.dumps(activity.diff_of(cid, aid, tmp_path))
     assert "Qw" not in change and token not in change and "kept = 1" in change
     assert path.read_text(encoding="utf-8") == written
+
+
+# Haskap's own lines and the task's title, recorded before, are shown by today's rules; what the person and Haskap said to each
+# other is shown as they said it, and the record stays.
+def test_old_quiet_lines_and_a_title_are_shown_without_a_secret(tmp_path):
+    conv = planner.create(f"Use {SECRET}", CLAUDE, root=tmp_path)
+    conv.add("system", f"Wrote notes/{SECRET}.md", workspace={"tool": "write_file", "ok": True})
+    conv.add("planner", f"I used {SECRET}.")
+    conv.doc["task"] = {"title": f"Sign in with {SECRET}", "version": 1}
+    conv.save()
+    got = conv.view()
+    texts = [m["text"] for m in got["messages"]]
+    assert texts == [f"Use {SECRET}", "Wrote notes/[redacted github_token].md", f"I used {SECRET}."]
+    assert got["task"]["title"] == "Sign in with [redacted github_token]"
+    assert (tmp_path / f"{conv.id}.json").read_text(encoding="utf-8").count(SECRET) == 5
