@@ -379,7 +379,8 @@ def test_what_finds_no_room_here_is_kept_where_it_came(tmp_path, monkeypatch, tr
     monkeypatch.setattr(brought_home.anchored, "put_file", full)
     plan = remote._Plan(mounts=[], back=[("/there", home)], forwards=[], sent={0: t.sent})
     machine = SimpleNamespace(fetch=lambda _paths, into: plain_copy.copy_tree(t.there, into / "0") and {})
-    said = remote._bring_back(machine, plan, SimpleNamespace(keys=None, entry_name="Echo", guard=None), "/run", None)
+    launch = SimpleNamespace(keys=None, entry_name="Echo", guard=None, spec=SimpleNamespace(chdir="/", mounts=()))
+    said = remote._bring_back(machine, plan, launch, "/run", None)
     assert (home / "a").read_text() == "a" and "No space left" in said
     [there] = tmp_path.glob("hx-kept-*/0")
     assert str(there) in said and (there / "a").read_text() == "there"

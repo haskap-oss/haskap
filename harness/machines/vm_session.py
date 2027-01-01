@@ -482,7 +482,8 @@ class Session:
                     remote._unscrub(got, here, self.keys)
                     try:
                         here.parent.mkdir(parents=True, exist_ok=True)
-                        said = remote.mirror(got, here, left=left.get(i, ()), sent=self._sent if here == project else None)
+                        out = remote.inward(got, here, left.get(i, []), [self.there(here)])
+                        said = remote.mirror(got, here, left=out, sent=self._sent if here == project else None)
                     except remote.BROKEN as exc:
                         lost.append(f"{remote.why_not(exc)}{remote.kept_copy(got)}")
                         continue

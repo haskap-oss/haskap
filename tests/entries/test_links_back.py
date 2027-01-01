@@ -376,6 +376,7 @@ os.remove("kept")
 os.makedirs("kept")
 open("kept/result.txt", "w").write("made there")
 os.symlink("/etc/passwd", "bad")
+os.symlink(os.path.join(os.getcwd(), "pkg", "new.py"), "pkg/whole")
 '''
     disk = tmp_path / "disk"
     disk.mkdir()
@@ -386,18 +387,38 @@ os.symlink("/etc/passwd", "bad")
     os.symlink(disk, ws / "data")
     os.symlink(disk, ws / "kept")
     try:
-        outcome = entry._run(w)
+        events = []
+        outcome = entry._run(w, on_event=events.append)
     finally:
         close()
     assert outcome.status == "completed", outcome
+    what = [e.get("control") or e["event"] for e in events]
+    at = what.index("links_not_sent")
+    assert what[at - 1] == "adapter_started" and events[at]["reason"].endswith("so this run works without it: data and kept.")
+    assert os.readlink(ws / "pkg" / "whole") == "../pkg/new.py"
     assert (ws / "pkg" / "new.py").read_text() == "x = 1\n" and not (ws / "old.txt").exists()
     assert os.readlink(ws / "data") == os.readlink(ws / "kept") == str(disk) and not os.path.lexists(ws / "bad")
     assert _tree(disk) == {"big.csv": "mine"}
     kept, = Path(remote.spool_dir()).glob("hx-kept-*/kept/result.txt")
     assert kept.read_text() == "made there"
     said = "\n".join(outcome.problems)
-    assert "that lead out of the project: bad." in said and str(kept.parents[1]) in said
+    assert "that lead out of the project: bad." in said and str(kept.parents[1]) in said and "You can delete that folder" in said
     assert "the run there worked without it: data and kept." in said
+
+
+# An entry that does not work in the project misses nothing of it.
+def test_a_run_outside_the_project_is_not_told_of_its_links(tmp_path, monkeypatch):
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    w, close = entry._world(tmp_path, monkeypatch, sandbox={"workspace": "none"})
+    os.symlink(tmp_path / "ptmp", w["run"] / "ws" / "data")
+    monkeypatch.setattr(remote, "not_sent", lambda *_a: pytest.fail("looked through the project"))
+    try:
+        events = []
+        outcome = entry._run(w, on_event=events.append)
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert "links_not_sent" not in [e.get("control") for e in events]
 
 
 def test_an_archive_that_is_refused_is_kept(tmp_path):
@@ -409,7 +430,7 @@ def test_an_archive_that_is_refused_is_kept(tmp_path):
     launch = SimpleNamespace(keys=None, guard=None, entry_name="Echo", spec=SimpleNamespace(chdir=here, mounts=()))
     said = remote._bring_back(m, plan, launch, "/run", None)
     kept, = Path(remote.spool_dir()).glob("hx-kept-*/came-back.tar")
-    assert str(kept) in said and "came back as a link" in said
+    assert str(kept) in said and "came back as a link" in said and "You can delete it" in said
     with tarfile.open(fileobj=io.BytesIO(kept.read_bytes())) as tar:
         assert tar.extractfile("0/a2/work").read() == b"x"
 
@@ -493,7 +514,7 @@ def test_a_folder_that_came_back_as_a_file_stays(here, tmp_path):
     said = remote._bring_back(m, plan, launch, "/run", None)
     assert here.is_dir() and _tree(here) == was
     kept, = Path(remote.spool_dir()).glob("hx-kept-*/0")
-    assert kept.read_text() == "x" and str(kept) in said and "is a folder here" in said
+    assert kept.read_text() == "x" and f"{kept}. You can delete it" in said and "is a folder here" in said
 
 
 # What Python gives up on (folders too deep in one another, a name it cannot read) is refused and kept as any other.
@@ -529,3 +550,51 @@ def test_a_link_through_one_of_the_persons_in_a_folder_that_is_not_sent(here, tm
     os.symlink("__pycache__/theirs/big.csv", there / "sly")
     was = _tree(here)
     assert ": sly." in _back(there, here, tmp_path) and _tree(here) == was
+
+
+# A new link that says the whole path of a file of the project leads to that file here too.
+def test_a_new_link_into_the_project_comes_back_as_a_relative_one(here, tmp_path):
+    there = tmp_path / "there"
+    at = "/srv/work/project"
+    os.symlink(f"{at}/work.txt", here / "whole")
+    shutil.copytree(here, there, symlinks=True)
+    was = _tree(here)
+    new = {"a": f"{at}/work.txt", "deep/er/b": f"{at}/deep//f", "deep/top": at, "top": f"{at}/", "via": "a", "gone": f"{at}/later",
+           "up": f"{at}/../secret", "mine": f"{at}/data/big.csv", "other": f"{at}-2/f", "shut": f"{at}/conf/x", "etc": "/etc/passwd",
+           "up2": f"{at}/deep/../../secret"}
+    for rel, to in new.items():
+        os.symlink(to, there / rel)
+    into = tmp_path / "into"
+    into.mkdir()
+    left = remote.Machine(remote.LocalTransport(), root=str(tmp_path / "root")).fetch([str(there)], into, {0: ["conf"]})
+    still = remote.inward(into / "0", here, left[0], [at], ("conf",))
+    said = "\n".join(remote.mirror(into / "0", here, ("conf",), still))
+    assert _tree(here) == {**was, "a": "-> work.txt", "deep/er/b": "-> ../../deep//f", "deep/top": "-> ..", "top": "-> .", "via": "-> a",
+                           "gone": "-> later"}
+    assert (here / "deep" / "er" / "b").read_text() == "old" and (here / "deep" / "top").resolve() == here
+    assert all(name in said for name in ("etc", "mine", "other", "shut", "up", "up2")) and "whole" not in said, said
+
+
+# What an entry keeps between its runs: the same, and the person's own link there, by its whole path, stays as it is.
+def test_a_new_link_into_what_an_entry_keeps_comes_back(tmp_path):
+    from tests.entries.test_brought_home import Trip
+
+    home = tmp_path / "home"
+    (home / "versions" / "1").mkdir(parents=True)
+    os.symlink("/home/me/versions/1", home / "mine")
+    trip = Trip(home, tmp_path)
+    os.symlink("/home/me/versions/1", trip.there / "current")
+    os.symlink("/home/me/mine/x", trip.there / "through")
+    got = tmp_path / "into"
+    got.mkdir()
+    left = remote.Machine(remote.LocalTransport(), root=str(tmp_path / "root")).fetch([str(trip.there)], got)
+    launch = SimpleNamespace(keys=None, entry_name="Echo", spec=SimpleNamespace(
+        chdir="/", mounts=(("--unshare-net",), ("--bind", str(tmp_path), "/home/me-not"), ("--bind", str(home), "/home/me"))))
+    said = "\n".join(remote._put_back(got / "0", home, trip.sent, (), left[0], launch))
+    assert os.readlink(home / "current") == "versions/1" and os.readlink(home / "mine") == "/home/me/versions/1"
+    assert not os.path.lexists(home / "through") and ": through." in said and "mine" not in said, said
+
+
+def test_what_a_run_works_without_is_said_before_it(here, tmp_path):
+    assert remote.not_sent(here, []).endswith("without it: beside, data, deep/er/far and through.")
+    assert remote.not_sent(here, [tmp_path / "disk"]) == "" == remote.not_sent(tmp_path / "none", [])

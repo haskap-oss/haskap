@@ -749,6 +749,82 @@ fn leading_out(links: Vec<(PathBuf, OsString)>, windows: bool) -> PyResult<Vec<T
     Ok(own.keys().map(|rel| Told(shown(rel))).collect())
 }
 
+// Returns: Which links that were left ``left`` out of tree ``root`` (their names, and what each leads to) stay within it, and
+//   what each is to lead to: where the run had the tree at one of the places ``there``, a whole path into it, as the same file
+//   from the link's own folder. (But for the links in ``own``, which stay as they are, and what leads to a ``kept`` place.)
+#[pyfunction]
+fn inward(
+    py: Python<'_>,
+    root: PathBuf,
+    left: Vec<(PathBuf, OsString)>,
+    there: Vec<OsString>,
+    own: Vec<PathBuf>,
+    kept: Vec<PathBuf>,
+    windows: bool,
+) -> PyResult<Vec<Led>> {
+    py.detach(|| {
+        let all = |rels: &[PathBuf]| -> Vec<Parts> {
+            rels.iter().map(|rel| parts_of(rel, windows)).collect()
+        };
+        let (own, kept) = (all(&own), all(&kept));
+        let there: Vec<Vec<u8>> = there.iter().map(|at| bytes_of(at)).collect();
+        // (Cut off as it is written, ".." after it too: that may go through a link.)
+        let below = |to: &[u8]| {
+            there.iter().filter(|at| at.len() > 1).find_map(|at| {
+                let rest = to.strip_prefix(&at[..])?;
+                (rest.is_empty() || rest[0] == b'/').then(|| {
+                    let start = rest.iter().take_while(|b| **b == b'/').count();
+                    rest[start..].to_vec()
+                })
+            })
+        };
+        let mut links = links_in(&Folder::open(&root).map_err(|e| python(&e, &root))?, &kept)?;
+        let mut tried = Vec::new();
+        for (rel, to) in &left {
+            let (rel, to) = (parts_of(rel, windows), bytes_of(to));
+            if rel.is_empty() {
+                continue;
+            }
+            let to = match below(&to) {
+                Some(rest) if !own.contains(&rel) => {
+                    let mut to = vec![&b".."[..]; rel.len() - 1];
+                    to.extend([&rest[..]].iter().filter(|rest| !rest.is_empty()));
+                    if to.is_empty() {
+                        b".".to_vec()
+                    } else {
+                        to.join(&b'/')
+                    }
+                }
+                _ => to,
+            };
+            links.insert(rel.clone(), to.clone());
+            if !own.contains(&rel) {
+                tried.push((rel, to));
+            }
+        }
+        let mut out = Vec::new();
+        for (rel, to) in tried {
+            let at = &rel[..rel.len() - 1];
+            if !leads_out(&Links::Of(&links), at, &to, &|at| is_in(at, &kept), windows)? {
+                out.push((Told(shown(&rel)), Told(to)));
+            }
+        }
+        Ok(out)
+    })
+}
+
+// Returns: The links in tree ``root``, the person's own, that lead out of it, and what each leads to. (Nothing is read but
+//   the names of what is in its folders.) Errors: OSError.
+#[pyfunction]
+fn links_out(py: Python<'_>, root: PathBuf, windows: bool) -> PyResult<Vec<Led>> {
+    py.detach(|| {
+        let root = Folder::open(&root).map_err(|e| python(&e, &root))?;
+        let mut own = led_out_here(&links_in(&root, &[])?, &|_| false, windows)?;
+        own.sort_keys();
+        Ok(told_of(&own))
+    })
+}
+
 // What an archive of what came back says of itself.
 #[derive(Default)]
 struct Archive {
@@ -1743,7 +1819,7 @@ fn put_back(
 pub mod part {
     #[pymodule_export]
     use super::{
-        Digests, archived, foreseen, holds_key, leading_out, led_out, mark, put_back,
-        put_keys_back, remove_there, righted, seen, take_keys_out, way_problem,
+        Digests, archived, foreseen, holds_key, inward, leading_out, led_out, links_out, mark,
+        put_back, put_keys_back, remove_there, righted, seen, take_keys_out, way_problem,
     };
 }

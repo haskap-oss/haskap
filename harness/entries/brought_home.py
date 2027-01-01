@@ -315,7 +315,8 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
         "out": f"These links lead out of {at} now, since the run on the machine changed what was on their way: {{names}}.",
         "gone": f"These links {stays}, though the run took them away on the machine: {{names}}.",
         "changed": f"These links {stays}, though the run made them lead elsewhere on the machine: {{names}}.",
-        "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}.",
+        "apart": f"Links that {stays}. The run on the machine put something in their place, which is in {apart} now: {{names}}. "
+                 "You can delete that folder when you do not need it.",
         "same": f"Left out of what came back from the machine to {at}, since this computer takes their names for the names of "
                 "others that came back, \"A\" for \"a\": {names}.",
         "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}

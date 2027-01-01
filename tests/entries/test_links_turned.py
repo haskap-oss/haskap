@@ -20,7 +20,7 @@ import pytest
 from harness.entries import brought_home, remote, remote_agent
 from harness.machines import placement, vm_session
 from tests.entries.test_brought_home import Trip
-from tests.entries.test_links_back import _back, _nothing_kept_after, _tree  # noqa: F401
+from tests.entries.test_links_back import _nothing_kept_after, _tree  # noqa: F401
 
 
 # A place of the person's here, with a link of theirs to another disk, and runs that change a copy of it elsewhere.
@@ -45,11 +45,6 @@ class Place:
         self.n += 1
         tmp = self.tmp / f"run{self.n}"
         tmp.mkdir()
-        if self.how == "home":
-            trip = Trip(self.here, tmp)
-            change(trip.there)
-            meanwhile(self.here)
-            return trip.back()
         if self.how == "vm":
             self.vm.push([self.here])
             change(Path(self.vm.there(self.here)))
@@ -57,11 +52,19 @@ class Place:
             told = len(self.vm.told)
             assert self.vm.finish() == ""
             return " ".join(self.vm.told[told:])
-        there = tmp / "there"
-        shutil.copytree(self.here, there, symlinks=True)
+        there, sent = tmp / "there", None
+        if self.how == "home":
+            sent = Trip(self.here, tmp).sent
+        else:
+            shutil.copytree(self.here, there, symlinks=True)
         change(there)
         meanwhile(self.here)
-        return _back(there, self.here, tmp, m=self._incus(there, tmp) if self.how == "incus" else None)
+        m = self._incus(there, tmp) if self.how == "incus" else remote.Machine(remote.LocalTransport(), root=str(tmp / "root"))
+        (tmp / "into").mkdir()
+        left = m.fetch([str(there)], tmp / "into")
+        launch = SimpleNamespace(keys=None, entry_name="Echo", spec=SimpleNamespace(
+            chdir="/", mounts=(("--bind", str(self.here), str(there)),)))
+        return "\n".join(remote._put_back(tmp / "into" / "0", self.here, sent, (), left.get(0, []), launch))
 
     def _incus(self, there: Path, tmp: Path) -> placement.IncusMachine:
         pack = [sys.executable, "-I", remote_agent.__file__, "packto", str(tmp / "back.tar"), str(there)]
@@ -102,16 +105,18 @@ def test_a_new_link_through_one_of_the_persons_that_stays(place):
         _put(there, "data")
         (there / "data" / "x").write_text("theirs")
         os.symlink("data/x", there / "rel")
-        os.symlink("d/f", there / "good")
+        os.symlink(there / "data" / "x", there / "abs")
+        os.symlink(there / "d" / "f", there / "good")
     said = place.run(change)
     assert place.now() == ([], {**was, "good": "-> d/f"})
-    assert ": rel." in said and "data" in said
+    assert "abs" in said and "rel" in said and "data" in said and "good" not in said
 
 
 def _one(there):
     (there / "d" / "e").mkdir()
     (there / "d" / "e" / "w").write_text("w")
     os.symlink("d/e/../../x", there / "rel")
+    os.symlink(there / "d" / "e" / ".." / ".." / "x", there / "abs")
     (there / "x").write_text("x")
 
 
@@ -119,7 +124,7 @@ def _one(there):
 def test_a_folder_on_the_way_that_another_run_makes_a_link(place):
     place.run(_one)
     was = place.now()
-    assert was[0] == [] and was[1]["rel"] == "-> d/e/../../x"
+    assert was[0] == [] and was[1]["rel"] == was[1]["abs"] == "-> d/e/../../x"
 
     def two(there):
         _put(there, "d/e", ".")
@@ -134,6 +139,7 @@ def test_a_third_run_that_undoes_a_part(place):
 
     def two(there):
         (there / "rel").unlink()
+        (there / "abs").unlink()
         _put(there, "d/e", ".")
     assert place.run(two) == ""
     assert place.now()[1]["d/e"] == "-> ."
