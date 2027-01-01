@@ -34,6 +34,8 @@ struct Line {
     long: usize,
     turn: Text,
     says: Says,
+    // Whether it was gone over for secrets since it was read, and held none.
+    sound: bool,
 }
 
 impl Line {
@@ -64,6 +66,7 @@ impl Line {
             long,
             turn,
             says,
+            sound: false,
         })
     }
 }
@@ -97,6 +100,8 @@ fn each_line(text: &[u8], at: u64, mut each: impl FnMut(&[u8], u64)) {
 // What is held of a conversation's record.
 #[derive(Default)]
 pub struct Record {
+    // Which reading of it this is: another number for one read anew.
+    made: u64,
     file: Option<Id>,
     changed: Option<SystemTime>,
     size: u64,
@@ -127,7 +132,14 @@ pub struct Shown {
     pub t0: Val,
     pub t1: Val,
     pub state: Val,
-    pub acts: Vec<val::Dict>,
+    pub acts: Vec<Act>,
+}
+
+// A call as the record has it, where its line is, and whether that is known to hold no secret.
+pub struct Act {
+    pub says: val::Dict,
+    pub at: u64,
+    pub sound: bool,
 }
 
 fn whole(file: &mut File, from: u64, most: u64) -> io::Result<Vec<u8>> {
@@ -158,7 +170,10 @@ impl Record {
         }
         let (mut from, mut new) = (back, self.end.len());
         if anew {
-            *self = Record::default();
+            *self = Record {
+                made: self.made + 1,
+                ..Record::default()
+            };
             data = whole(file, first, most)?;
             (from, new) = (first, 0);
             // (The first line may be cut.)
@@ -236,12 +251,18 @@ impl Record {
     }
 }
 
-// Returns: The call that line ``line`` of ``file`` has, None where it is another now.
-fn act(file: &mut File, line: &Line) -> Option<val::Dict> {
+// Returns: The call that line ``line`` of ``file`` has, None where it is another now. ``rules``: those for secrets; a line says
+//   which it was cleaned by.
+fn act(file: &mut File, line: &Line, rules: &str) -> Option<Act> {
     let text = whole(file, line.at, line.long as u64).ok()?;
-    let mut d = parsed(&text)?;
-    d.shift_remove(&Key(b"e"))?;
-    Some(d)
+    let mut says = parsed(&text)?;
+    says.shift_remove(&Key(b"e"))?;
+    let by = says.shift_remove(&Key(b"rules"));
+    Some(Act {
+        says,
+        at: line.at,
+        sound: line.sound || by.is_some_and(|by| by.is(rules)),
+    })
 }
 
 // What a call began at, for the order of a turn's calls.
@@ -261,7 +282,7 @@ fn with<T>(
     py: pyo3::Python<'_>,
     path: &Path,
     bytes: u64,
-    see: impl FnOnce(&Record, &mut File) -> T + Send,
+    see: impl FnOnce(&mut Record, &mut File) -> T + Send,
 ) -> Option<T>
 where
     T: Send,
@@ -277,9 +298,12 @@ where
             Ok(file)
         });
         let got = match read {
-            Ok(mut file) => Some(see(&record, &mut file)),
+            Ok(mut file) => Some(see(&mut record, &mut file)),
             Err(_) => {
-                *record = Record::default();
+                *record = Record {
+                    made: record.made + 1,
+                    ..Record::default()
+                };
                 None
             }
         };
@@ -299,11 +323,13 @@ pub mod part {
 
     use crate::data::dict;
     use crate::py::Text;
+    use crate::record::redaction::Redactor;
     use crate::val::{self, Names, Val};
 
     // Returns: The turns of record ``path`` (of which the last ``bytes`` count) as the page shows them, oldest first: the
     //   last ``turns`` that did something (0: all of them), those with an id in ``running`` left out. A call that waits
-    //   for a yes nobody can give any more (its id is not in ``waiting``) was not answered.
+    //   for a yes nobody can give any more (its id is not in ``waiting``) was not answered. Each is cleaned by ``clean``
+    //   where the record does not say that it was by the same rules.
     #[pyfunction]
     fn turns<'py>(
         py: Python<'py>,
@@ -312,7 +338,9 @@ pub mod part {
         turns: usize,
         running: HashSet<Text>,
         waiting: HashSet<Text>,
+        clean: &Redactor,
     ) -> PyResult<Bound<'py, PyList>> {
+        let rules = clean.rules();
         let shown = super::with(py, &path, bytes, |record, file| {
             let mut out = Vec::new();
             for (id, mut turn) in record.turns(&running, turns) {
@@ -329,16 +357,17 @@ pub mod part {
                 };
                 let mut acts = Vec::new();
                 for line in &turn.acts {
-                    let Some(mut act) = super::act(file, line) else {
+                    let Some(mut read) = super::act(file, line, rules) else {
                         continue;
                     };
-                    let asks = val::get(&act, "state").is_some_and(|s| s.is("waiting"));
+                    let act = &mut read.says;
+                    let asks = val::get(act, "state").is_some_and(|s| s.is("waiting"));
                     let still = |id: &Val| matches!(id, Val::Str(id) if waiting.contains(id));
-                    if asks && !val::get(&act, "id").is_some_and(still) {
+                    if asks && !val::get(act, "id").is_some_and(still) {
                         act.insert("state".into(), Val::str("stopped"));
                         act.insert("meta".into(), Val::str("not answered"));
                     }
-                    acts.push(act);
+                    acts.push(read);
                 }
                 let or = |v: &Val| if v.truthy() { v.clone() } else { Val::str("") };
                 out.push(super::Shown {
@@ -351,18 +380,36 @@ pub mod part {
                     acts,
                 });
             }
-            out
+            (out, record.made)
         });
         let (out, mut names) = (PyList::empty(py), Names::default());
-        for turn in shown.unwrap_or_default() {
+        let (shown, made) = shown.unwrap_or_default();
+        let mut sound = HashSet::new();
+        for turn in shown {
             let acts = PyList::empty(py);
             for act in turn.acts {
-                acts.append(names.python(py, &Val::Dict(act))?)?;
+                let mut says = names.python(py, &Val::Dict(act.says))?;
+                if !act.sound {
+                    let new = clean.free_text(&says)?;
+                    if new.eq(&says)? {
+                        sound.insert(act.at);
+                    }
+                    says = new;
+                }
+                acts.append(says)?;
             }
             out.append(dict!(py, {
                 "id" => turn.id, "who" => turn.who, "name" => turn.name, "t0" => turn.t0, "t1" => turn.t1,
                 "state" => turn.state, "actions" => acts,
             }))?;
+        }
+        if !sound.is_empty() {
+            super::with(py, &path, bytes, |record, _| {
+                let same = record.made == made;
+                for line in record.lines.iter_mut().filter(|_| same) {
+                    line.sound |= sound.contains(&line.at);
+                }
+            });
         }
         Ok(out)
     }
@@ -379,10 +426,10 @@ pub mod part {
         let got = super::with(py, &path, bytes, |record, file| {
             let is = |line: &&super::Line| matches!(&line.says, super::Says::Act(i, _) if *i == id);
             let line = record.every().rev().find(is)?;
-            super::act(file, line)
+            super::act(file, line, "")
         });
         got.flatten()
-            .map(|act| crate::val::as_dict(py, &act))
+            .map(|act| crate::val::as_dict(py, &act.says))
             .transpose()
     }
 }

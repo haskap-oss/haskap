@@ -756,6 +756,8 @@ impl Rule {
 #[pyclass(name = "Redactor", module = "harness.record.redaction", frozen)]
 pub struct Redactor {
     cleaner: Cleaner,
+    // Which rules it has: the library's (build.rs) and the secret scan's.
+    rules: String,
     counts: Mutex<Counts>,
 }
 
@@ -1018,7 +1020,13 @@ impl Redactor {
             shapes.push((name, find.getattr("pattern")?.extract()?));
         }
         let known: Vec<&[u8]> = values.iter().map(AsRef::as_ref).collect();
+        let scan = shapes.iter().flat_map(|(name, find)| [name, find]);
+        let scan = { scan.flat_map(|s| s.bytes().chain([0])) }
+            .fold(0xcbf2_9ce4_8422_2325_u64, |all, b| {
+                (all ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
         Ok(Redactor {
+            rules: format!("{}{scan:016x}", env!("HASKAP_RULES")),
             cleaner: Cleaner {
                 mark: READ.marks.of((known, &shapes, sign_in_lines)),
                 known: (!values.is_empty()).then_some(made),
@@ -1048,8 +1056,14 @@ impl Redactor {
     // Returns: `obj` with secret shapes and held values removed from every string, and nothing else touched: no key
     //   name decides anything, so counts, ids and digests stay exactly as they were. For page payloads with
     //   many free-text fields. Tuples become lists.
-    fn free_text<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
+    pub fn free_text<'py>(&self, obj: &Any<'py>) -> PyResult<Any<'py>> {
         self.walk(obj, None, 0, &Cell::default())
+    }
+
+    // Returns: Which rules it goes by: another word when any of them changed.
+    #[getter]
+    pub fn rules(&self) -> &str {
+        &self.rules
     }
 
     #[getter]

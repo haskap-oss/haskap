@@ -434,3 +434,35 @@ def test_a_secret_in_a_path_is_shown_nowhere_and_its_change_still_opens(home):
     # (In the workspace it is called what it was called.)
     audit = ws_mod.audit_path(view["id"], root).read_text(encoding="utf-8")
     assert path in audit
+
+
+# What was recorded before today's rules for secrets is shown by them all the same, in a command's output, in a change and
+# in a path, and the record itself stays as it was written.
+def test_an_old_record_is_shown_by_the_rules_of_now(tmp_path):
+    cid, name = "c-" + "0" * 16, "PRIVATE" + " KEY"
+    lines = [f"Zx{i:02d}Qw" + "aB3/5" * 11 + "xYz" for i in range(12)]
+    token = "ghp_" + "aB3d" * 9
+    aid, t0 = "a" + "0" * 12, time.time()
+    hunk = {"head": "@@ -1,14 +0,0 @@", "lines": [{"kind": "del", "old": i, "new": None, "text": text}
+                                                 for i, text in enumerate([*lines, f"-----END {name}-----", "kept = 1"])]}
+    act = {"e": "act", "id": aid, "turn": "t1", "who": "haskap", "name": "Haskap", "tool": "workspace_run", "kind": "edit", "t0": t0,
+           "t1": t0 + 1, "state": "done", "target": f"notes/{token}.md", "meta": f"{token}.md", "result": {"code": 482913},
+           "files": [{"path": f"notes/{token}.md", "change": "new"}],
+           "out": {"lines": [*lines, f"-----END {name}-----", "finished"], "total": 900, "code": 0},
+           "diff": {"path": f"notes/{token}.md", "status": "changed", "added": 0, "removed": 14, "hunks": [hunk]}}
+    path = activity.record_path(cid, tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"e": "turn", "turn": "t1", "who": "haskap", "name": "Haskap", "t0": t0}, act, {"e": "end", "turn": "t1", "t1": t0 + 2,
+                                                                                         "state": "done"}]
+    written = "".join(json.dumps(r) + "\n" for r in rows)
+    path.write_text(written, encoding="utf-8")
+    got = activity.view(cid, tmp_path)["turns"][0]["actions"][0]
+    assert "Qw" not in json.dumps(got) and token not in json.dumps(got)
+    assert got["out"]["lines"][-1] == "finished" and got["diff"]["hunks"][0]["lines"][-1]["text"] == "kept = 1"
+    assert (got["id"], got["t0"], got["result"], len(got["out"]["lines"])) == (aid, t0, {"code": 482913}, 14)
+    whole = f"diff --git a/{token} b/{token}\n--- a/{token}\n+++ /dev/null\n@@ -1,14 +0,0 @@\n" + "".join(
+        f"-{x}\n" for x in [*lines, f"-----END {name}-----", "kept = 1"])
+    assert activity.keep_diff(cid, tmp_path, aid, whole)
+    change = json.dumps(activity.diff_of(cid, aid, tmp_path))
+    assert "Qw" not in change and token not in change and "kept = 1" in change
+    assert path.read_text(encoding="utf-8") == written

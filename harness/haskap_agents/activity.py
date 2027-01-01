@@ -26,8 +26,9 @@
 # Kept in the conversation's memory folder (harness.haskap_agents.ledger.folder), beside the
 # workspace, never in it:
 #   activity.jsonl       one line per event: {"e": "turn", "turn", "who", "name", "t0"} when a turn
-#                        starts; {"e": "act", ...the action} when a call ends; {"e": "end", "turn",
-#                        "t1", "state"} when the turn ends
+#                        starts; {"e": "act", ...the action, "rules" (those for secrets it was
+#                        cleaned by)} when a call ends; {"e": "end", "turn", "t1", "state"} when
+#                        the turn ends
 #   activity-diffs/<id>.diff   an edit's whole diff (a unified diff, at most DIFF_FILE_BYTES)
 # The running turns and their calls under way are held in this process (several agents may write
 # at once in a text chat: harness.haskap_agents.groupchat._turns), so the view shows them while
@@ -63,12 +64,18 @@ _native = native.part("activity")
 _SAID = native.part("actions")
 
 
+# Returns: What takes the secrets out of what was done.
+@functools.cache
+def _cleaner():
+    from harness.record import redaction
+
+    return redaction.Redactor()
+
+
 # Returns: What says it, with every secret taken out.
 @functools.cache
 def _actions():
-    from harness.record import redaction
-
-    return _SAID.Actions(redaction.Redactor())
+    return _SAID.Actions(_cleaner())
 
 
 
@@ -482,7 +489,7 @@ def diff_of(cid: str, aid: str, root: Path | None = None) -> dict | None:
         return None
     f = files[0]
     f.pop("old_path", None)
-    return f
+    return _cleaner().free_text(f)
 
 
 # ----------------------------------------------------------------- the record
@@ -492,6 +499,9 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
 
     rec = {k: v for k, v in rec.items() if k not in ("root", "noted", "live")}
     with contextlib.suppress(Exception):
+        # (A call says which rules for secrets it was gone over by: it is not again until they change.)
+        if rec["e"] == "act":
+            rec = {**_cleaner().free_text(rec), "rules": _cleaner().rules}
         jsonl.append(record_path(cid, root), rec)
 
 
@@ -502,7 +512,8 @@ def _append(cid: str, root: Path | None, rec: dict) -> None:
 def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict:
     live, waiting = running_now(cid)
     # (One that never ended here is stopped: Haskap was. A wait for a yes nobody can give any more is not answered.)
-    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting))
+    # (What was recorded before a rule for secrets was there is shown by the rules of now. The record stays as it is.)
+    out = _native.turns(record_path(cid, root), READ_BYTES, turns, {t["id"] for t in live}, set(waiting), _cleaner())
     return {"turns": out + live, "working": bool(live), "now": _now()}
 
 
