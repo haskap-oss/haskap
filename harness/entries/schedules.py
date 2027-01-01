@@ -13,9 +13,10 @@
 #   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do). A job that waits for the person (its adapter's "waits": "changed", a run changed it, "why" what of
-#   it; "project", nobody noted which it was made in) says so with what it does as it is ("shows"), and starts
-#   once they turned it on, which names just what they were shown ("does", a digest of it). When its time comes
-#   meanwhile, that it did not start is said once as a skipped one is ("held"; not of one they had turned off).
+#   it; "several", a run on another project could have set it; "project", nobody noted which it was made in) says so with
+#   what it does as it is ("shows"), and starts once they turned it on, which names just what they were shown ("does", a
+#   digest of it). When its time comes meanwhile, that it did not start is said once as a skipped one is ("held"; not of
+#   one they had turned off).
 #   A job may go on from a run of the entry's (jcode's wake-ups, its adapter's listing gives it a
 #   "run": {"from": that run's id, "task"}): it is given a run of its own, with that task, on what
 #   that run worked on (``works_on``), and a change it makes waits for the person's decision as
@@ -445,6 +446,8 @@ def _waits(j: dict) -> str:
                             "instructions name and that no command starts or loads, and Haskap is not sure of this one.",
                             files=", ".join(own))
         return out
+    if why == "several":
+        return tr("Runs on several projects were going when this job was set, so it starts only once you turn it on.")
     if why == "project":
         return tr("Haskap does not know which project this job was set in, so it starts only once you turn it on, and "
                   "then on no project.")

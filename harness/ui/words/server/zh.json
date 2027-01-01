@@ -3291,5 +3291,6 @@
  "It was set before each project had its own of what {name} keeps, so it waits for you. Turning it on gives {name}’s runs on the project {project} all it had kept until then, its other jobs from then too. A run on any of your projects may have written that.": "这个任务是在每个项目各有一份 {name} 所保存的内容之前设置的，所以在等你决定。打开它会把到那时为止保存的全部内容交给 {name} 在项目 {project} 上的运行，包括当时的其他任务。你任何一个项目上的运行都可能写入了这些内容。",
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name} 的计划任务在等你决定：它们是在每个项目各有一份所保存的内容之前设置的，你任何一个项目上的运行都可能改动过它们。请在它的设置中打开。",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} 的计划任务“{job}”没有启动：它在等你决定。请先看看它现在会做什么，然后在它的设置中打开。",
- "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} 正在回答，但没有使用到目前为止保存的内容：你任何一个项目上的运行都可能写入了那些内容。要允许它使用，请在它的设置中、它保存的内容下选择“在这里使用”。"
+ "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} 正在回答，但没有使用到目前为止保存的内容：你任何一个项目上的运行都可能写入了那些内容。要允许它使用，请在它的设置中、它保存的内容下选择“在这里使用”。",
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "设置这个任务时，有多个项目的运行正在进行，因此只有在你开启后它才会启动。"
 }

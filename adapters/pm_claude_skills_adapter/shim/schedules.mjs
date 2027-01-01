@@ -1,14 +1,14 @@
 // adapters/pm_claude_skills_adapter/shim/schedules.mjs
 // Purpose: What its CLI schedules with in a run (`nightwatch install`, `subscribe`), in the place of
 //   its bin/lib/scheduler.mjs, which writes this computer's crontab (a LaunchAgent on a Mac): the
-//   same three functions, on a table in the folder its runs keep, which Haskap reads and whose
-//   commands it starts at their times (../schedules.py).
+//   same three functions, on a table in a folder that the project's runs keep, which Haskap reads and
+//   whose commands it starts at their times (../schedules.py).
 // Used by: shim/pm_claude_skills.mjs (put in the place of ./lib/scheduler.mjs), ../schedules.py
 //   (the table), tests/entries/test_pm_claude_skills.py.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const HOME = process.env.PM_SKILLS_HOME || "";
+const HOME = process.env.PM_SKILLS_SCHEDULES || "";
 const TABLE = join(HOME, "schedules.json");
 
 // Returns: The table, {name: {cron, cwd, args}}: a cron line's five fields, where it was set, and
