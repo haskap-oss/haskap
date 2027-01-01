@@ -220,10 +220,15 @@ def test_its_state_is_kept_apart_from_the_work(tmp_path):
     (ws / ".ralph" / "agent").mkdir()
     (ws / ".ralph" / "agent" / "scratchpad.md").write_text("plan", encoding="utf-8")
     (ws / ".ralph" / "notes.md").write_text("new", encoding="utf-8")
-    # A run stopped there is put away by the next one, which goes on from it.
+    # A run stopped there is put away by the next one, which goes on from it: from its record of the work, and nothing else its
+    # agents left there, which Ralph would read as orders.
+    (ws / ".ralph" / "presets").mkdir()
+    (ws / ".ralph" / "restart-requested").touch()
+    (ws / ".ralph" / "current-events").write_text("../elsewhere.jsonl", encoding="utf-8")
     s = State(ws, kept, "a")
     assert s.open(True)
     assert (ws / ".ralph" / "agent" / "scratchpad.md").read_text(encoding="utf-8") == "plan"
+    assert sorted(p.name for p in (ws / ".ralph").iterdir()) == ["agent", "hats", "notes.md"]
     s.close()
     assert sorted(p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()) == [
         ".ralph/hats/mine.yml", ".ralph/notes.md"]
@@ -242,6 +247,48 @@ def test_its_state_is_kept_apart_from_the_work(tmp_path):
     s.close()
     assert {p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()} == before
     assert (kept / "ralph" / "agent" / "memories.md").is_file() and not (kept / "open.json").exists()
+
+
+# An agent that takes the rights to Ralph's state away stops neither that state from being put away nor the next run.
+@pytest.mark.parametrize("closed", ["", "agent", "agent/deep", "agent/memories.md"])
+def test_a_state_nobody_may_read_is_put_away_and_gone_on_with(tmp_path, closed):
+    State = shim("haskap_ralph_build").State
+    ws, kept = tmp_path / "ws", tmp_path / "kept"
+    (ws / ".ralph").mkdir(parents=True)
+    (ws / ".ralph" / "ours.md").write_text("ours", encoding="utf-8")
+    (ws / ".ralph" / "ours.md").chmod(0o444)
+    (kept / "ralph" / "agent").mkdir(parents=True)
+    (kept / "ralph" / "agent" / "old.md").touch()
+    (tmp_path / "private").mkdir(0o500)
+    State(ws, kept, "a").open(False)
+    (ws / ".ralph" / "agent" / "deep").mkdir(parents=True)
+    (ws / ".ralph" / "agent" / "memories.md").write_text("much", encoding="utf-8")
+    (ws / ".ralph" / "agent" / "link").symlink_to(tmp_path / "private")
+    for at in (ws / ".ralph" / closed, kept / "ralph" / "agent"):
+        at.chmod(0)
+    s = State(ws, kept, "a")
+    assert s.open(True)
+    assert (ws / ".ralph" / "agent" / "memories.md").read_text(encoding="utf-8") == "much"
+    assert not (kept / "ralph" / ".ralph").exists() and not (ws / ".ralph" / "agent" / "old.md").exists()
+    s.close()
+    assert [p.name for p in (ws / ".ralph").iterdir()] == ["ours.md"]
+    assert (ws / ".ralph" / "ours.md").stat().st_mode & 0o777 == 0o444
+    assert (tmp_path / "private").stat().st_mode & 0o777 == 0o500
+
+
+# Where the rights cannot be given back, one sentence says what and where.
+def test_a_state_that_stays_closed_is_said_in_one_sentence(tmp_path, monkeypatch):
+    State = shim("haskap_ralph_build").State
+    ws, kept = tmp_path / "ws", tmp_path / "kept"
+    kept.mkdir()
+    (ws / ".ralph" / "agent").mkdir(parents=True)
+    (ws / ".ralph" / "agent").chmod(0)
+    monkeypatch.setattr(Path, "chmod", lambda p, *_a, **_k: (_ for _ in ()).throw(
+        PermissionError(1, "Operation not permitted", str(p))))
+    with pytest.raises(ValueError, match=f"cannot be read: nobody has the rights to {ws}/.ralph/agent, "):
+        State(ws, kept, "a").open(False)
+    monkeypatch.undo()
+    (ws / ".ralph" / "agent").chmod(0o700)
 
 
 def test_only_the_allowed_person_reaches_its_bot():
