@@ -1465,21 +1465,21 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # when it is collected), however it ended; an approval it waited for is withdrawn.
             browser.hand_on(outputs_dir)
         if exited.get("event") == "refused":
-            outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""))
+            outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""), cause="not_started")
         elif memory.get("oom") and not exited.get("stopped"):
             from harness.runtime import memory_limit
 
             outcome = Outcome(status="failed", detail=memory_limit.exceeded_text(
-                (pack or entry).manifest.name, int(memory.get("limit_mb") or 0)))
+                (pack or entry).manifest.name, int(memory.get("limit_mb") or 0)), cause="memory")
         elif exited.get("stopped"):
-            outcome = Outcome(status="stopped", detail=str(exited.get("why") or "stopped"))
+            outcome = Outcome(status="stopped", detail=str(exited.get("why") or "stopped"), cause="stopped")
         else:
             found, problems = collect_outputs.collect(ctx)
             # (A link among its outputs is told as a problem first; its adapter then reads there by name.)
             try:
                 run_links.take(scratch, outputs_dir, [outputs_dir])
             except OSError as exc:
-                outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}")
+                outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
                 outcome = _interpreted(runner, ctx, int(exited.get("returncode", -1)), found, problems)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
@@ -1497,7 +1497,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # Its own program stopped its agents at the limit, with what they made kept.
             from dataclasses import replace as _replace_stopped
 
-            outcome = _replace_stopped(outcome, status="stopped", detail=(
+            outcome = _replace_stopped(outcome, status="stopped", cause="limit", detail=(
                 f"{_meter_over(meter, where_limit)}\n{outcome.detail}").strip())
         # (Asked as the run had them: its grants are revoked, their calls are kept.)
         made = max(int((counted or {}).get("requests") or 0),
@@ -1553,7 +1553,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
                        "sha256": o.sha256} for o in outcome.outputs],
-          "problems": list(outcome.problems), "grant_id": grant_id,
+          "problems": list(outcome.problems), "grant_id": grant_id, "cause": outcome.cause,
           **({"said": outcome.said[:SAID_MAX]} if outcome.said else {})})
     return outcome
 
@@ -2002,7 +2002,7 @@ def _interpreted(runner, ctx, returncode: int, outputs: tuple, problems: tuple):
         import traceback
 
         where = traceback.extract_tb(exc.__traceback__)[-1]
-        return Outcome(status="failed", outputs=outputs, problems=problems, detail=(
+        return Outcome(status="failed", outputs=outputs, problems=problems, cause="entry", detail=(
             f"Haskap could not read what this run left of itself ({type(exc).__name__}, {Path(where.filename).name}, line "
             f"{where.lineno}). It exited with status {returncode}."))
 

@@ -1,12 +1,27 @@
 # harness/providers/model_evidence.py
 # Purpose: Keeps cautious aggregate evidence of how each model did in this computer's own Haskap runs, and the small ranking nudge it allows.
-# Used by: harness.cli (record_run after a supervised run ends), harness.runtime.profile_defaults
-#   (nudge, confidence words, scan on summary); tests/providers/test_model_evidence.py.
+# Used by: harness.host.cli (record_run once a run has ended), harness.runtime.profile_defaults
+#   (nudge, confidence words, scan_behind on summary); tests/providers/test_model_evidence.py.
 # What is kept: counts per (connection, model, work kind, task class) and up to MAX_SECONDS call
 # durations, nothing else: no prompt, answer, file name, task text, finding, conversation or
 # repository. Run markers are short hashes of run ids, only so a run is counted once. The file
 # is <state>/model-evidence.json (0600); nothing is sent anywhere and there is no telemetry.
-# What counts, from a finished run's audit (run_end present):
+# What counts of a run (a host run, harness.host: host-*), once it has ended, from its own records
+# (harness/platform/shared/native/src/providers/model_evidence.rs reads them):
+# * only a step whose kind of work is clear: an entry made to change code that changed the project
+#   ("code"), and a review of a change or a result ("deep"). Any other step, a terminal the person
+#   works in, and one on more than one connection count nothing;
+# * a step that completed counts "completed" for its model, once, by how it last ended, and one of
+#   changing code only in a run that ended completed (no check and no person refused its change); of
+#   two attempts at one step, the one whose change went on;
+# * a model that did not do the step, as Haskap judged it then (harness.host.subcycle: it did not do
+#   the work, or did not use the project it was to use), counts "competence"; one that declined for
+#   safety, that lacked something, or where it is not clear why, counts nothing;
+# * a step its connection ended (a limit, a refused key, an outage: AdapterFinished.cause) counts
+#   "infra"; any other failure counts nothing, since nothing says that it was the model's.
+#   No run says how hard its task was: its task class is "unknown".
+# What counts of a run of the engine before it (run-*, whose folders may still be there), from its
+# audit (run_end present):
 # * a completed call (plan_call outcome "ok", call_charged "ok") counts "completed", except a
 #   builder's call whose candidate was judged: that candidate counts once as "accepted" (every
 #   independent verdict passed) or "blocked", for the builder's model;
@@ -18,7 +33,8 @@
 #   never as a failure of the model; a failure of unknown cause counts nothing.
 # Task class: the run's workflow parameters "requirements.difficulty" ("routine" or "hard"), else
 # "unknown". A routine success never counts for hard work, and a hard failure is compared only
-# with hard results. Use in ranking (nudge): only within one suitability tier, a model moves at
+# with hard results; a result of unknown class is told beside either (stats' ``unknown``) and moves
+# nothing. Use in ranking (nudge): only within one suitability tier, a model moves at
 # most one place, and only past a neighbour when both have at least MIN_SAMPLES results in that
 # kind and class and its Wilson lower bound is above the neighbour's upper bound. Never across
 # tiers, never the word "best".
@@ -31,11 +47,15 @@ import json
 import math
 import os
 import tempfile
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
+from harness.platform import native
 from harness.runtime import file_lock
+
+_native = native.part("model_evidence")
 
 FILE = "model-evidence.json"
 MIN_SAMPLES = 20
@@ -44,6 +64,15 @@ CLASSES = ("routine", "hard", "unknown")
 COUNTS = ("completed", "accepted", "blocked", "competence", "invalid", "infra")
 MAX_SECONDS = 50
 TAIL_BYTES = 65536
+# How long a scan behind the page may take, and how long the page waits for it: most have nothing new to read.
+BEHIND_S, WAIT_S = 30.0, 0.2
+# The jobs an entry is chosen for (its manifest's choose.needs) that are changing code, the entry points that do it, and
+# those that review a change.
+CODE_NEEDS, CODE_POINTS = frozenset({"change-code", "build-by-method"}), frozenset({"change", "solve", "build", "plan-and-build"})
+REVIEW_NEEDS, REVIEW_POINTS = frozenset({"review-change"}), frozenset({"review", "review-change"})
+# Why a step's model did not do it (harness.host.refusals.KINDS) where that is the model's, and why a step ended
+# (AdapterFinished.cause, and a move for a limit) where it is its connection's.
+NOT_DONE, CONNECTION = frozenset({"project", "work"}), frozenset({"limit", "key", "network", "not_offered"})
 
 
 # Returns the failure kinds (harness.subscription.classify) that say nothing about the model's
@@ -179,6 +208,8 @@ def _ended(audit: Path) -> bool:
 # Side effects: Without store: reads and writes the evidence file under its lock.
 def record_run(run_dir, *, store: dict | None = None) -> int:
     run_dir = Path(run_dir)
+    if run_dir.name.startswith(HOST):
+        return _record_host_run(run_dir, store)
     if not _ended(run_dir / "audit.jsonl"):
         return 0
     try:
@@ -202,12 +233,113 @@ def record_run(run_dir, *, store: dict | None = None) -> int:
         return 0
     store["runs"].append(mark)
     rows = _results(audit, cls=_class_of(run_dir), profiles=_profiles_of(run_dir))
+    _add(store, rows)
+    return len(rows)
+
+
+# Adds ``rows`` ((row key, count name, seconds or None) each) to the store.
+def _add(store: dict, rows) -> None:
     for key, count, seconds in rows:
         row = store["rows"].setdefault(key, {**{c: 0 for c in COUNTS}, "seconds": []})
         row[count] += 1
         if seconds is not None:
             row["seconds"] = (row["seconds"] + [round(seconds)])[-MAX_SECONDS:]
+
+
+# ---------------------------------------------------------------- host runs
+
+# What a host run's folder is called (harness.host.cli).
+HOST = "host-"
+
+
+# Returns: What the store has of the host run with ``mark``: (its place among the runs, how long its record was when it was
+#   counted, the steps counted), or None. (It is kept as "<mark>:<bytes>:<step>.<step>": a run that goes on after it ended
+#   is read again, and its steps are not counted again.)
+def _counted(store: dict, mark: str) -> tuple[int, int, list[str]] | None:
+    for i, said in enumerate(store["runs"]):
+        if said.startswith(mark + ":"):
+            _mark, size, steps = (said.split(":") + ["", ""])[:3]
+            return i, int(size) if size.isdigit() else 0, [s for s in steps.split(".") if s]
+    return None
+
+
+# record_run for a host run, which may go on after it ended: what it did since is counted then.
+def _record_host_run(run_dir: Path, store: dict | None) -> int:
+    if store is None:
+        with _locked():
+            data = load()
+            before = list(data["runs"])
+            n = _record_host_run(run_dir, data)
+            if data["runs"] != before:
+                _save(data)
+            return n
+    got = _native.results(run_dir)
+    if got is None:
+        return 0
+    size, ended, results = got
+    mark = _marker(run_dir)
+    had = _counted(store, mark)
+    steps = had[2] if had else []
+    rows, routes = [], {}
+    for step, node_type, entry, point, ref, how, wrote, seconds in results:
+        count = ("completed" if how == "completed" else "competence" if how in NOT_DONE
+                 else "infra" if how in CONNECTION else "")
+        kind = count and _work(node_type, entry, point, wrote, count)
+        if kind == "code" and count == "completed" and ended != "completed":
+            # (A check or the person did not take its change: no success, and nothing says that it was the model's doing.)
+            continue
+        where = kind and _model(ref, routes)
+        if not where:
+            continue
+        name = hashlib.sha256(f"{mark}:{step}:{ref}:{count}".encode("utf-8", "backslashreplace")).hexdigest()[:8]
+        if name not in steps:
+            steps.append(name)
+            rows.append((f"{where[0]}|{where[1]}|{kind}|unknown", count, seconds if count == "completed" else None))
+    said = f"{mark}:{size}:{'.'.join(steps)}"
+    if had:
+        store["runs"][had[0]] = said
+    else:
+        store["runs"].append(said)
+    _add(store, rows)
     return len(rows)
+
+
+# Returns: The ORDERS kind of the work that a step of a host run was, or "" when that is not clear. Inputs: ``node_type``
+#   (None: no step of the run's plan), ``entry`` and ``point``, what it ran ("" and "review" for a check's own reviewer);
+#   ``wrote``, whether it changed the project; ``count``, what it counts as.
+def _work(node_type: str | None, entry: str, point: str, wrote: bool, count: str) -> str:
+    if not entry:
+        return "deep" if node_type == "check" and point == "review" else ""
+    if node_type not in ("entry", "agent", "extracted"):
+        return ""
+    from harness.entries import registry
+
+    try:
+        found = registry.get(entry)
+    except ValueError:
+        found = None
+    needs = set(getattr(getattr(getattr(found, "manifest", None), "choose", None), "needs", ()) or ())
+    if needs & REVIEW_NEEDS and point in REVIEW_POINTS:
+        return "deep"
+    if not needs & CODE_NEEDS or point not in CODE_POINTS:
+        return ""
+    # (An agent is given any task: it was one of changing code when it did that, which a step that was not done does not say.)
+    return "code" if wrote or count != "completed" and node_type != "agent" else ""
+
+
+# Returns: (the connection, the model as the catalogue names it) of reference ``ref`` ("route/model"), or None for one that
+#   the catalogue does not have on that connection. ``routes``: what was looked up before.
+def _model(ref: str, routes: dict) -> tuple[str, str] | None:
+    from harness import providers
+    from harness.catalog import capabilities
+
+    route, short = providers.split(ref)
+    if not route:
+        return None
+    if route not in routes:
+        routes[route] = {providers.split(m)[1]: m for m in capabilities.models_on(route)}
+    model = routes[route].get(short)
+    return (route, model) if model else None
 
 
 # Returns one (row key, count name, seconds or None) per result found in a run's audit, as the
@@ -299,37 +431,83 @@ def _results(audit: list[dict], *, cls: str, profiles: dict[str, str]) -> list[t
     return out
 
 
+# The host runs looked at that had nothing new to count, with how long their records were then: not read again as they are.
+_LOOKED: dict[Path, int] = {}
+
+
+# Returns: How long the record of run folder ``d`` is, or -1.
+def _size(d: Path) -> int:
+    try:
+        return os.lstat(d / "audit.jsonl").st_size
+    except OSError:
+        return -1
+
+
 # Adds every finished run under runs_roots not counted yet, newest first, within budget_s.
 # Returns: {"recorded": runs counted now, "results": results added, "stopped": True when the
 #   time budget ended the scan}.
 # Side effects: Writes the evidence file once, under its lock, when anything was counted.
 def scan(runs_roots, *, budget_s: float = 2.0) -> dict:
     start = time.monotonic()
-    dirs: list[Path] = []
-    for root in runs_roots or ():
-        with contextlib.suppress(OSError):
-            dirs += [d for d in Path(root).iterdir() if d.is_dir() and d.name.startswith("run-")]
+    dated: list[tuple[float, Path]] = []
+    for root in dict.fromkeys(Path(r) for r in runs_roots or ()):
+        with contextlib.suppress(OSError), os.scandir(root) as entries:
+            for e in entries:
+                # (A folder that goes meanwhile is no run to count.)
+                with contextlib.suppress(OSError):
+                    if e.name.startswith(("run-", HOST)) and e.is_dir(follow_symlinks=False):
+                        dated.append((e.stat(follow_symlinks=False).st_mtime, Path(e.path)))
     out = {"recorded": 0, "results": 0, "stopped": False}
-    if not dirs:
+    new = {d: _size(d) for _at, d in sorted(dated, key=lambda x: x[0], reverse=True)}
+    new = {d: n for d, n in new.items() if n > 0 and _LOOKED.get(d) != n}
+    if not new:
         return out
-    dirs.sort(key=lambda d: d.stat().st_mtime if d.exists() else 0, reverse=True)
+    looked: dict[Path, int] = {}
     with _locked():
         data = load()
         seen = set(data["runs"])
-        for d in dirs:
+        counted = {s.partition(":")[0]: s.split(":")[1] for s in seen if ":" in s}
+        for d, size in new.items():
             if time.monotonic() - start > budget_s:
                 out["stopped"] = True
                 break
-            if _marker(d) in seen:
-                continue
-            before = len(data["runs"])
-            n = record_run(d, store=data)
-            if len(data["runs"]) > before:
-                out["recorded"] += 1
-                out["results"] += n
+            mark = _marker(d)
+            if mark not in seen and counted.get(mark) != str(size):
+                before = list(data["runs"])
+                n = record_run(d, store=data)
+                if data["runs"] != before:
+                    out["recorded"] += 1
+                    out["results"] += n
+            looked[d] = size
         if out["recorded"]:
             _save(data)
+        _LOOKED.update(looked)
     return out
+
+
+_BEHIND = threading.Lock()
+
+
+# Has scan go through runs_roots beside what the caller does, one at a time; waits for it for WAIT_S at most.
+# Side effects: A thread, which ends within about BEHIND_S; what it could not read by then is read the next time.
+def scan_behind(runs_roots) -> None:
+    def count() -> None:
+        # (Evidence is a nudge: the proposal stands without it.)
+        try:
+            with contextlib.suppress(OSError):
+                scan(runs_roots, budget_s=BEHIND_S)
+        finally:
+            _BEHIND.release()
+
+    if not _BEHIND.acquire(blocking=False):
+        return
+    thread = threading.Thread(target=count, daemon=True, name="model-evidence")
+    try:
+        thread.start()
+    except RuntimeError:
+        _BEHIND.release()
+        return
+    thread.join(WAIT_S)
 
 
 # Returns (lower, upper) of the Wilson score interval for good successes of n at Z; (0, 1) for
@@ -345,18 +523,19 @@ def wilson(good: int, n: int) -> tuple[float, float]:
 
 
 # Returns the evidence for a model in one work kind: on one connection (route "" for all of
-# them) and one task class (cls None for all classes).
+# them) and one task class (cls None for all classes; ``unknown``: with the results whose class is not known).
 # Returns: {"n", "good", "completed", "accepted", "blocked", "competence", "invalid", "infra",
 #   "median_s", "confidence": "none"|"low"|"medium", "line"}. n counts results that say something
 #   about the model (infra failures are not among them); good = completed + accepted.
 def stats(route: str, model: str, kind: str, cls: str | None = None, *,
-          store: dict | None = None) -> dict:
+          store: dict | None = None, unknown: bool = False) -> dict:
     store = load() if store is None else store
     tot = {c: 0 for c in COUNTS}
     secs: list[int] = []
     for k, row in store["rows"].items():
         r, m, kd, c = k.split("|")
-        if m != model or kd != kind or (route and r != route) or (cls and c != cls):
+        if m != model or kd != kind or (route and r != route) or (
+                cls and c != cls and not (unknown and c == "unknown")):
             continue
         for name in COUNTS:
             tot[name] += row.get(name, 0)

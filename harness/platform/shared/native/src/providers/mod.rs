@@ -8,6 +8,7 @@ pub mod client_models;
 pub mod fetch;
 pub mod limits;
 pub mod local_models;
+pub mod model_evidence;
 pub mod models_dev;
 pub mod openrouter;
 pub mod permissions;

@@ -1516,12 +1516,13 @@ class UIState:
     # agent's action, the changes, kept profiles, digest, lines, backups, notice, each
     # connection's last model-list refresh ("catalog") and the listed models Haskap does not
     # support yet (profile_defaults.summary). Finished runs not yet in the local model evidence
-    # are counted first, within a short time budget (model_evidence.scan).
+    # are counted beside it (model_evidence.scan_behind).
     @once.answer()
     def profile_defaults(self, include=(), skip=()) -> dict:
         from harness.runtime import profile_defaults
+        from harness.ui import host_runs
 
-        out = profile_defaults.summary(include=include, skip=skip, runs_roots=[self.runs_root])
+        out = profile_defaults.summary(include=include, skip=skip, runs_roots=[host_runs.root_of(self), self.runs_root])
         return {"ok": True, **out}
 
     # Answers POST /api/catalog/refresh ``{"why": "user"|"expiry"|"connect"|"runtime",

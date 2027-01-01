@@ -385,6 +385,9 @@ class Outcome:
     # What the person is told of how it went beside ``detail``, a saying each (harness.ui.words.saying): in its detail
     # too, and in the result of a check, whose own detail says what was found.
     told: tuple[dict, ...] = ()
+    # Why it did not complete, where Haskap itself knows (events.AdapterFinished.cause), set by harness.entries.run;
+    # an adapter leaves it.
+    cause: str = ""
 
 
 # What every adapter's runner implements.
