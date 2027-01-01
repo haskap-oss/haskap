@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -258,7 +259,8 @@ def test_a_stored_sign_in_nobody_can_read_is_put_aside(home, monkeypatch):
         assert len(list((home / sh.ASIDE).glob(".credentials.json*"))) == n + 1
     whole = b'{"claudeAiOauth": {"accessToken": "a"}}'
     cred.write_bytes(whole[:10])
-    monkeypatch.setattr(sh.time, "sleep", lambda _s: cred.write_bytes(whole))
+    # (Only its own sleep: another thread that sleeps would write the file while this reads it.)
+    monkeypatch.setattr(sh, "time", SimpleNamespace(**{**vars(time), "sleep": lambda _s: cred.write_bytes(whole)}))
     cc.SignInHold().release()
     assert cred.read_bytes() == whole
 
