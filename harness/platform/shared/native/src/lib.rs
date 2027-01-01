@@ -223,6 +223,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::host::workflow::part as workflow;
     #[pymodule_export]
+    use crate::machines::fit::part as machine_fit;
+    #[pymodule_export]
     use crate::machines::ssh_config::part as ssh_config;
     #[pymodule_export]
     use crate::memory::meaning::part as meaning;
