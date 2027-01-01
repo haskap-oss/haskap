@@ -44,13 +44,14 @@ const MOST_HELD: usize = 50_000;
 
 // Returns: What is held in ``from`` for file ``path`` as it is now (``look``), or what ``make`` reads, held in ``to``.
 fn once<T>(
+    py: Python<'_>,
     from: &mut HashMap<PathBuf, (Look, Arc<T>)>,
     to: &mut HashMap<PathBuf, (Look, Arc<T>)>,
     path: &Path,
     good: impl Fn(&T) -> bool,
     make: impl FnOnce() -> PyResult<Option<T>>,
 ) -> PyResult<Option<Arc<T>>> {
-    let look = Look::at(path);
+    let look = py.detach(|| Look::at(path));
     let had = to.get(path).or_else(|| from.get(path));
     let had = had.filter(|(was, had)| Some(was) == look.as_ref() && good(had));
     let had = had.map(|(_, had)| had.clone());
@@ -64,7 +65,7 @@ fn once<T>(
     // (Held only where the file is still what it was before it was read.)
     if let Some(look) = look
         && to.len() < MOST_HELD
-        && Some(&look) == Look::at(path).as_ref()
+        && Some(&look) == py.detach(|| Look::at(path)).as_ref()
     {
         to.insert(path.into(), (look, got.clone()));
     }
@@ -155,7 +156,7 @@ fn item(
     let bare = given.sha.is("");
     let good = |had: &Known| had.name == given.name && (had.sha.is_some() || !bare);
     let make = || known(py, path, &given.name, bare).map(Some);
-    let Some(known) = once(&mut was.items, &mut now.items, path, good, make)? else {
+    let Some(known) = once(py, &mut was.items, &mut now.items, path, good, make)? else {
         return Ok(None);
     };
     let id = match &known.sha {
@@ -319,7 +320,15 @@ fn run_outputs(
     }
     let record = run.join("audit.jsonl");
     let read = || py.detach(|| Left::read(&record));
-    let Some(left) = once(&mut was.records, &mut now.records, &record, |_| true, read)? else {
+    let Some(left) = once(
+        py,
+        &mut was.records,
+        &mut now.records,
+        &record,
+        |_| true,
+        read,
+    )?
+    else {
         return Ok(Vec::new());
     };
     if !(left.ended.is("") || left.ended.is("completed")) {

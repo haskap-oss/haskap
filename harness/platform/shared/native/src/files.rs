@@ -135,7 +135,7 @@ pub fn whole(py: Python<'_>, path: &Path) -> PyResult<Vec<u8>> {
 // Side effects: On PermissionError for a file under one of the harness's roots, restores owner access once
 //   (harness.record.reclaim.after_denied) and tries again.
 pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
-    let mut file = match py.detach(|| open(path)) {
+    let file = match py.detach(|| open(path)) {
         Ok(file) => file,
         Err(e) => {
             let error = raised(py, &e, path);
@@ -159,9 +159,22 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
         };
         made().map_or_else(|e| e, error)
     };
-    let about = py
-        .detach(|| file.metadata())
-        .map_err(|e| raised(py, &e, path))?;
+    // (All of it in one go: closing the file can wait for the disk too.)
+    let read = py.detach(move || {
+        let about = file.metadata().map_err(|e| (e, true))?;
+        let mut data = Vec::new();
+        if about.is_file() && about.len() <= cap {
+            data.reserve(about.len() as usize + 1);
+            file.take(cap + 1)
+                .read_to_end(&mut data)
+                .map_err(|e| (e, false))?;
+        }
+        Ok((about, data))
+    });
+    let (about, data) = read.map_err(|(e, named): (std::io::Error, bool)| match named {
+        true => raised(py, &e, path),
+        false => unnamed(py, &e),
+    })?;
     if !about.is_file() {
         return Err(told(" is not a regular file", PyOSError::new_err));
     }
@@ -169,9 +182,6 @@ pub fn artifact(py: Python<'_>, path: &Path, cap: u64) -> PyResult<Vec<u8>> {
         let words = format!(" is {} bytes, more than {cap}", about.len());
         return Err(told(&words, PyValueError::new_err));
     }
-    let mut data = Vec::with_capacity(about.len() as usize + 1);
-    py.detach(|| file.by_ref().take(cap + 1).read_to_end(&mut data))
-        .map_err(|e| unnamed(py, &e))?;
     if data.len() as u64 > cap {
         return Err(told(
             &format!(" grew past {cap} bytes"),
@@ -188,15 +198,21 @@ pub fn sha(py: Python<'_>, path: &Path) -> PyResult<Text> {
         .detach(|| File::open(path))
         .map_err(|e| raised(py, &e, path))?;
     let mut piece = vec![0; 1 << 20];
-    loop {
-        let n = py
-            .detach(|| file.read(&mut piece))
-            .map_err(|e| raised(py, &e, path))?;
-        if n == 0 {
-            return digest.call_method0("hexdigest")?.extract();
+    let mut all = || {
+        loop {
+            let n = py
+                .detach(|| file.read(&mut piece))
+                .map_err(|e| raised(py, &e, path))?;
+            if n == 0 {
+                return digest.call_method0("hexdigest")?.extract();
+            }
+            digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
         }
-        digest.call_method1("update", (PyBytes::new(py, &piece[..n]),))?;
-    }
+    };
+    let sha = all();
+    // (Closing it can wait for the disk too.)
+    py.detach(|| drop(file));
+    sha
 }
 
 // Returns: The JSON file ``path`` holds, None where it cannot be read, is none or is nested too deep. (What Python's

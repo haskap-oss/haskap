@@ -238,10 +238,19 @@ fn run_facts(
     let Some(size) = size else {
         return Ok(None);
     };
-    let (from, had) = match Held::get(&LOGS, &log) {
+    // (Another thread may have read on since ``size`` was taken: only a log that is shorter now was written anew.)
+    let held = Held::get(&LOGS, &log);
+    let size = match &held {
+        Some((at, _)) if *at > size => match py.detach(|| log.metadata()) {
+            Ok(about) => about.len(),
+            Err(_) => return Ok(None),
+        },
+        _ => size,
+    };
+    let (from, had, anew) = match held {
         Some((at, had)) if at == size => return Ok(Some(had)),
-        Some((at, had)) if at < size => (at, had),
-        _ => (0, Arc::default()),
+        Some((at, had)) if at < size => (at, had, false),
+        held => (0, Arc::default(), held.is_some()),
     };
     let Ok(data) = py.detach(|| piece(&log, from, size)) else {
         return Ok(None);
@@ -260,7 +269,10 @@ fn run_facts(
         }
     }
     let (facts, bytes) = (Arc::new(facts.clone()), facts.bytes());
-    Held::keep(&LOGS, log, (from + end as u64, facts.clone()), bytes);
+    let at = from + end as u64;
+    if anew || Held::get(&LOGS, &log).is_none_or(|(held, _)| held < at) {
+        Held::keep(&LOGS, log, (at, facts.clone()), bytes);
+    }
     Ok(Some(facts))
 }
 

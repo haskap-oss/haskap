@@ -643,3 +643,34 @@ def test_records_no_system_could_use_leave_the_list_whole(state):
     assert titles["run-half"] == titles["run-zero"] == titles["run-number"] == "Untitled conversation"
     facts = conversation_list.run_facts(Path(state.runs_root) / "run-half")
     assert facts["revision_of"] == "run-good" and facts["revision"] == 0 and facts["reattached"] is True
+
+
+# A run's log that grows while several lists are made at once is read on by all of them, not from its beginning again.
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="what was read is counted by Linux")
+def test_a_growing_log_is_not_read_again_by_lists_made_at_once(state):
+    run = Path(state.runs_root) / "run-long"
+    run.mkdir(parents=True)
+    line = json.dumps({"event": "other", "x": "y" * 900}) + "\n"
+    log = run / "audit.jsonl"
+    log.write_text(json.dumps({"event": "run_start", "objective": "Look", "ts": "2027-01-01T00:00:00Z"}) + "\n" + line * 4000)
+    conversation_list._LIST.forget()
+    until, read = time.monotonic() + 1.5, lambda: int(Path("/proc/self/io").read_text().split()[1])
+    size, before, lists = log.stat().st_size, read(), []
+
+    def looks():
+        while time.monotonic() < until:
+            lists.append(conversation_list.run_facts(run))
+
+    threads = [threading.Thread(target=looks) for _ in range(4)]
+    for one in threads:
+        one.start()
+    with log.open("a", encoding="utf-8") as grows:
+        while time.monotonic() < until:
+            grows.write('{"event": "other"}\n')
+            grows.flush()
+            time.sleep(0.0005)
+    for one in threads:
+        one.join()
+    # (Each may have read it whole once, before any had.)
+    assert read() - before < 8 * size, f"{(read() - before) / size:.0f} times the log was read for {len(lists)} lists"
+
