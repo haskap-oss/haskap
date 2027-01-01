@@ -5801,5 +5801,6 @@
  "What it says now:": "Isinya sekarang:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "Apakah ini proyek itu? Jika Anda menjawab ya, folder ini mendapat percakapan proyek itu.",
  "Yes, it is that project": "Ya, ini proyek itu",
- "No, it is another project": "Tidak, ini proyek lain"
+ "No, it is another project": "Tidak, ini proyek lain",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap pernah mengerjakan proyek di {place}, dan folder yang ada di sana sekarang adalah folder lain: apakah itu proyek tersebut?"
 }

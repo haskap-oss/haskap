@@ -3384,5 +3384,6 @@
  "Starting…": "מתחיל…",
  "Changed {when}. Before: {before}. Now: {now}.": "השתנתה {when}. לפני: {before}. עכשיו: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "המשימה ”{job}“ הוסרה {when}. היא הייתה: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו.",
+ "From the next run on, this folder has that project’s conversations.": "החל מההרצה הבאה, לתיקייה הזו יש השיחות של אותו פרויקט."
 }

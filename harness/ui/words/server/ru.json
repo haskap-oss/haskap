@@ -3708,5 +3708,6 @@
  "Starting…": "Запуск…",
  "Changed {when}. Before: {before}. Now: {now}.": "Изменено: {when}. Было: {before}. Стало: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "Задание «{job}» убрано: {when}. Было: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Модель, к которой обращается эта проверка ({what}), могла быть загружена предыдущим запуском этого проекта. Код такого запуска мог изменить модель, а с ней и этот результат."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Модель, к которой обращается эта проверка ({what}), могла быть загружена предыдущим запуском этого проекта. Код такого запуска мог изменить модель, а с ней и этот результат.",
+ "From the next run on, this folder has that project’s conversations.": "Начиная со следующего запуска у этой папки будут разговоры того проекта."
 }

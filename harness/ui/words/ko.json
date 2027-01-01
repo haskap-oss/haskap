@@ -5801,5 +5801,6 @@
  "What it says now:": "현재 내용:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "그 프로젝트인가요? 예라고 하면 이 폴더가 그 프로젝트의 대화를 받습니다.",
  "Yes, it is that project": "예, 그 프로젝트입니다",
- "No, it is another project": "아니요, 다른 프로젝트입니다"
+ "No, it is another project": "아니요, 다른 프로젝트입니다",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap은 이전에 {place}에 있던 프로젝트에서 작업했고, 지금 그곳에 있는 폴더는 다른 폴더입니다. 그 프로젝트인가요?"
 }

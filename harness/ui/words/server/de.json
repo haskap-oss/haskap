@@ -3384,5 +3384,6 @@
  "Starting…": "Wird gestartet …",
  "Changed {when}. Before: {before}. Now: {now}.": "Geändert: {when}. Vorher: {before}. Jetzt: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "Der Job „{job}“ wurde entfernt: {when}. Er war: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Das Modell, das diese Auswertung fragt ({what}), hat vielleicht ein früherer Lauf dieses Projekts heruntergeladen. Code eines solchen Laufs könnte das Modell geändert haben und damit auch dieses Ergebnis."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Das Modell, das diese Auswertung fragt ({what}), hat vielleicht ein früherer Lauf dieses Projekts heruntergeladen. Code eines solchen Laufs könnte das Modell geändert haben und damit auch dieses Ergebnis.",
+ "From the next run on, this folder has that project’s conversations.": "Ab dem nächsten Lauf hat dieser Ordner die Unterhaltungen dieses Projekts."
 }

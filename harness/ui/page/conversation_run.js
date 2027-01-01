@@ -620,7 +620,7 @@ function crRun(rid, hooks){
     const key = JSON.stringify([v.state, v.busy, v.can, v.question, v.detail, v.events.length, v.output, v.pause_asked, v.applied, v.refused, v.publish,
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
-      me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
+      me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.replaced, v.left, v.scheduled, (v.retries || []).length]);
     const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress, (v.stages || []).map(x => [x.state, x.model_now, x.moved]), v.time_left && hostPlanTime(v.time_left.seconds), v.back,
       (v.previews || []).map(p => p.step + ':' + p.port), (v.exposed || []).map(x => x.address)]);
     if (key !== lastKey) {
@@ -630,10 +630,11 @@ function crRun(rid, hooks){
       const bad = ['failed', 'interrupted'].includes(crState(v)) && !v.left;
       why.textContent = ''; why.hidden = !bad;
       // (An earlier attempt has no card in the chat: what it still waits for, or its pull request, is here.)
-      const past = !hooks.stateInto && !bad && (crWaits(v) || v.finish);
+      const past = !hooks.stateInto && !bad && (crWaits(v) || v.finish || v.replaced);
       if (past) { why.hidden = false; const card = crCard(v, {say: wsaid, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}); if (card) why.append(card); }
       why.dataset.past = past ? '1' : '';
-      if (bad) { const card = rcBody(v, {say: wsaid, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}); if (card) why.append(...card.childNodes); why.append(wsaid); }
+      if (bad) { const ctx = {say: wsaid, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}, card = rcBody(v, ctx), replaced = rcReplaced(v, ctx);
+        if (card) why.append(...card.childNodes); if (replaced) why.append(replaced); why.append(wsaid); }
       // Haskap's last card: one per scenario (page/run_cards.js).
       if (hooks.stateInto) hooks.stateInto(crCard(v, {say: me.said, again: me.again, select, getNote: () => note, setNote: n => { note = n; }}));
     }

@@ -5801,5 +5801,6 @@
  "What it says now:": "現在の内容:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "そのプロジェクトですか？「はい」と答えると、そのプロジェクトの会話がこのフォルダーに引き継がれます。",
  "Yes, it is that project": "はい、そのプロジェクトです",
- "No, it is another project": "いいえ、別のプロジェクトです"
+ "No, it is another project": "いいえ、別のプロジェクトです",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap は以前 {place} のプロジェクトで作業しましたが、今そこにあるのは別のフォルダーです。これはそのプロジェクトですか？"
 }

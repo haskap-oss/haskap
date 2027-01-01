@@ -5801,5 +5801,6 @@
  "What it says now:": "它现在的内容：",
  "Is it that project? If you say yes, it gets that project’s conversations.": "是那个项目吗？如果回答“是”，它会得到那个项目的对话。",
  "Yes, it is that project": "是的，就是那个项目",
- "No, it is another project": "不，这是另一个项目"
+ "No, it is another project": "不，这是另一个项目",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap 以前在 {place} 的一个项目上工作过，而那里现在是另一个文件夹：它就是那个项目吗？"
 }

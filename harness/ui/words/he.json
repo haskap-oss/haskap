@@ -5822,5 +5822,6 @@
  "What it says now:": "מה שכתוב בה עכשיו:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "האם זה הפרויקט ההוא? אם התשובה היא כן, התיקייה מקבלת את השיחות של הפרויקט ההוא.",
  "Yes, it is that project": "כן, זה הפרויקט ההוא",
- "No, it is another project": "לא, זה פרויקט אחר"
+ "No, it is another project": "לא, זה פרויקט אחר",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap עבד בעבר על פרויקט ב-{place}, והתיקייה שנמצאת שם עכשיו היא אחרת: האם זה אותו פרויקט?"
 }

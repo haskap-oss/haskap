@@ -5822,5 +5822,6 @@
  "What it says now:": "نصها الآن:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "هل هو ذلك المشروع؟ إذا أجبت بنعم، فسيحصل على محادثات ذلك المشروع.",
  "Yes, it is that project": "نعم، إنه ذلك المشروع",
- "No, it is another project": "لا، إنه مشروع آخر"
+ "No, it is another project": "لا، إنه مشروع آخر",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "عمل Haskap من قبل على مشروع في {place}، والمجلد الموجود هناك الآن مجلد آخر: هل هو ذلك المشروع؟"
 }

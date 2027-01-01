@@ -3768,5 +3768,6 @@
  "Starting…": "Uruchamianie…",
  "Changed {when}. Before: {before}. Now: {now}.": "Zmieniono: {when}. Przedtem: {before}. Teraz: {now}.",
  "The job “{job}” was taken away {when}. It was: {before}.": "Zadanie „{job}” usunięto: {when}. Było to: {before}.",
- "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model, którego używa ta ewaluacja ({what}), mógł zostać pobrany przez wcześniejsze uruchomienie tego projektu. Kod takiego uruchomienia mógł zmienić model, a wraz z nim ten wynik."
+ "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model, którego używa ta ewaluacja ({what}), mógł zostać pobrany przez wcześniejsze uruchomienie tego projektu. Kod takiego uruchomienia mógł zmienić model, a wraz z nim ten wynik.",
+ "From the next run on, this folder has that project’s conversations.": "Od następnego uruchomienia ten folder ma rozmowy tego projektu."
 }

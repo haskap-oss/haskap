@@ -613,6 +613,8 @@ def test_a_drive_that_comes_back_has_its_conversations_again(earlier):
             doc = json.loads(record.read_text())
             doc.pop("repo_ident", None)
             record.write_text(json.dumps({**doc, "started": year + doc["started"][4:]}))
+        note = project_names._homes() / project_names.PLACES
+        note.write_text(json.dumps({**json.loads(note.read_text()), "seen": {}}))
         (earlier.tmp / "drive").rename(away)
         project_names.moved(one, copy)
         away.rename(earlier.tmp / "drive")

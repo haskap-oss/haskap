@@ -137,6 +137,143 @@ def test_another_folder_at_a_projects_place_is_asked_about(world, answer, capsys
     assert str(a) not in project_names.gone(a) and "nothing to ask" in say("moved", "", str(a))
 
 
+# Haskap's own folder goes elsewhere when another project came to a project's place, before anyone said so, and before or
+# after that one's first run: it has nothing of the earlier one's, and no job of that one starts in it.
+@pytest.mark.parametrize("ran", [True, False])
+def test_haskaps_folder_moves_before_anyone_answered(world, ran):
+    a = _make(world.home / "projects/a")
+    first = _run(world, "r1", a)
+    if ran:
+        a.rmdir()
+        second = _run(world, "r2", _make(a))
+    _home_moved(world)
+    a = world.home / "projects/a"
+    if not ran:
+        assert project_names.named(a) == first and _job("r1") == a
+        a.rmdir()
+        second = _run(world, "r2", _make(a))
+    assert project_names.named(a) == second != first and _job("r1") is None and _job("r2") == a
+    assert str(a) in project_names.gone(a) and project_names.unanswered(a, second)
+
+
+# Of several that were at a place, yes means the one that was there last; and each says so until it is answered.
+@pytest.mark.parametrize("answer", ["same", "another"])
+def test_yes_is_the_one_that_was_there_last(world, answer):
+    a, x = _make(world.tmp / "a"), world.tmp / "x"
+    names = [_run(world, "r1", a)]
+    a.rename(x)
+    project_names.moved(a, x)
+    for n in range(2, 5):
+        assert not project_names.unanswered(x, names[-1]) or n > 2
+        x.rmdir()
+        names.append(_run(world, f"r{n}", _make(x)))
+        assert names[-1] == _run(world, f"r{n}b", x) and project_names.unanswered(x, names[-1])
+    assert len(set(names)) == 4 and not any(project_names.unanswered(x, n) for n in names[:-1])
+    if answer == "same":
+        project_names.moved(x, x)
+        assert project_names.named(x) == names[2] and (_job("r3"), _job("r4")) == (x, None)
+        assert project_names.apart(x) is not None and project_names.named(x) == names[3]
+    else:
+        assert project_names.apart(x) == ("", "") and project_names.named(x) == names[3]
+    assert not project_names.unanswered(x, names[3]) and _run(world, "r9", x) == names[3]
+    assert not project_names.unanswered(x, names[3])
+
+
+# A project's own folder that comes back to its place is that project's, whatever was there since.
+def test_back_at_its_own_place(world):
+    a, b, c, aside = _make(world.tmp / "a"), _make(world.tmp / "b"), world.tmp / "c", world.tmp / "aside"
+    first, second = _run(world, "r1", a), _run(world, "r2", b)
+    a.rename(aside)
+    b.rename(a)
+    project_names.moved(b, a)
+    a.rename(c)
+    project_names.moved(a, c)
+    aside.rename(a)
+    assert (project_names.named(a), project_names.named(c)) == (first, second) and (_job("r1"), _job("r2")) == (a, c)
+    assert _run(world, "r3", a) == first and not project_names.unanswered(a, first)
+
+
+# Notes of a version that said less, and two projects of one place, each told from the other.
+def test_earlier_notes_and_what_two_of_a_place_are_called(world):
+    a = _make(world.tmp / "shop")
+    first = _run(world, "r1", a)
+    a.rmdir()
+    second = _run(world, "r2", _make(a))
+    words = project_names.shown([first, second])
+    assert words[first] != words[second] and all(w.startswith(f"shop ({a}, ") for w in words.values())
+    note = project_names._homes() / project_names.PLACES
+    note.write_text(json.dumps({"names": json.loads(note.read_text())["names"], "moved": {}, "left": {}}))
+    assert project_names.named(a) == second
+
+
+# Folders that change places, are cloned again, go away and come back, and what is said of it late: no folder ever has the
+# name of another project, and one of which all was said has its own, and its jobs.
+@pytest.mark.parametrize("seed", range(int(os.environ.get("HASKAP_TEST_SEEDS", "24"))))
+def test_what_is_said_late(world, seed):
+    r, own, late = random.Random(seed), seed % 3, seed % 2
+    (world.home / "projects").mkdir()
+
+    def spots() -> list[Path]:
+        return [world.tmp / f"s{i}" for i in range(4)] + [world.home / f"projects/s{i}" for i in range(3 if own else 0)]
+
+    at, names, jobs, owed, log = {}, {}, {}, {}, []   # (owed: where a project was, when nobody has said yet that it moved)
+    for step in range(30):
+        s = spots()
+        free = [i for i in range(len(s)) if i not in at.values()]
+        known = [p for p in at if p in names and p not in owed]
+        op = r.choice(["new", "move", "move", "run", "run", "run", "swap", "clone", "gone", "home", "say"])
+        if op == "new" and free:
+            at[step] = r.choice(free)
+            _make(s[at[step]])
+        elif op == "move" and at and free:
+            p = r.choice(list(at))
+            was, at[p] = at[p], r.choice(free)
+            s[was].rename(s[at[p]])
+            if p in names and late and r.random() < 0.5:
+                owed.setdefault(p, was)
+            elif p in known:
+                project_names.moved(s[was], s[at[p]])
+        elif op == "say" and owed:
+            p = r.choice(list(owed))
+            if (was := owed.pop(p)) != at[p]:
+                project_names.moved(s[was], s[at[p]])
+        elif op == "swap" and len(at) > 1:
+            p, q = r.sample(list(at), 2)
+            s[at[p]].rename(world.tmp / "between")
+            s[at[q]].rename(s[at[p]])
+            (world.tmp / "between").rename(s[at[q]])
+            at[p], at[q] = at[q], at[p]
+            for x, was in ((p, at[q]), (q, at[p])):
+                if x in names:
+                    owed.setdefault(x, was)
+        elif op == "clone" and known:
+            p = s[at[r.choice(known)]]
+            p.rmdir()
+            _make(p)
+            project_names.moved(p, p)
+        elif op == "gone" and at:
+            p = r.choice(list(at))
+            s[at.pop(p)].rmdir()
+            owed.pop(p, None)
+        elif op == "home" and own == 2:
+            _home_moved(world)
+        elif op == "run" and (can := [p for p in at if p not in owed]):
+            p = r.choice(can)
+            assert _run(world, f"r{step}", s[at[p]]) == names.setdefault(p, project_names.named(s[at[p]])), log
+            jobs[f"r{step}"] = p
+        else:
+            continue
+        log.append((op, dict(at), dict(owed)))
+        s = spots()
+        now = {p: project_names.named(s[i]) for p, i in at.items()}
+        assert len(set(now.values())) == len(now), (now, log)
+        for p, name in now.items():
+            assert name not in {n for q, n in names.items() if q != p} and (p not in names or p in owed or name == names[p]), (p, now, names, log)
+        for run, p in jobs.items():
+            there = s[at[p]] if p in at else None
+            assert _job(run) in ((None, there) if p in owed else (there,)), (run, p, log)
+
+
 def test_two_that_changed_places(world):
     a, b, between = _make(world.tmp / "a"), _make(world.tmp / "b"), world.tmp / "t"
     names = _run(world, "r1", a), _run(world, "r2", b)
@@ -287,6 +424,5 @@ def test_whatever_is_said(world, seed, says):
         log.append((op, a.name, b.name))
         names = {os.path.realpath(p): project_names.named(p) for p in spots() if p.is_dir()}
         assert len(set(names.values())) == len(names), (names, log)
-        # (Of what went with Haskap's own folder nothing says that it is another: it may have been copied.)
-        for p, name in names.items() if not says and own != 2 else ():
+        for p, name in names.items() if not says else ():
             assert ran.get(name, set()) <= {project_names._born(p)}, (p, name, log)

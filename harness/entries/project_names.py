@@ -55,8 +55,10 @@ RECORDED = "project_form"
 # Haskap's note of the folders whose name is not made from where they are: {"names": {folder: name}, "moved": {a folder the
 # person said has the project of another place: {"place": that place, "had": the name noted for the folder until then,
 # "then": what "moved" said of that place}}, "left": {a place: the names of projects that were there and are said to be in
-# no folder now}, "seen": {folder: {the name of a project that was in it: [where that folder was, when it was made]}}}.
-# "place" is "" for a project that was in no other folder before. A folder of Haskap's own is noted by where it is in there
+# no folder now}, "seen": {folder: [[the name of a project that was in it, where that folder was, when it was
+# made (0: not known), and when Haskap's own folder was made that it was in], ... the last one last]}, "open": {folder: the names of projects that began where
+# another one was, when nobody has said yet whether they are that one}}. "place" is "" for a project that was in no other
+# folder before. A folder of Haskap's own is noted by where it is in there
 # (OURS and its path): it goes where Haskap's folder goes.
 PLACES, OURS = "project-places.json", "haskap:"
 # What the person says with (harness.cli) that a project was moved.
@@ -104,12 +106,12 @@ def named(folder: str | Path | None) -> str:
     doc, done = _places(), _Done()
     key = _key(folder)
     name = _now(doc, done, key, folder)
-    if key not in doc["names"] and key.startswith(OURS) and root_move.relocation_pairs() and name == _own(done, key, folder):
+    if key not in {**doc["names"], **doc["seen"]} and key.startswith(OURS) and root_move.relocation_pairs() and name == _own(key, done, folder):
         # (Noted, so that it stays when the runs' records go.)
         with _locked() as where:
             doc = _places()
             if doc["names"].setdefault(key, name) == name:
-                _write(where / PLACES, doc)
+                _note_places(where, doc)
     return name
 
 
@@ -122,13 +124,25 @@ def begins(folder: str | Path | None) -> str:
     key, done = _key(folder), _Done()
     with _locked() as where:
         doc = _places()
-        had, name = json.dumps(doc), _now(doc, done, key, folder)
+        had, (name, new) = json.dumps(doc), _look(doc, done, key, folder)
+        if new and _gone_from(doc, done, key, folder):
+            doc["open"].setdefault(key, []).append(name)
+        if any(n == name and k != key for k, n in doc["names"].items()):
+            _only(doc, key, name)
         if linked := _linked(doc, done, key, folder):
             _move(doc, done, *linked, key, folder)
         _see(doc, key, name, folder)
         if json.dumps(doc) != had:
-            _write(where / PLACES, doc)
+            _note_places(where, doc)
     return name
+
+
+# Returns: Whether project ``name``, which a run was given in ``folder``, began where another project was, is in that folder
+#   still, and nobody has said yet whether it is that one (``moved``, ``apart``).
+# Errors: NoteUnread.
+def unanswered(folder: str | Path, name: str) -> bool:
+    doc, key = _places(), _key(folder)
+    return name in doc["open"].get(key, ()) and os.path.isdir(folder) and _now(doc, _Done(), key, folder) == name
 
 
 # What is asked of every run there is, looked up once and only when it is needed (_by_place).
@@ -152,19 +166,75 @@ class _Done:
 
 # Returns: The name of the project in ``folder`` (``key``) by ``doc`` (PLACES) and the runs ``done``.
 def _now(doc: dict, done: _Done, key: str, folder: str | Path) -> str:
-    name = doc["names"].get(key)
-    if name is None:
-        if linked := _linked(doc, done, key, folder):
-            return linked[1]
-        name = _own(done, key, folder)
-        if name in doc["names"].values():
-            name = _spelled(os.path.realpath(folder), AGAIN)
-    return _another(folder) if _replaced(doc, done, key, name, folder) else name
+    return _look(doc, done, key, folder)[0]
 
 
-# Returns: The name of the project in ``folder`` (``key``) when PLACES says none: as ``of``; where Haskap's own folder was
-#   moved, that of the first run there, and another one for a folder that came to a place Haskap's folder was at.
-def _own(done: _Done, key: str, folder: str | Path) -> str:
+# Returns: (that name, whether the folder is another one than that of the project that was last there, and none that was
+#   there before). The very folder that a project was in there is that project's again, whatever was there since.
+def _look(doc: dict, done: _Done, key: str, folder: str | Path) -> tuple[str, bool]:
+    made, real, seen, said = _born(folder), os.path.realpath(folder), doc["seen"].get(key, {}), doc["names"].get(key)
+
+    def its(past: dict[str, list]) -> str:
+        last_first = (*([said] if said in past else []), *reversed(past))
+        return next((n for n in last_first if made is not None and past[n][1] == made and not _elsewhere(doc, key, n)), "")
+
+    # (Without looking at every run: what a run was given there last is in PLACES.)
+    if name := its(seen):
+        return name, False
+    past = _past(doc, done, key)
+    if name := its(past):
+        return name, False
+    if not past and said is None and (linked := _linked(doc, done, key, folder)):
+        return linked[1], False
+    if said is None or said in past:
+        # (The last one there that is in no other folder.)
+        away = {*(n for k, n in doc["names"].items() if k != key), *doc["left"].get(key, ())}
+        said = next((n for n in reversed(past) if n not in away), said)
+    if said is None:
+        said = _own(key, done, folder)
+        if said in doc["names"].values():
+            said = _spelled(real, AGAIN)
+    place, then, top = (*past.get(said, ("", None)), None)[:3]
+    # (One that went with Haskap's folder may have been copied: then it is another folder and the same project.)
+    same_disk = place == real if top is None else top == _top(key)
+    return (_another(folder), True) if then and made and same_disk and then != made else (said, False)
+
+
+# Returns: Whether the folder of project ``name`` is at another place than ``key``, as PLACES says: not where nothing is now,
+#   or another folder than the one it was.
+def _elsewhere(doc: dict, key: str, name: str) -> bool:
+    for k in (k for k, n in doc["names"].items() if n == name and k != key):
+        was, now = doc["seen"].get(k, {}).get(name, ["", 0])[1], _born(_path(k))
+        if os.path.lexists(_path(k)) and (not was or now is None or was == now):
+            return True
+    return False
+
+
+# Returns: What is known of the projects that were at the place ``key``, the last one last: as "seen" has it in PLACES, of
+#   the earlier ones by their runs.
+def _past(doc: dict, done: _Done, key: str) -> dict[str, list]:
+    seen, out = doc["seen"].get(key, {}), {}
+    for k, r, name in done:
+        if k == key and name not in seen:
+            had = out.pop(name, None)
+            made = _made(r.ident)
+            out[name] = [r.repo, made, None] if made is not None or had is None else had
+    if not seen and (said := doc["names"].get(key)) in out:
+        # (By a note of a version that did not say who was there: that one.)
+        out[said] = out.pop(said)
+    return {**out, **seen}
+
+
+# Returns: When Haskap's own folder was made, for a place in it (``key``); None for any other, and where nothing says it.
+def _top(key: str) -> int | None:
+    from harness import paths
+
+    return _born(paths.haskap_home()) if key.startswith(OURS) else None
+
+
+# Returns: The name of the project in ``folder`` (``key``) when nothing else says one: as ``of``, and another one for a
+#   folder that came to a place Haskap's folder was at.
+def _own(key: str, done: _Done, folder: str | Path) -> str:
     from harness.runtime import root_move
 
     real = os.path.realpath(folder)
@@ -186,15 +256,6 @@ def _linked(doc: dict, done: _Done, key: str, folder: str | Path) -> tuple[str, 
     return None
 
 
-# Returns: Whether ``folder`` (``key``) is another one than the one project ``name`` was in there.
-def _replaced(doc: dict, done: _Done, key: str, name: str, folder: str | Path) -> bool:
-    real = os.path.realpath(folder)
-    place, made = doc["seen"].get(key, {}).get(name) or next(
-        ((r.repo, _made(r.ident)) for k, r, n in reversed(list(done)) if k == key and n == name and _made(r.ident)), ("", None))
-    # (One that went with Haskap's folder may have been copied: only what stayed where it was says something.)
-    return bool(made) and place == real and _born(folder) not in (None, made)
-
-
 # Returns: The name of the project in ``folder``, which is not the folder of the one that was there.
 def _another(folder: str | Path) -> str:
     return _spelled(os.path.realpath(folder), f"\0{_born(folder)}")
@@ -203,7 +264,9 @@ def _another(folder: str | Path) -> str:
 # Notes in ``doc`` (PLACES) that project ``name`` is in ``folder`` (``key``).
 def _see(doc: dict, key: str, name: str, folder: str | Path) -> None:
     if (made := _born(folder)) is not None:
-        doc["seen"].setdefault(key, {})[name] = [os.path.realpath(folder), made]
+        there = doc["seen"].setdefault(key, {})
+        there.pop(name, None)
+        there[name] = [os.path.realpath(folder), made, *([top] if (top := _top(key)) is not None else [])]
 
 
 # Returns: When the folder with the ident ``ident`` (``ident``) was made, None where it does not say.
@@ -259,24 +322,32 @@ def _there(key: str) -> Path | None:
 # Errors: NoteUnread when it is there and cannot be read: a run would be given another project's name, and the next note
 #   made would lose what it says.
 def _places() -> dict[str, dict]:
-    file = _homes() / PLACES
+    file, parts = _homes() / PLACES, {"names": str, "moved": dict, "left": list, "seen": list, "open": list}
     try:
         doc = json.loads(file.read_bytes().decode("utf-8"))
-        if isinstance(doc, dict) and set(doc) == {"names", "moved", "left", "seen"} and all(
-                isinstance(doc[part], dict) and all(isinstance(v, kind) for v in doc[part].values())
-                for part, kind in (("names", str), ("moved", dict), ("left", list), ("seen", dict))) \
-                and all(map(_is_move, doc["moved"].values())) \
-                and all(isinstance(n, str) for names in doc["left"].values() for n in names) \
-                and all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and type(x[1]) is int
-                        for seen in doc["seen"].values() for x in seen.values()):
-            return doc
+        if isinstance(doc, dict) and {"names"} <= set(doc) <= set(parts):
+            doc = {part: doc.get(part, {}) for part in parts}
+            if all(isinstance(doc[part], dict) and all(isinstance(v, kind) for v in doc[part].values())
+                   for part, kind in parts.items()) \
+                    and all(map(_is_move, doc["moved"].values())) \
+                    and all(isinstance(n, str) for part in ("left", "open") for names in doc[part].values() for n in names) \
+                    and all(isinstance(x, list) and len(x) in (3, 4) and all(isinstance(n, str) for n in x[:2])
+                            and all(type(n) is int for n in x[2:]) for seen in doc["seen"].values() for x in seen):
+                # (By name, as it is used here.)
+                return {**doc, "seen": {key: {name: rest for name, *rest in seen} for key, seen in doc["seen"].items()}}
     except FileNotFoundError:
-        return {"names": {}, "moved": {}, "left": {}, "seen": {}}
+        return {part: {} for part in parts}
     except (ValueError, RecursionError, OSError):
         pass
     raise NoteUnread("Haskap cannot read {file}. That file says which project is in which folder. No run on a project "
                      "starts without it, as it could be given another project's conversations. Put back a good copy of "
                      "the file, or delete it: projects you moved are new ones to Haskap then.", file=str(file)) from None
+
+
+# Writes ``doc`` (_places) to where the notes are. (A JSON object would not keep who was last at a place.)
+def _note_places(where: Path, doc: dict) -> None:
+    seen = {key: [[name, *rest] for name, rest in past.items()] for key, past in doc["seen"].items()}
+    _write(where / PLACES, {**doc, "seen": seen})
 
 
 def _is_move(one) -> bool:
@@ -311,21 +382,20 @@ def _by_place(runs: Iterable[_Ran]) -> list[tuple[str, _Ran, str]]:
     return out
 
 
-# Returns: The projects that were at the place ``key`` and are nowhere else now, the one to take first (``folder``'s own,
-#   when that was the folder one of them was in; then the one said to be there, the last used first), without the one that is there now.
+# Returns: The projects that were at the place ``key`` and are nowhere else now, the one to take first (``folder``'s own, when
+#   that was the folder one of them was in; then the one that was there last), without the one that is there now.
 def _gone_from(doc: dict, done: _Done, key: str, folder: str | Path) -> list[str]:
-    here, made = [(r, n) for k, r, n in done if k == key], _born(folder)
-    names = doc["names"]
-    out = [names.get(key, ""), *reversed(doc["left"].get(key, ())), *(n for _r, n in reversed(here))]
+    past, made, names, left = _past(doc, done, key), _born(folder), doc["names"], doc["left"].get(key, ())
     at = _there(key)
     now = _now(doc, done, key, at) if at is not None else ""
     used = {n for _k, _r, n in done}
-    # (A name nobody ran under is no project: one made up for what comes there.)
-    found = [n for n in dict.fromkeys(out) if n != now and (n in used or n in doc["left"].get(key, ()))
-             and not any(n == other and k != key for k, other in names.items())]
-    its = {n for n in found if made is not None and (made == (doc["seen"].get(key, {}).get(n) or ("", None))[1]
-                                                     or any(n == m and _made(r.ident) == made for r, m in here))}
-    return sorted(found, key=lambda n: n not in its)
+    own = {n for n, known in past.items() if made is not None and known[1] == made}
+    # (A name nobody ran under is no project: one made up for what comes there. One that is elsewhere by now is there,
+    # but not when this is its very folder and nothing of it is at that place.)
+    found = [n for n in dict.fromkeys((*reversed(past), names.get(key, ""), *reversed(left)))
+             if n != now and (n in used or n in left) and not (
+                 _elsewhere(doc, key, n) if n in own else any(n == other and k != key for k, other in names.items()))]
+    return sorted(found, key=lambda n: n not in own)
 
 
 # Notes that the project that was in folder ``earlier`` is in ``folder`` now, as the person says: what was kept for
@@ -340,7 +410,8 @@ def moved(earlier: str | Path, folder: str | Path) -> None:
     with _locked() as where:
         doc = _places()
         for was in dict.fromkeys((_key_at(str(earlier)), _key(earlier))):
-            if was != now and was == doc["moved"].get(now, {}).get("place") and _there(was) is None:
+            if was != now and was == doc["moved"].get(now, {}).get("place") and _there(was) is None \
+                    and _now(doc, done, now, folder) == doc["names"].get(now):
                 # (Said again, and it is so.)
                 return
             found = _gone_from(doc, done, was, folder)
@@ -348,7 +419,7 @@ def moved(earlier: str | Path, folder: str | Path) -> None:
                 found = []
             if found:
                 _move(doc, done, was, found[0], now, folder)
-                _write(where / PLACES, doc)
+                _note_places(where, doc)
                 return
     if os.path.isdir(earlier):
         raise ValueError(f"{earlier} is still there, so its project was not moved")
@@ -362,32 +433,55 @@ def _made_up(key: str) -> str:
 
 # Notes in ``doc`` (PLACES) that project ``name``, which was at the place ``was``, is in ``folder`` (``now``).
 def _move(doc: dict, done: _Done, was: str, name: str, now: str, folder: str | Path) -> None:
-    names, left = doc["names"], name in doc["left"].get(was, ())
+    names, left, at = doc["names"], name in doc["left"].get(was, ()), _there(was)
+    other = _now(doc, done, was, at) if at is not None and was != now else ""
     if was == now:
         had = _now(doc, done, now, folder)
         doc["moved"].pop(now, None)
     else:
         # (Said before to have another project: not any more.)
         _undone(doc, now, folder, done)
-        had = names.get(now, "")
-    doc["left"] = {k: rest for k, all_ in doc["left"].items() if (rest := [n for n in all_ if n != name])}
+        had = names.get(now, "") or (_now(doc, done, now, folder) if now in doc["seen"] else "")
+    _forget(doc, "left", name)
     # (Another folder is at its place, or was said to be there: there is no place to give it back to.)
     alone = left or was == now
     doc["moved"][now] = {"place": "" if alone else was, "had": had, "then": None if alone else doc["moved"].pop(was, None)}
-    names[now] = name
+    at_was = names.pop(was, None)
+    _only(doc, now, name)
+    if was != now and at_was is not None:
+        names[was] = at_was
     _see(doc, now, name, folder)
+    doc["open"].pop(now, None)
+    _forget(doc, "open", name)
     if was != now and names.get(was) in (None, name):
         names.pop(was, None)
-        at = _there(was)
-        names[was] = _made_up(was) if at is None else _another(at)
-        if at is not None:
+        names[was] = _made_up(was)
+        if other and other != name:
+            _only(doc, was, other)
+        if at is not None and other:
             _see(doc, was, names[was], at)
+    if was in doc["open"] and at is not None and not _gone_from(doc, done, was, at):
+        doc["open"].pop(was)
+
+
+# Notes in ``doc`` (PLACES) that project ``name`` is at the place ``key``, and at no other.
+def _only(doc: dict, key: str, name: str) -> None:
+    for k in [k for k, n in doc["names"].items() if n == name and k != key]:
+        doc["names"][k] = _made_up(k)
+        doc["moved"].pop(k, None)
+    doc["names"][key] = name
+
+
+# Takes ``name`` out of every list of ``part`` of ``doc`` (PLACES).
+def _forget(doc: dict, part: str, name: str) -> None:
+    doc[part] = {k: rest for k, all_ in doc[part].items() if (rest := [n for n in all_ if n != name])}
 
 
 # Returns: Whether another folder than the one of the project that was there is at ``folder`` (``key``), and nobody said yet
 #   whether it is that project all the same.
 def _asked(doc: dict, done: _Done, key: str, folder: str | Path) -> bool:
-    return doc["names"].get(key) != _now(doc, done, key, folder) == _another(folder)
+    name, new = _look(doc, done, key, folder)
+    return (new or name in doc["open"].get(key, ())) and bool(_gone_from(doc, done, key, folder))
 
 
 # Notes that the project in ``folder`` is one of its own, not the one the person said it was (``moved``): that one is at
@@ -400,14 +494,18 @@ def apart(folder: str | Path) -> tuple[str, str] | None:
     key, done = _key(folder), _Done()
     with _locked() as where:
         doc = _places()
-        out = _undone(doc, key, folder, done)
-        if out is None and os.path.isdir(folder) and _asked(doc, done, key, folder):
-            name, out = _another(folder), ("", "")
+        # (What is asked now is answered first, whatever was said of the folder that was there.)
+        if os.path.isdir(folder) and _asked(doc, done, key, folder):
+            name, out = _now(doc, done, key, folder), ("", "")
+            doc["moved"].pop(key, None)
             doc["left"][key] = [*reversed(_gone_from(doc, done, key, folder))]
             doc["names"][key] = name
+            doc["open"].pop(key, None)
             _see(doc, key, name, folder)
+        else:
+            out = _undone(doc, key, folder, done)
         if out is not None:
-            _write(where / PLACES, doc)
+            _note_places(where, doc)
     return out
 
 
@@ -419,9 +517,16 @@ def _undone(doc: dict, key: str, folder: str | Path, done: _Done) -> tuple[str, 
     names, was = doc["names"], said["place"]
     name, out = names.pop(key, ""), ("", "")
     there = [r for k, r, n in done if k == was and n == name]
+    if (made := _born(folder)) is None or (_past(doc, done, key).get(name) or ["", None])[1] == made:
+        # (No run there since says that it is this folder's.)
+        doc["seen"].setdefault(key, {})[name] = [os.path.realpath(folder), 0]
     if was and _is_back(doc, was, name, there):
         since = names.get(was, "")
         names[was] = name
+        # (It is the last one there, whatever ran there since.)
+        before = _past(doc, done, was).get(name) or ["", None]
+        doc["seen"].setdefault(was, {}).pop(name, None)
+        doc["seen"][was][name] = [before[0] or str(_path(was)), before[1] or 0, *(x for x in before[2:] if x is not None)]
         if said["then"] is not None:
             doc["moved"][was] = said["then"]
         out = (str(_path(was)), since if any(n == since for _k, _r, n in done) else "")
@@ -430,7 +535,7 @@ def _undone(doc: dict, key: str, folder: str | Path, done: _Done) -> tuple[str, 
     # (Its own name may be the one of a project that was there before and is elsewhere now.)
     if said["had"] and said["had"] not in names.values():
         names[key] = said["had"]
-    elif _own(done, key, folder) in (*names.values(), *(n for left in doc["left"].values() for n in left)):
+    elif _now(doc, done, key, folder) in (*names.values(), *(n for left in doc["left"].values() for n in left)):
         names[key] = _made_up(key)
     return out
 
@@ -443,7 +548,7 @@ def _is_back(doc: dict, key: str, name: str, there: list[_Ran]) -> bool:
         return True
     now = _born(place)
     # (The number of a drive, and on some the one of a folder, is another each time it is connected.)
-    made = (doc["seen"].get(key, {}).get(name) or ("", None))[1] or (_made(there[-1].ident) if there else None)
+    made = doc["seen"].get(key, {}).get(name, ["", 0])[1] or (_made(there[-1].ident) if there else None)
     if now is not None and made is not None:
         return made == now
     if now is None or not there:
@@ -468,8 +573,11 @@ def gone(folder: str | Path) -> dict[str, bool]:
             continue
         at = str(_path(key))
         for name in _gone_from(doc, done, key, folder)[:1]:
+            if any(n == name and k != key for k, n in doc["names"].items()):
+                # (Asked of the place where it was last.)
+                continue
             was = [r.ident for k, r, n in done if k == key and n == name][-1:]
-            same = made is not None and made in (*map(_made, was), (doc["seen"].get(key, {}).get(name) or ("", None))[1])
+            same = made is not None and made in (*map(_made, was), doc["seen"].get(key, {}).get(name, ["", None])[1])
             # (One said to be in no folder now is asked of no more: the person knows that it is not this one.)
             if same or what in was and what or os.path.basename(at) == base and name not in doc["left"].get(key, ()):
                 out[at] = same
@@ -588,7 +696,10 @@ def shown(names: Iterable[str]) -> dict[str, str]:
     alike = {n for n, word in out.items() if list(out.values()).count(word) > 1}
     if alike:
         at = {n: str(_current(r.repo)) for _k, r, n in _by_place(_runs()) if n in alike and r.repo} | moved_to
-        out |= {n: f"{out[n]} ({at.get(n) or n.rpartition('-')[2][:6]})" for n in alike}
+        places = [at.get(n) for n in alike]
+        # (Of several that were at one place, one after the other, the start of each one's digest too.)
+        out |= {n: f"{out[n]} ({', '.join(x for x in (at.get(n), '' if at.get(n) and places.count(at[n]) == 1 else n.rpartition('-')[2][:6]) if x)})"
+                for n in alike}
     return out
 
 
@@ -803,10 +914,15 @@ def now_in(doc: dict) -> Path | str | None:
     repo = str(doc.get("repo") or "")
     if not repo:
         return ""
-    name, places = of_record(doc), _places()["names"]
-    key = next((k for k, n in places.items() if n == name), None) or _key_at(repo, name)
-    at = Path(os.path.realpath(_path(key)))
-    return at if at.is_dir() and named(at) == name else None
+    name, places = of_record(doc), _places()
+    # (Where the person said that it is; else where it was last, or where the run began.)
+    keys = [*(k for k, n in places["names"].items() if n == name), *(k for k, seen in places["seen"].items() if name in seen),
+            _key_at(repo, name)]
+    for key in dict.fromkeys(keys):
+        at = Path(os.path.realpath(_path(key)))
+        if at.is_dir() and named(at) == name:
+            return at
+    return None
 
 
 # Returns: Whether a line of file ``path`` has all of ``said`` in it; one that cannot be read may have.

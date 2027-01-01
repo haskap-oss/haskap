@@ -618,6 +618,19 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     return out
 
 
+# Returns: What the person is asked on the page of run ``folder``, also while it goes on, until they answer: {"place"} when
+#   its project began in a folder that stands where another project was (the failure card asks it when that is why it
+#   failed: failure_of); else None.
+def replaced_of(folder: Path, failure: dict | None) -> dict | None:
+    from harness.entries import project_names
+
+    doc = _read(Path(folder) / "host" / "run.json") or {}
+    repo, name = str(doc.get("repo") or ""), str(doc.get("project") or "")
+    if not repo or not name or (failure or {}).get("moved") or not project_names.unanswered(repo, name):
+        return None
+    return {"place": os.path.realpath(repo)}
+
+
 # Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each
 #   send-back ("✗ 1 of 6 tests failed · sent back to Claude Code (try 1 of 2)") and each fix
 #   after one ("✓ Claude Code fixed it"), from the run's host_step records and its workflow's
@@ -627,7 +640,7 @@ def retries_of(folder: Path, v: dict) -> list[dict]:
 
 
 # Returns: The parts this module adds to a run's view (GET /api/entry-runs/<id>): "decision",
-#   "finish", "budget", "plan_limit", "failure", "retries", "left" (the person chose Stop
+#   "finish", "budget", "plan_limit", "failure", "replaced", "retries", "left" (the person chose Stop
 #   here), "scheduled", "before" (the pull request it runs the workflow before a merge for). Never fails the view: a part that cannot be read is None.
 def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
     out: dict = {}
@@ -636,6 +649,7 @@ def view_parts(state, rid: str, folder: Path, v: dict) -> dict:
                     ("budget", lambda: budget_of(folder, v)),
                     ("plan_limit", lambda: plan_limit_of(folder, v)),
                     ("failure", lambda: failure_of(folder, v)),
+                    ("replaced", lambda: replaced_of(folder, out["failure"])),
                     ("retries", lambda: retries_of(folder, v))):
         try:
             out[key] = fn()
@@ -1500,7 +1514,7 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         return 200, {"ok": True, "words": tr("Left as it is.")}
     if action in ("moved", "apart"):
         # The person says that this run's folder is the project that was at ``from``: tried again, its sessions go on. Or
-        # that it is not, where another folder was at its place.
+        # that it is not, where another folder was at its place. (``stay``: nothing is tried again.)
         from harness.entries import project_names
 
         folder = _folder(state, rid)
@@ -1514,6 +1528,8 @@ def act(state, rid: str, body) -> tuple[int, dict]:
                 project_names.moved(str(body["from"]), repo)
         except project_names.NoteUnread as exc:
             return 409, {"error": saying_text(exc.say)}
+        if known and body.get("stay"):
+            return 200, {"ok": True, "words": tr("From the next run on, this folder has that project’s conversations.")}
         if not known and not live_again(state, rid):   # (Pressed twice: the round that goes on.)
             return 409, {"error": tr("Choose what to do.")}
         action = "rerun"

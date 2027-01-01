@@ -5816,5 +5816,6 @@
  "What it says now:": "O que ela diz agora:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "É esse projeto? Se você disser sim, ela recebe as conversas desse projeto.",
  "Yes, it is that project": "Sim, é esse projeto",
- "No, it is another project": "Não, é outro projeto"
+ "No, it is another project": "Não, é outro projeto",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "O Haskap trabalhou antes em um projeto em {place}, e a pasta que está lá agora é outra: é esse projeto?"
 }

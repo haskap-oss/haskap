@@ -7151,5 +7151,6 @@
  "What it says now:": "Co teraz zawiera:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "Czy to ten projekt? Jeśli odpowiesz tak, dostanie rozmowy tego projektu.",
  "Yes, it is that project": "Tak, to ten projekt",
- "No, it is another project": "Nie, to inny projekt"
+ "No, it is another project": "Nie, to inny projekt",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap pracował wcześniej nad projektem w {place}, a folder, który jest tam teraz, jest inny: czy to ten projekt?"
 }

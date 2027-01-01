@@ -5801,5 +5801,6 @@
  "What it says now:": "अब इसमें क्या लिखा है:",
  "Is it that project? If you say yes, it gets that project’s conversations.": "क्या यह वही प्रोजेक्ट है? हाँ कहने पर इसे उस प्रोजेक्ट की बातचीत मिल जाती है।",
  "Yes, it is that project": "हाँ, यह वही प्रोजेक्ट है",
- "No, it is another project": "नहीं, यह दूसरा प्रोजेक्ट है"
+ "No, it is another project": "नहीं, यह दूसरा प्रोजेक्ट है",
+ "Haskap worked on a project in {place} before, and the folder there now is another one: is it that project?": "Haskap ने पहले {place} के एक प्रोजेक्ट पर काम किया था, और वहाँ अब जो फ़ोल्डर है वह दूसरा है: क्या यह वही प्रोजेक्ट है?"
 }
