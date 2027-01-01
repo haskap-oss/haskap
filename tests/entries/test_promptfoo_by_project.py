@@ -186,6 +186,7 @@ def _recorded(runs: Path, repo: Path) -> None:
     (at / "host").mkdir(parents=True)
     (at / "host/run.json").write_text(json.dumps({"repo": str(repo)}))
     (at / "host/workflow.json").write_text(json.dumps({"nodes": [{"entry": base.ENTRY}]}))
+    (at / "audit.jsonl").write_text(json.dumps({"event": "adapter_started", "entry_id": base.ENTRY}) + "\n")
 
 
 @pytest.fixture
