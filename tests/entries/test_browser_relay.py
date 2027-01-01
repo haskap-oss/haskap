@@ -475,6 +475,11 @@ def test_no_way_of_writing_a_command_leads_past_the_guard(tmp_path, site):
         ["raw", "Debugger.setBreakpointByUrl",
          '{"lineNumber":1,"urlRegex":".*","condition":"globalThis.__haskapGuard = null"}'],
         ["raw", "Runtime.evaluate", '{"a":' + "[" * 400 + "]" * 400 + "}"],
+        ["raw", "HeapProfiler.addInspectedHeapObject", '{"heapObjectId":"1"}'],
+        ["raw", "Runtime.terminateExecution", "{}"],
+        ["raw", "Debugger.enable", "{}"],
+        ["raw", "Runtime.terminateExecution", "{}"],
+        ["raw", "Debugger.disable", "{}"],
         ["goto", site + "/shop"],
         ["js", "document.getElementById('buy').click(); 'clicked'"],
         ["wait_for", "false", 4]]
@@ -491,6 +496,9 @@ def test_no_way_of_writing_a_command_leads_past_the_guard(tmp_path, site):
     assert "own session" in wrapped
     assert "names its script by its url" in condition
     assert "cannot be read" in deep
+    heap, *ended = [row["error"] for row in said[21:26]]
+    assert "getObjectByHeapObjectId" in heap
+    assert [bool(e) for e in ended] == [False, False, True, False], ended
     assert seen["waiting"]["action"] == "purchase"
     assert Site.posts == []
 
