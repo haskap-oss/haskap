@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from harness.platform import native
 from harness.providers import accounts, availability, connections, quota, usage_command
 from harness.runtime import provider_keys
 from harness.subscription import claude_code
@@ -316,3 +317,31 @@ def test_a_tier_limited_choice_is_refused_new_and_kept_once_saved(monkeypatch):
         (hs["route"], hs["model"]), (kfc["route"], kfc["model"])]
     st = availability.agent_status("builder", ap.get("builder").chain())
     assert st["index"] == 1 and st["entries"][0]["kind"] == "tier_unknown"
+
+
+# A share, a length or an entry that is not as documented is not known, never nothing used or all of it, and takes
+# nothing else with it.
+def test_what_is_not_as_documented_is_not_known(tmp_path):
+    part = native.part("quota")
+    for odd in (None, "x", False, {}, float("nan")):
+        (w,) = part.kimi_reading({"windows": [{"id": "limit5h", "used_ratio": odd}]}, "", "")["windows"]
+        assert (w["used_percent"], w["remaining_percent"], w["over_limit"]) == (None, None, False), odd
+        if odd is not None:
+            rec = {"quota": {"chat": {"remaining_percent": odd}, "completions": {"remaining_percent": 40}}}
+            chat, code = part.copilot_reading(rec, "", "")["windows"]
+            assert (chat["used_percent"], chat["remaining_percent"], chat["over_limit"]) == (None, None, False), odd
+            assert (code["used_percent"], code["over_limit"]) == (60.0, False)
+    (w,) = part.copilot_reading({"quota": {"chat": {"remaining_percent": 0}}}, "", "")["windows"]
+    assert (w["used_percent"], w["over_limit"]) == (100.0, True)
+    windows = native.part("usage_windows")
+    for length in ("", 0, False, -60, "0"):
+        (w,) = windows.windows_of_codex({"primary": {"windowDurationMins": length}})
+        assert w["name"] == "Main window", length
+    kept = tmp_path / "usage.json"
+    sent = [{"at": 100.0, "requests": 2, "input": 5, "output": 1}, 7, {"at": "x"}, {"at": 101.0, "requests": 1}]
+    kept.write_text(json.dumps({"routes": {"r": {"local": sent}}}))
+    first = windows.local_count(kept, "r", 102.0)["windows"][0]
+    assert (first["requests"], first["input_tokens"], first["without_usage"]) == (3, 5, 1)
+    for usage in (7, {"for": "a", "attempt": 7}):
+        kept.write_text(json.dumps({"usage": usage}))
+        assert native.part("kimi_usage").usage_view(kept, {"account": "a"}, 1.0)["reason"] == "Not read yet."

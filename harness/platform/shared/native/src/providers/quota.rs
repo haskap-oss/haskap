@@ -283,10 +283,10 @@ fn kimi_reading(usage: Val, level: Text, url: Text) -> PyResult<Dict> {
     let mut windows = Vec::new();
     for w in each_held(usage.get("windows"))? {
         // A share above 1 (passed on by the CLI) is a window used past its limit: shown as 100 % used, none left, and
-        // said (``over_limit``).
-        let ratio = float(w.get("used_ratio"))?;
-        let over = ratio > 1.0;
-        let used = round(ratio * 100.0, 1).min(100.0);
+        // said (``over_limit``). One that is no number is not known.
+        let ratio = finite(w.get("used_ratio"));
+        let over = ratio.is_some_and(|ratio| ratio > 1.0);
+        let used = ratio.map(|ratio| round(ratio * 100.0, 1).min(100.0));
         let reset = match w.get("resets_at").filter(|r| r.truthy()) {
             None => None,
             at => Some(time_of(at)?.unwrap_or(f64::INFINITY)),
@@ -294,14 +294,10 @@ fn kimi_reading(usage: Val, level: Text, url: Text) -> PyResult<Dict> {
         windows.push(of([
             ("id", given(w.get("id"))),
             ("name", given(w.get("name"))),
-            ("used_percent", Val::Float(used)),
+            ("used_percent", maybe(used)),
             (
                 "remaining_percent",
-                if over {
-                    Val::Float(0.0)
-                } else {
-                    left(Some(used))
-                },
+                if over { Val::Float(0.0) } else { left(used) },
             ),
             ("over_limit", Val::Bool(over)),
             ("resets_at", maybe(reset)),
@@ -404,7 +400,8 @@ fn copilot_reading(rec: Val, plan: Text, url: Text) -> PyResult<Dict> {
             notes.push(Val::Str(joined(&[&name, &": no share reported."])));
             continue;
         };
-        let share = float(Some(share))?;
+        // (A share that is no number is not known.)
+        let share = finite(Some(share));
         let reset = [get(q, "reset"), get(rec, "quota_reset")];
         let reset = reset.into_iter().flatten().find(|r| r.truthy());
         let reset = reset.map(text_of).transpose()?.map(Val::Str);
@@ -413,10 +410,16 @@ fn copilot_reading(rec: Val, plan: Text, url: Text) -> PyResult<Dict> {
             ("name", Val::Str(name)),
             (
                 "used_percent",
-                Val::Float(round(100.0 - share, 1).clamp(0.0, 100.0)),
+                maybe(share.map(|share| round(100.0 - share, 1).clamp(0.0, 100.0))),
             ),
-            ("remaining_percent", Val::Float(round(share, 1).max(0.0))),
-            ("over_limit", Val::Bool(share <= 0.0)),
+            (
+                "remaining_percent",
+                maybe(share.map(|share| round(share, 1).max(0.0))),
+            ),
+            (
+                "over_limit",
+                Val::Bool(share.is_some_and(|share| share <= 0.0)),
+            ),
             ("used", given(get(q, "used"))),
             ("limit", given(get(q, "entitlement"))),
             ("overage", given(get(q, "overage"))),

@@ -67,17 +67,22 @@ fn fitted(name: Text, limit: Option<usize>) -> PyResult<Text> {
     let Some(limit) = limit.filter(|limit| chars::len(name.as_ref()) > *limit) else {
         return Ok(name);
     };
-    let (stem, mut ext) = split(&name)?;
-    let (mut stem, number) = cut(&stem);
+    let (stem, ext) = split(&name)?;
+    let (stem, number) = cut(&stem);
+    Ok(within(stem, &number, ext, limit))
+}
+
+// Returns: ``stem``, ``number`` and ``ext`` as one name of at most ``limit`` characters, or as long as ``number``.
+fn within(mut stem: Text, number: &Text, mut ext: Text, limit: usize) -> Text {
     let long = |of: &Text| chars::len(of.as_ref());
-    if long(&number) + long(&ext) >= limit {
+    if long(number) + long(&ext) >= limit {
         // (An extension too long to fit must still leave a name of its own to each copy.)
         stem = joined(&[&stem, &ext]);
         ext = Text::default();
     }
-    let room = limit.saturating_sub(long(&number) + long(&ext));
+    let room = limit.saturating_sub(long(number) + long(&ext));
     let stem = Text::part(chars::cut(stem.as_ref(), room)).trimmed_end();
-    Ok(joined(&[&stem, &number, &ext]))
+    joined(&[&stem, number, &ext])
 }
 
 #[pymodule(name = "same_name")]
@@ -118,10 +123,16 @@ pub mod part {
             have.insert(data::string(&one?)?.lower(py)?);
         }
         let name = fitted(name, limit)?;
-        let (mut free, mut n) = (name.clone(), 0);
+        let (stem, ext) = split(&name)?;
+        let (stem, mut free, mut n) = (cut(&stem).0, name, 0u64);
         while have.contains(&free.lower(py)?) {
             n += 1;
-            free = fitted(with(&name, n)?, limit)?;
+            let number: Text = format!(" ({n})").into();
+            free = joined(&[&stem, &number, &ext]);
+            if let Some(limit) = limit.filter(|limit| chars::len(free.as_ref()) > *limit) {
+                // (Cut with its number kept, whatever the name has in it: each one tried is another.)
+                free = within(stem.clone(), &number, ext.clone(), limit);
+            }
         }
         Ok(free)
     }

@@ -92,7 +92,7 @@ fn windows_of_claude(info: Val) -> PyResult<Vec<Dict>> {
     Ok(out)
 }
 
-// Returns: The name of a Codex window by its length in minutes, None where that is no number.
+// Returns: The name of a Codex window by its length in minutes, None where that is no number above 0.
 fn codex_name(minutes: Option<&Val>) -> Option<String> {
     let m = match minutes? {
         v @ (Val::Bool(_) | Val::Int(_)) => i64::try_from(v.whole()?).ok()?,
@@ -100,6 +100,9 @@ fn codex_name(minutes: Option<&Val>) -> Option<String> {
         v @ Val::Str(_) => int(Some(v)).ok()?,
         _ => return None,
     };
+    if m <= 0 {
+        return None;
+    }
     Some(match m {
         300 => "5-hour window".into(),
         10_080 => "Weekly window".into(),
@@ -280,18 +283,22 @@ fn local_count(path: PathBuf, route: &str, at: Option<f64>) -> Dict {
     let at = at.unwrap_or_else(now);
     let text = kept(&path);
     let list = under(&text, &["routes", route, "local"]).flatten();
-    let sent: Vec<Sent> = list
-        .and_then(|raw| serde_json::from_str(raw).ok())
-        .unwrap_or_default();
+    let all = list.and_then(|raw| serde_json::from_str(raw).ok());
+    let sent: Vec<Sent> = all.unwrap_or_else(|| {
+        // (One that cannot be read is left out of the count, the others are not.)
+        let each = entries(list).into_iter();
+        each.filter_map(|raw| serde_json::from_str(raw).ok())
+            .collect()
+    });
     let windows = LOCAL_WINDOWS.map(|(id, name, span)| {
-        let (mut requests, mut input, mut output, mut without) = (0, 0, 0, 0);
+        let (mut requests, mut input, mut output, mut without) = (0i64, 0i64, 0i64, 0i64);
         for one in sent.iter().filter(|s| (0.0..=span).contains(&(at - s.at))) {
-            requests += one.requests;
+            requests = requests.saturating_add(one.requests);
             if let Some(tokens) = one.input {
-                input += tokens;
-                output += one.output;
+                input = input.saturating_add(tokens);
+                output = output.saturating_add(one.output);
             } else {
-                without += one.requests;
+                without = without.saturating_add(one.requests);
             }
         }
         Val::Dict(of([

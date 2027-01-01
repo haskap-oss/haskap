@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use pyo3::prelude::*;
 
 use crate::providers::kept::{
-    dict_at, finite, float, if_dict, iso, of, put, read, round, texts, time_of, write, zoned,
+    finite, float, if_dict, iso, of, put, read, round, texts, time_of, write, zoned,
 };
 use crate::py::Text;
 use crate::subscription::{first, now};
@@ -192,8 +192,8 @@ fn usage_view(path: PathBuf, who: Option<Dict>, at: Option<f64>) -> PyResult<Dic
         let account = who.as_ref().map(|who| get(who, "account"));
         account.is_some_and(|a| a.unwrap_or(&Val::None) == get(usage, "for").unwrap_or(&Val::None))
     };
-    let usage = dict_at(&state, "usage")?.filter(its).unwrap_or(&none);
-    let attempt = dict_at(usage, "attempt")?.unwrap_or(&none);
+    let usage = if_dict(&state, "usage").filter(its).unwrap_or(&none);
+    let attempt = if_dict(usage, "attempt").unwrap_or(&none);
     let error = if_dict(attempt, "error");
     let as_shown = |error: Option<&Dict>| error.map_or(Val::None, |e| Val::Dict(e.clone()));
     let mut out = of([
