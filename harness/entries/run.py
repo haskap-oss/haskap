@@ -707,6 +707,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # jail runs no command of the model's: risky_commands no-commands.)
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
+    signed: list[str] = []
     account_env = None
     account_files: dict = {}
     ctx = None
@@ -1070,7 +1071,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (The sign-ins a person made in Claude Code to their tool servers are each project's own.)
                 from harness.subscription import tool_signins
 
-                stack.enter_context(tool_signins.during(project or project_names.of(workspace)))
+                signed = stack.enter_context(tool_signins.during(project or project_names.of(workspace)))
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
                 stack.callback(proxy_state.cap, model_grants)
@@ -1468,6 +1469,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         raise
     account_slots.release(places)
     _runner_ended(runner, ctx)
+    if signed:
+        # (What became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
+        from dataclasses import replace as _replace_signed
+
+        outcome = _replace_signed(outcome, detail="\n".join((outcome.detail, *signed)).strip())
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words

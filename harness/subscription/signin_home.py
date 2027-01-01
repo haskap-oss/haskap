@@ -39,6 +39,8 @@ from harness.runtime import anchored, file_lock
 
 TERMINAL, OWN, STORED, ASIDE = "terminal", "haskap-config", "signin", "put-aside"
 EARLIER = "config"
+# Each project's own sign-ins to tool servers (tool_signins.py), which no Claude Code is given but through STORED.
+TOOLS_APART = "tool-sign-ins"
 CREDENTIALS, STATE = ".credentials.json", ".claude.json"
 LOCK = "folders.lock"
 # What stays of a configuration folder that runs could write: sessions and what goes with them, which

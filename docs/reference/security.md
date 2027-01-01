@@ -663,9 +663,22 @@ it runs could read it or change it: a run could end your sign-in there, or put
 another account's in its place. The folder also holds the sign-ins you made in a
 run to its remote tool servers and the secrets you gave a plugin. Haskap keeps
 those for each project apart (`harness/subscription/tool_signins.py`) and puts them
-there only while a run on that project is at work. While runs on two projects are at
+there only while a run on that project is at work. Haskap's own sessions are not
+shown them. While runs on two projects are at
 work at once, each could read and change the other's, and one that both projects
-have under the same name is the first run's until it ends. Those made before
+have under the same name is the first run's until it ends: the second run uses that
+account meanwhile, and its outcome says so. A sign-in that is changed then goes to the
+project that had it when it was only renewed. When both projects have one and
+Haskap cannot tell in which run it was changed, each keeps what it had, and both
+outcomes say so. What a run on an untrusted project puts in place of another
+project's sign-in while both are at work can still pass for a renewal, and it
+lasts: that project's later runs would use an account somebody else chose. Claude Code
+keeps the sign-ins to tool servers in one file with the sign-in to Claude itself,
+which every run must share, as a renewal in one run ends the one the others hold; so
+Haskap cannot give each run a file of its own. Run an untrusted project while no
+other project's run on the Claude plan is at work. To clear such a sign-in, sign out of the
+server in Claude Code's terminal in that project (`/mcp`) and sign in again;
+disconnecting Claude in **Settings > Models** forgets those of every project. Those made before
 Haskap kept them apart go to the project when it is the only one you had; otherwise they are
 put aside, and you sign in again once in each project. The folder holds nothing else. Claude Code's
 configuration, which can name programs to start, is each run's own; the one of

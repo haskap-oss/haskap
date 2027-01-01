@@ -23,7 +23,7 @@ import pytest
 
 from harness.runtime import anchored
 from harness.subscription import claude_code as cc
-from harness.subscription import claude_relay
+from harness.subscription import claude_relay, tool_signins
 from harness.subscription import claude_signin as si
 from harness.subscription import signin_home as sh
 from tests.support import claude_fixture
@@ -542,6 +542,23 @@ def test_haskaps_own_starts_obey_nothing_a_run_planted(claude, home):  # noqa: F
     assert obeyed(seen) == [] and not (cc.signin_dir() / ".credentials.json").exists()
 
 
+# The projects' sign-ins to tool servers and what was put aside are in no session of Haskap's own, also when they
+# come to be while it goes on.
+@REAL
+@LINUX
+@pytest.mark.toolchain
+def test_haskaps_own_sessions_have_no_projects_sign_ins_to_tool_servers(claude, home):  # noqa: F811
+    cc.prepare()
+    argv = cc.jail_argv(["--version"])
+    for d in (tool_signins.FOLDER, sh.ASIDE):
+        (home / d / "one.json").write_text("SECRET")
+    look = f"cd {home} && ls -d haskap-config signin && ! grep -r SECRET . && for d in */; do echo x > $d/planted; done"
+    got = subprocess.run([*argv[:-2], "/bin/sh", "-c", look], capture_output=True, text=True, timeout=60, check=False)
+    assert got.returncode == 0 and "SECRET" not in got.stdout, got
+    assert [d for d in (tool_signins.FOLDER, sh.ASIDE) if (home / d / "planted").exists()] == []
+    assert (cc.config_dir() / "planted").is_file()
+
+
 # ---- Runs on the plan
 
 # Makes agent_runs.run's runs of Claude Code go on the Claude plan of ``world``: what its gate would take to
@@ -645,6 +662,29 @@ print(wrote, "gateway", file=open("wrote.txt", "w"))
     assert cc.auth_status()["email"] == "owner@example.org"
     status, said = terminal_sign_in(claude.world)
     assert (status, obeyed(*seen)) == (0, []), said
+
+
+# A run that had another project's sign-in to a tool server in place of its project's own says so in its outcome.
+@REAL
+@LINUX
+@pytest.mark.toolchain
+def test_a_run_says_whose_sign_in_to_a_tool_server_it_had(claude, home, tmp_path, monkeypatch):  # noqa: F811
+    from tests.support import agent_runs
+
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+    claude.sign_in()
+    cred = home / "signin" / ".credentials.json"
+    for project in ("one", "two"):
+        with tool_signins.during(project):
+            cred.write_text(json.dumps({**json.loads(cred.read_text()), "mcpOAuth": {
+                "docs|1": {"serverName": "docs", "accessToken": project}}}))
+    on_the_plan(claude.world, monkeypatch)
+    with tool_signins.during("one"):
+        for project, at in (("two", "a"), ("three", "b")):
+            claude.world.queue({"text": "ANSWER"})
+            out, _ = agent_runs.run("claude-code", "change", tmp_path / at, "Go.\n", agent_runs.Stand(), project=project)
+            assert out.status == "completed", out
+            assert ("sign-in to docs was another project's" in out.detail) is (project == "two"), out
 
 
 # A gateway written in the stored sign-in as another Claude Code starts, after Haskap's check: that run is

@@ -1,13 +1,16 @@
 # tests/subscriptions/test_tool_signins.py
 # Purpose: Checks that a sign-in a person made to a tool server in a Claude Code run is there in the next run on the same
 #   project and in none on another's, also when a run was cut off or runs on two projects were at work at once; that
-#   the sign-in to Claude itself is never touched, least of all while it is renewed; and that signing out forgets all.
+#   the sign-in to Claude itself is never touched, least of all while it is renewed; what becomes of one changed while
+#   two projects have one of its name at work, and that the runs are told; and that signing out forgets all.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import time
 
 import pytest
 
@@ -41,6 +44,7 @@ def stored(tmp_path, monkeypatch) -> Stored:
     monkeypatch.setattr(cc, "home", lambda profile=cc.CLAUDE: tmp_path / "claude-code")
     monkeypatch.setattr(cc, "CLAUDE_MARK_WAIT", 0.1)
     monkeypatch.setattr(signin_home, "MARK_WAIT", 0.2)
+    monkeypatch.setattr(tool_signins, "WAIT", 5.0)
     monkeypatch.setattr("harness.entries.project_names.alone", lambda name, kept: False)
     (tmp_path / "claude-code").mkdir()
     return Stored()
@@ -114,7 +118,9 @@ def test_what_was_stored_before(only, stored, monkeypatch):
 
 
 # A sign-in that is being renewed is not written over, whatever is beside it: that is made up for afterwards.
-def test_a_renewal_is_left_alone(stored):
+def test_a_renewal_is_left_alone(stored, monkeypatch):
+    monkeypatch.setattr(cc, "CLAUDE_MARK_UNOWNED", 60.0)
+    monkeypatch.setattr(tool_signins, "WAIT", 0.3)
     with tool_signins.during("one"):
         stored.set({"docs|1": entry("ONE")})
         mark = cc.signin_dir() / cc.CLAUDE_MARK
@@ -122,9 +128,10 @@ def test_a_renewal_is_left_alone(stored):
         was = stored.at.read_bytes()
     assert stored.at.read_bytes() == was
     # (One that starts meanwhile finds it there, but it does not become its project's.)
-    with tool_signins.during("two"):
+    with tool_signins.during("two") as told:
         assert stored.at.read_bytes() == was
         mark.rmdir()
+    assert len(told) == 1 and "sign-in to docs was another project's" in told[0]
     assert stored.names() == {}
     with tool_signins.during("two"):
         assert stored.names() == {}
@@ -149,3 +156,120 @@ def test_signed_out_and_unreadable(stored):
     stored.set({})
     with tool_signins.during("one"):
         assert stored.names() == {}
+
+
+def signed(token: str, refresh: str, left: float = 3600.0) -> dict:
+    return {**entry(token), "refreshToken": refresh, "expiresAt": int((time.time() + left) * 1000)}
+
+
+# Two projects each with an account of their own at one server, both at work; ``change`` is what is stored in place of
+# the first one's then.
+# Returns: What the two runs are told.
+def both_at_work(stored, change, first: dict | None = None, second: dict | None = None) -> tuple[list[str], list[str]]:
+    for project, had in (("one", first or signed("ONE", "r1")), ("two", second)):
+        with tool_signins.during(project):
+            stored.set({"docs|1": had} if had else {})
+    with tool_signins.during("one") as told_one, tool_signins.during("two") as told_two:
+        assert stored.names() == {"docs|1": "ONE"}
+        stored.set({"docs|1": change} if change else {})
+    return told_one, told_two
+
+
+# The names a run on ``project`` finds.
+def found(stored, project: str) -> dict:
+    with tool_signins.during(project):
+        return stored.names()
+
+
+# The person signs in anew in the second run: the first project's next run does not use that account, and neither does
+# the second's: both are told, and it is kept aside. The same when it is signed out of.
+@pytest.mark.parametrize("change", [signed("NEW", "r9"), None])
+def test_a_sign_in_changed_while_two_projects_have_one(stored, change):
+    one, two = both_at_work(stored, change, second=signed("TWO", "r2"))
+    assert found(stored, "one") == {"docs|1": "ONE"} and found(stored, "two") == {"docs|1": "TWO"}
+    assert len(one) == 1 and "sign-in to docs was changed while" in one[0] and "keeps what it had" in one[0]
+    assert len(two) == 2 and "another project's, not this one's" in two[0] and two[1] == one[0]
+    aside = cc.home() / signin_home.ASIDE / tool_signins.UNKNOWN
+    assert aside.exists() is bool(change)
+    tool_signins.forget()
+    assert not aside.exists() and found(stored, "two") == {}
+
+
+# What is only renewed stays the first one's, and nobody is told; with a refresh token of its own it is taken for that
+# when the one before it was over, and said.
+def test_a_renewed_sign_in_stays_its_projects(stored):
+    one, two = both_at_work(stored, signed("ONE2", "r1"), second=signed("TWO", "r2"))
+    assert found(stored, "one") == {"docs|1": "ONE2"} and found(stored, "two") == {"docs|1": "TWO"}
+    assert one == [] and len(two) == 1
+    one, two = both_at_work(stored, signed("ONE2", "r8"), first=signed("ONE", "r1", 60), second=signed("TWO", "r2"))
+    assert found(stored, "one") == {"docs|1": "ONE2"} and found(stored, "two") == {"docs|1": "TWO"}
+    assert "It is this project's from now on" in one[0] and "another project's, which had one before" in two[1]
+
+
+# The second project has none of that name: a new one is the first's, and both are told; one that is renewed is not said.
+def test_a_sign_in_made_anew_beside_a_project_that_has_none(stored):
+    one, two = both_at_work(stored, signed("NEW", "r9"))
+    assert found(stored, "one") == {"docs|1": "NEW"} and found(stored, "two") == {}
+    assert len(one) == len(two) == 1 and "made anew" in one[0] and "another project's" in two[0]
+    assert both_at_work(stored, signed("ONE2", "r9"), first=signed("ONE", "r1", 60)) == ([], [])
+    assert both_at_work(stored, None) == ([], []) and found(stored, "one") == {}
+
+
+# What Claude Code found out of a server before anybody signed in there is no sign-in: one made then is kept as a new one.
+def test_what_is_known_of_a_server_is_no_sign_in(stored):
+    for project in ("one", "two"):
+        with tool_signins.during(project):
+            stored.set({"docs|1": {"serverName": "docs", "accessToken": "", "discoveryState": {"found": True}}})
+    with tool_signins.during("one"), tool_signins.during("two") as told:
+        stored.set({"docs|1": signed("NEW", "r1")})
+    assert found(stored, "one") == found(stored, "two") == {"docs|1": "NEW"} and told == []
+
+
+# The first run has ended, the second signs in where its own is not in place; while a third is at work nobody can say
+# in which it was.
+def test_a_sign_in_made_after_the_other_run_ended(stored):
+    with tool_signins.during("one"):
+        stored.set({"docs|1": signed("ONE", "r1")})
+    with tool_signins.during("two"):
+        stored.set({"docs|1": signed("TWO", "r2")})
+    for third in (False, True):
+        first = tool_signins._changed("one")
+        with tool_signins.during("two") as told:
+            tool_signins._changed("", first)
+            os.close(first)
+            assert stored.names() == {}
+            with tool_signins.during("three") if third else contextlib.nullcontext():
+                stored.set({"docs|1": signed("LAST", "r3") if third else signed("TWO2", "r4")})
+        assert found(stored, "two") == {"docs|1": "TWO2"}
+        assert len(told) == 1 + third
+    assert found(stored, "three") == {} and found(stored, "one") == {"docs|1": "ONE"}
+
+
+# A run that is over left something of the name of a renewal's mark, with a file in it and an owner that is there: the
+# next project's run waits until it is too old to be one, and finds nothing of the first.
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="how it is told on Linux")
+def test_a_mark_left_behind(stored, monkeypatch):
+    with tool_signins.during("one"):
+        stored.set({"docs|1": entry("ONE")})
+        mark = cc.signin_dir() / cc.CLAUDE_MARK
+        mark.mkdir()
+        (mark / "file").write_text("x")
+        ns = os.readlink("/proc/self/ns/pid")
+        (mark.parent / cc.CLAUDE_MARK_OWNER).write_text(json.dumps({"pid": 1, "pidDomain": f"linux::{ns}"}))
+        old = time.time() - cc.CLAUDE_MARK_OLDEST + 2
+        os.utime(mark, (old, old))
+    assert stored.names() == {"docs|1": "ONE"}
+    with tool_signins.during("two") as told:
+        assert stored.names() == {}
+    assert told == [] and not mark.exists() and found(stored, "one") == {"docs|1": "ONE"}
+
+
+# A run may choose a server's name: what is told of it is one short plain word.
+def test_the_name_told_is_plain(stored):
+    odd = "a\x1b[31m\u202e\n" + "b" * 90
+    for project in ("one", "two"):
+        with tool_signins.during(project):
+            stored.set({f"{odd}|1": signed(project, project)})
+    with tool_signins.during("one"), tool_signins.during("two") as told:
+        pass
+    assert told[0].startswith("While this run was at work, the sign-in to a??31m??bbbb") and "b" * 40 not in told[0]

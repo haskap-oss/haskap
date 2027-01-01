@@ -5,8 +5,10 @@
 #   a run is at work, those of its project alone, and Haskap has each project's in a file no run is given.
 # Used by: harness/entries/run.py, harness/subscription/claude_signin.py; tests/subscriptions/test_tool_signins.py.
 #
-# While runs on two projects are at work at once, the one file holds both projects': each could read the other's. What
-# is new in it then may be of either, and is kept for both.
+# While runs on two projects are at work at once, the one file holds both projects': each could read and change the
+# other's. What is new in it then may be of either, and is kept for both. An entry that both projects have under one
+# name is the first run's meanwhile; what becomes of one that is changed then, _taken_over says. Each run is told in its
+# outcome what of this was so (during).
 #
 # In FOLDER of Haskap's folder for Claude Code: <project>.json, its entries as Claude Code stores them; AT_WORK, a note
 # of each run at work, locked by the process it is of for as long as it lasts: its project and which entries it was
@@ -18,38 +20,65 @@ import contextlib
 import json
 import os
 import secrets
+import time
 from pathlib import Path
 
 from harness.runtime import anchored, file_lock
 from harness.subscription import claude_code, signin_home
 
-FOLDER, AT_WORK, LOCK = "tool-sign-ins", "at-work", "lock"
+FOLDER, AT_WORK, LOCK = signin_home.TOOLS_APART, "at-work", "lock"
 # Where those go of which nobody can say whose they are (signin_home.ASIDE).
 UNKNOWN = "tool-sign-ins.json"
 
 # {one of signin_home.TOOLS_KEPT: {name: entry}}
 Tools = dict[str, dict[str, dict]]
 
+# How long a run that starts waits for a mark of a renewal to go, in seconds: until it is too old to be one, whatever
+#   it says (claude_code._mark_left: its time may be that much ahead). A renewal takes a few seconds; a run that left a
+#   mark, or something else of its name, would have the next project's find its entries.
+WAIT = 2 * claude_code.CLAUDE_MARK_OLDEST + 5
+# A sign-in is renewed when its access is over, or this close to it, in seconds.
+RENEWED_BEFORE = 600
+
+# What a run is told, by what was so.
+SAID = {
+    "others": "While this run was at work, the sign-in to {names} was another project's, not this one's: Claude Code keeps "
+              "one of a name at a time, and a run of that project was at work too or had just ended.",
+    "kept": "The sign-in to {names} was changed while runs of several projects were at work, and Haskap cannot tell in "
+            "which: each project keeps what it had. To sign in anew, do it while no other project's run is at work.",
+    "mine": "The sign-in to {names} was made anew while a run of another project was at work too. It is this project's from "
+            "now on; if it is not the one you want here, sign out of it in this project's next run.",
+    "theirs": "The sign-in to {names} was made anew while this run was at work, and is another project's, which had one "
+              "before. For one of this project's own, sign in while no run of that project is at work.",
+}
+
 
 # Gives the runs on the plan ``project``'s entries for as long as a run on it goes on; what the run signed in to, or
 #   out of, is the project's from then on. What cannot be done (no space, a renewal that does not end) keeps no run
 #   from starting: it is made up for when the next one starts or ends.
+# Yields: A list that holds, once it is over, what the person should know of it, a sentence each.
 @contextlib.contextmanager
 def during(project: str):
     from harness.subscription import native_claude
 
+    said: list[str] = []
     if native_claude.enabled():
-        yield
+        yield said
         return
     note = None
     with contextlib.suppress(OSError):
+        _no_mark()
         note = _changed(project)
     try:
-        yield
+        yield said
     finally:
         with contextlib.suppress(OSError):
             _changed("", note)
         if note is not None:
+            with contextlib.suppress(OSError, ValueError):
+                os.lseek(note, 0, os.SEEK_SET)
+                told = json.loads(os.read(note, 1 << 24)).get("said") or {}
+                said += [SAID[k].format(names=", ".join(told[k])) for k in SAID if told.get(k)]
             os.close(note)
 
 
@@ -63,10 +92,19 @@ def forget() -> None:
                     anchored.remove(folder, name)
             for file, doc, _alive in _notes(folder, None):
                 _write(file, {**doc, "given": {}})
+            with contextlib.suppress(OSError):
+                anchored.unlink(claude_code.home() / signin_home.ASIDE, UNKNOWN)
 
 
 def _folder() -> Path:
     return claude_code.home() / FOLDER
+
+
+# Waits until nothing has the name of a renewal's mark, at most WAIT seconds.
+def _no_mark() -> None:
+    until, mark = time.monotonic() + WAIT, claude_code.signin_dir() / claude_code.CLAUDE_MARK
+    while os.path.lexists(mark) and time.monotonic() < until:
+        claude_code._settle_mark(claude_code.CLAUDE)
 
 
 # Takes over what the runs at work changed in the stored entries, then leaves there those of the runs that go on: with one
@@ -94,14 +132,20 @@ def _changed(starting: str, ending: int | None = None) -> int | None:
                     left = _left(folder, notes, starting, note)
                     if left != stored:
                         signin_home.set_tools(home, left)
-                for file, _doc, alive in notes:
+                for file, doc, alive in notes:
                     if not alive:
+                        _write(file, doc)       # (Its run may still have it open, to read what it is told.)
                         file.unlink(missing_ok=True)
         except FileExistsError:
             # (A renewal is under way: what it stores is not to be written over. What is there is of others.)
             if starting:
-                seen = {k: list(v) for k, v in (signin_home.tools(home) or {}).items()}
-                _write(note, {"project": starting, "given": {}, "seen": seen})
+                stored, own = signin_home.tools(home) or {}, _read(folder, starting)
+                doc = {"project": starting, "given": {}, "seen": {k: list(v) for k, v in stored.items()}}
+                for kind, entries in stored.items():
+                    for name, entry in entries.items():
+                        if _signed(entry) and own.get(kind, {}).get(name) != entry:
+                            _tell([doc], "others", kind, name)
+                _write(note, doc)
         except OSError:
             if made is not None:
                 os.close(made)
@@ -110,22 +154,34 @@ def _changed(starting: str, ending: int | None = None) -> int | None:
 
 
 # Puts the entries ``stored`` in the files of the projects they are of: those a run was given are its project's, a new
-#   one that of each run at work since. One a run was given and is no longer there was taken away.
+#   one that of each run at work since. One a run was given and is no longer there was taken away. One that was changed
+#   while another project's run was at work too may have been changed by either: it is the project's whose it was when it
+#   is the same sign-in renewed, or when the other project has none of its name; where both have one and it may be a
+#   new one, each keeps what it had, and the changed one is kept aside. (Where its time was over it is taken for
+#   renewed: the one before it would be of no use.) The runs are told, but of one that is only renewed.
 def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: str) -> None:
     kept = {doc["project"]: _read(folder, doc["project"]) for _f, doc, _a in notes}
     unknown: Tools = {}
     for kind, entries in stored.items():
         for name, entry in entries.items():
-            holders = [doc for _f, doc, _a in notes if name in doc["given"].get(kind, ())]
-            for doc in holders or [d for _f, d, _a in notes if name not in d.get("seen", {}).get(kind, ())]:
+            holders = [doc for _f, doc, _a in notes if name in doc["given"].get(kind, ())
+                       and _signed(kept[doc["project"]].get(kind, {}).get(name))]
+            new = [doc for _f, doc, _a in notes if name not in doc.get("seen", {}).get(kind, ())]
+            if not _goes_on(home, notes, kept, holders or new, bool(holders), kind, name, entry):
+                continue
+            for doc in holders or new:
                 kept[doc["project"]].setdefault(kind, {})[name] = entry
-                if not holders:
+                if name not in doc["given"].get(kind, ()):
                     doc["given"].setdefault(kind, []).append(name)
             if not any(name in kept[doc["project"]].get(kind, {}) for _f, doc, _a in notes):
                 unknown.setdefault(kind, {})[name] = entry
     for _f, doc, _a in notes:
         for kind, names in doc["given"].items():
             for name in [n for n in names if n not in stored.get(kind, {})]:
+                others = _others(notes, kept, [doc], kind, name)
+                if others and name in kept[doc["project"]].get(kind, {}):
+                    _tell([doc, *others], "kept", kind, name)
+                    continue
                 kept[doc["project"]].get(kind, {}).pop(name, None)
                 names.remove(name)
     if unknown:
@@ -137,6 +193,74 @@ def _taken_over(folder: Path, home: Path, notes: list, stored: Tools, starting: 
             _write(file, doc)
 
 
+# Returns: Whether ``entry`` is a sign-in (or what a plugin keeps), not only what Claude Code found out of a server.
+def _signed(entry: dict | None) -> bool:
+    return bool(entry) and ("serverName" not in entry or bool(entry.get("accessToken") or entry.get("refreshToken")))
+
+
+# Returns: The runs ``notes`` of other projects than those of ``docs`` that have a sign-in ``name`` of their own kept
+#   (``kept``: each project's) and were not given it.
+def _others(notes: list, kept: dict[str, Tools], docs: list[dict], kind: str, name: str) -> list[dict]:
+    projects = {doc["project"] for doc in docs}
+    return [doc for _f, doc, _a in notes if doc["project"] not in projects
+            and _signed(kept[doc["project"]].get(kind, {}).get(name)) and name not in doc["given"].get(kind, ())]
+
+
+# Returns: Whether ``entry``, stored now under ``name``, goes to the projects of the runs ``docs``: of those that were
+#   given the sign-in before it (``had``), else of all that were at work (_taken_over). When it does not, it is kept
+#   aside. The runs are told of it.
+def _goes_on(home: Path, notes: list, kept: dict[str, Tools], docs: list[dict], had: bool, kind: str, name: str,
+             entry: dict) -> bool:
+    if not docs:
+        return True
+    projects = {doc["project"] for doc in docs}
+    if not had:
+        # (One of them may have its own, which an other project's run that is over now had the place of.)
+        others = _others(notes, kept, [], kind, name)
+        if len(projects) < 2 or not others or not _signed(entry):
+            return True
+        _aside(home, {kind: {name: entry}})
+        _tell(docs, "kept", kind, name)
+        return False
+    was = kept[docs[0]["project"]][kind][name]
+    rest = [doc for _f, doc, _a in notes if doc["project"] not in projects]
+    others = _others(notes, kept, docs, kind, name)
+    renewed = was == entry or not rest or _renewed(was, entry)
+    if renewed or not others and (renewed is None or not _signed(entry)):
+        return True
+    if others and renewed is False:
+        _aside(home, {kind: {name: entry}})
+        _tell([*docs, *others], "kept", kind, name)
+        return False
+    _tell(docs, "mine", kind, name)
+    _tell(others or rest, "theirs", kind, name)
+    return True
+
+
+# Returns: Whether the entry ``now`` is the sign-in ``was`` renewed, not a new one; None when it may be either, as the
+#   access of ``was`` is over.
+def _renewed(was: dict, now: dict) -> bool | None:
+    if was.get("refreshToken") and was["refreshToken"] == now.get("refreshToken"):
+        return True
+    if "accessToken" in was and all(was.get(k) == now.get(k) for k in ("accessToken", "refreshToken")):
+        return True
+    ends = was.get("expiresAt")
+    if was.get("refreshToken") and now.get("accessToken") and isinstance(ends, (int, float)) \
+            and ends / 1000 < time.time() + RENEWED_BEFORE:
+        return None
+    return False
+
+
+# Notes in each of ``docs`` (a run's) what its run is told (SAID) of the entry ``name``.
+def _tell(docs: list[dict], what: str, kind: str, name: str) -> None:
+    # (A run may have chosen the name.)
+    plain = "".join(c if c.isalnum() or c in " ._@/-" else "?" for c in name.partition("|")[0])[:40].strip() or "?"
+    for doc in docs:
+        told = doc.setdefault("said", {}).setdefault(what, [])
+        if (word := plain if kind != "pluginSecrets" else f"the plugin {plain}") not in told and len(told) < 5:
+            told.append(word)
+
+
 # Entries of when every project's were together (or an older Haskap that still runs): project ``starting``'s when Haskap's
 #   own records show runs on no other, else kept aside for the person, who signs in again where they need it.
 def _of_before(folder: Path, home: Path, found: Tools, starting: str) -> None:
@@ -146,6 +270,11 @@ def _of_before(folder: Path, home: Path, found: Tools, starting: str) -> None:
         mine = _read(folder, starting)
         _keep(folder, starting, {k: {**found.get(k, {}), **mine.get(k, {})} for k in {**found, **mine}})
         return
+    _aside(home, found)
+
+
+# Keeps the entries ``found`` aside (UNKNOWN), in place of those of their names there.
+def _aside(home: Path, found: Tools) -> None:
     aside = home / signin_home.ASIDE
     file_lock.mkdir_private(aside, exist_ok=True)
     had = _json(aside, UNKNOWN)
@@ -163,12 +292,17 @@ def _left(folder: Path, notes: list, starting: str, note: Path) -> Tools:
                 out.setdefault(kind, {}).update({n: tools[kind][n] for n in names if n in tools.get(kind, {})})
     if starting:
         given: dict[str, list[str]] = {}
+        doc = {"project": starting, "given": given}
         for kind, entries in _read(folder, starting).items():
             here = out.setdefault(kind, {})
             for name, entry in entries.items():
+                if _signed(entry) and not _signed(here.get(name)):
+                    here[name] = entry
                 if here.setdefault(name, entry) == entry:
                     given.setdefault(kind, []).append(name)
-        _write(note, {"project": starting, "given": given})
+                elif _signed(entry):
+                    _tell([doc], "others", kind, name)
+        _write(note, doc)
     return {k: v for k, v in out.items() if v}
 
 

@@ -398,8 +398,14 @@ def jail_argv(argv: list[str], *, sockets: list[Path] = (), profile: Profile = C
     mounts += [jail.ro(found["home"]), jail.rw(home(profile))]
     if renews(profile) and sys.platform.startswith("linux"):
         # (The person's sign-in in their terminal is no session's to write in: after the folder both are
-        # in, which would show them again, and before the sockets, which could be in either.)
-        mounts += [jail.tmpfs(d) for d in (terminal_dir(), home() / signin_home.EARLIER) if d.is_dir()]
+        # in, which would show them again, and before the sockets, which could be in either. Nor are the
+        # projects' sign-ins to tool servers, or what is put aside, which may hold such: made, as one made while a
+        # session goes on would be seen in it.)
+        hidden = (terminal_dir(), home() / signin_home.EARLIER,
+                  *(home() / d for d in (signin_home.TOOLS_APART, signin_home.ASIDE)))
+        for d in hidden:
+            file_lock.mkdir_private(d, exist_ok=True)
+        mounts += [jail.tmpfs(d) for d in hidden]
     mounts += [jail.rw(sock) for sock in sockets]
     s = _way_out(profile, net)
     if profile.confined_network and s is None:
