@@ -25,7 +25,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from adapters._shared import jail_path, kept_only, model_env, own_sessions
+from adapters._shared import jail_path, kept_only, model_env, own_sessions, passed_on
 from adapters._shared.injail import helper_bin
 from adapters.openhands_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
@@ -224,6 +224,10 @@ class _Runner:
         at = own_sessions.place(ctx)
         if own_sessions.own_folder(at).is_dir():
             own_runs.person(at)
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:

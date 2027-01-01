@@ -147,7 +147,15 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import grant_env, jail_path, model_env, skills, terminal
+from adapters._shared import (
+    grant_env,
+    jail_path,
+    model_env,
+    own_sessions,
+    passed_on,
+    skills,
+    terminal,
+)
 from adapters._shared.injail import plain_file
 from adapters.hermes_agent_adapter import added
 from adapters.hermes_agent_adapter import choices as chosen
@@ -393,6 +401,28 @@ def kept_home(ctx) -> Path:
     for name in WRITTEN:
         anchored.folder(home, name)
     return home
+
+
+# Returns: The places of its home ``kept`` whose words its runs on every project read: its memory, its skills (one it
+#   brought itself, as it is in its pinned source, is not told) and its scheduled jobs.
+def _for_all(ctx, kept: Path) -> tuple:
+    def skill(rel: str, files: set[str]) -> str:
+        return next((p.name for p in Path(rel).parents if f"{p.as_posix()}/SKILL.md" in files), "")
+
+    def ours(rel: str) -> bool:
+        with contextlib.suppress(OSError):
+            return anchored.digest(kept, rel) == anchored.digest(ctx.entry.source_dir, rel)
+        return False
+
+    def jobs() -> str:
+        from adapters.hermes_agent_adapter import kept as listing
+
+        return "\n".join(" ".join(f"{j.get('name') or j.get('id')}: {j.get('prompt') or j.get('script') or ''}".split())
+                         for j in listing._jobs_doc(kept)[1])
+
+    return (passed_on.Files("What Hermes Agent remembers", kept, "memories"),
+            passed_on.Things("skills of Hermes Agent", kept, "skills", skill, ours),
+            passed_on.Words("What Hermes Agent does at its times", jobs))
 
 
 # Returns: What makes its git's commits the person's (harness.github.person), once their GitHub account
@@ -986,6 +1016,8 @@ class _Runner:
             **_by_the_person(ctx),
             **away,
         }
+        if not ours:
+            passed_on.started(own_sessions.place(ctx), *_for_all(ctx, kept))
         interpreter = install.interpreter_root(ctx.install_dir)
         shared = tuple(added.programs(kept) / n for n in added.SHARED)
         # (Its extras entry point works on nothing of the project's, and none of its agent's memory.)
@@ -1060,6 +1092,10 @@ class _Runner:
         for rel in OF_THE_RUN:
             with contextlib.suppress(OSError):
                 anchored.remove(s, rel)
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it

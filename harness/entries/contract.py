@@ -386,3 +386,7 @@ class Runner(Protocol):
     #   (finished, stopped, refused, out of memory or failed), e.g. emptying a file of secrets
     #   it wrote for the run. harness.entries.run calls ended(ctx) once, after the run, on every
     #   path; interpret is called only when the program exited by itself.
+
+    # Optional: passed_on(ctx) returns what the run, which is over (after ``ended``), left in the places its
+    #   agent keeps for all the person's projects, a few plain sentences for its outcome; "" for nothing
+    #   (adapters/_shared/passed_on.py).

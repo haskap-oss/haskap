@@ -32,7 +32,7 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from adapters._shared.injail import claude_settings, helper_bin, plain_file
 from adapters._shared.project_copy import copy_plugin
 from harness.runtime import anchored, file_lock
@@ -311,7 +311,9 @@ def resumed(given: own_sessions.Given, config: Path, at: own_sessions.Place, ter
 def ended(ctx, config: Path) -> None:
     at = own_sessions.place(ctx)
     if (ctx.scratch / STARTED).exists():
-        own_sessions.shared_again(config, own_sessions.kept(at.home, "config", KEPT), PERSONS)
+        shared = own_sessions.kept(at.home, "config", KEPT)
+        with passed_on.around(at, passed_on.Files("What Claude Code's agents remember of you", shared, PERSONS)):
+            own_sessions.shared_again(config, shared, PERSONS)
 
 
 # Returns: What the outcome says of the run's session: its line for a next run; "" when it kept

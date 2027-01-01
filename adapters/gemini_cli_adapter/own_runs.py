@@ -27,7 +27,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 # The name of the entry's terminal entry point.
@@ -254,7 +254,9 @@ def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
     if memory.is_file() and not memory.is_symlink():
         given, left = own_sessions.text(gemini_dir, GIVEN), own_sessions.text(gemini_dir, "GEMINI.md")
         if left != given:
-            with own_sessions.alone(at):
+            remembers = passed_on.Words("What Gemini CLI remembers of you",
+                                        lambda: own_sessions.text(at.home, MEMORY))
+            with own_sessions.alone(at), passed_on.around(at, remembers):
                 own_sessions.put(at.home, MEMORY, _merged(given, left, own_sessions.text(at.home, MEMORY)))
     try:
         sid = json.loads(record.read_text(encoding="utf-8")).get("session")

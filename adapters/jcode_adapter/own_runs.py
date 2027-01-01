@@ -18,7 +18,7 @@ import re
 import secrets
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 # Its folder in its home and in each project's own there, and that of its sessions in both.
@@ -139,7 +139,9 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
     from adapters.jcode_adapter import wakes
 
     mine = own(at)
-    with own_sessions.alone(at):
+    remembers = passed_on.Words("What jcode remembers of you", lambda: passed_on.texts([m.get("content") for m in (
+        _doc(at.home, f"{HOME_DIR}/memory/{PERSON}").get("memories") or {}).values() if isinstance(m, dict)]))
+    with own_sessions.alone(at), passed_on.around(at, remembers):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
             if path.stem != key and not wakes._over(note):

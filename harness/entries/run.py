@@ -1494,6 +1494,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from dataclasses import replace as _replace_signed
 
         outcome = _replace_signed(outcome, detail="\n".join((outcome.detail, *signed)).strip())
+    outcome = _passed_on(runner, ctx, outcome)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -1934,6 +1935,17 @@ def _runner_ended(runner, ctx) -> None:
     if callable(ended):
         with contextlib.suppress(Exception):
             ended(ctx)
+
+
+# Returns: ``outcome`` with what ``runner``'s optional passed_on says of the run that is over, however it ended: what
+#   it left in the places its agent keeps for all the person's projects (adapters/_shared/passed_on.py).
+def _passed_on(runner, ctx, outcome):
+    from dataclasses import replace
+
+    with contextlib.suppress(Exception):
+        if (said := getattr(runner, "passed_on", None)) is not None and (words := said(ctx)):
+            return replace(outcome, detail=f"{outcome.detail}\n{words}".strip())
+    return outcome
 
 
 # Returns: For each model grant of a run (``grant_of``: each connection's; ``others``: more of

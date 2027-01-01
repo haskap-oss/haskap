@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from adapters._shared import own_sessions
+from adapters._shared import own_sessions, passed_on
 from harness.runtime import anchored
 
 HOME_DIR = "openhands"
@@ -75,7 +75,9 @@ def _summaries(model: dict) -> list:
 #   one's what the others' did (own_sessions.merged). What each conversation was stays its project's.
 def person(at: own_sessions.Place) -> None:
     mine = own_sessions.own_folder(at)
-    with own_sessions.alone(at):
+    knows = passed_on.Words("What OpenHands' Tom agent knows of you", lambda: passed_on.texts(
+        {k: v for k, v in _doc(at.home, MODEL).items() if k != SUMMARIES}))
+    with own_sessions.alone(at), passed_on.around(at, knows):
         theirs, ours = _doc(at.home, MODEL), _doc(mine, MODEL)
         if not (theirs or ours):
             return

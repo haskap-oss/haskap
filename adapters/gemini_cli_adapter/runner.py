@@ -82,7 +82,7 @@ import sys
 from pathlib import Path
 
 from adapters._shared import gemini_family as family
-from adapters._shared import grant_env, model_env, own_sessions
+from adapters._shared import grant_env, model_env, own_sessions, passed_on
 from adapters._shared import terminal as terminal_mod
 from adapters.gemini_cli_adapter import own_runs
 from harness.entries.contract import LaunchPlan, Outcome
@@ -517,6 +517,10 @@ class _Runner:
     # Prepared but never launched, or launched and ended (harness.entries.run).
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
+
+    # What it left for the person's other projects (harness.entries.run puts it in the outcome).
+    def passed_on(self, ctx) -> str:
+        return passed_on.said(own_sessions.place(ctx))
 
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
