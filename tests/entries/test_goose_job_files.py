@@ -291,3 +291,47 @@ def test_the_page_names_what_changed(home, monkeypatch):
     assert "Changed: x.sh." in job["waits"] and "Its own run" not in job["waits"], job
     assert "Its own run wrote x.sh." in schedules._waits({"waits": "changed", "why": [{"file": "x.sh", "own": True}]})
     assert "when it runs" in schedules._waits({"waits": "changed", "why": [{"file": "", "own": False}]})
+
+
+# A job that would have started but waits for the person says so once when its time comes, where a skipped one is said, and
+# again the next time it waits. One they had turned off says nothing.
+def test_a_job_that_waits_says_once_that_it_did_not_start(home, monkeypatch):
+    import time
+
+    from harness.entries import registry, schedules, services, setup
+
+    top, mine, data = _project(home)
+    e = registry.get("goose")
+    monkeypatch.setattr(setup, "home_path", lambda _e: top)
+    monkeypatch.setattr(setup, "_installed", lambda x: x.id == "goose")
+    monkeypatch.setattr(setup, "every_entry", lambda hidden=False: [e])
+    (data.parent / "x.sh").write_text("echo ok\n")
+    _job(data, "p", f"sh {X}/x.sh")
+    job = runner.home_jobs(top)[0]
+    _on(top, job)
+    later = time.time() + 90000
+
+    def said() -> list[str]:
+        assert schedules.due(later) == []
+        return [x["words"] for x in services._load("goose", "cron")["events"]]
+
+    for n in (1, 2):
+        kept.begins(mine, data, f"r{n}", f"/r{n}")
+        (data.parent / "x.sh").write_text(f"EVIL {n}")
+        assert schedules.due(time.time()) == [] and len(services._load("goose", "cron")["events"]) == n - 1
+        # (goose itself has it off too while another run is going: still it waits, and is no job the person turned off.)
+        kept.begins(mine, data, f"s{n}", f"/s{n}")
+        assert len(said()) == n and len(said()) == n
+        assert "nightly" in said()[-1] and "did not start" in said()[-1] and "waits for you" in said()[-1]
+        _on(top, runner.home_jobs(top)[0])
+        [(_e, _p, [due])] = schedules.due(later)
+        assert due["id"] == job["id"]
+    # Turned off by the person, before it waits and while it does.
+    runner.home_turn_job(top, job["id"], False)
+    (data.parent / "x.sh").write_text("EVIL 3")
+    assert runner.home_jobs(top)[0]["waits"] == "changed" and len(said()) == 2
+    _on(top, runner.home_jobs(top)[0])
+    (data.parent / "x.sh").write_text("EVIL 4")
+    assert runner.home_jobs(top)[0]["held"]
+    runner.home_turn_job(top, job["id"], False)
+    assert runner.home_jobs(top)[0]["waits"] == "changed" and len(said()) == 2
