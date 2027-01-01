@@ -15,10 +15,12 @@ from pathlib import Path
 import pytest
 
 from harness.checks.gate import (
+    denylisted_paths,
     evaluate,
     outside_declared,
     protected_hits,
     resolve_consensus,
+    unmatched,
 )
 from harness.models import (
     BuildResult,
@@ -28,6 +30,7 @@ from harness.models import (
     SuiteResults,
     Verdict,
 )
+from harness.runtime import git_ops
 
 
 # Returns a consensus of two passing reviews of the diff with sha `sha`.
@@ -82,7 +85,7 @@ def test_the_gate_refuses_reviews_of_another_diff(config, diff):
 
 # Checks, per changed path, that a change, move or differently spelled path of a
 # protected file or folder fails protected_files, while siblings, longer folder names
-# and glob-like non-matches do not; names are literal, not globs.
+# and glob-like non-matches do not; a name with *, ? or [ in it is a glob and that very name.
 @pytest.mark.parametrize("files, hit", [
     (("data/a.zip",), True),                     # changed
     (("data/a.zip", "data/b.zip"), True),        # moved (--no-renames: old path deleted)
@@ -91,14 +94,82 @@ def test_the_gate_refuses_reviews_of_another_diff(config, diff):
     (("data/a.zip.bak",), False),                # a sibling, not the file
     (("inputs/rawer/x.step",), False),           # a folder with a longer name
     (("data/a[1].zip",), True),                  # literal, not a glob
-    (("data/a1.zip",), False),
+    (("data/a1.zip",), True),                    # ... and a set of characters: both are refused
+    (("data/a2.zip",), False),
+    (("gen/a/b.py",), True),                     # matched by a glob
+    (("gen/a\nb/c\n.py",), True),                # ... with line ends in the name
+    (("gen",), True),
+    (("generated/a.py",), False),
+    (("lib/x.lock",), True),
+    (("lib/x.locks",), False),
 ])
 def test_a_protected_input_is_refused_whenever_it_changes(config, files, hit):
-    protected = ("data/a.zip", "inputs/raw", "data/a[1].zip")
+    protected = ("data/a.zip", "inputs/raw", "data/a[1].zip", "./gen/**", "*.lock")
     d = Diff(patch="p", files=files, lines_changed=1)
     r = _gate(config, d, protected_files=protected)
     assert ("protected_files" in _failed(r)) is hit, r.findings
     assert bool(protected_hits(files, protected)) is hit
+
+
+# Checks an entry in each way a person writes it: a pattern, the exact name of a file that looks like one, a folder with and
+# without its "/", "./", Windows's "\\", and other letters.
+@pytest.mark.parametrize("entry, hit, free", [
+    ("src/[ab].py", ["src/a.py", "src/[ab].py"], ["src/c.py"]), ("src/[!a-c].py", ["src/d.py"], ["src/b.py", "src//.py"]),
+    ("app/[id]/page.tsx", ["app/[id]/page.tsx"], ["app/x/page.tsx"]), ("a[]b].c", ["a].c", "a[]b].c"], ["ab]b].c"]),
+    ("a[z-b]c", ["a[z-b]c"], ["abc"]), ("a[b", ["a[b"], ["ab"]), ("what?.md", ["what?.md", "whats.md"], ["what.md"]),
+    ("a*b", ["a*b", "x/ab", "a1b/in.txt"], ["ba"]), ("tests/", ["tests/a.py", "tests"], ["tests2/a.py"]),
+    ("./tests", ["tests/a/b.py"], ["x/tests/b.py"]), ("tests\\unit\\", ["tests/unit/a.py"], ["tests/a.py"]),
+    ("tests\\*.py", ["tests/a.py"], ["a.py"]), ("Tests/**", ["tESTS/A.py"], ["a.py"]), ("gen*/", ["gen1/a/b.py"], ["a/gen.py/.."]),
+    ("lib/keep/a.txt", ["lib/keep/a.txt", "lib"], ["lib/keep.txt", "li"]),
+])
+def test_a_protected_entry_protects_however_it_is_written(entry, hit, free):
+    for path in hit:
+        assert protected_hits([path], [entry]), path
+    for path in free:
+        assert not protected_hits([path], [entry]), path
+    assert unmatched(hit, [entry]) == "" and repr(entry) in unmatched([], [entry])
+
+
+# Checks that a protected file is refused whatever a commit does to it: taken away, moved, made a program, or put behind a
+# link, itself or its folder.
+@pytest.mark.parametrize("entry", ["keep/a.txt", "keep", "keep/", "keep/**", "**/a.txt", "k*/[ab].txt"])
+@pytest.mark.parametrize("does", ["delete", "move", "mode", "link", "folder", "case"])
+def test_a_protected_file_is_refused_whatever_is_done_to_it(tmp_path, entry, does):
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "keep").mkdir()
+    (tmp_path / "keep" / "a.txt").write_text("one\n")
+    (tmp_path / "b.txt").write_text("two\n")
+    commit = ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    shas = []
+    for turn in (0, 1):
+        if turn and does == "mode":
+            (tmp_path / "keep" / "a.txt").chmod(0o755)
+        elif turn:
+            (tmp_path / "keep" / "a.txt").rename(tmp_path / ("keep/A.txt" if does == "case" else "c.txt"))
+        if turn and does == "delete":
+            (tmp_path / "c.txt").unlink()
+        if turn and does == "link":
+            (tmp_path / "keep" / "a.txt").symlink_to("../c.txt")
+        if turn and does == "folder":
+            (tmp_path / "keep").rmdir()
+            (tmp_path / "other").mkdir()
+            (tmp_path / "c.txt").rename(tmp_path / "other" / "a.txt")
+            (tmp_path / "keep").symlink_to("other")
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, *commit)
+        shas.append(_git(tmp_path, "rev-parse", "HEAD").strip())
+    diff = git_ops.diff_between(tmp_path, *shas)
+    assert protected_hits(diff.files, [entry]) and not protected_hits(diff.files, ["b.txt"]), diff.files
+    assert unmatched(git_ops.files_at(tmp_path, shas[0]), [entry, "b.txt"]) == ""
+
+
+# Checks that a line end in a name takes no file off the denylist, and that each hit is given by the file's own name.
+@pytest.mark.parametrize("path, glob", [
+    (".github/workflows/a\nb.yml", ".github/**"), ("a\nb/secrets/x", "**/secrets/*"), ("a\nb/s.pem", "*.pem"),
+    ("a\n/b.key", "**/*.key"), ("\n/x/Jenkinsfile", "Jenkinsfile"), ("a\nb.pem ", "*.pem"), ("a\\b.pem", "a/*.pem"),
+])
+def test_a_line_end_in_a_name_hides_nothing_from_the_denylist(path, glob):
+    assert denylisted_paths([path, "a.txt"], ["none", glob]) == ((path, glob),)
 
 
 # Checks that the gate adds no protected_files finding when no inputs are protected.

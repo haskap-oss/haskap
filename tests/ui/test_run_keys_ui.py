@@ -3,7 +3,8 @@
 #   Settings, Machines & keys it says no keys yet; Add a key opens a pop-up asking for the
 #   name, the key value (a password field), the service's address and what it is for; a bad
 #   name is said and nothing saved; a saved key shows its name, address, the AI-provider mark
-#   for a model provider's address, a masked tail (never its value) and what it is for; Edit
+#   for a model provider's address, a masked tail (never its value) and what it is for; one whose value is an
+#   ordinary word says that it is hidden everywhere; Edit
 #   opens the pop-up filled in (the name fixed) and changes what it is for with Key value left
 #   empty, keeping the value; Remove takes it away. Nothing scrolls sideways on a phone.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -67,16 +68,22 @@ def test_a_key_is_added_shown_masked_and_removed(journey, tmp_path):
         page.js("document.querySelector('[data-part=run-key][data-key=OPENAI_API_KEY] .rk-acts button:last-child').click();"
                 " await until(() => !document.querySelector('[data-part=run-key]'), 10000); return 1")
         gone = page.js(CARD)
+        page.js(FILL % (json.dumps("DB_PASSWORD"), json.dumps("customer"), json.dumps("db.example.org"), json.dumps("")))
+        common = page.js("""const w = [...document.querySelectorAll('[data-part=run-key-common]')];
+          return w.map(x => [x.closest('[data-part=run-key]').dataset.key, x.innerText])""")
         assert not page.errors, page.errors
     finally:
         page.close()
         run_keys.remove("OPENAI_API_KEY")
+        run_keys.remove("DB_PASSWORD")
     assert "Keys for runs" in empty["text"] and "No keys yet." in empty["text"], empty
     assert empty["pop"] is None, empty
     assert "capital letters" in refused["pop"] and not refused["rows"], refused
     assert saved["rows"] == [("OPENAI_API_KEY api.openai.com · AI provider · …uvwx Edit Remove "
                               "Sorts the scraped reviews")], saved
     assert edited["rows"][0].endswith("Sorts reviews, test project only"), edited
+    # (A word that may stand in the person's own code is hidden there too.)
+    assert [k for k, _ in common] == ["DB_PASSWORD"] and "ordinary words" in common[0][1], common
     assert kept == {"OPENAI_API_KEY": KEY}
     assert saved["pop"] is None, saved
     assert KEY not in saved["text"]

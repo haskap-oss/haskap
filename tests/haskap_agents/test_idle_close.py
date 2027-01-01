@@ -144,7 +144,7 @@ def test_a_guests_turn_is_never_closed_under(tmp_path, clock, monkeypatch):
         t.join(20)
         assert not t.is_alive()
         # Haskap's own session stayed the one it had; the guest's own closed with its turn.
-        assert made[1].closed and not made[0].closed and conversation._LIVE[cid].session is made[0]
+        assert made[1].closed and not made[0].closed and conversation._LIVE[cid].session._session is made[0]
     finally:
         floor.reset()
 

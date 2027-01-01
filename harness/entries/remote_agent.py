@@ -512,7 +512,7 @@ def _own_programs(spec) -> list:
 #   .gpu) put where home's were taken out.
 # Errors: RuntimeError naming what is missing here.
 def _command(req: dict) -> list:
-    from harness.runtime import gpu, host_view
+    from harness.runtime import gpu, host_view, jail_tie
 
     outside = host_view.outside_tools()
     if outside:
@@ -553,9 +553,9 @@ def _command(req: dict) -> list:
         opts.append(argv[i])
         i += 1
     cut = opts.index("--chdir") if "--chdir" in opts else len(opts)
-    cmd = [bwrap, *argv[1:at], *extra, *opts[:cut], *own]
+    cmd = [bwrap, *argv[1:at], *extra, *opts[:cut], *own, *jail_tie.bind()]
     hide = (["--unshare-net"] if req.get("netjail") else []) + cmd
-    cmd += [*host_view.resolver_hidden(hide), *opts[cut:], *argv[end:]]
+    cmd += [*host_view.resolver_hidden(hide), *opts[cut:], "--", *jail_tie.started(argv[end + 1:])]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
     opts = cmd[:cmd.index("--")]
     for flag in ("--unshare-pid", "--unshare-ipc", "--die-with-parent"):
@@ -1170,7 +1170,7 @@ def run() -> int:
     spec = req.get("guard")
     try:
         if spec:
-            from harness.runtime import execve_guard
+            from harness.runtime import execve_guard, jail_tie
 
             guard = execve_guard.ExecGuard(
                 decide=execve_guard.service(spec["risk"]) if spec.get("risk") else None,
@@ -1179,6 +1179,7 @@ def run() -> int:
             for t in spec.get("trust") or []:
                 guard.trust(t)
             guard.trust(cmd)
+            guard.trust(cmd[cmd.index(jail_tie.SCRIPT) - 2:])
             cmd = guard.wrap(cmd, python=sys.executable)
         env = {str(k): str(v) for k, v in req["env"].items()}
         env_fd = req.get("env_fd")

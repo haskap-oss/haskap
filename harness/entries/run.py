@@ -48,6 +48,8 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    pack_kept,
+    project_homes,
     project_names,
     proxy_grant_ttl,
     registry,
@@ -423,6 +425,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     except OSError as exc:
         raise refused_as(f"{m.name}: what an earlier run of it left cannot be looked at ({exc})") from exc
     pack, skills, workdir = None, (), None
+    kept_said: list[str] = []
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -449,7 +452,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 _vm.pack_installed(pack, emit)
                 _pack_first_use(pack, checker, emit, machine, _vm)
                 brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
-                                          checkout=not machine, said=emit)
+                                          checkout=not machine, said=emit, project=project,
+                                          kept=kept_said)
             else:
                 skills = packs.skills(pack)
                 # A pack that gives its host an engine's programs: installed as pinned (the
@@ -483,6 +487,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # fetched above made anew; on this computer only.
             try:
                 packs.prepare_checkout(pack)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
+            # What its scripts keep, apart for each project, as this run is given it.
+            try:
+                kept_said = pack_kept.before(pack, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -545,6 +554,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         from harness.custom_entries import confined
 
         runner = confined.ConfinedRunner(entry, broker_path)
+        # What it sees as the home it keeps, made for this project.
+        if _vm is None:
+            try:
+                kept_said = project_homes.before(entry, project)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -1115,7 +1130,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # (And the folders it was given to read, its documents or Library files.)
                 places=tuple(p for p in (
                     workspace, workdir if pack else None, outputs_dir,
-                    *(i for i in inputs.values() if Path(i).is_dir())) if p))
+                    *(i for i in inputs.values() if Path(i).is_dir())) if p), project=project)
             # What they write there is written on this computer, outside its jail: its jail may
             # read that folder and not change it, so no link of its own leads them elsewhere.
             kept = senders.sealed(scratch / "senders", plan.rw) \
@@ -1212,6 +1227,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 "risk_socket": _as_tmp(risk, tmp) if risky else "",
                 # A skill pack's skills the broker binds read-only.
                 "pack": pack.id if pack else "",
+                # The project it works on, whose own part of what the pack keeps it is given.
+                "project": project,
                 # Its working copy (pack.workdir), where the broker binds its installed
                 # packages read-only.
                 **({"workdir": str(workdir)} if pack and workdir else {}),
@@ -1428,8 +1445,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # What it last printed, so a failure says why without opening its records.
                 from dataclasses import replace
 
+                from harness.record import redaction
+
                 outcome = replace(outcome,
-                                  detail=(outcome.detail + "\n" + tail[-1500:]).strip())
+                                  detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
             from dataclasses import replace as _replace_stopped
@@ -1447,6 +1466,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
+        if pack is not None and not machine and _vm is None:
+            try:
+                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
+            except (ValueError, OSError) as exc:
+                kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
+        if kept_said:
+            # What was done with what its scripts keep, before it started, and what is still asked of it.
+            from dataclasses import replace as _replace_kept
+
+            outcome = _replace_kept(outcome, detail="\n".join([*([outcome.detail] if outcome.detail else []), *dict.fromkeys(kept_said)]))
         if asking.reported:
             from dataclasses import replace as _replace_cannot
 
@@ -1460,6 +1489,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_slots.release(places)
     _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
+    # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
+    from dataclasses import replace as _replace_words
+
+    from harness.record import redaction
+
+    # (An adapter may have cut them in the middle of one.)
+    hide = redaction.hiding(ends=True)
+    outcome = _replace_words(outcome, **{k: redaction.hidden_in(getattr(outcome, k), hide)
+                                         for k in ("detail", "said", "problems", "cannot")})
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
           "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),

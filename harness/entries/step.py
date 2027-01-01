@@ -126,7 +126,11 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     for d in (outputs_dir, scratch, inputs_dir):
         d.mkdir(parents=True, exist_ok=True)
     task = inputs_dir / "task.md"
-    notes_input, task_text = _notes(entry, notes, inputs_dir, task_text)
+    # (Whatever it was put together from, no agent is told one of the person's keys in its task.)
+    from harness.record import redaction
+
+    hide = redaction.hiding()
+    notes_input, task_text = _notes(entry, hide(str(notes or "")), inputs_dir, hide(task_text))
     # (What is no text in it, handed on by a step before, a file's name for one, is told as \udcXX.)
     task.write_text(task_text, encoding="utf-8", errors="backslashreplace")
     named = {**named, **_target(entry, entry_point, target, task_text, inputs_dir)}
@@ -161,9 +165,11 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
 
     # (Which host agent ran a skill pack: its record of events is read for what it did.)
     host: list[str] = []
+    words = redaction.hiding(ends=True)
 
-    # Notes the host as it starts, and passes each event of the run on.
+    # Notes the host as it starts, and passes each event of the run on, no key in its words.
     def seen(e: dict) -> None:
+        e = redaction.hidden_in(e, words)
         if e.get("event") == "adapter_started":
             host.append(str(e.get("host") or e.get("entry_id") or ""))
         on_event(e)

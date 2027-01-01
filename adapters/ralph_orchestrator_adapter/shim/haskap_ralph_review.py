@@ -52,10 +52,10 @@ MAX_DIFF = 2_000_000
 
 # Returns: git's output for ARGS in REPO under SAFE settings, and its exit status.
 def _git(repo: Path, safe: list[str], *args: str) -> tuple[str, int]:
+    # (Read as bytes: as text, a lone carriage return in a file would become a line of the patch without a mark.)
     out = subprocess.run(["git", "-C", str(repo), *safe, *args], capture_output=True,
-                         text=True, errors="replace", env={**os.environ, **GIT_ENV},
-                         stdin=subprocess.DEVNULL, check=False)
-    return out.stdout, out.returncode
+                         env={**os.environ, **GIT_ENV}, stdin=subprocess.DEVNULL, check=False)
+    return out.stdout.decode("utf-8", "replace"), out.returncode
 
 
 # Returns: The -c settings that keep git from running any program the repository at REPO
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         files = files_of(diff)
         if len(diff) > MAX_DIFF:
             diff = diff[:MAX_DIFF] + "\n[... the rest of the diff is cut here ...]\n"
-        (review / "change.diff").write_text(diff, encoding="utf-8")
+        (review / "change.diff").write_text(diff, encoding="utf-8", newline="")
         link = review / "working-copy"
         if not os.path.lexists(link):
             link_folder(args.workspace.resolve(), link)

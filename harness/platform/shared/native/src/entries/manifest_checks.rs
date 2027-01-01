@@ -1558,6 +1558,24 @@ impl Model for Sandbox {
         if twice(self.needs.iter().map(|n| n.word())) {
             bad!("sandbox.needs names a need twice");
         }
+        if !self.shared_home.is_empty() && !self.home {
+            bad!("sandbox.shared_home is of the home Haskap keeps for it: sandbox.home");
+        }
+        for place in strs(&self.shared_home) {
+            if place == "." {
+                if self.shared_home.len() > 1 {
+                    bad!("sandbox.shared_home names all of the home with \".\", or folders in it");
+                }
+                continue;
+            }
+            inside(place, "a sandbox.shared_home folder")?;
+            if own_parts(place).next().unwrap_or("").eq_ignore_ascii_case("by-project") {
+                bad!("sandbox.shared_home {} is a folder of Haskap's own", repr(place));
+            }
+        }
+        if twice(&self.shared_home) {
+            bad!("sandbox.shared_home names a folder twice");
+        }
         if needs("service-stack") != self.stack.is_some() {
             bad!(
                 "an entry that needs a service stack names its sandbox.stack, and only such an entry does"

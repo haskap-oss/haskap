@@ -11,7 +11,7 @@
 #   jail writes (``before``): what was kept under them is found under the project's name, and a
 #   folder that comes later is given none of it.
 # Used by: harness.host.cli (a run's project), harness.entries.run (what its adapter is told),
-#   adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
+#   harness.entries.pack_kept (worked_on), adapters/_shared/own_sessions.py, tests/entries/test_project_names.py.
 
 from __future__ import annotations
 
@@ -31,6 +31,14 @@ NOTE, LOCK = "earlier-names.json", "earlier-names.lock"
 # The names of a project's runs and of their working copies are noted since form 3, for every run there was
 # then: a session kept with every project's together is the project's by the folder it names.
 FORM = 3
+
+
+# The name of the project a run that works on nothing is given the kept things of (a scheduled job that project's run
+#   set: harness.entries.schedules). Only Haskap's own code makes one: what a page sends is plain text.
+class KeptFor(str):
+    __slots__ = ()
+
+
 # How long git may take to say a repository's first commit.
 SECONDS = 30
 
@@ -187,6 +195,34 @@ def _runs() -> list[tuple[str, str, list[str], bool]]:
                          *map(str, go_back.beside(record.parent, "workspace"))],
                         "project" not in doc))
     return out
+
+
+# Returns: The names of the projects that runs with entry ``entry_id`` were on, by Haskap's own records of its runs (the
+#   workflow of each and its audit log, which no jail writes), NONE for no project; empty when no record names it,
+#   with None in it when a run's record cannot be read.
+def worked_on(entry_id: str) -> set[str | None]:
+    from harness.host import cli, run_files
+
+    out: set[str | None] = set()
+    said, root = json.dumps(entry_id).encode(), cli.runs_root()
+    for record in root.glob(f"*/{run_files.HOST_DIR}/{cli.RUN_FILE}") if root.is_dir() else ():
+        doc = run_files.read_json(record)
+        name = str(doc.get("project") or "") or of(doc.get("repo")) if isinstance(doc, dict) else None
+        if name not in out and any(
+                _has(p, said) for p in (record.parent / "workflow.json", record.parents[1] / "audit.jsonl")):
+            out.add(name)
+    return out
+
+
+# Returns: Whether a line of file ``path`` has ``said`` in it; one that cannot be read may have.
+def _has(path: Path, said: bytes) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return any(said in line for line in f)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 # Returns: The first commit of the person's project in ``folder`` as earlier versions named it by, ""

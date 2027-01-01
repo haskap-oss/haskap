@@ -141,6 +141,7 @@ The same as a built-in entry, each said in its manifest and shown to you before 
 |---|---|
 | Accounts and keys | Any account Haskap knows, and ones of its own (a name, what it is for, which variables it reads). You connect them in the entry's **Setup**. A run gets only the ones it declared and you connected. They are never in its folder and never sent when you share it. |
 | Internet and network | The hosts it names, web search and the open web through Haskap, ports of this computer, servers its accounts or its task name, and your own app's address. |
+| What it keeps between runs | A folder of its own. In an entry with an account, each project has its own of it, so that a run on a project you do not trust cannot say where a run on another sends your key. An entry can name folders that all projects share (a downloaded model, a cache) with `sandbox.shared_home`, or say that all of it is shared (`"."`). A run on any project can then change what is shared for all the others. The entry says which it is before you add it. What an entry kept before each project had its own is copied to a project only when Haskap's records name no run of the entry on another one. Otherwise the project begins with nothing, and **Use it here** in the entry's Setup, under what it keeps, gives it to that project. |
 | Risk | Worked out by the rules built-in entries follow, Low included. |
 | Where it runs | This computer, a machine, a VM, a container, with a GPU, a display or a browser. A teammate's Haskap in a [crew](crews.md) runs a step of it when they have added the same version. |
 | Language | Python of any version Haskap installs, Node, a program its project publishes, Go, Rust, C and others built from source, containers, and MCP servers. |
@@ -183,6 +184,7 @@ sender's computer is not even part of the file.
 The code is in `harness/custom_entries/`:
 
 - `manifest.py`: what a custom manifest may hold, and why the rest is refused
+- `harness/entries/project_homes.py`: what an entry keeps between runs, apart for each project
 - `folder.py`, `store.py`: the folder, its hash, approvals, versions, Trash
 - `confined.py` and `adapters/_shared/injail/custom_runner.py`: the runner's helper, and the check of its answer
 - `kit.py`, `making.py`, `checking.py`: the kit, the runs that make and check one, the checks

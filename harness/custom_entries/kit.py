@@ -257,6 +257,14 @@ Say it in the manifest, and only what the program needs: the person sees all of 
   network.local_ports and network.target for this computer and the person's own network.
 - Accounts: `accounts`, one Haskap knows or one of its own. The person connects it in the entry's
   Setup; its runs get the variables it names. Never put a key in the entry.
+- Files it keeps for its next run: sandbox.home `true` (harness.entries.homes.home(ctx.entry.id)), and
+  pack.keeps, folders under it. In an entry with an account each project has its own of them, at the same
+  place, so that no run on one project says where another sends a key. What may be every project's, a
+  downloaded model or a cache, goes in a folder of its own named in sandbox.shared_home; "." there makes all
+  of the home every project's (also for an adapter that keeps the projects apart in it itself). A run can
+  change what is shared for every other project, so never put settings, programs or addresses there. Its
+  Setup, its services and what Setup adds (an `extras` entry point) work for no project: what they add for
+  every project goes in such a folder.
 - A model: models.protocol and models.env; its requests go through Haskap to the person's connection.
 - More memory, a GPU, a display, a browser, a machine: compute and sandbox.needs.
 

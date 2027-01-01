@@ -30,6 +30,8 @@
 # GET  /api/entries/<id>/extras/<job>      where adding a Python extra stands (setup.extra_job)
 # POST /api/entries/<id>/services/<point> {on} | {max_usd}   Turn off or on; its spending limit
 # POST /api/entries/<id>/kept/forget {item}                  forgets one thing it keeps
+# POST /api/entries/<id>/kept/use {item}                     lets it use one that waited for the
+#                                          person's yes (its "use": setup.kept)
 # POST /api/entries/<id>/jobs/<job> {on}                     one scheduled job off or on
 # POST /api/entries/<id>/schedule-limit {max_usd}   its scheduled jobs' spending limit (across
 #      their runs: harness.entries.schedules)
@@ -65,7 +67,7 @@ from harness.ui.words import said_error_text, tr
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
                     r"browser-signins/sites|browser-signins|version|"
-                    r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
+                    r"kept/forget|kept/use|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
                     r"services/([a-z0-9][a-z0-9-]{0,40})()|"  # (an empty group: keeps the numbers)
                     r"jobs/([^/]{1,6000})|"  # (its name as the program gave it, any letters, URL-encoded)
@@ -254,7 +256,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"licence": got})
         return True
-    running = part in ("home/delete", "kept/forget", "cache/clear") \
+    running = part in ("home/delete", "kept/forget", "kept/use", "cache/clear") \
         and _any_running(handler.state, e.id)
     if part == "cache/clear":
         # Its model cache emptied (harness.entries.entry_cache), never while a run of it uses it.
@@ -278,6 +280,14 @@ def post(handler, path: str, body: dict) -> bool:
     if part == "kept/forget":
         try:
             name = setup.forget_item(e, str(body.get("item") or ""), running=running)
+        except (ValueError, OSError) as exc:
+            handler._json(409, {"error": _sentence(exc)})
+            return True
+        handler._json(200, {"ok": True, "name": name})
+        return True
+    if part == "kept/use":
+        try:
+            name = setup.use_item(e, str(body.get("item") or ""), running=running)
         except (ValueError, OSError) as exc:
             handler._json(409, {"error": _sentence(exc)})
             return True

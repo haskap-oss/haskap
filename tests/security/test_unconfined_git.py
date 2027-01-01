@@ -47,7 +47,6 @@ ALLOWED = {
     "harness/host/commits.py::one": FROZEN,
     "harness/host/commits.py::sign": FROZEN,
     "harness/host/publish.py::_not_publishable": FROZEN,
-    "harness/host/publish.py::_run_key_in": FROZEN,
     "harness/host/publish.py::commit_store": NEW,
     "harness/host/publish.py::_prepare": STORE,
     "harness/host/publish.py::_fetch_from_old": STORE,
@@ -58,7 +57,10 @@ ALLOWED = {
     "harness/install.py::_commit": "Haskap's own checkout",
     "harness/runtime/git_ops.py::freeze": NEW + ", or its result read; on Windows also the fetch into it",
     "harness/runtime/git_ops.py::export_tree": NEW,
-    "harness/runtime/git_ops.py::diff_between": FROZEN + " (its default; what an agent can write is read by the caller's own git)",
+    "harness/runtime/git_ops.py::diff_between": FROZEN + " (its default; what an agent can write is read confined)",
+    "harness/runtime/git_ops.py::files_at": FROZEN + " (its default; what an agent can write is read confined)",
+    "harness/runtime/changed.py::each": FROZEN + RAW + " (what an agent can write is read confined)",
+    "harness/runtime/changed.py::_hunks": "two texts in a folder made in that call, in no repository",
     "harness/runtime/greenfield.py::_git": "a new project, before any run works on it",
     "harness/runtime/greenfield.py::ensure": "a new project, before any run works on it",
     "harness/runtime/rust_tests.py::added_names": FROZEN + RAW,
@@ -85,12 +87,12 @@ ALLOWED = {
 }
 
 
-# Returns: Every place in source ``text`` that runs git unconfined, as the name of the function it is in: host_git.run or
-#   out (called, or handed on), the same imported by name, or a program started whose first word is git.
+# Returns: Every place in source ``text`` that runs git unconfined, as the name of the function it is in: host_git.run, out or
+#   reading (called, or handed on), the same imported by name, or a program started whose first word is git.
 def unconfined(text: str) -> set[str]:
     tree, found = ast.parse(text), set()
     named = {(a.asname or a.name) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
-             and (n.module or "").endswith("host_git") for a in n.names if a.name in ("run", "out")}
+             and (n.module or "").endswith("host_git") for a in n.names if a.name in ("run", "out", "reading")}
     modules = {(a.asname or a.name).rpartition(".")[2] for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
                for a in n.names if a.name.rpartition(".")[2] == "host_git"}
 
@@ -100,7 +102,7 @@ def unconfined(text: str) -> set[str]:
 
     def starts(node) -> bool:
         if isinstance(node, ast.Attribute):
-            return node.attr in ("run", "out") and ast.unparse(node.value).rpartition(".")[2] in modules
+            return node.attr in ("run", "out", "reading") and ast.unparse(node.value).rpartition(".")[2] in modules
         if isinstance(node, ast.Name):
             return node.id in named and isinstance(node.ctx, ast.Load)
         return (isinstance(node, ast.Call) and "subprocess" in ast.unparse(node.func) and bool(node.args)

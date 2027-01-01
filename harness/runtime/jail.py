@@ -279,6 +279,9 @@ class JailSpec:
     ways_down: bool = False
     # Linux only: the places it binds that are held open (``hold``), bound by their descriptors.
     held: tuple[Held, ...] = ()
+    # Linux only: whether it is this process that starts it (harness.runtime.jail_tie); False for a jail of
+    # another computer, whose own agent sees to that.
+    here: bool = True
 
 
 # The options that put something at a place in the jail, named last.
@@ -398,17 +401,29 @@ ENV_EXEC_INSIDE = "/run/haskap-env-exec.py"
 
 # Returns: What bubblewrap starts for ``inner`` in ``layout``: ``inner`` behind the forwarder,
 #   or behind env_exec (JailSpec.env_fd), or ``inner`` itself; through the host's loader in
-#   a container; all behind held_check where bubblewrap cannot bind a place held (``hold``).
+#   a container; all behind held_check where bubblewrap cannot bind a place held (``hold``), and
+#   that behind what ends a jail whose Haskap is gone (harness.runtime.jail_tie).
 def started(layout: JailSpec, inner: Sequence[str]) -> list[str]:
-    run = _behind(layout, inner)
+    return _stages(layout, inner)[0]
+
+
+# Returns: ``started``, and each command that starts next, in turn; the last is ``inner`` or what
+#   starts it at once.
+def _stages(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
+    from harness.runtime import jail_tie
+
+    stages = [_behind(layout, inner)]
     if layout.held and not binds_by_fd(shutil.which("bwrap") or "bwrap"):
-        return _checked(layout, run)
-    return run
+        stages.insert(0, _checked(layout, stages[0]))
+    if layout.here:
+        tied = jail_tie.started(())
+        stages.insert(0, [*(tied if layout.root is None else layout.root.through_host(tied)), *stages[0]])
+    return stages
 
 
 # Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn.
 def starters(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
-    all_of = started(layout, inner), _behind(layout, inner)
+    all_of = _stages(layout, inner)
     return [c for i, c in enumerate(all_of) if c != list(inner) and c not in all_of[:i]]
 
 
@@ -478,6 +493,10 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         from harness.runtime import held_check
 
         cmd += ("--ro-bind", held_check.__file__, HELD_CHECK_INSIDE)
+    if layout.here:
+        from harness.runtime import jail_tie
+
+        cmd += jail_tie.bind()
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.

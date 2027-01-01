@@ -1341,7 +1341,14 @@ does not load there. quack connects two DuckDBs: with your quack account, `ATTAC
 point serves one here (a `database:` line's, or what your SQL makes, such as views over your
 files) to your other DuckDBs until you stop it, on the token of your quack-server account: on this
 computer alone, or on your network by HTTPS when the account's address says so. Whoever has that
-token can read and change all of that database. `serve` works on Linux and Windows on this
+token can read and change all of that database. A `CREATE PERSISTENT SECRET` in the page is there
+again in the page's and the server's later runs; one in the server's SQL is there again in the
+server's later runs on the same project alone, and where both have one of the same name the page's is
+used. Settings > Memory lists them by name, type and address, never the value, and forgets one you do
+not know. What earlier versions of Haskap kept for the page could be written by any run: your
+notebooks, the certificate and the plain settings of the start file (`~/.duckdbrc`) are copied from
+it, the rest is put aside and not used, and the secrets stored then wait in Settings > Memory until
+you say yes to each ("Use it in later runs"). `serve` works on Linux and Windows on this
 computer (a Mac's sandbox and a machine carry no connection in). Its `ask` entry point is its agent mode:
 your coding agent (Claude Code, Codex or OpenCode) gets `duckdb` as a command, in the agent mode
 DuckDB 2 has for coding agents (compact tables, errors as JSON), on the same pinned extensions, and
@@ -2603,7 +2610,13 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   needs no account. Ahrefs and Firecrawl (their MCP servers), SE Ranking and Profound work once
   you connect your key in its Setup.
 * **Kept between runs:** its page snapshots, so its drift skill can compare a page with the last
-  time, and its own settings. A run on another machine starts without them.
+  time, and its own settings, for each project apart. A run on another machine starts without them.
+  What it kept for all your projects together before is treated so: the stored pages are copied to
+  each project once; for addresses and keys, each project's first run asks you, and shows you which
+  address goes with which service. An account you connected in its Setup is always used before what
+  these files say. DataForSEO's daily limit counts what all your projects
+  spent that day; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
+  reached it holds until midnight, and raising it there lets work go on the same day.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.
 * **Google Ads' Keyword Planner** (keyword ideas, search volumes, bids) works once you sign in to

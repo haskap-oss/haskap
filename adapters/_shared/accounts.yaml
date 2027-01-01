@@ -271,6 +271,9 @@ accounts:
     fields:
       - {env: DATAFORSEO_LOGIN, label: "Dataforseo Login", secret: false, required: false, also: [DATAFORSEO_USERNAME]}
       - {env: DATAFORSEO_PASSWORD, label: "Dataforseo Password"}
+      # claude-seo counts what its runs spend; Haskap writes this limit for it before each of them
+      # (adapters/claude_seo_adapter/kept_by_project.py). No other entry reads it.
+      - {env: DATAFORSEO_DAILY_LIMIT, label: "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)", secret: false, required: false, amount: true}
     billed: true
     hosts: [api.dataforseo.com, sandbox.dataforseo.com]
   - id: ahrefs

@@ -22,16 +22,20 @@ import sys
 from pathlib import Path
 
 # What a runner may define beside prepare, interpret and ended, called by its name.
-HOOKS = ("home_listing", "home_items", "home_item_text", "home_forget", "home_turn_job",
+HOOKS = ("home_listing", "home_items", "home_item_text", "home_forget", "home_use", "home_turn_job",
          "home_jobs", "home_job_started", "check_extra", "accounts_needed")
 
 
-# Returns: ``v`` (from the request) with each {"$path": text} as a Path and {"$entry": 1} as the
-#   entry.
+# Returns: ``v`` (from the request) with each {"$path": text} as a Path, {"$home": 1} as the home the
+#   entry keeps and {"$entry": 1} as the entry.
 def given(v, entry):
     if isinstance(v, dict):
         if set(v) == {"$path"}:
             return Path(v["$path"])
+        if set(v) == {"$home"}:
+            from harness.entries import homes
+
+            return homes.home(entry.id)
         if set(v) == {"$entry"}:
             return entry
         return {k: given(x, entry) for k, x in v.items()}
@@ -91,11 +95,14 @@ class SenderContext:
 # Returns: The answer to one request.
 def answer(req: dict, out) -> dict:
     from harness.custom_entries import registry
-    from harness.entries import accounts
+    from harness.entries import accounts, homes
     from harness.machines import vm_guest
 
     if req.get("accounts"):
         accounts.use_store(Path(req["accounts"]))
+    if kept := os.environ.get("HASKAP_ENTRY_HOME"):
+        # (Where this sandbox shows the home the entry keeps: harness.custom_entries.confined.)
+        homes.home = lambda _entry_id: Path(kept)
     entry = registry.made(req["slug"], req["digest"], Path(req["where"]), trying=True)
     registry.known_here(entry)
     op = req["op"]

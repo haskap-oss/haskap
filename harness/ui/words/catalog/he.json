@@ -5362,5 +5362,6 @@
  "You are asked first": "שואלים אותך קודם",
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap מחפש סיסמאות ומפתחות בכל קומיט, ואז מראה לך את המאגר, הענף, הכותרת, הטקסט והשינוי כולו. אם אישרת, הוא יוצר את הענף ופותח את בקשת המשיכה עם חשבון GitHub שחיברת ל-Haskap; אם סירבת, דבר לא נשלח והעבודה נשארת בעותק העבודה שלך.",
  "When you ask for it with \"options: --auto-pr\".": "כשמבקשים אותה עם \"options: --auto-pr\".",
- "If you asked for a pull request": "אם ביקשת בקשת משיכה"
+ "If you asked for a pull request": "אם ביקשת בקשת משיכה",
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "המגבלה היומית של claude-seo לכל הפרויקטים שלך יחד, בדולרים אמריקאיים (ריק: מה ש-claude-seo קובע בעצמו; לאחר שמגיעים אליה היא תקפה עד חצות, אלא אם מעלים או מרוקנים אותה)"
 }

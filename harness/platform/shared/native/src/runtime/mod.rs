@@ -3,6 +3,7 @@
 // Used by: harness/platform/shared/native/src/lib.rs.
 
 pub mod browser_relay;
+pub mod changed;
 pub mod chrome_files;
 pub mod flushed;
 pub mod language;

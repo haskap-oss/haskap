@@ -60,6 +60,7 @@ from pathlib import Path
 
 from harness.haskap_agents import activity, declined, drafts, hosting, tools
 from harness.platform import native
+from harness.record import redaction
 from harness.runtime.data_copy import deepcopy
 from harness.ui.words import saying_text
 
@@ -549,7 +550,7 @@ class Conversation:
                     # A teammate's message in a crew's conversation (harness.crews).
                     label = f"{m['name']} (teammate)"
                 lines.append(f"[{label}] {m['text']}")
-        text = "\n\n".join(lines)[-HANDOFF_CHARS:]
+        text = redaction.hiding()("\n\n".join(lines))[-HANDOFF_CHARS:]
         hold = self.holding()
         summed = False
         with contextlib.suppress(Exception):
@@ -594,11 +595,12 @@ class Conversation:
         self.experiments = experiments.on()
         self.given.forget()
         self.server = tools.Server(self.specs(), recorder=activity.Recorder(
-            self.id, self.root, "haskap", AGENT_NAMES.get(self.AGENT, self.AGENT)))
+            self.id, self.root, "haskap", AGENT_NAMES.get(self.AGENT, self.AGENT)), marked=self.key_marked)
         try:
             self.session = hosting.open_session(self.doc["connection"], self.told(),
                                                 self.server.path, opener, place=self.place(),
-                                                limit=self.spend_allowance(), agent=self.KIND)
+                                                limit=self.spend_allowance(), agent=self.KIND,
+                                                marked=self.key_marked)
         except BaseException:
             self.server.close()
             self.server = None
@@ -606,6 +608,12 @@ class Conversation:
         self.opened = _clock()
         _LIVE[self.id] = self
         return True
+
+    # Notes that an agent of this conversation was told a mark in the place of a key (workspace.Workspace.marked).
+    def key_marked(self) -> None:
+        from harness.haskap_agents import workspace
+
+        workspace.Workspace(self.id, self.root).mark()
 
     # Returns: The instructions its session is given (its skill file).
     def told(self) -> str:

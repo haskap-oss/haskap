@@ -159,6 +159,7 @@ def _theirs(run, base: str) -> set[str]:
 # Errors: GitError.
 def _with_keys(frozen: Path, ids: list[str]) -> dict[str, list]:
     from harness.checks import secrets
+    from harness.runtime import changed
 
     if not ids:
         return {}
@@ -167,14 +168,14 @@ def _with_keys(frozen: Path, ids: list[str]) -> dict[str, list]:
     # (One comparison for each parent; a first commit is compared with nothing.)
     asked = [(i, p) for i in ids for p in (read[i][1] or ("",))]
     mark = f"haskap-{random_words.token_hex(16)}"
-    said = _git(frozen, "diff-tree", "--stdin", "--root", "--always", "-r", "-p", *host_git.DIFF_FLAGS,
-                f"--format=tformat:{mark}", data="".join(f"{i} {p}".strip() + "\n" for i, p in asked).encode())
+    said = _git(frozen, *host_git.AS_IT_IS, "diff-tree", "--stdin", "--root", "--always", "-r", "-p", "--full-index",
+                *host_git.DIFF_FLAGS, f"--format=tformat:{mark}", data="".join(f"{i} {p}".strip() + "\n" for i, p in asked).encode())
     patches = said.decode("utf-8", "replace").split(f"{mark}\n")[1:]
     if len(patches) != len(asked):
         raise GitError("git did not show every commit of the change")
     seen: dict[str, list[list]] = {}
     for (i, _p), patch in zip(asked, patches, strict=True):
-        seen.setdefault(i, []).append(secrets.scan_secrets(patch, known=known))
+        seen.setdefault(i, []).append(secrets.scan_change(changed.read(patch, changed.Contents(frozen)), known=known))
     out = {}
     for i in ids:
         first, *others = seen[i]

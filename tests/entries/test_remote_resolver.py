@@ -6,7 +6,7 @@ from __future__ import annotations
 import shutil
 
 from harness.entries import remote_agent
-from harness.runtime import host_view
+from harness.runtime import host_view, jail_tie
 
 RESOLVER = "/run/systemd/resolve"
 PAIR = ["--tmpfs", RESOLVER]
@@ -54,4 +54,4 @@ def test_a_shared_network_keeps_the_resolver(monkeypatch):
 
 def test_its_command_is_left_as_it_is(monkeypatch):
     cmd = _command(monkeypatch, ["--unshare-net"], ["/bin/echo", *PAIR])
-    assert cmd[cmd.index("--") + 1:] == ["/bin/echo", *PAIR]
+    assert cmd[cmd.index("--") + 1:] == jail_tie.started(["/bin/echo", *PAIR])

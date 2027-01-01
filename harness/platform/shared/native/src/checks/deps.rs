@@ -715,9 +715,25 @@ impl PatchFile {
     }
 }
 
+// Returns: The lines of ``patch``. Git ends one at a line feed alone, while what installs packages takes a lone carriage
+//   return and the like for the end of one too: a line of a file that holds such is given as several, each with its mark,
+//   so none passes for the start of another file, and no package behind one is passed over.
+fn patch_lines(patch: &str) -> Vec<String> {
+    let mut out = vec![];
+    for raw in patch.strip_suffix('\n').unwrap_or(patch).split('\n') {
+        let mark = raw.chars().next().filter(|c| matches!(c, '+' | '-' | ' '));
+        let mut each = lines(raw).into_iter();
+        out.push(each.next().unwrap_or_default().into());
+        // (A header holds none.)
+        out.extend(each.filter_map(|more| mark.map(|m| format!("{m}{more}"))));
+    }
+    out
+}
+
 // Returns: The patch split by file (a "---" line followed by "+++"), with its hunks read.
 fn files(halves: Halves, patch: &str) -> Vec<PatchFile> {
-    let lines = lines(patch);
+    let lines = patch_lines(patch);
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     let mut out: Vec<PatchFile> = vec![];
     let mut pending: Option<&str> = None;
     let mut i = 0;
@@ -751,6 +767,14 @@ fn files(halves: Halves, patch: &str) -> Vec<PatchFile> {
         i += 1;
     }
     out
+}
+
+// Returns: Whether ``path`` is a file whose changed lines are read for packages.
+pub fn is_read(path: &str) -> bool {
+    let name = leaf(path);
+    MANIFESTS.contains(&name)
+        || LOCKS.contains(&name)
+        || matches!(name, "pnpm-lock.yaml" | "pnpm-workspace.yaml")
 }
 
 // What harness/checks/deps.py and harness/runtime/dep_files.py call.

@@ -39,6 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from harness.platform import native
+from harness.record import redaction
 
 CANDIDATES = "candidates"
 LATEST = "candidate.json"
@@ -197,7 +198,7 @@ def fail_to_pass(ids: list[str], cand: dict) -> tuple[bool, str, dict]:
                     or "they collected nothing") + "), so they show nothing of this change")
     else:
         words = f"the tests the task names ({named}) do not pass on this candidate: " + (
-            after.runner_error or after.summary[-600:] or "they failed")
+            after.runner_error or redaction.hiding()(after.summary)[-600:] or "they failed")
     return failed_before and passed_after, words, {
         "base": before.model_dump(mode="json"), "candidate": after.model_dump(mode="json")}
 
@@ -289,7 +290,8 @@ def run_suites(cand: dict, files: tuple[str, ...], command: str, docs: str) -> t
     # Returns: The text of file ``path`` before the change, "" when there was none.
     def before(path: str) -> str:
         got = host_git.run(frozen, "show", f"{cand['base']}:{path}")
-        return got.stdout if got.returncode == 0 else ""
+        # (A line may end there as Windows ends one.)
+        return got.stdout.replace("\r\n", "\n") if got.returncode == 0 else ""
 
     # Returns: The revert-and-rerun answer of the project's command for changed ``part``.
     def project(part) -> object:
@@ -350,7 +352,8 @@ def _reviewer_refusal(model: str) -> str:
 # Returns: {"passed" (the gate passed but for a person's approval), "problems" (each failed
 #   check, in the gate's words), "candidate" (make_candidate's record with the gate's
 #   result), "checks" ({check: passed, failed, incomplete or not applicable}),
-#   "not_reviewed" (why no model of another family reviewed it, or "")}. The reviewers are
+#   "not_reviewed" (why no model of another family reviewed it, or ""), "unprotected" (which
+#   protected paths matched no file the run began with, or "")}. The reviewers are
 #   the first of the check's, the run's, its second connection, its own and then the
 #   connected plans whose family wrote none of it; when there is none, the other checks
 #   decide and the change is marked not reviewed, never passed as reviewed.
@@ -364,7 +367,7 @@ def run_checks(run, node, visit: int, results: dict,
     from harness.checks import beside, candidate, gate
     from harness.checks import efficacy as eff_mod
     from harness.checks import packages as package_rules
-    from harness.host import commits, packages, run_files
+    from harness.host import commits, deliverables, packages, run_files
     from harness.models import BuildResult, ReviewVerdict, Role, SuiteResults
     from harness.record import events
     from harness.review import blind
@@ -384,7 +387,7 @@ def run_checks(run, node, visit: int, results: dict,
     gate_cfg = gate_config()
     frozen, tree = Path(cand["frozen"]), Path(cand["files"])
     diff = git_ops.diff_between(frozen, cand["base"], cand["commit"])
-    (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8")
+    (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8", newline="")
     command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)
@@ -449,7 +452,7 @@ def run_checks(run, node, visit: int, results: dict,
                     | {str(r.get("entry")) for r in results.values()
                        if isinstance(r, dict) and r.get("shared") and r.get("entry")},
                     key=len, reverse=True)
-    shown = blind.scrub(reviewable.patch, [t for t in tokens if len(t) > 2])
+    shown = blind.scrub(blind.told(reviewable.patch), [t for t in tokens if len(t) > 2])
     # A key for runs' value never reaches a reviewer: its name stands in for it (the change is
     # refused for it anyway: the secrets scan names it).
     from harness.checks.secrets import _run_key_values
@@ -457,6 +460,7 @@ def run_checks(run, node, visit: int, results: dict,
     for value, name in _run_key_values().items():
         if value:
             shown = shown.replace(value, f"[your key {name}]")
+    shown = deliverables.visible(shown)
     # The same pool, in the same order, as every other result's review
     # (harness.checks.review.choose): the check's reviewers, the run's, its second
     # connection, its own connection, then the connected plans' light models.
@@ -585,4 +589,5 @@ def run_checks(run, node, visit: int, results: dict,
     if len(ran) > 1:
         words.update({beside.named(n): "passed" if r.passed and not r.collected_nothing else "failed" for n, r in ran})
     return {"passed": passed and not problems_before, "problems": problems,
-            "candidate": cand, "checks": words, "not_reviewed": not_reviewed}
+            "candidate": cand, "checks": words, "not_reviewed": not_reviewed,
+            "unprotected": gate.unmatched(git_ops.files_at(frozen, cand["base"]), protected) if protected else ""}

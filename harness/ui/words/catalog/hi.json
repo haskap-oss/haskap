@@ -5362,5 +5362,6 @@
  "You are asked first": "पहले आपसे पूछा जाता है",
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap हर कमिट में पासवर्ड और कुंजियाँ खोजता है, फिर आपको रिपॉज़िटरी, ब्रांच, शीर्षक, टेक्स्ट और पूरा बदलाव दिखाता है। आपके हाँ कहने पर वह ब्रांच बनाता है और Haskap से जोड़े गए आपके GitHub खाते से पुल रिक्वेस्ट खोलता है; ना कहने पर कुछ नहीं भेजा जाता और काम आपकी वर्किंग कॉपी में रहता है।",
  "When you ask for it with \"options: --auto-pr\".": "जब आप \"options: --auto-pr\" से इसे माँगते हैं।",
- "If you asked for a pull request": "अगर आपने पुल रिक्वेस्ट माँगी हो"
+ "If you asked for a pull request": "अगर आपने पुल रिक्वेस्ट माँगी हो",
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "आपके सभी प्रोजेक्ट के लिए मिलाकर claude-seo की दैनिक सीमा, अमेरिकी डॉलर में (खाली: जो claude-seo खुद तय करता है; पूरी होने पर यह आधी रात तक लागू रहती है, जब तक आप इसे बढ़ा या खाली न कर दें)"
 }

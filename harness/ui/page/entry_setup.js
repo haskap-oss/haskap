@@ -76,7 +76,7 @@
 //   /api/entry-setup, /api/entry-memory
 //   and POSTs /api/entry-accounts/<id>[/disconnect|/certificate|/trust|/forget],
 //   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
-//   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
+//   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget, /api/entries/<id>/kept/use,
 //   /api/entries/<id>/home/delete, /api/entries/<id>/cache/clear,
 //   /api/entries/<id>/extras (harness.ui.entry_accounts_routes,
 //   harness.ui.entry_setup_routes).
@@ -556,6 +556,19 @@ function entryKeptOpen(id, item, name){
   entryDocPop(name, async () => (await api('/api/entries/' + encodeURIComponent(id) + '/kept-item?item=' + encodeURIComponent(item))).text);
 }
 
+// Returns: the button that lets entry id use it (a thing it keeps that waits for the person's yes: its
+// `use`, the button's words); done() after, else msg says why not.
+function entryKeptUse(id, it, msg, done){
+  const b = esButton(it.use, 'ghost small', 'memory-entry-item-use'); b.setAttribute('aria-label', it.use + ': ' + it.name);
+  b.onclick = async () => {
+    b.disabled = true; msg.textContent = '';
+    const out = await post('/api/entries/' + encodeURIComponent(id) + '/kept/use', {item: it.id}).catch(x => ({error: String(x)}));
+    if (!out || out.error) { msg.textContent = (out && out.error) || ''; b.disabled = false; return; }
+    b.remove(); done();
+  };
+  return b;
+}
+
 // Returns: what an entry keeps (k: harness.entries.setup.kept) as one compact row with Show and
 // Forget; Show lists each thing by kind with Open and Forget, a search box for a long list and
 // the first KEPT_FIRST of each kind with Show all. opts: {changed() after a Forget}.
@@ -586,7 +599,8 @@ function entryKeptBlock(k, opts){
   };
   forget.onclick = async () => {
     if (forget.dataset.armed !== '1') { forget.dataset.armed = '1'; forget.textContent = T('Forget all of it?');
-      msg.textContent = T('Everything {name} keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.', {name: k.name}); return; }
+      msg.textContent = T('Everything {name} keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.', {name: k.name})
+        + (k.moved ? ' ' + T('It is kept in {folder}, where you moved it: everything in that folder is deleted.', {folder: k.moved}) : ''); return; }
     forget.disabled = true;
     const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
     if (out && out.error) { msg.textContent = out.error; forget.disabled = false; return; }
@@ -630,7 +644,7 @@ function entryKeptList(body, k, o, msg){
           msg.textContent = T('Forgot {name}.', {name: it.name}); announce(T('Forgot {name}.', {name: it.name}));
           if (o.changed) o.changed();
         };
-        li.append(op, fg);
+        li.append(op, ...(it.use ? [entryKeptUse(k.id, it, msg, () => { if (o.changed) o.changed(); })] : []), fg);
       }
       ul.append(li); return li;
     });

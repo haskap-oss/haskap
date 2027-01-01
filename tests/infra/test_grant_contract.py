@@ -91,7 +91,7 @@ def test_each_mechanism_is_really_there():
 
 def test_the_jail_itself_keeps_the_token_out_of_its_start_environment():
     from harness.entries import broker
-    from harness.runtime import jail
+    from harness.runtime import jail, jail_tie
 
     # Bubblewrap, the forwarder and the memory scope start with START_ENV: nothing of the run.
     assert set(broker.START_ENV) == {"PATH", "LANG"}
@@ -101,7 +101,8 @@ def test_the_jail_itself_keeps_the_token_out_of_its_start_environment():
     # from that descriptor.
     spec = jail.JailSpec(chdir=Path("/"), env_fd=7)
     started = jail.started(spec, ["/bin/true"])
-    assert started[:4] == [spec.env_python, "-I", jail.ENV_EXEC_INSIDE, "7"]
+    first = len(jail_tie.started(()))
+    assert started[first:first + 4] == [spec.env_python, "-I", jail.ENV_EXEC_INSIDE, "7"]
     fwd = jail.Forward(socket=Path("/s"), forwarder=Path("/f.py"), port=1, python="/p")
     assert "--env-fd" in jail.started(jail.JailSpec(chdir=Path("/"), forward=fwd, env_fd=7),
                                       ["/bin/true"])

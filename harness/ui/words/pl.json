@@ -7125,5 +7125,7 @@
  "How a step is going": "Jak idzie krok",
  "What each color means in a graph. A step’s box and the lines to it have the same one.": "Co oznacza każdy kolor na grafie. Pole kroku i prowadzące do niego linie mają ten sam kolor.",
  "What it starts itself:": "Co samo uruchamia:",
- "What it says now:": "Co teraz zawiera:"
+ "What it says now:": "Co teraz zawiera:",
+ "It is kept in {folder}, where you moved it: everything in that folder is deleted.": "Jest przechowywane w {folder}, dokąd to przeniesiono: wszystko w tym folderze zostanie usunięte.",
+ "This value is short, or made of ordinary words, or a mail address. Haskap blanks out a key’s value in everything it gives agents and reviewers, so the same text in your code and results is blanked out for them too. A longer, random value avoids that.": "Ta wartość jest krótka, składa się ze zwykłych słów albo jest adresem e-mail. Haskap ukrywa wartość klucza we wszystkim, co daje agentom i recenzentom, więc ten sam tekst w Twoim kodzie i wynikach też jest przed nimi ukryty. Dłuższa, losowa wartość tego uniknie."
 }

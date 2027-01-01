@@ -5362,5 +5362,6 @@
  "You are asked first": "Bạn được hỏi trước",
  "Haskap looks for passwords and keys in every commit, then shows you the repository, the branch, the title, the text and the whole change. On your yes it makes the branch and opens the pull request with the GitHub account you connected to Haskap; on a no nothing is sent, and the work stays in your working copy.": "Haskap tìm mật khẩu và khóa trong mọi commit, rồi cho bạn xem kho mã, nhánh, tiêu đề, nội dung và toàn bộ thay đổi. Nếu bạn đồng ý, nó tạo nhánh và mở pull request bằng tài khoản GitHub bạn đã kết nối với Haskap; nếu không, không có gì được gửi đi và phần việc vẫn ở trong bản sao làm việc của bạn.",
  "When you ask for it with \"options: --auto-pr\".": "Khi bạn yêu cầu bằng \"options: --auto-pr\".",
- "If you asked for a pull request": "Nếu bạn yêu cầu pull request"
+ "If you asked for a pull request": "Nếu bạn yêu cầu pull request",
+ "claude-seo's daily limit for all your projects together, in US dollars (empty: what claude-seo sets itself; once reached, it holds until midnight unless you raise or empty it)": "Giới hạn hằng ngày của claude-seo cho tất cả dự án của bạn cộng lại, tính bằng đô la Mỹ (để trống: mức claude-seo tự đặt; khi đã chạm tới, giới hạn có hiệu lực đến nửa đêm trừ khi bạn tăng hoặc xóa trống nó)"
 }
