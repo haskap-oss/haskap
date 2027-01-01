@@ -3254,5 +3254,7 @@
  "{name}'s scheduled jobs wait for you: they were set before each project had its own of what it keeps, and a run on any of your projects may have changed them. Turn them on in its Setup.": "{name} のスケジュールされたジョブがあなたを待っています。保存するものがプロジェクトごとに分かれる前に設定されたもので、あなたのいずれかのプロジェクトでの実行が変更した可能性があります。セットアップでオンにしてください。",
  "{name}'s scheduled job “{job}” did not start: it waits for you. Read what it does now, and turn it on in its Setup.": "{name} のスケジュールされたジョブ「{job}」は開始されませんでした。あなたを待っています。今の内容を読んで、セットアップでオンにしてください。",
  "{name} answers without what it had kept until now: a run on any of your projects may have written that. To let it use it, choose “Use it here” under what it keeps in its Setup.": "{name} は、これまで保存していたものなしで応答しています。あなたのどのプロジェクトでの実行が書いたものか分からないためです。使わせるには、セットアップの保存しているものの欄で「ここで使う」を選んでください。",
- "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "このジョブが設定されたとき、複数のプロジェクトで実行が進行中だったため、オンにするまで開始されません。"
+ "Runs on several projects were going when this job was set, so it starts only once you turn it on.": "このジョブが設定されたとき、複数のプロジェクトで実行が進行中だったため、オンにするまで開始されません。",
+ "Changed {when}. Before: {before}. Now: {now}.": "{when} に変更されました。変更前: {before}。現在: {now}。",
+ "The job “{job}” was taken away {when}. It was: {before}.": "ジョブ「{job}」は {when} に取り除かれました。内容: {before}。"
 }

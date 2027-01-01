@@ -388,10 +388,11 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
 #   or what it does), "when" (its schedule in its words), "next" ("tomorrow 09:00"), "on",
 #   "added" ("Added by Hermes from Telegram during its run of 3 Dec 09:12"), "last" (how its
 #   last run went), "waits" (why it waits for the person, "" for one that does not), "unknown" (what of it Haskap cannot
-#   tell, in words), "shows" (what it does
+#   tell, in words), "changed" (when it was changed, and what it did before and does now, "" for one that was not), "shows" (what it does
 #   then: {"starts", "says" (its adapter's texts, as they are), "notes" (sentences)}), "seen" (what turning it
 #   on names)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
-#   "limit".
+#   "limit", and a sentence for each job that was taken away as "taken". What changed is its adapter's to say
+#   (home_jobs_changed).
 def jobs_view(state, entry) -> dict:
     from harness.entries import services, setup
 
@@ -401,6 +402,7 @@ def jobs_view(state, entry) -> dict:
                  None)
     name = services.short_name(entry)
     runs = _entry_runs(state, entry.id)
+    changed, taken = _changed(entry, home)
     out = []
     for j in rows:
         jid = str(j.get("id") or "")
@@ -417,6 +419,7 @@ def jobs_view(state, entry) -> dict:
                     "when": _schedule_words(j), "on": on,
                     "next": plain_time(_when(j.get("next_run_at"))) if on else "",
                     "added": added + "." + _with_before(j, name), "waits": _waits(j), "unknown": _unknown(j),
+                    "changed": changed.get(jid, ""),
                     "shows": _shows(j, name), "seen": str(j.get("does") or ""),
                     "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
                              + (f": {last}" if last else "") + ".") if j.get("last_run_at")
@@ -429,7 +432,24 @@ def jobs_view(state, entry) -> dict:
         limit = {"point": point.id, "max_usd": want["max_usd"],
                  "spent_usd": services._spent(doc),
                  "events": list(reversed(doc["events"][-5:]))}
-    return {"jobs": out, "limit": limit}
+    return {"jobs": out, "limit": limit, "taken": taken}
+
+
+# Returns: ({a job's id: a sentence on when it was changed, and what it did before and does now}, a sentence for each job
+#   that was taken away) of entry ``entry``, by its adapter's home_jobs_changed.
+def _changed(entry, home) -> tuple[dict[str, str], list[str]]:
+    from harness.entries import setup
+    from harness.ui.words import tr
+
+    fn = getattr(setup._adapter_module(entry), "home_jobs_changed", None) if home is not None else None
+    try:
+        got = fn(home) if fn is not None else {}
+    except (OSError, ValueError):
+        got = {}
+    return {i: tr("Changed {when}. Before: {before}. Now: {now}.", when=plain_time(c["at"]), before=c["before"], now=c["now"])
+            for i, c in (got.get("changed") or {}).items()}, [
+        tr("The job \u201c{job}\u201d was taken away {when}. It was: {before}.", job=c["name"], when=plain_time(c["at"]),
+           before=c["before"]) for c in reversed(got.get("taken") or [])]
 
 
 # Returns: Why job ``j`` waits for the person, in words, "" for one that does not.
