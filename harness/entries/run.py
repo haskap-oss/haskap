@@ -736,6 +736,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_files: dict = {}
     ctx = None
     counted = None
+    kept_there: dict | None = None
     meter = None
     # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
     person_places.agents_write(workspace)
@@ -1485,6 +1486,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
                 outcome = _interpreted(runner, ctx, int(exited.get("returncode", -1)), found, problems)
+                if _vm is not None:
+                    # What it keeps for its next run is kept there, where it ran: its adapter there says so.
+                    kept_there = _vm.over(int(exited.get("returncode", -1)))
+                    outcome = _as_there(outcome, kept_there)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
             live.files_kept()
             tail = str(exited.get("output") or "").strip()
@@ -1496,6 +1501,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
                 outcome = replace(outcome,
                                   detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
+        if _vm is not None and kept_there is None:
+            # (Stopped, or never started.)
+            kept_there = _vm.over(None)
+            outcome = _as_there(outcome, kept_there)
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
             from dataclasses import replace as _replace_stopped
@@ -1541,7 +1550,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_slots.release(places)
     _runner_ended(runner, ctx)
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx))
+    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -1992,6 +2001,16 @@ def _passed_on(runner, ctx) -> str:
         return said(ctx) if said is not None else ""
     except Exception:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
         return "Haskap could not tell what this run left for your other projects."
+
+
+# Returns: ``outcome`` with what the adapter in the Linux VM, or on the machine, ``there`` says more (Session.over): that what
+#   its agent did is kept there, and how it is gone on with; or why it may not be kept.
+def _as_there(outcome, there: dict):
+    from dataclasses import replace
+
+    if there.get("status") == outcome.status and (said := str(there.get("detail") or "")).startswith(outcome.detail):
+        outcome = replace(outcome, detail=said)
+    return replace(outcome, problems=(*outcome.problems, str(there["problem"]))) if there.get("problem") else outcome
 
 
 # Returns: What ``runner`` makes of the run that is over (Runner.interpret). What a run wrote may have any shape: one whose

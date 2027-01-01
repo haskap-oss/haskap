@@ -13,7 +13,10 @@
 #     source, its checkout, its later environments, and the brief before the task, each naming
 #     the guest's own folders;
 #   * ``prepare``: the entry's adapter says what to start (its Runner.prepare, the same code as
-#     on a Linux PC), from the run's context read on standard input; answers its LaunchPlan;
+#     on a Linux PC), from the run's context read on standard input; answers its LaunchPlan. Where the
+#     entry keeps anything here for its next run, it then waits for a second line, which says how the run
+#     ended (or for the end of standard input), and does what Haskap does on a Linux PC once a run is over:
+#     what the run kept is put in the entry's home here, and no other run is given it before that;
 #   * ``broker``: Haskap's own entry broker (harness.entries.broker, unchanged) for one run,
 #     listening on the socket named on standard input until standard input closes: it checks
 #     every launch and builds its bubblewrap jail exactly as on a Linux PC.
@@ -262,21 +265,55 @@ def _custom_plan(ctx):
 
 def _prepare() -> int:
     from harness.entries import install
-    from harness.entries.run import load_runner
+    from harness.entries.run import _runner_ended, load_runner
 
     # (An orchestrator's agent it starts is installed here when its adapter first asks for it.)
     install.install_at_need()
     data = json.loads(sys.stdin.readline())
     _use_accounts(data.pop("accounts_store", ""))
     ctx = context_from(data)
+    runner = None if ctx.entry.custom and not ctx.pack else load_runner(ctx.entry)
+    # (It is what the run is once it is over that is kept: a run that never started ends here as well.)
+    stays = runner is not None and (callable(getattr(runner, "ended", None)) or bool(ctx.entry.manifest.sandbox.home))
     try:
-        plan = _custom_plan(ctx) if ctx.entry.custom and not ctx.pack \
-            else load_runner(ctx.entry).prepare(ctx)
+        plan = _custom_plan(ctx) if runner is None else runner.prepare(ctx)
     except (ValueError, install.InstallError) as exc:
-        print(json.dumps({"refused": str(exc)}))
+        if stays:
+            _runner_ended(runner, ctx)
+        print(json.dumps({"refused": str(exc)}), flush=True)
         return 0
-    print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir)}))
+    try:
+        print(json.dumps({"plan": plan_data(plan), "install_dir": str(ctx.install_dir), "stays": stays}), flush=True)
+        if not stays:
+            return 0
+        over = json.loads(sys.stdin.readline() or "{}")
+    except BaseException:
+        _runner_ended(runner, ctx)
+        raise
+    print(json.dumps(_over(runner, ctx, over.get("returncode"))), flush=True)
     return 0
+
+
+# Has ``runner`` keep what ``ctx``'s run left here, as harness.entries.run does on a Linux PC; ``returncode``: how its
+#   program ended, None when it was stopped or never started.
+# Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "passed_on": what it left for the
+#   person's other projects.
+def _over(runner, ctx, returncode: int | None) -> dict:
+    from adapters._shared import outputs
+    from harness.entries import run_links
+    from harness.entries.run import _interpreted, _passed_on, _runner_ended
+
+    said = {}
+    try:
+        # (No link of its program's leads what is read by name here out of its own folders.)
+        run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.scratch, ctx.outputs_dir])
+        run_links.record(ctx.scratch).unlink(missing_ok=True)
+        if returncode is not None:
+            got = _interpreted(runner, ctx, returncode, *outputs.collect(ctx))
+            said = {"status": got.status, "detail": got.detail}
+    finally:
+        _runner_ended(runner, ctx)
+    return {**said, "passed_on": _passed_on(runner, ctx)}
 
 
 def _broker() -> int:

@@ -14,7 +14,8 @@
 #     are a skill pack with its host (its tools, its working copy, its checkout and its brief made
 #     there, the optional data the person turned on fetched there) and an orchestrator's agent; a
 #     licence the person accepted here holds there;
-#   * its adapter says what to start there (``prepare``);
+#   * its adapter says what to start there (``prepare``), and keeps there what the run leaves for the
+#     entry's next one, once it is over (``over``);
 #   * Haskap's entry broker there checks the launch and starts it in its bubblewrap jail, with
 #     every Linux control (the exec check, a network namespace, a display, containers).
 #   No folder of the Mac is shared with the guest. The run's own places (its working copy, its
@@ -54,6 +55,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections import deque
 from pathlib import Path, PurePosixPath
 
 from harness.entries import remote
@@ -65,6 +67,8 @@ from harness.runtime.language import kept
 from harness.ui.words import saying
 
 READY_WAIT = 60.0
+# For how many seconds an entry's adapter there may keep what a run left.
+KEEP_TIMEOUT = 600.0
 INSTALL_TIMEOUT = 3600.0
 
 
@@ -247,6 +251,9 @@ class Session:
         self.places: list[Path] = []
         self.id = uuid.uuid4().hex[:10]
         self._ssh: subprocess.Popen | None = None
+        # Where the entry keeps anything there: what prepared it, which waits for the run to be over.
+        self._keeps: subprocess.Popen | None = None
+        self._keeps_said: deque[bytes] = deque(maxlen=5)
         self._made: list[str] = []
         self._local_sock: Path | None = None
         self._record: str = ""
@@ -489,10 +496,17 @@ class Session:
         data = self._scrubbed(guest_data(vm_guest.context_data(ctx), self.backend))
         if self._keys_dir is not None:
             data["accounts_store"] = self.there(self._keys_dir / "entry-accounts.json")
+        self._keeps = self.popen(self.b.ssh_argv(
+            f"{self.guest} -m harness.machines.vm_guest {shlex.join(['prepare', *self._custom])}"))
+        # (What it says meanwhile is read as it comes, so that it never waits for that.)
+        errors = self._keeps.stderr
+        self._keeps_heard = threading.Thread(target=lambda: self._keeps_said.extend(errors or ()), daemon=True)
+        self._keeps_heard.start()
         # (An orchestrator's agent is installed there the first time it is asked for.)
-        got = self._guest("prepare", input=json.dumps(data).encode() + b"\n",
-                          timeout=INSTALL_TIMEOUT if getattr(ctx.entry.manifest, "agents", ())
-                          else remote.COMMAND_TIMEOUT)
+        got = self._told(data, INSTALL_TIMEOUT if getattr(ctx.entry.manifest, "agents", ())
+                         else remote.COMMAND_TIMEOUT)
+        if not got.get("stays"):
+            self._let_go()
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
         plan = host_plan(vm_guest.plan_from(got["plan"]), self.backend)
@@ -583,6 +597,69 @@ class Session:
                             + (f": {last[0][:300]}" if last else ""))
         return sock_name
 
+    # Writes ``line`` to what prepared the run there. Returns: Its JSON answer.
+    # Errors: VmRefused when there is none within ``timeout`` seconds.
+    def _told(self, line: dict, timeout: float) -> dict:
+        proc, got = self._keeps, []
+        assert proc is not None and proc.stdin is not None and proc.stdout is not None
+
+        # (What an adapter itself prints is none.)
+        def read() -> None:
+            with contextlib.suppress(OSError, ValueError):
+                for raw in proc.stdout:
+                    with contextlib.suppress(ValueError):
+                        if isinstance(said := json.loads(raw), dict):
+                            got.append(said)
+                            return
+
+        with contextlib.suppress(OSError, ValueError):
+            proc.stdin.write(json.dumps(line).encode() + b"\n")
+            proc.stdin.flush()
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if got:
+            return got[0]
+        ended = not reader.is_alive()
+        with contextlib.suppress(OSError):
+            proc.kill()
+        self._keeps_heard.join(5)
+        last = [s for raw in list(self._keeps_said) if (s := raw.decode("utf-8", "replace").strip())][-1:]
+        self._let_go()
+        if not ended:
+            raise VmRefused(f"{self.where} did not answer: it took longer than {timeout:g} seconds")
+        raise VmRefused(f"{self.where} refused: {last[0][:400]}" if last else f"{self.where} did not answer")
+
+    # Lets what prepared the run there end: it keeps what there is to keep first, when the run was not said to be over.
+    def _let_go(self) -> None:
+        proc, self._keeps = self._keeps, None
+        if proc is None:
+            return
+        with contextlib.suppress(OSError, ValueError):
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=KEEP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        for stream in (proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                stream.close()
+
+    # Has the entry's adapter there keep what the run left for the entry's next one, once ``finish`` brought the run's
+    #   places back; ``returncode``: how its program ended, None when it was stopped.
+    # Returns: {"status", "detail", "passed_on"} as its adapter there says them (vm_guest._over), {} for an entry that
+    #   keeps nothing there; "problem": why what it left may not be kept.
+    def over(self, returncode: int | None) -> dict:
+        if self._keeps is None:
+            return {}
+        try:
+            got = self._told({"returncode": returncode}, KEEP_TIMEOUT)
+        except VmRefused as exc:
+            return {"problem": f"what this run left for the next one may not be kept: {exc}"}
+        self._let_go()
+        return got
+
     # After the entry ended: brings its places (and the exec check's record) back here.
     # Returns: "" or what could not be brought back.
     def finish(self) -> str:
@@ -603,6 +680,8 @@ class Session:
     # Ends the session: the broker there stops (its input closes), and the run's places and
     # folders there are removed.
     def close(self) -> None:
+        # (While its places are still there.)
+        self._let_go()
         if self._ssh is not None:
             with contextlib.suppress(OSError, ValueError):
                 self._ssh.stdin.close()

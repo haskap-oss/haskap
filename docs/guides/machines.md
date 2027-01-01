@@ -225,7 +225,8 @@ so.
   bubblewrap sandbox as on a Linux PC. The run's working copy, outputs and scratch folders
   are shipped to the same paths in the guest and brought back, each checked by digest; each
   of the run's service sockets is forwarded home over the one SSH session, so the guest holds
-  only the run's grant. A skill pack is installed there with its host agent and an orchestrator
+  only the run's grant. What the entry keeps for its next run on the project (an agent's sessions,
+  Gas City's beads, mutmut's results) is kept in the guest, where that run finds it. A skill pack is installed there with its host agent and an orchestrator
   with the agent it starts, a licence you accepted holds there, and optional data you turned on is
   fetched there. The accounts you connected go as they do to any machine: a placeholder for each
   key, put in by the run on the Mac.
