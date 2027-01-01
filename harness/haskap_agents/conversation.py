@@ -954,6 +954,7 @@ class Conversation:
                 self._stopped(self._stop("stopped", sent=False), text, images)
             while True:
                 fresh = self._open_or_fall_back(opener, tried, stop_ev, text, images)
+                session = self.session
                 spoken = [m for m in self.doc["messages"] if not m.get("stop")]
                 first = fresh and len(spoken) > 1
                 cards = self.unseen_cards()
@@ -990,17 +991,26 @@ class Conversation:
                     self.save()
                 else:
                     self._written()
+                if session is None or self.session is not session:
+                    # Closed before anything was sent (the person chose another model, or gave it files to read): the
+                    # turn goes on in a new session, as the next one would.
+                    held = self._held(stop_ev.is_set())
+                    if held is not None:
+                        self._stopped(held, text, images)
+                    if self.doc["connection"] != tried[-1]:
+                        tried.append(str(self.doc["connection"]))
+                    continue
                 done = threading.Event()
-                threading.Thread(target=self._stop_watch, args=(stop_ev, done), daemon=True,
+                threading.Thread(target=self._stop_watch, args=(stop_ev, done, session), daemon=True,
                                  name=f"stop-{self.id}").start()
                 # (A model tried after another failed writes its own reply from the start.)
                 draft.reset()
                 try:
-                    r = self.session.turn(text=prompt, images=list(images or []),
-                                          output_schema=None,
-                                          effort=self.doc.get("effort") or None,
-                                          timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
-                                          max_requests=left, on_text=draft)
+                    r = session.turn(text=prompt, images=list(images or []),
+                                     output_schema=None,
+                                     effort=self.doc.get("effort") or None,
+                                     timeout=TURN_SECONDS, cancelled=stop_ev.is_set,
+                                     max_requests=left, on_text=draft)
                 except Exception as exc:  # noqa: BLE001 - every failure is recorded and said
                     r = {"status": "failed",
                          "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
@@ -1023,6 +1033,10 @@ class Conversation:
                     break
                 # (A turn that completed as Stop was pressed keeps its answer.)
                 stop = self._stop_of(r, stop_ev.is_set())
+                if stop["kind"] == "failed" and self.session is not session:
+                    # (Closed while it answered: no failure of its model's, which stays the one the person chose.)
+                    self._stopped(self._stop("failed", sent=True, why="its session was closed while it answered. "
+                                             "Your message is kept."), text, images)
                 if to is not None:
                     # (Its provider gave no words to keep: what happened is said in their place.)
                     if declined.of(r) is not None:
@@ -1062,13 +1076,12 @@ class Conversation:
     #   interrupt the turn (the session's ``cancelled``); a turn still running STOP_GRACE
     #   seconds later (a runtime that missed the interrupt, as one sent while its turn was
     #   starting) has its session's runtime ended, which ends the turn. Returns once ``done``.
-    def _stop_watch(self, stop_ev: threading.Event, done: threading.Event) -> None:
+    def _stop_watch(self, stop_ev: threading.Event, done: threading.Event, s) -> None:
         while not done.is_set():
             if stop_ev.wait(0.2):
                 break
         if done.is_set() or done.wait(STOP_GRACE):
             return
-        s = self.session
         with contextlib.suppress(Exception):   # ending it never fails the conversation
             (s.cut if hasattr(s, "cut") else s.close)()
 
