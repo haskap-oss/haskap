@@ -85,6 +85,11 @@ fn within(mut stem: Text, number: &Text, mut ext: Text, limit: usize) -> Text {
     joined(&[&stem, number, &ext])
 }
 
+// Returns: ``name`` without the copy number at its end.
+pub fn unnumbered(name: &Text) -> PyResult<Text> {
+    with_number(name, "")
+}
+
 #[pymodule(name = "same_name")]
 pub mod part {
     use super::*;
@@ -97,7 +102,7 @@ pub mod part {
 
     #[pyfunction]
     fn unnumbered(name: Text) -> PyResult<Text> {
-        with_number(&name, "")
+        super::unnumbered(&name)
     }
 
     #[pyfunction]

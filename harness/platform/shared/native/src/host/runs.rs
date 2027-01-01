@@ -4,9 +4,11 @@
 // Used by: lib.rs (harness/host/runs.py, harness/host/run_files.py), ui/run_lists.rs.
 
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -112,7 +114,7 @@ fn looked(run: &Path, most: usize) -> PyResult<Option<Read>> {
         if which == RUN && *read[RUN] == Val::None {
             match host.join(FILES[WORKFLOW]).metadata() {
                 Ok(about) if about.is_file() => {}
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                     let path = host.join(FILES[WORKFLOW]);
                     return Err(Python::attach(|py| files::raised(py, &e, &path)));
                 }
@@ -201,6 +203,19 @@ pub fn newest(base: &Path, most: Option<usize>) -> PyResult<Vec<Run>> {
     Ok(out)
 }
 
+// Returns: How the run whose files hold ``read`` stands: "running" while a process works on it (``alive`` says whether a process
+//   id runs here), else "waiting", "paused" or "ended" as its status has it, or "interrupted".
+fn state(read: &Read, alive: &Bound<'_, PyAny>) -> PyResult<&'static str> {
+    let pid = &*read[LIVE];
+    if *pid != Val::None && alive.call1((pid,))?.is_truthy()? {
+        return Ok("running");
+    }
+    let stopped = read[STATUS].get("status");
+    let known = ["waiting", "paused", "ended"];
+    let is = |one: &&str| stopped.is_some_and(|s| s.is(one));
+    Ok(known.into_iter().find(is).unwrap_or("interrupted"))
+}
+
 // Returns: Run folder ``shown``, called ``name``, as it is listed. ``alive`` says whether a process id runs here.
 pub fn told<'py>(
     py: Python<'py>,
@@ -212,17 +227,10 @@ pub fn told<'py>(
     let none = Val::str("");
     let words: &[Val] = read[RUN].list().unwrap_or_default();
     let word = |i: usize| words.get(i).unwrap_or(&none);
-    let pid = &*read[LIVE];
-    let is_running = *pid != Val::None && alive.call1((pid,))?.is_truthy()?;
-    let stopped = read[STATUS].get("status");
-    let stopped = stopped.filter(|s| ["waiting", "paused", "ended"].iter().any(|w| s.is(w)));
+    let state = state(read, alive)?;
     let out = PyDict::new(py);
     out.set_item("run_id", name)?;
-    match stopped {
-        _ if is_running => out.set_item("state", "running")?,
-        Some(state) => out.set_item("state", state)?,
-        None => out.set_item("state", "interrupted")?,
-    }
+    out.set_item("state", state)?;
     match &*read[STATUS] {
         Val::None => out.set_item("status", PyDict::new(py))?,
         status => out.set_item("status", status)?,
@@ -235,7 +243,8 @@ pub fn told<'py>(
     out.set_item("max_usd", words.get(4).unwrap_or(&Val::None))?;
     out.set_item("spent_usd", &*read[LEDGER])?;
     out.set_item("started", word(3))?;
-    out.set_item("pid", if is_running { pid } else { &Val::None })?;
+    let is_running = state == "running";
+    out.set_item("pid", if is_running { &*read[LIVE] } else { &Val::None })?;
     out.set_item("applied", &*read[APPLIED])?;
     out.set_item("folder", shown)?;
     Ok(out)
@@ -294,6 +303,31 @@ pub mod part {
         all.iter()
             .map(|r| told(py, &r.read, files::shown(py, &r.folder)?, r.name(), alive))
             .collect()
+    }
+
+    // Returns: Of each of the folders ``runs``, whether a run there may go on (harness.record.run_dirs.are_running, whose header
+    //   says when). All of them are looked at while Python goes on once.
+    #[pyfunction]
+    fn going(py: Python<'_>, runs: Vec<PathBuf>, alive: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        let look = |run: &PathBuf| match run.join("host").metadata() {
+            Ok(about) => about.is_dir().then(|| looked(run, FILES.len())),
+            Err(e) if [ErrorKind::NotFound, ErrorKind::NotADirectory].contains(&e.kind()) => None,
+            // (What may not be looked into may go on.)
+            Err(_) => Some(Ok(None)),
+        };
+        let all: Vec<_> = py.detach(|| runs.iter().map(look).collect());
+        let goes = |read: PyResult<Option<Read>>| -> PyResult<bool> {
+            let Some(read) = read? else {
+                return Ok(true);
+            };
+            Ok(["running", "waiting", "paused"].contains(&state(&read, alive)?))
+        };
+        let each = all.into_iter().map(|read| match read.map(goes) {
+            None => Ok(false),
+            Some(Err(e)) if e.is_instance_of::<PyException>(py) => Ok(true),
+            Some(goes) => goes,
+        });
+        each.collect()
     }
 
     // Returns: The runs in folder ``base`` whose host folder has a file ``name``, in the order of their names.

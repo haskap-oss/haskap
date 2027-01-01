@@ -265,6 +265,15 @@ pub fn name(path: &Text) -> PyResult<Text> {
     Ok(Text::part(last.unwrap_or(b"")))
 }
 
+// Returns: ``Path(path).resolve()``, without Python.
+pub fn real(path: &Path) -> io::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(real) if cfg!(unix) => Ok(real),
+        // (One that is not there, or is a loop: as Python has it.)
+        _ => crate::disk::real(path),
+    }
+}
+
 // Returns: ``Path(path).resolve()``. Errors: Python's own.
 pub fn resolve(py: Python<'_>, path: &Path) -> PyResult<PathBuf> {
     if cfg!(unix)
@@ -292,13 +301,13 @@ pub fn listed(
             all.push(entry.file_name());
         }
     }
-    all.sort_by_cached_key(|name| Python::attach(|py| order(py, name)));
+    all.sort_by_cached_key(|name| order(name));
     Ok(all.into_iter().map(|name| path.join(name)).collect())
 }
 
 // Returns: What file name ``name`` is sorted by: its characters (Windows: whatever their case).
-pub fn order(py: Python<'_>, name: &std::ffi::OsStr) -> Text {
-    let text = shown(py, Path::new(name)).unwrap_or_default();
+pub fn order(name: &std::ffi::OsStr) -> Text {
+    let text = named(name);
     if cfg!(windows) {
         return Text::part(&crate::chars::lowered(text.as_ref()));
     }

@@ -122,9 +122,19 @@ struct Facts {
     has_worked: bool,
 }
 
+// Where the folders are that the logs of one list name, as harness.runtime.own_data.followed says: it looks at every
+// folder above one, and the runs of a project all name the same.
+type Followed = HashMap<Vec<u8>, Text>;
+
 impl Facts {
     // Takes in event ``e`` of the log. Errors: Python's own.
-    fn take(&mut self, py: Python<'_>, e: &Val, schema: i64) -> PyResult<()> {
+    fn take(
+        &mut self,
+        py: Python<'_>,
+        e: &Val,
+        schema: i64,
+        followed: &mut Followed,
+    ) -> PyResult<()> {
         let said = |key| word(e.get(key));
         let event = e.get("event").and_then(Val::text).unwrap_or(b"");
         match event {
@@ -139,8 +149,17 @@ impl Facts {
             }
             b"working_copy" if !self.copied => {
                 let given = e.get("origin").unwrap_or(&Val::None);
-                let own = "harness.runtime.own_data";
-                self.origin = call(py, own, "followed", (given,))?.extract()?;
+                self.origin = match given.text().and_then(|path| followed.get(path)) {
+                    Some(now) => now.clone(),
+                    None => {
+                        let own = "harness.runtime.own_data";
+                        let now: Text = call(py, own, "followed", (given,))?.extract()?;
+                        if let Some(path) = given.text() {
+                            followed.insert(path.to_vec(), now.clone());
+                        }
+                        now
+                    }
+                };
                 self.copied = true;
             }
             b"revision_started" if self.revision_of.is("") => {
@@ -227,53 +246,83 @@ fn log_of(run: &Path) -> (PathBuf, Option<u64>) {
     (log, size)
 }
 
-// Returns: What a run's ``log`` of ``size`` says it is, None where there is no log: read once, then only as it grows.
-// Errors: Python's own.
-fn run_facts(
-    py: Python<'_>,
-    log: PathBuf,
-    size: Option<u64>,
-    schema: i64,
-) -> PyResult<Option<Arc<Facts>>> {
-    let Some(size) = size else {
-        return Ok(None);
-    };
+// What there is to read of a run's log.
+enum New {
+    // It was read, and is no longer since.
+    Known(Arc<Facts>),
+    // The lines of it that may say what the run is, how far it is read with them, and what is known without them (``anew``:
+    // what was known is no longer so).
+    Lines {
+        log: PathBuf,
+        lines: Vec<Vec<u8>>,
+        at: u64,
+        had: Arc<Facts>,
+        anew: bool,
+    },
+}
+
+// Returns: What is new in the log of the run in folder ``run``, None where there is no log: it is read once, then only as it
+//   grows. (Without Python, so that a list reads all its logs while Python goes on once.)
+fn new_of(run: &Path) -> Option<New> {
+    let (log, size) = log_of(run);
+    let size = size?;
     // (Another thread may have read on since ``size`` was taken: only a log that is shorter now was written anew.)
     let held = Held::get(&LOGS, &log);
     let size = match &held {
-        Some((at, _)) if *at > size => match py.detach(|| log.metadata()) {
-            Ok(about) => about.len(),
-            Err(_) => return Ok(None),
-        },
+        Some((at, _)) if *at > size => log.metadata().ok()?.len(),
         _ => size,
     };
     let (from, had, anew) = match held {
-        Some((at, had)) if at == size => return Ok(Some(had)),
+        Some((at, had)) if at == size => return Some(New::Known(had)),
         Some((at, had)) if at < size => (at, had, false),
         held => (0, Arc::default(), held.is_some()),
     };
-    let Ok(data) = py.detach(|| piece(&log, from, size)) else {
-        return Ok(None);
-    };
+    let data = piece(&log, from, size).ok()?;
     // (Only whole lines: one still being written is read next time.)
     let end = memchr::memrchr(b'\n', &data).map_or(0, |i| i + 1);
-    let mut facts = (*had).clone();
-    for line in data[..end].split(|b| matches!(b, b'\n' | b'\r')) {
+    let wanted = |line: &&[u8]| {
         let says = |event: &&str| memmem::find(line, event.as_bytes()).is_some();
-        if !WANTED.iter().any(says) {
-            continue;
-        }
-        let e = sound(py, loaded(String::from_utf8_lossy(line).as_bytes()))?.flatten();
+        WANTED.iter().any(says)
+    };
+    let lines = data[..end].split(|b| matches!(b, b'\n' | b'\r'));
+    Some(New::Lines {
+        lines: lines.filter(wanted).map(<[u8]>::to_vec).collect(),
+        at: from + end as u64,
+        log,
+        had,
+        anew,
+    })
+}
+
+// Returns: What a run is by ``new``, what is new in its log. Errors: Python's own.
+fn run_facts(
+    py: Python<'_>,
+    new: New,
+    schema: i64,
+    followed: &mut Followed,
+) -> PyResult<Arc<Facts>> {
+    let (log, lines, at, had, anew) = match new {
+        New::Known(facts) => return Ok(facts),
+        New::Lines {
+            log,
+            lines,
+            at,
+            had,
+            anew,
+        } => (log, lines, at, had, anew),
+    };
+    let mut facts = (*had).clone();
+    for line in lines {
+        let e = sound(py, loaded(String::from_utf8_lossy(&line).as_bytes()))?.flatten();
         if let Some(e) = e.filter(|e| e.dict().is_some()) {
-            sound(py, facts.take(py, &e, schema))?;
+            sound(py, facts.take(py, &e, schema, followed))?;
         }
     }
     let (facts, bytes) = (Arc::new(facts.clone()), facts.bytes());
-    let at = from + end as u64;
     if anew || Held::get(&LOGS, &log).is_none_or(|(held, _)| held < at) {
         Held::keep(&LOGS, log, (at, facts.clone()), bytes);
     }
-    Ok(Some(facts))
+    Ok(facts)
 }
 
 static HEADLINES: Mutex<Option<Held<(Look, Text)>>> = Mutex::new(None);
@@ -534,9 +583,8 @@ pub mod part {
 
     #[pyfunction]
     fn run_facts(py: Python<'_>, run: PathBuf, schema: i64) -> PyResult<Dict<'_>> {
-        let (log, size) = py.detach(|| log_of(&run));
-        match super::run_facts(py, log, size, schema)? {
-            Some(facts) => facts.python(py),
+        match py.detach(|| new_of(&run)) {
+            Some(new) => super::run_facts(py, new, schema, &mut Followed::new())?.python(py),
             None => Ok(PyDict::new(py)),
         }
     }
@@ -590,16 +638,14 @@ pub mod part {
     ) -> PyResult<Dict<'py>> {
         let mut runs: IndexMap<Text, Arc<Facts>> = IndexMap::new();
         let found = py.detach(|| {
-            let logged = |(_, run): (Text, PathBuf)| (log_of(&run), run);
-            run_dirs::all(roots)
-                .into_iter()
-                .map(logged)
-                .collect::<Vec<_>>()
+            let logged = |(_, run): (Text, PathBuf)| Some((new_of(&run)?, run));
+            let all = run_dirs::all(roots).into_iter();
+            all.filter_map(logged).collect::<Vec<_>>()
         });
-        for ((log, size), run) in found {
-            if let Some(facts) = super::run_facts(py, log, size, schema)?
-                && facts.start
-            {
+        let mut followed = Followed::new();
+        for (new, run) in found {
+            let facts = super::run_facts(py, new, schema, &mut followed)?;
+            if facts.start {
                 runs.insert(files::named(run.file_name().unwrap_or_default()), facts);
             }
         }

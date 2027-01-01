@@ -57,6 +57,11 @@ def describe(run_dir: Path) -> dict | None:
     return _native.describe(run_dir, run_dir.name, _alive)
 
 
+# Returns: Of each run folder in ``run_dirs``, whether its run may still go on (harness.record.run_dirs.are_running).
+def going(run_dirs: list[Path]) -> list[bool]:
+    return _native.going(run_dirs, _alive)
+
+
 # Returns: Every host run under root (default: harness.host.cli.runs_root()), or the ``most`` started last, newest first
 #   (by run.json's time, then folder name; one with no readable time after all others), each as describe() gives it.
 def list_runs(root: Path | None = None, most: int | None = None) -> list[dict]:

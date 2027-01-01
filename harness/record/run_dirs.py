@@ -6,7 +6,7 @@
 #
 # The sidebar, Trash and the catalog's run routes read the run folders here; the Library asks
 # whether a host run is still going. Read only, and no model, SDK or network library is
-# imported (is_running reads a host run's folder through harness.host.runs).
+# imported (are_running reads a host run's folder through harness.host.runs).
 
 from __future__ import annotations
 
@@ -38,21 +38,19 @@ def find_run(roots: Sequence[tuple[str, Path]], run_id: str) -> tuple[str, Path]
 GOING = ("running", "waiting", "paused")
 
 
-# Returns: Whether the run in run_dir may still be going, read from its own folder: a host run
-#   (harness.host.runs.describe) while a live process drives it, or while it waits for the
+# Returns: Whether the run in run_dir may still be going (are_running).
+def is_running(run_dir: Path) -> bool:
+    return are_running([run_dir])[0]
+
+
+# Returns: Of each of the run folders, whether its run may still be going, read from its own folder: a host run
+#   (harness.host.runs) while a live process drives it, or while it waits for the
 #   person's decision or is paused (it goes on from there); not once it ended, nor when it was
 #   interrupted (no process drives it and it did not stop at a safe point: nothing uses its
 #   files until the person resumes it). A host run whose folder cannot be read yet (a start
 #   still making it) is taken as going: a run that may be using a file is never taken for one
 #   that is not. Any other folder is a record of the deleted loop engine: nothing drives it.
-def is_running(run_dir: Path) -> bool:
-    run_dir = Path(run_dir)
-    if not (run_dir / "host").is_dir():
-        return False
+def are_running(run_dirs: Sequence[Path]) -> list[bool]:
     from harness.host import runs
 
-    try:
-        found = runs.describe(run_dir)
-    except Exception:  # noqa: BLE001 - whatever is wrong with its files, it may be using them
-        return True
-    return found is None or found["state"] in GOING
+    return runs.going([Path(d) for d in run_dirs])

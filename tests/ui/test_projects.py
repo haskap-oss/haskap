@@ -674,3 +674,21 @@ def test_a_growing_log_is_not_read_again_by_lists_made_at_once(state):
     # (Each may have read it whole once, before any had.)
     assert read() - before < 8 * size, f"{(read() - before) / size:.0f} times the log was read for {len(lists)} lists"
 
+
+
+# However many runs there are, the lists let the rest of Haskap go first a few times and not once a run: beside a thread
+# that calculates each time would be a wait.
+def test_the_lists_do_not_wait_for_their_turn_at_every_run(state, tmp_path):
+    from tests.support import turns
+
+    repo = _checkout(tmp_path / "project")
+
+    def waits(total: int) -> int:
+        for i in range(total):
+            _run(state, f"run-{i}", f"Request {i}", repo)
+        # (Nothing is known of them, as after a start.)
+        return turns.waited(lambda: conversation_list.listing(state), conversation_list._LIST.forget)
+
+    # (Some of the time is their own work, more on a busy computer; once a run would be 200 times and more.)
+    few, many = waits(10), waits(200)
+    assert many <= few + 100, f"they waited {few} times for 10 runs and {many} times for 200"

@@ -352,7 +352,7 @@ impl Folder {
     // Returns: list's, in Python's order of paths.
     pub fn sorted(&self) -> io::Result<Vec<(OsString, Kind)>> {
         let mut all = self.list()?;
-        all.sort_by_cached_key(|(name, _)| Python::attach(|py| files::order(py, name)));
+        all.sort_by_cached_key(|(name, _)| files::order(name));
         Ok(all)
     }
 }

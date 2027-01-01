@@ -249,7 +249,7 @@ fn listing<'py>(
             row.set_item("link", true)?;
         }
         if about.is_file() {
-            let (label, family) = file_type(py, &name, &head)?;
+            let (label, family) = file_type(&name, &head)?;
             row.set_item("type", label)?;
             row.set_item("family", family)?;
             row.set_item("kind", kind_word(py, &name)?)?;

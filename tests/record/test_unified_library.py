@@ -359,3 +359,36 @@ def test_other_work_goes_on_while_the_librarys_files_are_looked_at(tmp_path, mon
     assert len(rows) == 1 and len(rows[0]["uses"]) == 2
     assert took > 0.05, "the files are looked at too fast for this test to say anything"
     assert during > took * 100, f"the other work went on {during} times in {took:.3f} s"
+
+
+# However many files the Library has, it lets the rest of Haskap go first a few times and not once a file: beside a thread
+# that calculates each time would be a wait.
+def test_the_library_does_not_wait_for_its_turn_at_every_file(tmp_path, monkeypatch):
+    from tests.support import turns
+
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "home"))
+    runs, tickets = tmp_path / "runs", tmp_path / "tickets"
+
+    def with_files(total: int) -> None:
+        for i in range(len(list(runs.glob("run-*"))), total // 2):
+            file = runs / f"run-{i}" / "rec" / "report.md"
+            file.parent.mkdir(parents=True)
+            file.write_text(f"run {i}", encoding="utf-8")
+            _recorded(file.parents[1], name="report.md", kind="report", store="rec/report.md")
+            attachments.create(tickets, f"{i}.txt", f"upload {i}".encode(), attachments.Limits())
+
+    # (All of it written since the last time, and nothing of it.)
+    def written():
+        for file in [*runs.glob("*/rec/*.md"), *runs.glob("*/audit.jsonl"), *tickets.glob("attachments/*/original")]:
+            file.write_bytes(file.read_bytes())
+
+    def waits(before) -> int:
+        return turns.waited(lambda: library.index([runs], tickets), before)
+
+    with_files(10)
+    few = waits(written), waits(lambda: None)
+    with_files(200)
+    assert len(library.index([runs], tickets)) == 200
+    many = waits(written), waits(lambda: None)
+    # (Some of the time is its own work, more on a busy computer; once a file would be 200 times and more.)
+    assert max(many) <= max(few) + 100, f"it waited {few} times for 10 files and {many} times for 200"

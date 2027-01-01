@@ -17,11 +17,10 @@ use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
 use pyo3::types::{PyDict, PyList};
 
-use crate::data::dict;
 use crate::documents::file_kinds::file_type;
 use crate::py::{Moment, Text};
 use crate::val::{self, Dict, Val, each_of, same, text_of, word};
-use crate::{chars, files};
+use crate::{chars, files, hash, walk};
 
 use super::inputs::What;
 use super::kept::Look;
@@ -44,32 +43,28 @@ const MOST_HELD: usize = 50_000;
 
 // Returns: What is held in ``from`` for file ``path`` as it is now (``look``), or what ``make`` reads, held in ``to``.
 fn once<T>(
-    py: Python<'_>,
     from: &mut HashMap<PathBuf, (Look, Arc<T>)>,
     to: &mut HashMap<PathBuf, (Look, Arc<T>)>,
     path: &Path,
     good: impl Fn(&T) -> bool,
-    make: impl FnOnce() -> PyResult<Option<T>>,
-) -> PyResult<Option<Arc<T>>> {
-    let look = py.detach(|| Look::at(path));
+    make: impl FnOnce() -> Option<T>,
+) -> Option<Arc<T>> {
+    let look = Look::at(path);
     let had = to.get(path).or_else(|| from.get(path));
     let had = had.filter(|(was, had)| Some(was) == look.as_ref() && good(had));
     let had = had.map(|(_, had)| had.clone());
     let got = match had {
         Some(had) => had,
-        None => match make()? {
-            Some(made) => Arc::new(made),
-            None => return Ok(None),
-        },
+        None => Arc::new(make()?),
     };
     // (Held only where the file is still what it was before it was read.)
     if let Some(look) = look
         && to.len() < MOST_HELD
-        && Some(&look) == py.detach(|| Look::at(path)).as_ref()
+        && Some(&look) == Look::at(path).as_ref()
     {
         to.insert(path.into(), (look, got.clone()));
     }
-    Ok(Some(got))
+    Some(got)
 }
 
 // What an item's file is, by its name and first bytes (documents/file_kinds.rs), and its sha256 where
@@ -77,7 +72,8 @@ fn once<T>(
 struct Known {
     name: Text,
     sha: Option<Text>,
-    looks: Py<PyDict>,
+    label: Text,
+    family: &'static str,
 }
 
 struct Row {
@@ -97,11 +93,8 @@ fn regular(path: &Path) -> bool {
 }
 
 // Returns: When file ``path`` last changed, as a time to the second.
-fn changed(py: Python<'_>, path: &Path) -> PyResult<Text> {
-    let about = py
-        .detach(|| path.metadata())
-        .map_err(|e| files::raised(py, &e, path))?;
-    let when = about.modified().map_err(|e| files::raised(py, &e, path))?;
+fn changed(path: &Path) -> Option<Text> {
+    let when = path.metadata().and_then(|about| about.modified()).ok()?;
     let seconds = match when.duration_since(std::time::UNIX_EPOCH) {
         Ok(d) => d.as_secs() as f64 + 1e-9 * f64::from(d.subsec_nanos()),
         Err(e) => {
@@ -112,8 +105,8 @@ fn changed(py: Python<'_>, path: &Path) -> PyResult<Text> {
             -whole + 1e-9 * f64::from(nanos)
         }
     };
-    let iso = Moment::seconds(seconds)?.iso();
-    Ok(format!("{}+00:00", iso.get(..19).unwrap_or(&iso)).into())
+    let iso = Moment::seconds(seconds).ok()?.iso();
+    Some(format!("{}+00:00", iso.get(..19).unwrap_or(&iso)).into())
 }
 
 struct Given {
@@ -124,54 +117,44 @@ struct Given {
     used: Dict,
 }
 
-// Returns: What file ``path``, called ``name``, is. Errors: The file's.
-fn known(py: Python<'_>, path: &Path, name: &Text, sha: bool) -> PyResult<Known> {
+// Returns: What file ``path``, called ``name``, is; None where it cannot be read.
+fn known(path: &Path, name: &Text, sha: bool) -> Option<Known> {
     let mut head = Vec::new();
-    py.detach(|| files::regular(path)?.take(HEAD).read_to_end(&mut head))
-        .map_err(|e| files::raised(py, &e, path))?;
-    let sha = if sha {
-        Some(files::sha(py, path)?)
-    } else {
-        None
+    let file = files::regular(path).ok()?;
+    file.take(HEAD).read_to_end(&mut head).ok()?;
+    let sha = match sha {
+        true => Some(hash::of_open(&mut files::regular(path).ok()?).ok()?.into()),
+        false => None,
     };
-    let (label, family) = file_type(py, name, &head)?;
-    let looks = dict!(py, {"label" => label, "family" => family}).unbind();
-    Ok(Known {
+    let (label, family) = file_type(name, &head).ok()?;
+    Some(Known {
         name: name.clone(),
         sha,
-        looks,
+        label,
+        family,
     })
 }
 
-// Returns: The row of file ``path``, None where it is no regular file. Errors: The file's.
-fn item(
-    py: Python<'_>,
-    (was, now): (&mut Held, &mut Held),
-    path: &Path,
-    given: Given,
-) -> PyResult<Option<Row>> {
-    if !py.detach(|| regular(path)) {
-        return Ok(None);
+// Returns: The row of file ``path``, None where it is no regular file or cannot be read.
+fn item((was, now): (&mut Held, &mut Held), path: &Path, given: Given) -> Option<Row> {
+    if !regular(path) {
+        return None;
     }
     let bare = given.sha.is("");
     let good = |had: &Known| had.name == given.name && (had.sha.is_some() || !bare);
-    let make = || known(py, path, &given.name, bare).map(Some);
-    let Some(known) = once(py, &mut was.items, &mut now.items, path, good, make)? else {
-        return Ok(None);
-    };
+    let make = || known(path, &given.name, bare);
+    let known = once(&mut was.items, &mut now.items, path, good, make)?;
     let id = match &known.sha {
         Some(sha) if bare => sha.clone(),
         _ => given.sha,
     };
-    let about = py
-        .detach(|| path.metadata())
-        .map_err(|e| files::raised(py, &e, path))?;
+    let about = path.metadata().ok()?;
     let date = if given.date.is("") {
-        changed(py, path)?
+        changed(path)?
     } else {
         given.date
     };
-    Ok(Some(Row {
+    Some(Row {
         id,
         name: given.name,
         kind: given.kind,
@@ -180,7 +163,7 @@ fn item(
         path: path.into(),
         uses: vec![given.used],
         known,
-    }))
+    })
 }
 
 impl Row {
@@ -199,7 +182,8 @@ impl Row {
             uses.append(val::as_dict(py, used)?)?;
         }
         out.set_item("uses", uses)?;
-        out.update(self.known.looks.bind(py).as_mapping())?;
+        out.set_item("label", &self.known.label)?;
+        out.set_item("family", self.known.family)?;
         Ok(out)
     }
 }
@@ -277,13 +261,11 @@ impl Left {
     }
 
     // Reads record ``path``. Returns: None where it cannot be read.
-    fn read(path: &Path) -> PyResult<Option<Self>> {
+    fn read(path: &Path) -> Option<Self> {
         static TELLING: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
             AhoCorasick::new([r#""adapter_finished""#, r#""host_ended""#, r#""host_race""#]).ok()
         });
-        let Ok(file) = files::regular(path) else {
-            return Ok(None);
-        };
+        let file = files::regular(path).ok()?;
         let (mut left, mut line) = (Left::default(), Vec::new());
         let mut from = BufReader::with_capacity(1 << 16, file);
         for n in 0.. {
@@ -291,7 +273,7 @@ impl Left {
             match from.read_until(b'\n', &mut line) {
                 Ok(0) => break,
                 Ok(_) => {}
-                Err(_) => return Ok(None),
+                Err(_) => return None,
             }
             if TELLING.as_ref().is_some_and(|t| !t.is_match(&line)) {
                 continue;
@@ -301,34 +283,22 @@ impl Left {
                 let _ = left.take(&e, n);
             }
         }
-        Ok(Some(left))
+        Some(left)
     }
 }
 
 // Returns: The rows of host run ``run``'s outputs: the latest version of each output of each step (its last
 //   adapter_finished naming it), each a regular file inside the run folder; none for a folder that is
 //   not a host run, and none for a run that ended without its result.
-fn run_outputs(
-    py: Python<'_>,
-    (was, now): (&mut Held, &mut Held),
-    run: &Path,
-) -> PyResult<Vec<Row>> {
+fn run_outputs((was, now): (&mut Held, &mut Held), run: &Path) -> PyResult<Vec<Row>> {
     let host = run.join("host");
     let has = |name: &str| host.join(name).is_file();
-    if !py.detach(|| has("run.json") || has("workflow.json")) {
+    if !(has("run.json") || has("workflow.json")) {
         return Ok(Vec::new());
     }
     let record = run.join("audit.jsonl");
-    let read = || py.detach(|| Left::read(&record));
-    let Some(left) = once(
-        py,
-        &mut was.records,
-        &mut now.records,
-        &record,
-        |_| true,
-        read,
-    )?
-    else {
+    let read = || Left::read(&record);
+    let Some(left) = once(&mut was.records, &mut now.records, &record, |_| true, read) else {
         return Ok(Vec::new());
     };
     if !(left.ended.is("") || left.ended.is("completed")) {
@@ -338,31 +308,27 @@ fn run_outputs(
     }
     let rid = run.file_name().unwrap_or_default();
     let folder = run.parent().unwrap_or(Path::new("")).join(".ui").join(rid);
-    let (settings, started) = py.detach(|| {
-        let settings = files::json_dict(&host.join("run.json"))?;
-        PyResult::Ok((settings, files::json_dict(&folder.join("started.json"))?))
-    })?;
-    let started = Val::Dict(started);
+    let settings = files::json_dict(&host.join("run.json"))?;
+    let started = Val::Dict(files::json_dict(&folder.join("started.json"))?);
     let title = started.get("plan").and_then(|p| p.get("title"));
     let goal = match word(title)? {
         t if t.is("") => word(val::get(&settings, "goal"))?,
         t => t,
     };
     let goal = chars::flat(goal.as_ref());
-    let rid = files::shown(py, Path::new(rid))?;
+    let rid = files::named(rid);
     let title = if goal.is_empty() {
         joined(&[b"Run ", rid.as_ref()])
     } else {
         Text::part(chars::cut(&goal, 120))
     };
-    let root = files::resolve(py, run)?;
+    let root = files::real(run).map_err(|e| Python::attach(|py| files::raised(py, &e, run)))?;
     let mut rows = Vec::new();
     for ((step, name, path), o) in &left.latest {
         if left.newest.get(&(step.clone(), name.clone())) != Some(&o.record) {
             continue;
         }
-        let path: PathBuf = path.into_pyobject(py)?.extract()?;
-        let file = files::resolve(py, &run.join(path)).ok();
+        let file = files::real(&run.join(walk::path_of(path)?)).ok();
         let Some(file) = file.filter(|f| f.starts_with(&root)) else {
             continue;
         };
@@ -375,14 +341,14 @@ fn run_outputs(
             ("output", name.clone()),
         ]);
         let given = Given {
-            name: files::shown(py, Path::new(file.file_name().unwrap_or_default()))?,
+            name: files::named(file.file_name().unwrap_or_default()),
             kind: o.kind.clone(),
             sha: o.sha.clone(),
             date: o.ts.clone(),
             used,
         };
         // (One that cannot be read is left out, not all the run made.)
-        rows.extend(item(py, (&mut *was, &mut *now), &file, given).unwrap_or_default());
+        rows.extend(item((&mut *was, &mut *now), &file, given));
     }
     Ok(rows)
 }
@@ -440,28 +406,22 @@ fn uploaded(record: &Val) -> PyResult<Dict> {
 }
 
 // Returns: The row of the upload in ``folder``, None where its record or its file is none.
-// Errors: Its file's, or its record's when that is of an odd shape.
-fn upload(
-    py: Python<'_>,
-    (was, now): (&mut Held, &mut Held),
-    folder: &Path,
-) -> PyResult<Option<Row>> {
-    let record = py.detach(|| files::json(&folder.join("record.json")))?;
-    let Some(record) = record.filter(|r| r.dict().is_some()) else {
-        return Ok(None);
-    };
-    let name = match word(record.get("name"))? {
-        t if t.is("") => files::shown(py, Path::new(folder.file_name().unwrap_or_default()))?,
+//   None too where one of them cannot be read or the record is of an odd shape.
+fn upload(held: (&mut Held, &mut Held), folder: &Path) -> Option<Row> {
+    let record = files::json(&folder.join("record.json")).ok()??;
+    record.dict()?;
+    let name = match word(record.get("name")).ok()? {
+        t if t.is("") => files::named(folder.file_name().unwrap_or_default()),
         t => t,
     };
     let given = Given {
         name,
         kind: "upload".into(),
-        sha: word(record.get("sha256"))?,
-        date: word(record.get("uploaded"))?,
-        used: uploaded(&record)?,
+        sha: word(record.get("sha256")).ok()?,
+        date: word(record.get("uploaded")).ok()?,
+        used: uploaded(&record).ok()?,
     };
-    item(py, (was, now), &folder.join("original"), given)
+    item(held, &folder.join("original"), given)
 }
 
 // Returns: Every Library row: the outputs of the host runs under ``roots``, the uploads under ``tickets``, one
@@ -478,39 +438,40 @@ fn index(
     };
     // (Two listings at once: the second reads for itself.)
     let (mut was, mut now) = (hold(None).unwrap_or_default(), Held::default());
-    let rows = listed(py, (&mut was, &mut now), roots, tickets, gone);
+    // (Python goes on beside all of it, and once: one that has to ask for its turn again at each file waits as often, and
+    // behind a thread that calculates each time is 5 ms.)
+    let rows = py.detach(|| listed((&mut was, &mut now), roots, tickets, gone));
     hold(Some(if rows.is_ok() { now } else { was }));
-    rows
+    rows.map_err(|(e, folder)| files::raised(py, &e, &folder))
 }
 
+// Returns: index's rows. Errors: That of a folder that cannot be listed, and which.
 fn listed(
-    py: Python<'_>,
     (was, now): (&mut Held, &mut Held),
     roots: Vec<PathBuf>,
     tickets: &Path,
     gone: &HashSet<Text>,
-) -> PyResult<Vec<Row>> {
+) -> Result<Vec<Row>, (std::io::Error, PathBuf)> {
     let mut all = IndexMap::new();
-    let folders = |root: &Path, wanted: &(dyn Fn(&std::fs::DirEntry) -> bool + Sync)| {
-        py.detach(|| files::listed(root, wanted))
-            .map_err(|e| files::raised(py, &e, root))
+    let folders = |root: &Path, wanted: &dyn Fn(&std::fs::DirEntry) -> bool| {
+        files::listed(root, wanted).map_err(|e| (e, root.to_path_buf()))
     };
-    for root in roots.iter().filter(|r| py.detach(|| r.is_dir())) {
+    for root in roots.iter().filter(|r| r.is_dir()) {
         let run = |e: &std::fs::DirEntry| {
             e.file_type().is_ok_and(|t| t.is_dir())
                 && !e.file_name().as_encoded_bytes().starts_with(b".")
         };
         for run in folders(root, &run)? {
             // (A run that cannot be read is left out, not the Library.)
-            let rows = run_outputs(py, (&mut *was, &mut *now), &run).unwrap_or_default();
+            let rows = run_outputs((&mut *was, &mut *now), &run).unwrap_or_default();
             rows.into_iter().for_each(|row| merge(&mut all, row));
         }
     }
     let uploads = tickets.join("attachments");
-    if py.detach(|| uploads.is_dir()) {
+    if uploads.is_dir() {
         for folder in folders(&uploads, &|e| e.path().is_dir())? {
             // (So is an upload.)
-            if let Ok(Some(row)) = upload(py, (&mut *was, &mut *now), &folder) {
+            if let Some(row) = upload((&mut *was, &mut *now), &folder) {
                 merge(&mut all, row);
             }
         }
@@ -552,7 +513,7 @@ fn has(row: &Row, needle: &Text) -> bool {
 }
 
 // Returns: The rows ``rows`` as the Library's page shows them: those that have the words ``search``, sorted by ``sort``,
-//   each with its runs that go on (``going`` says it of a run's id; each run is asked for once), whether it was deleted
+//   each with its runs that go on (``going`` says which of some runs' ids do; it is asked once), whether it was deleted
 //   (``deleted`` gives the sha256 of all that were), and what its file is for a run (the picker's kind filter, and the
 //   matching of a plan's steps): its kind id ("" for none) and its short name.
 // Errors: ValueError for another order; those of ``going`` and ``deleted``.
@@ -578,23 +539,25 @@ fn page<'py>(
     } else {
         deleted.call0()?.extract()?
     };
-    let mut asked: HashMap<Text, bool> = HashMap::new();
+    let runs_of = |row: &Row| -> PyResult<HashSet<Text>> {
+        let runs = row.uses.iter().map(|used| word(val::get(used, "run_id")));
+        runs.filter(|run| !run.as_ref().is_ok_and(|run| run.is_empty()))
+            .collect()
+    };
+    let mut runs = HashSet::new();
+    for row in &rows {
+        runs.extend(runs_of(row)?);
+    }
+    let goes: HashSet<Text> = match runs.is_empty() {
+        true => HashSet::new(),
+        false => going
+            .call1((Vec::from_iter(runs),))?
+            .extract::<Vec<Text>>()?
+            .into_iter()
+            .collect(),
+    };
     let shown = |row: &Row| {
-        let mut active: Vec<Text> = Vec::new();
-        for used in &row.uses {
-            let run = word(val::get(used, "run_id"))?;
-            if run.is_empty() || active.contains(&run) {
-                continue;
-            }
-            let goes = match asked.get(&run) {
-                Some(had) => *had,
-                None => going.call1((&run,))?.is_truthy()?,
-            };
-            asked.insert(run.clone(), goes);
-            if goes {
-                active.push(run);
-            }
-        }
+        let mut active = Vec::from_iter(runs_of(row)?.into_iter().filter(|run| goes.contains(run)));
         active.sort();
         let out = row.python(py)?;
         out.set_item("active_run", active)?;
@@ -637,7 +600,7 @@ pub mod part {
     #[pyfunction]
     fn run_outputs(py: Python<'_>, run_dir: PathBuf) -> PyResult<Vec<Bound<'_, PyDict>>> {
         let (mut was, mut now) = (super::Held::default(), super::Held::default());
-        let rows = super::run_outputs(py, (&mut was, &mut now), &run_dir)?;
+        let rows = py.detach(|| super::run_outputs((&mut was, &mut now), &run_dir))?;
         rows.iter().map(|row| row.python(py)).collect()
     }
 
