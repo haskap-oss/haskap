@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::py::Text;
@@ -18,6 +19,8 @@ use crate::{chars, files};
 
 // How much of the bytes before where the record was read to is held, to tell one that grew from one written anew.
 const END: usize = 256;
+// How many bytes of calls that held a secret are held of one record as they are shown, by what their lines take.
+const CLEANED: usize = 1 << 20;
 
 // What a line says.
 enum Says {
@@ -36,6 +39,8 @@ struct Line {
     says: Says,
     // Whether it was gone over for secrets since it was read, and held none.
     sound: bool,
+    // What it says without the secrets it held, where it is held.
+    clean: Option<Arc<val::Dict>>,
 }
 
 impl Line {
@@ -67,6 +72,7 @@ impl Line {
             turn,
             says,
             sound: false,
+            clean: None,
         })
     }
 }
@@ -135,7 +141,7 @@ pub struct Shown {
     pub acts: Vec<Act>,
 }
 
-// A call as the record has it, where its line is, and whether that is known to hold no secret.
+// A call, where its line is, and whether it is known to hold no secret (any more).
 pub struct Act {
     pub says: val::Dict,
     pub at: u64,
@@ -205,7 +211,14 @@ impl Record {
     }
 
     fn weight(&self) -> usize {
-        self.lines.len() * (size_of::<Line>() + 48)
+        // (As values, a line takes some five times what it does as text.)
+        self.lines.len() * (size_of::<Line>() + 48) + 5 * self.cleaned()
+    }
+
+    // Returns: How many bytes the lines take whose calls are held as they are shown.
+    fn cleaned(&self) -> usize {
+        let held = self.lines.iter().filter(|line| line.clean.is_some());
+        held.map(|line| line.long).sum()
     }
 
     // Returns: The last ``most`` turns (0: all) that did something, oldest first, those in ``running`` left out.
@@ -315,8 +328,9 @@ where
 
 #[pyo3::pymodule(name = "activity")]
 pub mod part {
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     use pyo3::prelude::*;
     use pyo3::types::{PyDict, PyList};
@@ -357,7 +371,12 @@ pub mod part {
                 };
                 let mut acts = Vec::new();
                 for line in &turn.acts {
-                    let Some(mut read) = super::act(file, line, rules) else {
+                    let held = line.clean.as_ref().map(|clean| super::Act {
+                        says: val::Dict::clone(clean),
+                        at: line.at,
+                        sound: true,
+                    });
+                    let Some(mut read) = held.or_else(|| super::act(file, line, rules)) else {
                         continue;
                     };
                     let act = &mut read.says;
@@ -384,7 +403,7 @@ pub mod part {
         });
         let (out, mut names) = (PyList::empty(py), Names::default());
         let (shown, made) = shown.unwrap_or_default();
-        let mut sound = HashSet::new();
+        let (mut sound, mut cleaned) = (HashSet::new(), HashMap::new());
         for turn in shown {
             let acts = PyList::empty(py);
             for act in turn.acts {
@@ -393,6 +412,8 @@ pub mod part {
                     let new = clean.free_text(&says)?;
                     if new.eq(&says)? {
                         sound.insert(act.at);
+                    } else if let Val::Dict(new) = new.extract()? {
+                        cleaned.insert(act.at, Arc::new(new));
                     }
                     says = new;
                 }
@@ -403,11 +424,19 @@ pub mod part {
                 "state" => turn.state, "actions" => acts,
             }))?;
         }
-        if !sound.is_empty() {
+        if !(sound.is_empty() && cleaned.is_empty()) {
             super::with(py, &path, bytes, |record, _| {
                 let same = record.made == made;
-                for line in record.lines.iter_mut().filter(|_| same) {
+                let mut room = super::CLEANED.saturating_sub(record.cleaned());
+                for line in record.lines.iter_mut().rev().filter(|_| same) {
                     line.sound |= sound.contains(&line.at);
+                    let Some(new) = cleaned.remove(&line.at) else {
+                        continue;
+                    };
+                    if line.long <= room {
+                        room -= line.long;
+                        line.clean = Some(new);
+                    }
                 }
             });
         }

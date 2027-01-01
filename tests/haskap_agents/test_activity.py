@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -466,6 +468,28 @@ def test_an_old_record_is_shown_by_the_rules_of_now(tmp_path):
     change = json.dumps(activity.diff_of(cid, aid, tmp_path))
     assert "Qw" not in change and token not in change and "kept = 1" in change
     assert path.read_text(encoding="utf-8") == written
+    # Looked at again it is as it was, also as the record grows (it is cleaned once); and a change is found by its real path.
+    jsonl_row = {"e": "act", "id": "b" + "0" * 12, "turn": "t1", "who": "haskap", "name": "Haskap", "kind": "run", "t0": t0 + 1,
+                 "t1": t0 + 2, "state": "done", "target": f"echo {token}"}
+    for more in ("", json.dumps(jsonl_row) + "\n"):
+        with path.open("a", encoding="utf-8") as f:
+            f.write(more)
+        for _ in range(2):
+            acts = activity.view(cid, tmp_path)["turns"][0]["actions"]
+            assert acts[0] == got and [a["target"].startswith("echo [redacted") for a in acts[1:]] == [True] * bool(more)
+            acts[0]["out"]["lines"].append("what a caller does with it")
+    assert activity._native.last(path, activity.READ_BYTES, aid)["files"][0]["path"] == f"notes/{token}.md"
+
+
+# A call that was cleaned says by which rules: another word when any file they are made with changes.
+def test_the_rules_word_covers_every_file_they_are_made_with():
+    src = Path(activity.__file__).parents[1] / "platform/shared/native/src"
+    listed = re.search(r"const RULES[^=]*= \[(.*?)\];", (src.parent / "build.rs").read_text(encoding="utf-8"), re.DOTALL)[1]
+    files = re.findall(r'"src/([^"]+)\.rs"', listed)
+    # (hash.rs marks the texts that were gone over already.)
+    used = {"/".join(x.split("::")) for f in files if f != "py" for x in re.findall(
+        r"crate::((?:record::)?[a-z_]+)", (src / f"{f}.rs").read_text(encoding="utf-8"))}
+    assert used - {"hash"} | {"record/redaction"} == set(files), (used, files)
 
 
 # Haskap's own lines and the task's title, recorded before, are shown by today's rules; what the person and Haskap said to each
