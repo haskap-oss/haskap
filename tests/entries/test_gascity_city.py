@@ -241,6 +241,9 @@ class City:
     def interpret(self, ctx, returncode, outputs, problems):
         return self.real.interpret(ctx, returncode, outputs, problems)
 
+    def ended(self, ctx):
+        self.real.ended(ctx)
+
 
 # Waits up to ``s`` seconds for ``there()``. Returns: whether it came.
 def until(there, s: float = 240) -> bool:

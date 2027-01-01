@@ -377,7 +377,7 @@ def test_it_evolves_the_program_in_its_jail_and_the_score_is_measured_again(tmp_
     assert "Max evaluation jobs: 2" in log and "Max proposal jobs: 2" in log, log[-2000:]
     # The bandit selection ran (shinka built and saved its Thompson sampler's state): the task's
     # "bandit:" line flowed through to evo.llm_dynamic_selection.
-    assert list((tmp_path / "home" / ENTRY / "results").rglob("bandit_state.pkl"))
+    assert list((tmp_path / "home" / ENTRY / "by-project" / "no-project" / "evolutions").rglob("bandit_state.pkl"))
     best = json.loads((tmp_path / "out" / "best.json").read_text(encoding="utf-8"))
     assert best["combined_score"] == 5.0 and best["program"] == "evolved.py"
     assert (ws / "evolved.py").read_text(encoding="utf-8").strip() == BETTER.strip()
@@ -573,13 +573,13 @@ def test_its_results_are_kept_resumed_and_viewed(tmp_path, monkeypatch):
     try:
         first = run("generations: 2\nmax_cost: 0.1\nMake value() return a bigger number.\n")
         assert first.status == "completed", first.detail
-        kept = list((tmp_path / "home" / ENTRY / "results").glob("*/*"))
+        kept = list((tmp_path / "home" / ENTRY / "by-project" / "no-project" / "evolutions").glob("*/*/"))
         assert len(kept) == 1 and any(kept[0].rglob("*.sqlite")), kept
         shutil.rmtree(tmp_path / "out", ignore_errors=True)
         shutil.rmtree(tmp_path / "scratch", ignore_errors=True)
         again = run("resume: on\ngenerations: 3\nmax_cost: 0.1\nKeep improving value().\n")
         assert again.status == "completed", again.detail
-        assert list((tmp_path / "home" / ENTRY / "results").glob("*/*")) == kept
+        assert list((tmp_path / "home" / ENTRY / "by-project" / "no-project" / "evolutions").glob("*/*/")) == kept
         log = (tmp_path / "scratch" / "shinka" / "shinka.log").read_text(encoding="utf-8")
         assert "RESUMING PREVIOUS" in log
     finally:

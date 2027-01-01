@@ -3392,5 +3392,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "أُزيلت المهمة «{job}» {when}. كانت: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "قد يكون النموذج الذي يستخدمه هذا التقييم ({what}) نموذجًا نزّله تشغيل سابق لهذا المشروع. كان بإمكان كود ذلك التشغيل تغيير النموذج، ومعه هذه النتيجة.",
  "From the next run on, this folder has that project’s conversations.": "ابتداءً من التشغيل التالي، تكون لهذا المجلد محادثات ذلك المشروع.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "لم يتغير شيء: سبقت الإجابة عن هذا، أو يوجد هناك الآن مجلد آخر. تعرض الصفحة الوضع الحالي."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "لم يتغير شيء: سبقت الإجابة عن هذا، أو يوجد هناك الآن مجلد آخر. تعرض الصفحة الوضع الحالي.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "احتفظ إصدار سابق بهذا لنسخة العمل الخاصة بتشغيل واحد. لم يعد أي تشغيل يستخدمه، وقد يحتوي على عمل لك. إنه في {folder}: انظر هناك قبل أن تنساه.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "يمكن للتشغيلات اللاحقة على هذا المشروع أن تكمل من هنا. كتبته تشغيلات سابقة عليه. إنه في {folder}."
 }

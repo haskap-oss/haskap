@@ -3380,5 +3380,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "작업 “{job}”이(가) {when}에 제거되었습니다. 내용: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "이 평가가 사용하는 모델({what})은 이 프로젝트의 이전 실행이 내려받은 것일 수 있습니다. 그 실행의 코드가 모델을 바꾸고, 그에 따라 이 결과도 바꾸었을 수 있습니다.",
  "From the next run on, this folder has that project’s conversations.": "다음 실행부터 이 폴더는 그 프로젝트의 대화를 갖습니다.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "아무것도 변경되지 않았습니다. 이미 답했거나 지금 그곳에 다른 폴더가 있습니다. 현재 상태는 페이지에 표시됩니다."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "아무것도 변경되지 않았습니다. 이미 답했거나 지금 그곳에 다른 폴더가 있습니다. 현재 상태는 페이지에 표시됩니다.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "이전 버전이 한 번의 실행에 쓰인 작업 사본을 위해 이것을 보관했습니다. 이제 어떤 실행도 이것을 사용하지 않으며, 사용자의 작업이 들어 있을 수 있습니다. 위치는 {folder}입니다. 지우기 전에 그곳을 확인하세요.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "이 프로젝트의 이후 실행은 여기에서 이어서 할 수 있습니다. 이 프로젝트의 이전 실행이 작성한 것입니다. 위치는 {folder}입니다."
 }

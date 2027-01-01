@@ -47,6 +47,127 @@ PREFIX = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \S+ - [A-Z]+ - ")
 WIDTH = "200"
 
 
+# What ShinkaEvolve keeps in its results of how well each of its models did (shinka/core/async_runner.py), a pickle: it
+# loads it when it goes on from them. And the longest that is looked at, in bytes.
+BANDIT, MOST = "bandit_state.pkl", 16 << 20
+# How numpy writes the kind of a number (never "O", a Python object, which an array holds as the address it is at).
+KIND = re.compile(r"[<>|=]?(b1|[iu][1248]|f(2|4|8|12|16)|c(8|16|24|32))")
+
+
+# What a pickle of names, numbers and arrays of numbers names in place of each thing of numpy's: none makes anything, each
+#   only looks at what numpy would be given for it, and raises ValueError unless it is what numpy itself writes.
+class _Named:
+
+    def __setstate__(self, _state) -> None:
+        raise ValueError("it changes a part of numpy")
+
+
+# numpy.ndarray, which is named, never called.
+class _Array(_Named):
+    pass
+
+
+# numpy.dtype, of numbers alone.
+class _Kind(_Named):
+
+    def __call__(self, kind, *flags):
+        # (The flags numpy writes: a copy of its own, so that what follows never changes the one all of numpy uses.)
+        if not isinstance(kind, str) or not KIND.fullmatch(kind) or len(flags) != 2 or flags[0] is not False \
+                or flags[1] is not True:
+            raise ValueError("it holds more than numbers")
+        return _OneKind(int(kind.lstrip("<>|=")[1:]))
+
+
+class _OneKind:
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    def __setstate__(self, state) -> None:
+        if not isinstance(state, tuple) or len(state) != 8 or state[:1] != (3,) or state[1] not in ("<", ">", "|", "=") \
+                or state[2:] != (None, None, None, -1, -1, 0):
+            raise ValueError("it holds more than numbers")
+
+
+def _sized(shape, kind, raw) -> None:
+    n = 1
+    if not isinstance(kind, _OneKind) or not isinstance(raw, (bytes, bytearray)) or not isinstance(shape, tuple):
+        raise TypeError("it holds an array of something else")
+    for part in shape:
+        if type(part) is not int or part < 0:
+            raise ValueError("it holds an array of no size")
+        n *= part
+    if n * kind.size != len(raw):
+        raise ValueError("it holds an array of another size")
+
+
+# One array, empty until its state is set.
+class _OneArray:
+
+    def __setstate__(self, state) -> None:
+        if not isinstance(state, tuple) or len(state) != 5 or type(state[0]) is not int or state[0] != 1 \
+                or not isinstance(state[3], int):
+            raise ValueError("it holds an array of something else")
+        _sized(state[1], state[2], state[4])
+
+
+class _Reconstruct(_Named):
+
+    def __call__(self, of, shape, kind):
+        if not isinstance(of, _Array) or shape != (0,) or type(shape[0]) is not int or kind not in (b"b", "b"):
+            raise ValueError("it makes an array of something else")
+        return _OneArray()
+
+
+class _Scalar(_Named):
+
+    def __call__(self, kind, raw):
+        _sized((), kind, raw)
+        return 0.0
+
+
+class _FromBuffer(_Named):
+
+    def __call__(self, raw, kind, shape, order):
+        _sized(shape, kind, raw)
+        if order not in ("C", "F"):
+            raise ValueError("it holds an array of something else")
+        return _Named()
+
+
+ARRAYS = {("numpy", "ndarray"): _Array(), ("numpy", "dtype"): _Kind(),
+          **{(f"numpy.{core}.{part}", name): of for core in ("core", "_core") for part, name, of in (
+              ("multiarray", "_reconstruct", _Reconstruct()), ("multiarray", "scalar", _Scalar()),
+              ("numeric", "_frombuffer", _FromBuffer()))}}
+
+
+# Takes away the one in ``results`` when it is anything else: a pickle can name any function, called as it is loaded, and the
+#   programs an earlier run evaluated could write there. ShinkaEvolve then begins to choose among its models anew.
+def plain_numbers(results: Path) -> None:
+    import pickle
+
+    class Reader(pickle.Unpickler):
+        def find_class(self, module: str, name: str):
+            if (module, name) not in ARRAYS:
+                raise pickle.UnpicklingError(f"it names {module}.{name}")
+            return ARRAYS[module, name]
+
+    path = results / BANDIT
+    if not os.path.lexists(path):
+        return
+    try:
+        if path.is_symlink() or not path.is_file():
+            raise pickle.UnpicklingError("it is no file")
+        if path.stat().st_size > MOST:
+            raise pickle.UnpicklingError("it is too large")
+        with open(path, "rb") as f:
+            if not isinstance(Reader(f).load(), dict):
+                raise pickle.UnpicklingError("it holds no record")
+    except Exception as exc:    # noqa: BLE001 (whatever it is, ShinkaEvolve does not load it)
+        print(f"Not loaded: how well each model did in the earlier run ({exc})", flush=True)
+        shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+
+
 # Runs ``cmd`` for at most ``timeout`` seconds, its output kept in ``log`` and its steps' lines
 #   (BEGINS) printed as they come.
 # Returns: Its exit status, or "timeout".
@@ -158,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     initial = initial_of(task_dir)
     results = args.results or work / "results"
     results.mkdir(parents=True, exist_ok=True)
+    plain_numbers(results)
     # Every model it asks for is the run's: its proposals', its meta recommendations' (on, as
     # upstream has them: every 10 generations), its novelty judge's and its prompt evolution's.
     # One model, or (a task's "models:" line) an ensemble, each its own local/<model>@<url>

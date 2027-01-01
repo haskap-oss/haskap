@@ -3386,5 +3386,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "המשימה ”{job}“ הוסרה {when}. היא הייתה: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "ייתכן שהמודל שההערכה הזו משתמשת בו ({what}) הורד בהרצה קודמת של הפרויקט הזה. קוד של הרצה כזו יכול היה לשנות את המודל, ואיתו את התוצאה הזו.",
  "From the next run on, this folder has that project’s conversations.": "החל מההרצה הבאה, לתיקייה הזו יש השיחות של אותו פרויקט.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "שום דבר לא השתנה: כבר ענו על זה, או שיש שם עכשיו תיקייה אחרת. הדף מראה מה המצב."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "שום דבר לא השתנה: כבר ענו על זה, או שיש שם עכשיו תיקייה אחרת. הדף מראה מה המצב.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "גרסה קודמת שמרה את זה עבור עותק העבודה של הרצה אחת. אף הרצה לא משתמשת בזה יותר, וייתכן שיש בזה עבודה שלך. זה נמצא ב-{folder}: כדאי להסתכל שם לפני ששוכחים את זה.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "הרצות מאוחרות יותר על הפרויקט הזה יכולות להמשיך מכאן. הרצות קודמות עליו כתבו את זה. זה נמצא ב-{folder}."
 }

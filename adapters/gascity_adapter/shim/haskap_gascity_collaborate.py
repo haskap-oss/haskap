@@ -1001,7 +1001,7 @@ def keep_beads(city: Path, rig: str, kept: Path) -> None:
         got = run(_bd(which, rig, "export", "--all"), cwd=city, check=False, quiet=True,
                   timeout=180)
         rows = []
-        for line in got.stdout.splitlines():
+        for line in got.stdout.split("\n"):     # (splitlines would end a line at some signs within a text too.)
             try:
                 row = json.loads(line)
             except ValueError:

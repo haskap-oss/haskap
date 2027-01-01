@@ -31,7 +31,8 @@ import re
 import sys
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env
+from adapters._shared import grant_env, model_env, project_copy, project_home
+from adapters.shinka_evolve_adapter import kept_by_project
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -94,15 +95,18 @@ def wandb_env(ctx, saved: dict[str, str]) -> dict[str, str]:
             "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
 
 
-# Returns: The folder its runs of task folder ``folder`` keep their results in, in its home.
+# Returns: The folder the project's runs of task folder ``folder`` keep their results in, in its home: one for each place a
+#   task folder has in the project, whatever working copy it is in now.
 def results_of(ctx, folder: Path) -> Path:
     import hashlib
-    import os
 
-    from harness.entries import homes
+    root, rel = project_copy.place(folder, ctx.workspace)
+    # (One that is not in the project, a folder another step made, by its name.)
+    where = rel if root == ctx.workspace.resolve() else f"/{folder.name}"
+    key = hashlib.sha256(where.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return project_home.folder(ctx, f"{kept_by_project.RUNS}/{key}")
 
-    key = hashlib.sha256(os.path.realpath(folder).encode()).hexdigest()[:16]
-    return homes.home(ctx.entry.id) / RESULTS / key
+
 REFUSED_SETS = ("evo.llm_models", "evo.meta_llm_models", "evo.novelty_llm_models",
                 "evo.prompt_llm_models", "evo.embedding_model", "evo.max_api_costs",
                 "evo.task_sys_msg", "evo.init_program_path", "evo.results_dir",
@@ -240,20 +244,17 @@ class _Runner:
         given.write_text(desc + "\n", encoding="utf-8")
         # Its results, kept in its home: a new folder for this run, or ("resume: on") its last
         # run's, which it resumes from its own database, as it does given the same folder.
-        import time
-
-        kept = results_of(ctx, folder)
-        kept.mkdir(parents=True, exist_ok=True)
-        runs = sorted(p for p in kept.iterdir() if p.is_dir())
-        if settings.get("resume") and not runs:
+        kept, again = results_of(ctx, folder), settings.get("resume")
+        runs = project_home.turns(kept)
+        if again and not runs:
             raise ValueError("resume: on, but ShinkaEvolve has no earlier run of this task to "
                              "resume")
-        again = settings.get("resume")
-        if isinstance(again, str) and again not in [p.name for p in runs]:
+        if isinstance(again, str) and again not in runs:
             raise ValueError(f"resume: ShinkaEvolve has no run {again} of this task; it has "
-                             + ", ".join(p.name for p in runs[-5:]))
-        results = kept / again if isinstance(again, str) else runs[-1] if again else \
-            kept / time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+                             + ", ".join(runs[-5:]))
+        # (Every run of the project's stays, for its viewer.)
+        results = project_home.last(ctx, kept, name=again if isinstance(again, str) else "") if again \
+            else project_home.new(ctx, kept)
         # The ensemble its evolution draws from (the run's one model without a "models:" line) and
         # the models it adds to the run's grant beyond the run's own, each itself on the run's
         # connection; the bandit that selects among them (its own default without a "bandit:" line).
@@ -317,20 +318,19 @@ class _Runner:
         if interpreter:
             ro.append(interpreter)
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, kept),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, results),
                           role_models=roles,
                           host_patterns=WANDB_HOSTS if wandb_key else ())
 
     # Returns: The launch of its own viewer (shinka_visualize) on every run it kept for the task
-    #   folder (or every task's), on VIEW_PORT, opened by the person from the run's page.
+    #   folder (or for every one of the project), on VIEW_PORT, opened by the person from the run's page.
     def _view(self, ctx):
-        from harness.entries import homes, install
+        from harness.entries import install
 
         try:
             root = results_of(ctx, task_dir(ctx))
         except ValueError:
-            root = homes.home(ctx.entry.id) / RESULTS
-        root.mkdir(parents=True, exist_ok=True)
+            root = project_home.folder(ctx, kept_by_project.RUNS)
         python = install.venv_python(ctx.install_dir / "venv")
         interpreter = install.interpreter_root(ctx.install_dir)
         env = {"HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -364,5 +364,12 @@ class _Runner:
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"ShinkaEvolve: {why}.")
 
+    def ended(self, ctx):
+        project_home.ended(ctx)
+
 
 RUNNER = _Runner()
+
+# What its Setup shows of what it keeps, by project.
+_SHOWN = project_home.Shown(kept_by_project.RUNS, RESULTS)
+home_listing, home_items, home_item_text, home_forget = _SHOWN.listing, _SHOWN.items, _SHOWN.text, _SHOWN.forget

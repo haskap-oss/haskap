@@ -63,6 +63,7 @@ from pathlib import Path
 
 from adapters._shared import host_agents, project_home, search_env, web_tool
 from adapters._shared.jail_path import git_folder, jail_path
+from adapters.ralph_orchestrator_adapter import kept_by_project
 from harness.entries import meter_service
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 
@@ -312,11 +313,11 @@ def from_web(url: str, to: Path) -> Path:
 
 
 # Returns: {"task" (the text without its settings), "iterations" (0: not said), "hats", "config",
-#   "resume", "questions", "options", "command"} from the first lines of ``text``, "key: value"
-#   in any order, for entry point ``point`` (SETTINGS).
+#   "resume", "must" (its own line asks for that), "questions", "options", "command"} from the first lines of ``text``,
+#   "key: value" in any order, for entry point ``point`` (SETTINGS).
 # Errors: ValueError for a value that cannot be, or an option Haskap decides (REFUSED).
 def settings_of(text: str, point: str = "build") -> dict:
-    out = {"task": "", "iterations": 0, "hats": "", "config": "", "resume": point != "build",
+    out = {"task": "", "iterations": 0, "hats": "", "config": "", "resume": point != "build", "must": False,
            "questions": "", "options": [], "command": ""}
     lines = text.strip().splitlines()
     while lines:
@@ -334,7 +335,7 @@ def settings_of(text: str, point: str = "build") -> dict:
         elif key == "resume":
             if value.lower() not in ("on", "off"):
                 raise ValueError("resume: is on or off")
-            out[key] = value.lower() == "on"
+            out[key] = out["must"] = value.lower() == "on"
         elif key == "questions":
             if value.lower() not in ("on", "off", "telegram"):
                 raise ValueError("questions: is on (asked on the run's page), telegram or off")
@@ -574,7 +575,8 @@ class _Runner:
                 raise ValueError(f"there is no {asked[key]!r} in the working copy")
         program = install.program(ctx.entry, ctx.install_dir)
         bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
-        kept = project_home.folder(ctx)
+        kept, again = project_home.turn(ctx, project_home.folder(ctx, kept_by_project.TURNS), kept_by_project.KIND,
+                                        resume=asked["resume"], must=asked["must"])
         hosted, names, conns = [], {}, []
         # (Its built-in collection of a Claude model per hat keeps them where the plan's own
         # Claude Code runs; everywhere else every agent uses the run's model.)
@@ -660,7 +662,7 @@ class _Runner:
                 "--workspace", str(ctx.workspace), "--kept", str(kept),
                 "--scratch", str(ctx.scratch), "--out", str(ctx.outputs_dir),
                 "--record", str(ctx.scratch / "build.json"), "--timeout", str(runtime),
-                *(("--resume",) if asked["resume"] else ())]
+                *(("--resume",) if again else ())]
         if point == "build":
             given_task = ctx.scratch / "build-task.md"
             given_task.write_text(asked["task"] + "\n", encoding="utf-8")
@@ -750,6 +752,7 @@ class _Runner:
             record = _record(ctx.scratch / "build.json")
             its = record.get("iterations") or []
             if returncode == 0 and not problems:
+                project_home.completed(ctx)
                 said = (f"Ralph's terminal was closed: {len(record.get('commands') or [])} "
                         f"command(s), {len(its)} iteration(s) of its loop."
                         if ctx.entry_point.id == "terminal" else
@@ -775,6 +778,9 @@ class _Runner:
                        detail=f"Ralph's review loop: {why}."
                               + host_agents.not_given_said(ctx.scratch))
 
+    def ended(self, ctx):
+        project_home.ended(ctx)
+
 
 # Returns: The JSON object at ``path``, or {}.
 def _record(path: Path) -> dict:
@@ -786,3 +792,8 @@ def _record(path: Path) -> dict:
 
 
 RUNNER = _Runner()
+
+# What its Setup shows of what it keeps, by project.
+_SHOWN = project_home.Shown(kept_by_project.TURNS, "projects",
+                            tuple(f"{kept_by_project.STATE}/agent/{n}" for n in ("memories.md", "scratchpad.md")))
+home_listing, home_items, home_item_text, home_forget = _SHOWN.listing, _SHOWN.items, _SHOWN.text, _SHOWN.forget

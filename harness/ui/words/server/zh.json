@@ -3380,5 +3380,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "任务“{job}”已被移除：{when}。原内容：{before}。",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "此评估使用的模型（{what}）可能是此项目之前的某次运行下载的。那次运行的代码可能更改了该模型，从而也改变了此结果。",
  "From the next run on, this folder has that project’s conversations.": "从下一次运行起，此文件夹拥有那个项目的对话。",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "没有任何更改：这个问题已经回答过，或者那里现在是另一个文件夹。页面显示当前的情况。"
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "没有任何更改：这个问题已经回答过，或者那里现在是另一个文件夹。页面显示当前的情况。",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "较早的版本为某一次运行的工作副本保留了这些内容。现在没有任何运行再使用它，其中可能有您的工作成果。它在 {folder}：请先去那里看看，再将其忘记。",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "此项目以后的运行可以从这里继续。它由此项目之前的运行写入。它在 {folder}。"
 }

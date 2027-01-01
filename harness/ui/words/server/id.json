@@ -3380,5 +3380,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "Tugas “{job}” dihapus {when}. Sebelumnya: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Model yang dipakai evaluasi ini ({what}) mungkin diunduh oleh proses sebelumnya dari proyek ini. Kode dari proses itu bisa saja mengubah modelnya, dan dengan begitu hasil ini.",
  "From the next run on, this folder has that project’s conversations.": "Mulai proses jalan berikutnya, folder ini memiliki percakapan proyek tersebut.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Tidak ada yang diubah: ini sudah dijawab, atau sekarang ada folder lain di sana. Halaman ini menunjukkan keadaannya."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Tidak ada yang diubah: ini sudah dijawab, atau sekarang ada folder lain di sana. Halaman ini menunjukkan keadaannya.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Versi sebelumnya menyimpan ini untuk salinan kerja satu proses. Tidak ada proses yang memakainya lagi, dan ini mungkin berisi pekerjaan Anda. Letaknya di {folder}: lihat di sana sebelum Anda melupakannya.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Proses berikutnya pada proyek ini dapat melanjutkan dari sini. Proses sebelumnya pada proyek ini yang menulisnya. Letaknya di {folder}."
 }

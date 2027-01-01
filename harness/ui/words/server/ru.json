@@ -3710,5 +3710,7 @@
  "The job “{job}” was taken away {when}. It was: {before}.": "Задание «{job}» убрано: {when}. Было: {before}.",
  "The model this eval asks ({what}) may be one that an earlier run of this project downloaded. Code of such a run could have changed the model, and with it this result.": "Модель, к которой обращается эта проверка ({what}), могла быть загружена предыдущим запуском этого проекта. Код такого запуска мог изменить модель, а с ней и этот результат.",
  "From the next run on, this folder has that project’s conversations.": "Начиная со следующего запуска у этой папки будут разговоры того проекта.",
- "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Ничего не изменено: на это уже ответили, или сейчас там другая папка. Страница показывает, как обстоит дело."
+ "Nothing was changed: this was answered already, or another folder is there now. The page shows how it is.": "Ничего не изменено: на это уже ответили, или сейчас там другая папка. Страница показывает, как обстоит дело.",
+ "An earlier version kept this for the working copy of one run. No run uses it any more, and it may hold work of yours. It is in {folder}: look there before you forget it.": "Более ранняя версия сохранила это для рабочей копии одного запуска. Ни один запуск это больше не использует, и здесь может быть ваша работа. Это находится в {folder}: посмотрите там, прежде чем забыть это.",
+ "Later runs on this project can go on from this. Earlier runs on it wrote it. It is in {folder}.": "Следующие запуски в этом проекте могут продолжить отсюда. Это записали более ранние запуски в нём. Это находится в {folder}."
 }

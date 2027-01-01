@@ -1,19 +1,18 @@
 # adapters/mutmut_adapter/shim/haskap_mutmut.py
 # Purpose: Runs mutmut's own commands, in one process inside the entry's jail, in the copy of
-#   the project its adapter made, its results of the last run on this working copy given back
-#   first (its mutants/ folder, kept in its home), so it re-tests only what changed: `mutmut
+#   the project its adapter made, with the records of its last run on the project in it
+#   (mutants/*.meta: ../kept_by_project.py), so it re-tests only what changed: `mutmut
 #   run` (the mutants the task chose, or all; two test workers unless the task says; its
 #   progress goes to the run's log), then `mutmut export-cicd-stats`, `mutmut badge`, `mutmut
 #   results --all true`, and `mutmut show` and `mutmut tests-for-mutant` for each mutant the
 #   tests did not catch; and writes what they said: mutation.json (its counts, the score its
 #   own badge command computes, each mutant's status), mutation-badge.json (its badge) and
 #   mutation-report.md (the score, each surviving mutant's diff and the tests that cover it).
-#   Its results are kept again afterwards. With "apply_to" (the apply entry point): `mutmut
-#   apply <mutant>` in the copy, then each source file it changed copied into the working copy.
+#   Its records are kept again afterwards, by its adapter. With "apply_to" (the apply entry point):
+#   the mutants made anew from the source as it is now (--make), then `mutmut apply <mutant>` in the copy, then each source file it changed copied into the working copy.
 #   With "browse" (the browse entry point): `mutmut browse` (its own command, in the copy) in
-#   the terminal its adapter names, until the person leaves it or the run is stopped; then its
-#   results (its retests') kept again and each source file a mutant it applied changed copied into
-#   the working copy.
+#   the terminal its adapter names, until the person leaves it or the run is stopped, each source
+#   file a mutant it applied changed copied into the working copy.
 #   On Windows, which has no fork() and which mutmut 3.8.1 refuses at import (its issue 397),
 #   mutmut is run unmodified with three things in its place (windows_mutmut): its mutants are
 #   made in this process one file after another (its multiprocessing Pool's fork has no Windows
@@ -28,6 +27,7 @@
 #
 #   python -m haskap_mutmut PROJECT OUT_DIR
 #   python -m haskap_mutmut --worker SPEC        (Windows: one mutant's tests, SPEC its JSON)
+#   python -m haskap_mutmut --make               (in a project: its mutants, made anew)
 #   python haskap_mutmut.py --cli COMMAND ...    (Windows: mutmut's own COMMAND, for its browse)
 
 from __future__ import annotations
@@ -244,23 +244,32 @@ def _cli(*args: str) -> tuple[int, str]:
     return code, buf.getvalue()
 
 
-# Effect: Its results kept for this working copy (``cache``/mutants) put into the copy's
-#   mutants/ folder, with their times, as its own run left them.
-def _restore(project: Path, cache: Path) -> None:
-    kept = cache / "mutants"
-    if kept.is_dir() and not (project / "mutants").exists():
-        shutil.copytree(kept, project / "mutants", symlinks=True)
+# Returns: 0 once the mutants of the project in the current folder are made from its source as it is now, as the first part
+#   of its run makes them: the records kept (mutants/*.meta) say again what came of those whose function is the same.
+def _make() -> int:
+    if sys.platform == "win32":
+        windows_mutmut()
+    from mutmut import __main__ as own
+
+    own.set_mutant_under_test("mutant_generation")
+    Path("mutants").mkdir(exist_ok=True)
+    own.copy_src_dir()
+    own.copy_also_copy_files()
+    own.setup_source_paths()
+    own.store_lines_covered_by_tests()
+    own.create_mutants(2)
+    return 0
 
 
-# Effect: Its results (the copy's mutants/) kept for the next run, in place of the last.
-def _keep(project: Path, cache: Path) -> None:
-    if not (project / "mutants").is_dir():
-        return
-    fresh = cache / "mutants.new"
-    shutil.rmtree(fresh, ignore_errors=True)
-    shutil.copytree(project / "mutants", fresh, symlinks=True)
-    shutil.rmtree(cache / "mutants", ignore_errors=True)
-    fresh.rename(cache / "mutants")
+# Returns: The status of making them, in a process of its own: it puts the mutated code where Python looks for modules.
+def _made(project: Path) -> int:
+    import subprocess
+
+    got = subprocess.run([sys.executable, "-m", "haskap_mutmut", "--make"], cwd=project, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    if got.returncode:
+        print(got.stdout.decode("utf-8", "replace")[-4000:], flush=True)
+    return got.returncode
 
 
 # Returns: The copy's source files (outside its mutants/), by path, with their bytes.
@@ -295,36 +304,23 @@ def _apply(project: Path, workspace: Path, mutant: str) -> int:
     return 0 if changed else 1
 
 
-# Returns: When each of its results' files (mutants/*.meta: each mutant's status) last changed.
-def _results_times(project: Path) -> dict[str, int]:
-    root = project / "mutants"
-    return {str(p): p.stat().st_mtime_ns for p in root.rglob("*.meta")} if root.is_dir() else {}
-
-
 # Returns: The status of ``terminal`` (a command: `mutmut browse` in the copy, in a terminal) once it
 #   has ended, or 0 when the run stopped it (SIGTERM, SIGHUP or SIGINT, passed on to it). While it runs, each source file a
-#   mutant it applied changed is copied into ``workspace`` and its results (its retests') are
-#   kept again (``cache``) as soon as they change, so neither waits for an end the jail's stop
-#   may not give it time for.
-def _browse(project: Path, workspace: Path, cache: Path | None, terminal: list[str]) -> int:
+#   mutant it applied changed is copied into ``workspace`` as soon as it changes, so it does not wait for an end the
+#   jail's stop may not give it time for.
+def _browse(project: Path, workspace: Path, terminal: list[str]) -> int:
     import signal
     import subprocess
     import threading
 
     seen = _sources(project)
-    times = _results_times(project)
     lock = threading.Lock()
 
     def sync() -> None:
-        nonlocal times
         with lock:
             for rel in _copy_back(project, workspace, seen):
                 seen[rel] = (project / rel).read_bytes()
                 print(f"mutmut browse applied a mutant to {rel}", flush=True)
-            now = _results_times(project)
-            if cache is not None and now != times:
-                _keep(project, cache)
-                times = now
 
     opened = subprocess.Popen(terminal, cwd=project, stdin=subprocess.DEVNULL)
     stopped = False
@@ -359,27 +355,28 @@ def _browse(project: Path, workspace: Path, cache: Path | None, terminal: list[s
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--worker"]:
         return _worker(Path(argv[1]))
+    if argv[:1] == ["--make"]:
+        return _make()
     if argv[:1] == ["--cli"]:
         # mutmut's own command line in this process (it exits with its own code), in which
         # sys.argv up to its command is what its browse runs its retests by.
         return windows_mutmut().cli(args=argv[1:], prog_name="mutmut")
     project, out = Path(argv[0]), Path(argv[1])
     settings = json.loads(os.environ.get("HASKAP_MUTMUT") or "{}")
-    cache = Path(settings["cache"]) if settings.get("cache") else None
     os.chdir(project)
-    if cache is not None:
-        _restore(project, cache)
+    if settings.get("apply_to"):
+        print("Haskap: mutmut makes the mutants of your code as it is now", flush=True)
+        if code := _made(project):
+            return code
     if settings.get("browse"):
         print("Haskap: mutmut browse opens", flush=True)
-        return _browse(project, Path(settings["apply_to"]), cache, settings["browse"])
+        return _browse(project, Path(settings["apply_to"]), settings["browse"])
     if settings.get("apply_to"):
         print("Haskap: mutmut applies the mutant", flush=True)
         return _apply(project, Path(settings["apply_to"]), settings["mutant"])
     workers = str(settings.get("workers") or 2)
     # Its progress is printed as it runs (to the run's log), not captured here.
     code, _ran = _cli("run", "--max-children", workers, *(settings.get("mutants") or ()))
-    if cache is not None:
-        _keep(project, cache)
     if code != 0:
         return code
     print("Haskap: working out the score", flush=True)
