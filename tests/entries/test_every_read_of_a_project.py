@@ -191,7 +191,6 @@ KNOWN = {
             qwen_code_adapter/own_runs.py resumed
             qwen_code_adapter/person.py given
             roo_cli_adapter/own_runs.py newest_task
-            shinka_evolve_adapter/runner.py _Runner.prepare
             ''',
         RUNS: '''
             _shared/host_agents.py _json_object
