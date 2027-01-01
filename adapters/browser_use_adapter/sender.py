@@ -15,6 +15,8 @@
 #   service: any PostHog project key there would be a way out. What was asked, decided and
 #   said is kept in the run's scratch (senders/feedback.jsonl), and the tool answers whether it
 #   was sent. At most MAX_PER_RUN a run, as upstream sends at most that many per server.
+#   Another, for a task with a ``browser: chrome`` line, is the relay to the Chrome the person has open
+#   (own_chrome; person_chrome.py), for as long as the run lasts.
 # Used by: harness.entries.senders (SENDERS, for the browser-use entry's runs),
 #   tests/entries/test_senders.py.
 
@@ -173,4 +175,20 @@ def feedback(req: dict, ctx) -> dict:
         senders.done(work)
 
 
-SENDERS = {"browser-use-feedback": feedback}
+# The run's relay to the person's own Chrome, where its task asks for it (the task itself: its jail could
+#   ask for it in any run).
+# Returns: {"sent", "text"}, once the run or that Chrome ended, or why there is none.
+def own_chrome(_req: dict, ctx) -> dict:
+    from adapters.browser_use_adapter import person_chrome, runner
+
+    try:
+        asked = runner.wants_own_chrome(Path(ctx.task).read_text(encoding="utf-8")) if ctx.task else False
+    except (OSError, UnicodeDecodeError):
+        asked = False
+    if not asked:
+        return {"sent": False, "text": "The task does not ask for the person's own Chrome (a first line "
+                                       "browser: chrome)."}
+    return person_chrome.hold(ctx)
+
+
+SENDERS = {"browser-use-feedback": feedback, "browser-use-chrome": own_chrome}

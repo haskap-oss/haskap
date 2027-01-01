@@ -1836,8 +1836,28 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   * `chat: on`: after each answer it asks on the run's page what to do next, and goes on in the same
     browser until you end the chat;
   * with `browser: cloud`, `live-view: on` (Browser Use Cloud's own live view of the browser).
-* **Not offered:** your everyday Chrome (its `Browser(kind="chrome")`): it is outside the sandbox and
-  holds your own logins. A `profile:` keeps the logins you make in Haskap's browser instead.
+* **Your own Chrome:** a first task line `browser: chrome` has it work in the Chrome you have open, with your
+  sign-ins (its `Browser(kind="chrome")`; on either entry point, on this computer, on Linux so far):
+  * Turn it on once in Chrome: open `chrome://inspect/#remote-debugging` and tick "Allow remote debugging for
+    this browser instance" (Chrome 144 or newer). Haskap asks you to while it is off. Chrome then asks you itself
+    each time a run connects, whatever your approval mode.
+  * Your approval mode decides what Haskap asks. In Ask and Checks pass it asks once whether the run may use your
+    Chrome, and then before each change, with what it is: an address it opens, a click, typing, JavaScript that
+    changes something, a file it gives a page, a tab of yours it closes. You may allow a whole site for the run.
+    In Full auto it asks none of that.
+  * A login, a payment, a purchase, your browser's cookies and what a site may do (your camera, your location)
+    are asked in every mode.
+  * Reading asks nothing: once allowed, it can read every page open there as you see it, and what a page's own
+    scripts can read there (some sites leave a cookie open to them).
+  * Refused in every mode: closing the browser, its settings and extension pages, its download folder, files that
+    are not the run's, and addresses Haskap opens nowhere (a page you have open yourself stays open to it).
+  * What you do in Chrome yourself meanwhile is not asked about or counted. Downloads go to your own download
+    folder. Tabs it opened and left empty are closed at the end, the others stay.
+  * Once you go on in such a tab to a file of yours or a page of Chrome's settings, it has nothing of it.
+  * Not seen: what a site's shared background worker sends (a SharedWorker), and the first request of a window a
+    page opens. A login is still held in the page where you would press the button.
+  * Not offered: another profile than the one that is open (`Browser(kind="chrome", profile="Work")`), its
+    JavaScript debugger, and runs on other machines.
 * **Run live** on 2026-11-15, one page through the relay each time: on the Claude plan, 5
   requests on claude-haiku-5-5; on the ChatGPT plan, 3 requests on gpt-6-luna.
 

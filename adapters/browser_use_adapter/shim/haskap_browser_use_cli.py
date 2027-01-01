@@ -18,7 +18,8 @@
 #   started a Browser Use Cloud browser: start_remote_daemon()) a cloud browser still running
 #   when the CLI is done is stopped by upstream's own stop (browser_use.harness_cloud
 #   .stop_cloud): its session ends with the run's jail, so the browser would otherwise bill
-#   the person until its timeout.
+#   the person until its timeout. With --own-chrome its browser is the Chrome the person has open,
+#   through Haskap's relay to it (haskap_browser_use_chrome.py).
 # Used by: adapters/browser_use_adapter/runner.py (entry point ``cli``).
 #
 #   python -m haskap_browser_use_cli --out OUT --workspace WS --args JSON [--code FILE]
@@ -170,12 +171,25 @@ def main() -> int:
     ap.add_argument("--key-stdin", action="store_true")
     ap.add_argument("--ask-feedback", action="store_true")
     ap.add_argument("--stop-cloud", action="store_true")
+    ap.add_argument("--own-chrome", action="store_true")
     args = ap.parse_args()
     out, ws = Path(args.out), Path(args.workspace)
     out.mkdir(parents=True, exist_ok=True)
     ws.mkdir(parents=True, exist_ok=True)
     given = [str(a) for a in json.loads(args.args)]
     env = cli_env()
+    program = ["browser_use"]
+    if args.own_chrome:
+        import haskap_browser_use_chrome
+
+        env.pop("BU_CDP_URL", None)
+        try:
+            env["BU_CDP_WS"] = haskap_browser_use_chrome.relay()
+        except haskap_browser_use_chrome.NoChrome as exc:
+            (out / "output.txt").write_text(f"{exc}\n", encoding="utf-8")
+            return 1
+        env["BH_TAB_MARKER"] = "0"
+        program = ["haskap_browser_use_chrome", "browser_use"]
     piped = Path(args.code).read_bytes() if args.code else None
     if args.key_stdin:
         # Its sign-in's key on its stdin, never in its environment.
@@ -188,7 +202,7 @@ def main() -> int:
         return 0
     before = {p for p in ws.rglob("*") if p.is_file()}
     with (out / "output.txt").open("wb") as said:
-        code = subprocess.run([sys.executable, "-m", "browser_use", *given],
+        code = subprocess.run([sys.executable, "-m", *program, *given],
                               input=piped if piped is not None else b"",
                               stdout=said, stderr=subprocess.STDOUT, cwd=ws,
                               env=env, check=False).returncode

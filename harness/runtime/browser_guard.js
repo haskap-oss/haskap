@@ -28,6 +28,9 @@
   const held = new Map();
   let next = 0;
   let passing = 0;
+  // In the person's own browser (adapters/browser_use_adapter/person_chrome.py) the relay says until when it is
+  // there: after that the page is the person's alone, and nothing is held.
+  const alone = () => globalThis.__haskapGuardUntil !== undefined && Date.now() > globalThis.__haskapGuardUntil;
   const BUY = /\b(buy|buy now|purchase|check ?out|place (your |the )?order|pay|pay now|complete (your |the )?(order|purchase|payment)|confirm (and pay|order|purchase|payment)|donate)\b/i;
   const CARD = /(card.?num|cc.?num|cc-number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security.?code|card.?code|cc-csc|cc-exp)/i;
   const fields = (root) => Array.from((root || document).querySelectorAll('input, select, textarea'));
@@ -76,7 +79,7 @@
     return true;
   };
   const submitted = (ev) => {
-    if (passing) return;
+    if (passing || alone()) return;
     const form = ev.target instanceof HTMLFormElement ? ev.target : null;
     const by = ev.submitter || null;
     const kind = kindOf(form, by);
@@ -84,7 +87,7 @@
     hold(ev, kind, by, form, () => { if (form.requestSubmit) form.requestSubmit(by || undefined); else form.submit(); });
   };
   const clicked = (ev) => {
-    if (passing) return;
+    if (passing || alone()) return;
     const el = ev.target && ev.target.closest ? ev.target.closest('button, input[type=submit], input[type=button], input[type=image], a, [role=button]') : null;
     if (!el) return;
     const form = el.form || (el.closest ? el.closest('form') : null);
@@ -96,7 +99,7 @@
     hold(ev, kind, el, form, () => el.click());
   };
   const keyed = (ev) => {
-    if (passing || ev.key !== 'Enter') return;
+    if (passing || alone() || ev.key !== 'Enter') return;
     const el = ev.target;
     if (!el || (el.type || '').toLowerCase() !== 'password' || el.form) return;
     const kind = kindOf(null, el);

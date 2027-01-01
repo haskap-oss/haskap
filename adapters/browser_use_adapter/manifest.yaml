@@ -23,6 +23,8 @@
 # options; or start_remote_daemon() in its CLI's Python), reached through its way out by the
 # account's host pattern for that run alone (adapters/browser_use_adapter/runner.py
 # CLOUD_PATTERNS): their pages are Browser Use's browser's, not Haskap's relay's.
+# A task line browser: chrome gives a run the Chrome the person has open, on this computer, through a relay
+# of its own (person_chrome.py) that asks them before each change as their approval mode says.
 #
 # Its agent mode:
 # Its server (shim/haskap_browser_use_mcp.py) sets the
@@ -191,7 +193,7 @@ entry_points:
     model: false
     inputs:
       # The Python to run (the whole task, or its ```python block), optionally after a first
-      # line "profile: <name>"; or a first line "command: <its arguments>" (--doctor,
+      # line "profile: <name>" or "browser: chrome"; or a first line "command: <its arguments>" (--doctor,
       # --version, --help, skill show, login, auth status, logout, feedback "..."; the
       # lines after a feedback command its message): adapters/browser_use_adapter/runner.py.
       - {name: task, kind: task}
@@ -296,6 +298,7 @@ risk:
   reasons:
     - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
     - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode, in Haskap's browser."
+    - "With browser: chrome in the task it works in the Chrome you have open, with your sign-ins: it can read every page open there. Haskap asks you before each change unless your approval mode is Full auto, and before a login, a payment, a purchase or any use of your cookies in every mode."
     - "With browser: cloud (or start_remote_daemon() in its CLI) it runs a Browser Use Cloud browser on your account, billed to it: its pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
     - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
     - "Your own tools (a Python file you give it) run in a process without the run's model key and reach only the addresses you name on their tools-hosts line."

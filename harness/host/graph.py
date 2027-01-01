@@ -653,6 +653,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                     state=node.id, record=run.record, goal=run.goal or node.task[:500],
                     project=run.project,
                     stage="build", controls=controls, machine=where,
+                    # The run's own approval mode, where it was given one (its modifier).
+                    **({"approval": mode} if (mode := mods.approval_mode(run, "")) else {}),
                     **({"second_model": run.second_model}
                        if run.second_model
                        and getattr(m.models, "max_connections", 1) > 1 else {}),

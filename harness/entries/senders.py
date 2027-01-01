@@ -36,17 +36,26 @@ class Context:
 
     def __init__(self, entry: registry.Entry, *, ask: Callable[[str, list], dict],
                  broker_path: str, tmp: Path, folder: Path, emit=None,
-                 record: Path | None = None, places: tuple[Path, ...] = ()) -> None:
+                 record: Path | None = None, places: tuple[Path, ...] = (),
+                 task: Path | None = None, approval: Callable[[], str] = lambda: "ask",
+                 pages: int = 0) -> None:
         self.entry, self._ask, self.broker_path = entry, ask, broker_path
         self.tmp, self.folder, self.record = Path(tmp), Path(folder), record
         self.emit = emit or (lambda _e: None)
         # The run's own folders (its working copy, its outputs), whose files it may be sent.
         self.places = tuple(Path(p) for p in places)
+        # The run's task, the approval mode in force for it now (harness.runtime.approval_settings) and
+        # the pages a browser may open in it (its page-visit limit).
+        self.task, self.approval, self.pages = task, approval, pages
 
     # Returns: The person's answer to ``question`` with ``choices`` ({"answered", "choice",
     #   ...} or {"answered": False, "why"}), asked as the entry's own questions are.
     def ask(self, question: str, choices: list) -> dict:
         return self._ask(question, choices)
+
+    # Returns: Whether the tool that asked for this send has gone away, or the run is ending.
+    def gone(self) -> bool:
+        return bool(getattr(self._ask, "gone", lambda: False)())
 
     # Returns: A new, empty folder for one send, in the run's scratch.
     def work(self, name: str) -> Path:
@@ -145,10 +154,11 @@ class Context:
 
 # Returns: {name: handler(request, ask) -> {"sent", "text"}} of the senders of ``entries``'
 #   adapters (each one's sender.py), bound to the run's broker, private /tmp, a folder in its
-#   scratch, events, way-out record and the run's own folders (``places``); {} when none has any.
+#   scratch, events, way-out record and the run's own folders (``places``), ``more`` of what Context is
+#   given; {} when none has any.
 def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             record: Path | None = None,
-            places: tuple[Path, ...] = ()) -> dict[str, Callable]:
+            places: tuple[Path, ...] = (), **more) -> dict[str, Callable]:
     out: dict[str, Callable] = {}
     for entry in entries:
         if entry is None:
@@ -159,7 +169,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
 
             def context_of(ask, _entry=entry) -> Context:
                 return Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp, folder=folder,
-                               emit=emit, record=record, places=places)
+                               emit=emit, record=record, places=places, **more)
 
             for name, handler in confined.senders(entry, context_of).items():
                 out.setdefault(name, handler)
@@ -176,7 +186,7 @@ def for_run(entries, *, broker_path: str, tmp: Path, folder: Path, emit=None,
             def handler(req: dict, ask, _fn=fn, _entry=entry) -> dict:
                 return _fn(req, Context(_entry, ask=ask, broker_path=broker_path, tmp=tmp,
                                         folder=folder, emit=emit, record=record,
-                                        places=places))
+                                        places=places, **more))
 
             out.setdefault(str(name), handler)
     return out
