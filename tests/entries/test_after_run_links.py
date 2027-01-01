@@ -144,19 +144,24 @@ def test_results_are_copied_without_the_persons_files(ran, monkeypatch):
 def test_strixs_run_is_copied_without_the_persons_files(ran, monkeypatch, tmp_path):
     from adapters._shared import scanner
     from adapters.strix_adapter import runner
-    from harness.entries import homes
 
-    monkeypatch.setattr(homes, "home", lambda _id: tmp_path / "home")
-    runs = tmp_path / "home" / runner.RUNS / "strix_runs"
+    monkeypatch.setattr(runner, "work_of", lambda ctx: tmp_path / "kept")
+    runs = tmp_path / "kept" / "strix_runs"
     (runs / "one").mkdir(parents=True)
     (runs / "one" / "findings.sarif").write_text(SARIF, encoding="utf-8")
     (runs / "one" / "words.md").write_text("report\n", encoding="utf-8")
     (runs / "one" / "x").symlink_to(ran.own)
     (runs / "two").symlink_to(ran.person)
     (ran.ctx.outputs_dir / "report.md").symlink_to(ran.own)
+    out = ran.ctx.outputs_dir
+    # (A run that says it is the one whose folder is a link has none.)
+    (ran.ctx.scratch / runner.OWN_RUN).write_text("two", encoding="utf-8")
     runner.RUNNER.interpret(ran.ctx, 0, (), ())
     _untouched(ran)
-    out = ran.ctx.outputs_dir
+    assert not (out / "strix").exists()
+    (ran.ctx.scratch / runner.OWN_RUN).write_text("one", encoding="utf-8")
+    runner.RUNNER.interpret(ran.ctx, 0, (), ())
+    _untouched(ran)
     assert (out / "report.md").read_text(encoding="utf-8") == "report\n"
     assert (out / scanner.FINDINGS).read_text(encoding="utf-8") == SARIF
     assert sorted(p.name for p in (out / "strix" / "one").iterdir()) == [

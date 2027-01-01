@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,14 @@ def _keep(place: Path, *rows) -> None:
     place.chmod(0o600)
 
 
+# (A run is forked only from a process without other threads: asking leaves none of its own behind. Those of
+#   tests before this one may be starting or ending at that moment, so it may take a few looks.)
+def _threads_beside_python() -> int:
+    return len(os.listdir("/proc/self/task")) - len(sys._current_frames())
+
+
 def test_what_was_loaded_is_kept_once_and_asked_for():
+    before = _threads_beside_python()
     place = paths.state_dir() / read_ahead.RUN
     place.unlink(missing_ok=True)
     assert read_ahead.ask(read_ahead.RUN) == 0
@@ -55,7 +63,10 @@ def test_what_was_loaded_is_kept_once_and_asked_for():
     assert size == os.path.getsize(library) and 0 < sum(long for _, long in parts) < size
     there = sum(os.path.isfile(path) for path in rows)
     assert read_ahead.ask(read_ahead.RUN) == there > 100
-    assert len(os.listdir("/proc/self/task")) == len(sys._current_frames())
+    end = time.monotonic() + 10
+    while _threads_beside_python() > max(before, 0) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert _threads_beside_python() <= max(before, 0)
 
 
 def test_only_haskap_s_own_files_are_asked_for(own, tmp_path):
