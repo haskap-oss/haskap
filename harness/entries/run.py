@@ -1410,6 +1410,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # Prepared but never launched: its clean-up still happens.
             if ctx is not None:
                 _runner_ended(runner, ctx)
+                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -1438,7 +1439,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             except OSError as exc:
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}")
             else:
-                outcome = runner.interpret(ctx, int(exited.get("returncode", -1)), found, problems)
+                outcome = _interpreted(runner, ctx, int(exited.get("returncode", -1)), found, problems)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
             live.files_kept()
             tail = str(exited.get("output") or "").strip()
@@ -1486,6 +1487,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
         _runner_ended(runner, ctx)
+        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
         raise
     account_slots.release(places)
     _runner_ended(runner, ctx)
@@ -1941,6 +1943,33 @@ def _passed_on(runner, ctx) -> str:
         return said(ctx) if said is not None else ""
     except Exception:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
         return "Haskap could not tell what this run left for your other projects."
+
+
+# Returns: What ``runner`` makes of the run that is over (Runner.interpret). What a run wrote may have any shape: one whose
+#   adapter cannot read it failed, and keeps its outputs.
+def _interpreted(runner, ctx, returncode: int, outputs: tuple, problems: tuple):
+    from harness.entries.contract import Outcome
+
+    try:
+        return runner.interpret(ctx, returncode, outputs, problems)
+    except Exception as exc:  # noqa: BLE001 - whatever a run left, it has an outcome
+        import traceback
+
+        where = traceback.extract_tb(exc.__traceback__)[-1]
+        return Outcome(status="failed", outputs=outputs, problems=problems, detail=(
+            f"Haskap could not read what this run left of itself ({type(exc).__name__}, {Path(where.filename).name}, line "
+            f"{where.lineno}). It exited with status {returncode}."))
+
+
+# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the person's other
+#   projects (_passed_on), when it left anything.
+def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit) -> None:
+    from harness.record import redaction
+
+    if words := _passed_on(runner, ctx):
+        with contextlib.suppress(Exception):
+            emit({"event": "adapter_finished", "entry_id": entry_id, "entry_point": entry_point, "status": "failed",
+                  "detail": redaction.hiding(ends=True)(words)[:DETAIL_MAX], "outputs": [], "problems": [], "grant_id": grant_id})
 
 
 # What is kept of an outcome's detail in a run's record (harness.host.graph), and the least of it that is the run's own.

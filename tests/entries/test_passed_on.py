@@ -61,7 +61,7 @@ def test_a_key_is_hidden_also_where_the_line_is_cut(tmp_path, at, monkeypatch):
     key = "sk-or-v1-" + "9f3k" * 12
     monkeypatch.setattr(redaction, "known_secrets", lambda *_a: (key,))
     words = ["", "x" * 150 + " " + key]
-    passed_on.started(at("x"), passed_on.Words("It", lambda: words.pop(0)))
+    passed_on.started(at("x"), passed_on.Words("It", lambda _room: words.pop(0)))
     got = passed_on.said(at("x"))
     assert "9f3k" not in got and "[redacted" in got
 
@@ -146,7 +146,7 @@ def test_a_run_cannot_end_the_quotation(tmp_path, at):
 # No error of looking stops the agent, and it is said that Haskap could not look.
 def test_an_error_of_looking_stops_nothing(tmp_path, at):
     words = ["a", 1 / 1]
-    for read in (lambda: {}["x"], lambda: words.pop(0)):
+    for read in (lambda _room: {}["x"], lambda _room: words.pop(0)):
         place = passed_on.Words("It", read)
         passed_on.started(at("x"), place)
         assert passed_on.said(at("x")).startswith("It, for all your projects: Haskap could not read it")
@@ -264,7 +264,8 @@ def test_jcodes_memory_of_another_shape(at, tmp_path, bad):
     else:
         _put(run, "global.json", bad)
     own_runs.settle(place, run.name)
-    assert _said("jcode_adapter", place) == ""
+    assert _said("jcode_adapter", place) == (
+        "What this run had jcode remember of you was not kept: Haskap cannot read it, or it is too much.")
     again = own_runs.begin(place, tmp_path)
     assert json.loads((again / "global.json").read_text())["memories"] == {"m": {"content": "tea"}}
 
@@ -276,10 +277,13 @@ def test_jcodes_kept_memory_of_another_shape(at, tmp_path):
     place = at("jcode")
     own_sessions.put(place.home, f"{own_runs.HOME_DIR}/memory/{own_runs.PERSON}", '{"memories": [1]}')
     run = own_runs.begin(place, tmp_path)
-    assert not (run / "global.json").exists()
+    assert not (run / "global.json").exists() and "was not given to this run" in _said("jcode_adapter", place)
     _put(run, "global.json", json.dumps({"memories": {"m": {"content": "tea"}}}))
     own_runs.settle(place, run.name)
     assert "\u201ctea\u201d" in _said("jcode_adapter", place)
+    # (What it could not read stays beside it.)
+    kept = place.home / own_runs.HOME_DIR / "memory" / (own_runs.PERSON + own_sessions.ASIDE)
+    assert kept.read_text() == '{"memories": [1]}'
 
 
 # Besides its words: that one is set aside, what it is filed under (a heading its model reads), its tags, and those of
@@ -298,7 +302,49 @@ def test_all_jcode_gives_its_model(at, tmp_path):
     for words in ("(set aside) ask first", "ok", "old form"):
         assert f"\u201c{words}\u201d" in got.partition("no longer says")[0], got
     for words in ("filed under custom: never ask", "tagged deploy, now"):
-        assert words in own_runs._says({"memories": memory})
+        assert words in own_runs._says({"memories": memory}, passed_on.Room())
+
+
+# So many tiny things that they take a hundred times their file's room are not read either; what was kept stays.
+def test_a_memory_of_countless_things(at, tmp_path, monkeypatch):
+    from adapters.jcode_adapter import own_runs
+    from adapters.openhands_adapter import own_runs as openhands
+
+    monkeypatch.setattr(own_sessions, "PIECES", 1000)
+    countless = '{"memories": {}, "x": [' + "{}," * 1000 + "1]}"
+    place, kept = at("jcode"), json.dumps({"memories": {"m": {"content": "tea"}}})
+    own_sessions.put(place.home, f"{own_runs.HOME_DIR}/memory/{own_runs.PERSON}", kept)
+    run = own_runs.begin(place, tmp_path)
+    _put(run, "global.json", countless)
+    own_runs.settle(place, run.name)
+    assert "was not kept" in _said("jcode_adapter", place)
+    assert json.loads((own_runs.begin(place, tmp_path) / "global.json").read_text()) == json.loads(kept)
+    place = at("openhands")
+    openhands.folder(place)
+    own_sessions.put(place.home, openhands.MODEL, '{"user_profile": {"likes": "tea"}}')
+    own_sessions.put(own_sessions.own_folder(place), openhands.MODEL, countless)
+    openhands.person(place)
+    assert "was not taken over from this run" in _said("openhands_adapter", place)
+    assert json.loads((own_sessions.own_folder(place) / openhands.MODEL).read_text())["user_profile"] == {"likes": "tea"}
+    assert (own_sessions.own_folder(place) / (openhands.MODEL + own_sessions.ASIDE)).read_text() == countless
+
+
+# A long key is before each line it is over: what is told of it, and the work for that, stays small, and it is said that
+# there is more.
+def test_a_long_key_over_many_lines(at):
+    from adapters.openhands_adapter import own_runs
+
+    lines = "\n".join(f"n{i}" for i in range(20_000))
+    for doc in ({"k" * 200_000: lines}, {"k" * 70: {"l" * 70: [{"m" * 70: [str(i)]} for i in range(20_000)]}},
+                {"k": "x" * 2 * passed_on.WORDS}, {"k": [None] * 2 * passed_on.WORDS}):
+        room = passed_on.Room()
+        assert len(passed_on.texts(doc, room)) < 2 * passed_on.WORDS and room.more
+    place = at("openhands")
+    own_runs.folder(place)
+    own_sessions.put(own_sessions.own_folder(place), own_runs.MODEL, json.dumps({"k" * 200_000: lines}))
+    own_runs.person(place)
+    got = _said("openhands_adapter", place)
+    assert ("k" * 80 + "\u2026: n0\u201d") in got and "more is there than Haskap looks at" in got and len(got) < 1000
 
 
 def test_openhands(at):
@@ -367,11 +413,46 @@ def test_hermes_agents_jobs(at, tmp_path, monkeypatch):
         got = after(**change)
         assert words in got, (change, got)
     passed_on.started(place, *runner._for_all(ctx, place.home))
+    _put(place.home, "cron/jobs.json", json.dumps([{}] * (runner.JOBS_COUNT + 1)))
+    assert "Haskap could not read it" in runner.RUNNER.passed_on(ctx)
+    passed_on.started(place, *runner._for_all(ctx, place.home))
     _put(place.home, "cron/jobs.json", "{")
     os.truncate(place.home / "skills/plan/SKILL.md", 1 << 36)
     monkeypatch.setattr(anchored, "digest", lambda *_a: 1 / 0)
     got = runner.RUNNER.passed_on(ctx)
     assert "does at its times, for all your projects: Haskap could not read it" in got and "\u201cplan\u201d" in got
+
+
+# What a run wrote may have any shape: one its adapter cannot read has an outcome, with what it left; and where the error
+# is Haskap's own, what it left is recorded all the same.
+def test_a_run_that_cannot_be_read_is_told_of():
+    from harness.entries import run
+
+    runner = SimpleNamespace(interpret=lambda *_a: {}["x"], passed_on=lambda _ctx: "It now also says: x.")
+    got = run._interpreted(runner, None, 3, ("an output",), ("a problem",))
+    assert (got.status, got.outputs, got.problems) == ("failed", ("an output",), ("a problem",))
+    assert got.detail.startswith("Haskap could not read what this run left of itself (KeyError, ") and got.detail.endswith("status 3.")
+    seen = []
+    run._told_all_the_same(runner, None, "x", "change", "g", seen.append)
+    assert [(e["event"], e["status"], e["detail"]) for e in seen] == [("adapter_finished", "failed", "It now also says: x.")]
+    run._told_all_the_same(SimpleNamespace(), None, "x", "change", "g", seen.append)
+    assert len(seen) == 1
+
+
+# The result line of each of these, in a shape that is not the agent's.
+@pytest.mark.parametrize("agent", ["gemini_cli", "qwen_code", "copilot_cli", "opencode"])
+@pytest.mark.parametrize("odd", ["text", 7, ["x"], {"message": ["x"]}, None])
+def test_a_result_of_any_shape(at, tmp_path, agent, odd):
+    import importlib
+
+    runner = importlib.import_module(f"adapters.{agent}_adapter.runner")
+    lines = [{"type": kind, "error": odd, "stats": odd, "data": odd, "part": odd, "message": odd, "subtype": odd, "num_turns": odd}
+             for kind in ("text", "error", "session.error", "step_finish", "result")]
+    (tmp_path / runner.EVENTS).write_text("".join(json.dumps(x) + "\n" for x in lines))
+    ctx = _ctx(at(agent.replace("_", "-")), scratch=tmp_path)
+    ctx.entry_point, ctx.pack, ctx.inputs, ctx.outputs_dir = SimpleNamespace(id="other"), None, {}, tmp_path
+    for code in (0, 1):
+        assert runner.RUNNER.interpret(ctx, code, (), ()).status in ("completed", "failed")
 
 
 # However the run ended, its outcome has it, and what it said itself leaves room for it; an adapter that fails at it

@@ -534,7 +534,8 @@ class _Runner:
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         tools = sum(1 for e in seen if e.get("type") == "tool_use")
-        stats = result.get("stats") or {}
+        # (What a run wrote may have any shape.)
+        stats, why = (x if isinstance(x, dict) else {"message": x} for x in (result.get("stats"), result.get("error")))
         detail = (f" ({tools} tool calls, {stats.get('total_tokens')} tokens)"
                   if stats.get("total_tokens") else "")
         if returncode == 0 and not problems and result.get("status") == "success":
@@ -543,7 +544,7 @@ class _Runner:
                                   + kept,
                            said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
                                e.get("content") if e.get("role") == "assistant" else "")))
-        why = str((result.get("error") or {}).get("message") or next(
+        why = str(why.get("message") or next(
             (e.get("message") for e in reversed(seen) if e.get("type") == "error"
              and e.get("severity") == "error"), "") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,

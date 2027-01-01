@@ -650,6 +650,32 @@ def text(folder: Path, rel: str, most: int = -1) -> str:
 # The most that is read of what an agent remembers, in one file. (A run can make a file of any size at no cost, and it
 # would be read whole.)
 REMEMBERED = 64 << 20
+# And the most things or lines it may be of: each takes many times the memory its few bytes do in the file.
+PIECES = 500_000
+# What a file is called that is not read, before another takes its place.
+ASIDE = ".not-read"
+
+
+# Returns: The JSON object the file ``rel`` of ``folder`` is, in which an agent remembers something: {} for none there,
+#   None for one that is not read (too large, or no such object; ``fits`` says whether one is).
+def remembered(folder: Path, rel: str, fits=lambda _doc: True) -> dict | None:
+    try:
+        got = anchored.read_bytes(folder, rel, REMEMBERED + 1)
+        if got is None:
+            return {}
+        if len(got) > REMEMBERED or sum(map(got.count, (b",", b"[", b"{"))) > PIECES:
+            return None
+        doc = json.loads(got.decode("utf-8", "surrogateescape"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    return doc if isinstance(doc, dict) and fits(doc) else None
+
+
+# Writes ``text`` in place of the file ``rel`` of ``folder``, which was not read: that stays beside it (ASIDE).
+def put_beside(folder: Path, rel: str, text: str) -> None:
+    with contextlib.suppress(anchored.UnsafePath):      # (No file: there is nothing of it to keep.)
+        anchored.put_file(folder, rel, folder, rel + ASIDE)
+    put(folder, rel, text)
 
 
 # Returns: The JSON document in the first line of such a file ({} for none).

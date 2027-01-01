@@ -80,28 +80,26 @@ def _doc(folder: Path, rel: str) -> dict:
 # Returns: What jcode remembers by the file ``rel`` of ``folder``, which a run may have written: {} for none, and for what
 #   jcode itself would read as none.
 def _memory(folder: Path, rel: str) -> dict:
-    try:
-        doc = json.loads(own_sessions.text(folder, rel, own_sessions.REMEMBERED) or "null")
-    except (ValueError, RecursionError):
-        return {}
-    if not isinstance(doc, dict) or not all(isinstance(doc.get(k, {}), dict) for k in ("memories", "tags", "clusters", "edges")) \
-            or not isinstance(doc.get("entries", []), list) \
-            or not all(isinstance(m, dict) for m in (*doc.get("memories", {}).values(), *doc.get("entries", []))):
-        return {}
-    return doc
+    return own_sessions.remembered(folder, rel, _fits) or {}
+
+
+def _fits(doc: dict) -> bool:
+    return all(isinstance(doc.get(k, {}), dict) for k in ("memories", "tags", "clusters", "edges")) \
+        and isinstance(doc.get("entries", []), list) \
+        and all(isinstance(m, dict) for m in (*doc.get("memories", {}).values(), *doc.get("entries", [])))
 
 
 # Returns: What of the memory ``doc`` its model is given, a line each: what each says, whether it is set aside, what it is
 #   filed under when that is no kind of jcode's, and its tags. (Its other fields only say which comes first.)
-def _says(doc: dict) -> str:
+def _says(doc: dict, room: passed_on.Room) -> str:
     out, more = [], []
     for m in (*doc.get("memories", {}).values(), *doc.get("entries", [])):
-        says = passed_on.texts(m.get("content"))
+        says = passed_on.texts(m.get("content"), room)
         out += [says] if m.get("active") is not False else [f"(set aside) {line}" for line in says.split("\n")]
         if m.get("category") not in ("correction", "fact", "preference", "entity", None):
-            more.append("filed under " + ", ".join(passed_on.texts(m["category"]).split("\n")))
+            more.append("filed under " + ", ".join(passed_on.texts(m["category"], room).split("\n")))
         if m.get("tags"):
-            more.append("tagged " + ", ".join(passed_on.texts(m["tags"]).split("\n")))
+            more.append("tagged " + ", ".join(passed_on.texts(m["tags"], room).split("\n")))
     return "\n".join((*out, *more))
 
 
@@ -151,13 +149,19 @@ def begin(at: own_sessions.Place, scratch: Path) -> Path:
     settle(at)
     mine, key = own(at), secrets.token_hex(8)
     with own_sessions.alone(at):
-        given = {PERSON: _memory(at.home, f"{HOME_DIR}/memory/{PERSON}"),
-                 f"{PROJECTS}/{memory_name(str(at.workspace))}.json": _memory(mine, MEMORY)}
+        places = {PERSON: (at.home, f"{HOME_DIR}/memory/{PERSON}"),
+                  f"{PROJECTS}/{memory_name(str(at.workspace))}.json": (mine, MEMORY)}
+        given = {rel: own_sessions.remembered(*place, _fits) for rel, place in places.items()}
+        for rel, doc in given.items():
+            if doc is None:
+                passed_on.note(at, f"What jcode remembers of {'you' if rel == PERSON else 'the project'} was not given to this "
+                                   "run: Haskap cannot read it, or it is too much. It stays kept.")
         anchored.folder(mine, f"{RUNS}/{key}/{PROJECTS}")
         for rel, doc in given.items():
             if doc:
                 own_sessions.put(mine, f"{RUNS}/{key}/{rel}", json.dumps(doc))
-        own_sessions.put(mine, f"{RUNS}/{key}.json", json.dumps({"scratch": str(scratch), "given": given}))
+        own_sessions.put(mine, f"{RUNS}/{key}.json", json.dumps({"scratch": str(scratch), "given": {
+            rel: doc or {} for rel, doc in given.items()}}))
     return mine / RUNS / key
 
 
@@ -168,7 +172,7 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
 
     mine = own(at)
     remembers = passed_on.Words("What jcode remembers of you",
-                                lambda: _says(_memory(at.home, f"{HOME_DIR}/memory/{PERSON}")))
+                                lambda room: _says(_memory(at.home, f"{HOME_DIR}/memory/{PERSON}"), room))
     with own_sessions.alone(at), passed_on.around(at, remembers):
         for path in sorted((mine / RUNS).glob("*.json")):
             note = _doc(mine, f"{RUNS}/{path.name}")
@@ -177,12 +181,16 @@ def settle(at: own_sessions.Place, key: str = "") -> None:
             folder, given = path.with_suffix(""), note.get("given") or {}
             for rel in (PERSON, *sorted(f"{PROJECTS}/{p.name}" for p in (folder / PROJECTS).glob("*.json"))):
                 where = (at.home, f"{HOME_DIR}/memory/{PERSON}") if rel == PERSON else (mine, MEMORY)
-                got, now = _memory(folder, rel), _memory(*where)
+                got, had = (own_sessions.remembered(*place, _fits) for place in ((folder, rel), where))
+                now = had or {}
                 try:
                     new = own_sessions.merged(given.get(rel) or {}, got, now) if got else now
                     if new != now and len(text := json.dumps(new)) <= own_sessions.REMEMBERED:
-                        own_sessions.put(*where, text)
+                        (own_sessions.put_beside if had is None else own_sessions.put)(*where, text)
                 except RecursionError:
-                    continue        # (No memory of jcode's is that deep.)
+                    got = None      # (No memory of jcode's is that deep.)
+                if got is None:
+                    passed_on.note(at, f"What this run had jcode remember of {'you' if rel == PERSON else 'the project'} was "
+                                       "not kept: Haskap cannot read it, or it is too much.")
             own_sessions.remove(folder)
             path.unlink(missing_ok=True)

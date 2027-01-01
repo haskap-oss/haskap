@@ -7,7 +7,8 @@
 #     are of the place as it is now, not of who wrote them;
 #   * files by size and times first: only the texts of small ones are kept in between, and only those of
 #     changed ones are read again;
-#   * what is not looked at, or cannot be read, is said to be so: a run may have put something before it.
+#   * what is not looked at, or cannot be read, is said to be so: a run may have put something before it. So is
+#     what a run remembered that is not kept (``note``).
 #   Each line has no key the person's Haskap knows, no character nobody sees, and no quotation mark like the
 #   ones it is told in: what a run wrote never reads as Haskap's own words.
 # Used by: the coding agents' adapters that keep such a place (claude_code, gemini_cli, goose, hermes_agent,
@@ -27,6 +28,8 @@ from harness.runtime import anchored
 
 # What is looked at: so many files of a place, so deep; the texts of files of this size, and in all.
 FILES, DEEP, EACH, ALL = 5000, 24, 64 * 1024, 1024 * 1024
+# So many characters of the words of a place that is no folder of files (Room).
+WORDS = 2 * 1024 * 1024
 # What is told of a place: so many lines or names, each so long; of what acts by itself (a job, a skill) more.
 TOLD, LONG = 4, 160
 ACTS, LONGER = 8, 240
@@ -35,22 +38,44 @@ _TIME = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d[\d:.Z+-]*")
 _MARKS = re.compile("[\u201c-\u201f\u2033\u2036\u275d\u275e\u301d-\u301f\uff02]")
 
 
-# A place whose words are ``read()``: a text, each line of it told for itself, or {what one of its things says in
-# full: how the person is told it}. ``where``: what it is, as the person reads it. ``acts``: it does something by itself.
+# How much of a place's words is still looked at (``left``, in characters), and whether there was ``more``.
+class Room:
+
+    def __init__(self) -> None:
+        self.left, self.more = WORDS, False
+
+    # Returns: What of ``text`` there is room for.
+    def take(self, text: str) -> str:
+        if len(text) > self.left:
+            text, self.more = text[:self.left], True
+        self.left -= len(text)
+        return text
+
+
+# A place whose words are ``read(room)``, no more than there is Room for: a text, each line of it told for itself, or {what one
+# of its things says in full: how the person is told it}. ``where``: what it is, as the person reads it. ``acts``: it
+# does something by itself.
 @dataclass(frozen=True)
 class Words:
 
     where: str
-    read: Callable[[], str | dict[str, str]]
+    read: Callable[[Room], str | dict[str, str]]
     acts: bool = False
 
-    def look(self) -> dict[str, str]:
-        got = self.read()
-        return got if isinstance(got, dict) else _lines(got)
+    # Returns: (its words, whether there are more of them).
+    def look(self) -> tuple[dict[str, str], bool]:
+        room = Room()
+        got = self.read(room)
+        return got if isinstance(got, dict) else _lines(got), room.more
 
     # Returns: What is new and what is gone.
-    def compare(self, was: dict[str, str]) -> str:
-        return _said(self.where, was, self.look(), *((ACTS, LONGER) if self.acts else (TOLD, LONG)))
+    def compare(self, was: tuple[dict[str, str], bool]) -> str:
+        (before, less), (after, more) = was, self.look()
+        # (Where not all is looked at, one that is not seen now need not be gone.)
+        if more:
+            before = {k: x for k, x in before.items() if k in after}
+        return " ".join(x for x in (_said(self.where, before, after, *((ACTS, LONGER) if self.acts else (TOLD, LONG))),
+                                    _unseen(self.where, less or more)) if x)
 
 
 # A place that is the text files in folder ``rel`` of ``top``.
@@ -154,6 +179,11 @@ def said(at) -> str:
     return " ".join(dict.fromkeys(_SAID.pop(_key(at), ())))
 
 
+# Has ``words`` (a sentence of Haskap's own) told of the run at ``at`` with what it left.
+def note(at, words: str) -> None:
+    _SAID.setdefault(_key(at), []).append(words)
+
+
 def _looked(place):
     try:
         return place.look()
@@ -170,7 +200,7 @@ def _compared(at, before) -> None:
         if words is None:
             words = f"{place.where}, for all your projects: Haskap could not read it, so what changed there is not named here."
         if words:
-            _SAID.setdefault(_key(at), []).append(words)
+            note(at, words)
 
 
 # Returns: ({path in ``top``: ("file", size, times), or ("link" or "other", times)} of what is in its folder ``rel``,
@@ -226,17 +256,39 @@ def _read(top: Path, rel: str, is_now: tuple, left: int) -> tuple[str | None, in
     return got.decode(errors="replace"), left - len(got)
 
 
-# Returns: What is in JSON value ``doc``, a line for each thing, with what it is under, but for times.
-def texts(doc, under: str = "") -> str:
-    if isinstance(doc, dict | list):
-        pairs = doc.items() if isinstance(doc, dict) else ((None, x) for x in doc)
-        return "\n".join(t for k, x in pairs if (t := texts(x, " > ".join(
-            " ".join(str(n).split()) for n in (under, k) if n not in ("", None))))) \
-            or (under if under and not doc else "")
-    if doc is None or isinstance(doc, str) and _TIME.fullmatch(doc):
-        return ""
-    said = doc if isinstance(doc, str) else str(doc).lower() if isinstance(doc, bool) else str(doc)
-    return "\n".join(f"{under}: {line}" if under else line for x in said.split("\n") if (line := x.strip()))
+# Returns: What is in JSON value ``doc``, a line for each thing, with what it is under, but for times: as much of it as
+#   there is ``room`` for, and the first of what a long key says (``room`` then says that there is more).
+def texts(doc, room: Room, under: str = "") -> str:
+    out: list[str] = []
+
+    def line(text: str) -> None:
+        if text := room.take(text):
+            out.append(text)
+
+    # (What is gone through takes room too, whether it says something or not: a line has all it is under before it, and a
+    # run can write a document of any shape.)
+    def into(doc, under: str) -> None:
+        if isinstance(doc, dict | list) and doc:
+            for key, x in doc.items() if isinstance(doc, dict) else ((None, x) for x in doc):
+                if key is not None and len(key) > LONG // 2:
+                    key, room.more = key[:LONG // 2] + "\u2026", True
+                at = " > ".join(" ".join(n.split()) for n in (under, key) if n) if key else under
+                room.left -= 1 + len(at)
+                if room.left <= 0:
+                    room.left, room.more = 0, True
+                    return
+                into(x, at)
+        elif isinstance(doc, dict | list):
+            line(under)
+        elif doc is not None and not (isinstance(doc, str) and _TIME.fullmatch(doc)):
+            said = doc if isinstance(doc, str) else str(doc).lower() if isinstance(doc, bool) else str(doc)
+            room.more |= len(said) > room.left
+            for x in said[:room.left].split("\n"):
+                if room.left and (x := x.strip()):
+                    line(f"{under}: {x}" if under else x)
+
+    into(doc, " ".join(under.split()))
+    return "\n".join(out)
 
 
 def _lines(text: str) -> dict[str, str]:

@@ -669,7 +669,9 @@ class _Runner:
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Qwen Code finished its task{detail}."
                                   + kept)
-        why = str((result.get("error") or {}).get("message") or "")[:500]
+        # (What a run wrote may have any shape.)
+        why = result.get("error") or ""
+        why = str(why.get("message") or "" if isinstance(why, dict) else why)[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Qwen Code exited with status {returncode}{detail}"
                               + (f": {why}" if why else ".") + kept)

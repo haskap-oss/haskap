@@ -778,7 +778,7 @@ class _Runner:
                            detail=f"OpenCode finished its task{said}." + kept
                                   + withheld_said(ctx.scratch),
                            said=closing.after(seen, lambda e: e.get("type") == "tool_use", lambda e: (
-                               (e.get("part") or {}).get("text") if e.get("type") == "text" else "")))
+                               e["part"].get("text") if e.get("type") == "text" and isinstance(e.get("part"), dict) else "")))
         why = ""
         if errors:
             err = errors[-1].get("error")

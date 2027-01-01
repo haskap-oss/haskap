@@ -417,7 +417,7 @@ JOB = (("script", "runs the script "), ("monitor_script", "looks with the script
        ("attach_to_session", "in the session "), ("reasoning_effort", "effort "), ("timezone", "time zone "),
        ("grace_minutes", "grace minutes "), ("catch_up", "catch up "), ("wrap_response", "wrap "),
        ("schedule_display", "shown as "))
-JOBS_MOST = 4 << 20
+JOBS_MOST, JOBS_COUNT = 4 << 20, 10_000
 
 
 # Returns: The places of its home ``kept`` whose words its runs on every project read, what acts by itself first: its
@@ -435,7 +435,7 @@ def _for_all(ctx, kept: Path) -> tuple:
                 and anchored.digest(kept, rel) == anchored.digest(ctx.entry.source_dir, rel)
         return False
 
-    return (passed_on.Words("What Hermes Agent does at its times", lambda: _jobs_said(kept), acts=True),
+    return (passed_on.Words("What Hermes Agent does at its times", lambda _room: _jobs_said(kept), acts=True),
             passed_on.Things("skills of Hermes Agent", kept, "skills", skill, ours),
             passed_on.Files("What Hermes Agent remembers", kept, "memories"))
 
@@ -449,7 +449,10 @@ def _jobs_said(kept: Path) -> dict[str, str]:
     if len(data) > JOBS_MOST:
         raise ValueError("more jobs than are read")
     doc, out = json.loads(data), {}
-    for job in (doc.get("jobs") or () if isinstance(doc, dict) else doc):
+    jobs = doc.get("jobs") or () if isinstance(doc, dict) else doc
+    if len(jobs) > JOBS_COUNT:
+        raise ValueError("more jobs than are read")
+    for job in jobs:
         does = {k: v for k, _say in JOB if (v := job.get(k))}
         short = [f"{say}{cut}" for k, say in JOB if k in does and (
             cut := _cut(does[k].get("display") or does[k].get("expr") or does[k] if k == "schedule" and isinstance(does[k], dict)
