@@ -354,6 +354,16 @@ pack:
     platform_home:
       windows-x64: [AppData/Roaming/UnityHub, AppData/Local/Unity, AppData/Local/unity-keyring,
                     .local/share/unity-keyring]
+    # What Unity starts with there, each project's own, and the sign-in's: the packages its Package Manager
+    # keeps, whose code an editor compiles and runs, the editors' settings, and the CLI's own (where the
+    # editors are). Only its licences (Unity, licenses) and its credentials (unity-keyring) are the same
+    # for all.
+    programs:
+      .config/unity3d: [Unity]
+      .local/share/unity3d: [Unity]
+      .config/unityhub: []
+      AppData/Roaming/UnityHub: []
+      AppData/Local/Unity: [licenses]
     # Its credentials in a file in that folder: no system keyring is reachable in a jail.
     env:
       UNITY_INSECURE_STORAGE: "1"

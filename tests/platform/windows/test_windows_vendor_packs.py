@@ -253,8 +253,8 @@ def _run_jail(tmp_path, pack, root, line: str, names: tuple[str, ...], extra_env
         made.close()
 
 
-# A run's own SteamCMD, by its name on PATH: from ~/Steam, which is Haskap's folder for the
-# account, so it is signed in there, and it exits as SteamCMD does.
+# A run's own SteamCMD, by its name on PATH: from ~/Steam, its project's own but for the account's
+# login token in it, so it is signed in there, and it exits as SteamCMD does.
 @JAILED
 def test_a_run_finds_steam_in_its_home(steam, tmp_path):
     kept = accounts.ensure(STEAM) / "home" / "Steam" / "config"
@@ -264,7 +264,8 @@ def test_a_run_finds_steam_in_its_home(steam, tmp_path):
                           'echo "exit=$?"; echo new > "$HOME/Steam/made"', ("steamcmd",))
     assert "stand-in in Steam asked +run_app_build a.vdf +fail" in out, out
     assert "signed in: True" in out and "exit=7" in out, out
-    assert (kept.parent / "made").read_text(encoding="utf-8").strip() == "new"
+    steams = accounts.programs_home(STEAM, _e(STEAM).manifest.pack.account) / "Steam"
+    assert (steams / "made").read_text(encoding="utf-8").strip() == "new"
     assert (home / "Steam").is_junction()
     # The run's home is removed without what the junction leads to.
     shutil.rmtree(home)
@@ -348,8 +349,9 @@ def test_unitys_sign_in_is_built_and_asks_on_the_guided_terminal(unity, signin):
     sessions.send(UNITY, "no")
     v = signin(UNITY, lambda v: v["state"] != "running")
     assert v["signed_in"] is True and "--accept-eula" not in "\n".join(v["lines"]), v
-    # What it keeps in AppData is in the account's folder, for every run, not in the container's.
-    assert (accounts.folder(UNITY) / "home/AppData/Local/Unity/signed-in").is_file()
+    # What it keeps in AppData is given to each project's runs, not in the container's.
+    given = accounts.programs_home(UNITY, e.manifest.pack.account, "lab-1")
+    assert (given / "AppData/Local/Unity/signed-in").is_file()
     # A service account's secret goes to the CLI's own standard input.
     sessions.start(e, "signin")
     signin(UNITY, lambda v: "browser (1)" in v["prompt"])

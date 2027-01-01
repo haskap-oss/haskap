@@ -249,7 +249,8 @@ pack:
     adds: signing in lets it upload builds to your Steam app with your Steam account
     home: [Steam, .steam]
     # SteamCMD updates itself in them and runs from there, and a run may write there: the sign-in runs
-    # SteamCMD from folders of its own, with only ~/Steam/config (its login token) the same one.
+    # SteamCMD from folders of its own, and so does each project's runs, which get the sign-in's to begin
+    # with; only ~/Steam/config (its login token) is the same one for all.
     programs: {Steam: [config], .steam: []}
     signin: "{install}/bin/steam-signin"
     signout: "{install}/bin/steamcmd +logout +quit"

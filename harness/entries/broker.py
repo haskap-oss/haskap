@@ -1491,7 +1491,8 @@ class Broker:
             more, companion_env = _companions(pack_entry, self.base, pack_mounts,
                                               home=None if remote else jail_home,
                                               path=own_path,
-                                              machine_own=machine_own if remote else None)
+                                              machine_own=machine_own if remote else None,
+                                              project=str(req.get("project") or ""))
             pack_mounts = [*pack_mounts, *more]
             for k, v in companion_env.items():
                 env.setdefault(k, v)
@@ -1531,7 +1532,8 @@ class Broker:
                 # for it, read-write in the jail at its own path, its tools pointed at it by
                 # their own settings. The sign-in stays on this computer: a machine's run has
                 # none, and its tools work signed out.
-                more, account_env = _account_mounts(pack_m.id, pack_m.pack.account, jail_home)
+                more, account_env = _account_mounts(pack_m.id, pack_m.pack.account, jail_home,
+                                                    project=str(req.get("project") or ""))
                 mounts += more
                 for k, v in account_env.items():
                     env.setdefault(k, v)
@@ -2221,7 +2223,8 @@ class Broker:
             mounts.append(("--ro-bind", str(Path(self.keys_ca).resolve()),
                            intercept_mod.KEYS_CA_INSIDE))
             env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
-        cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env)
+        cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env,
+                                                    str(req.get("project") or ""))
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -2490,17 +2493,18 @@ class Broker:
     # place it adds, beside none of the run's) with its settings in ``env`` over any the run
     # set. On a machine it is not given (the run there downloads its own copy: harness.entries
     # .run says so), nor while another launch of the entry holds it, nor when it cannot be
-    # checked; the launch is never refused for it.
+    # checked; the launch is never refused for it. What it keeps beside the pinned revisions is the
+    # launch's ``project``'s alone.
     # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
-    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict):
+    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict, project: str = ""):
         from harness.entries import entry_cache
 
         holder = entry_cache.keeper(entry, pack)
         if holder is None or remote:
             return None, None
         what = holder.manifest.cache.what
-        session = entry_cache.Session(holder)
         try:
+            session = entry_cache.Session(holder, project)
             report = session.begin()
         except entry_cache.Busy:
             return None, {"phase": "busy", "what": what}
@@ -3796,7 +3800,7 @@ def _emulators(entry, pack, base: Path | None) -> tuple[tuple[str, str], ...]:
 
 def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
                 home: Path | None = None, path: list[str] | None = None,
-                machine_own: list | None = None
+                machine_own: list | None = None, project: str = ""
                 ) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     p = pack.manifest.pack if pack is not None else None
     if p is None or not (p.companions or p.requires):
@@ -3816,7 +3820,7 @@ def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
             accounts_given.add(other.id)
             acct = other.manifest.pack.account
             if acct is not None:
-                more, acct_env = _account_mounts(other.id, acct, home, skip=own)
+                more, acct_env = _account_mounts(other.id, acct, home, skip=own, project=project)
                 out.extend(more)
                 for k, v in acct_env.items():
                     env.setdefault(k, v)
@@ -3970,20 +3974,22 @@ def _kept_mounts(pack, home: Path, project: str = "") -> list[tuple[str, ...]]:
 #   the account's settings for its tools; Haskap's folder for it read-write at its own path, when
 #   those settings name it; and the vendor's own folders under a home (pack.account home) from
 #   that folder, read-write at their places under ``home``, except those named in ``skip`` (on
-#   Windows each at its own path, a junction to it there, made now: vendor_signins.link_home).
+#   Windows each at its own path, a junction to it there, made now: vendor_signins.link_home); the
+#   vendor's programs among them are ``project``'s own (vendor_signins.programs_home).
 #   The folder is kept for the next run, which is given those folders again: no jail may put a
 #   link in the place of one of them or on the way to it, so one that needs no more is given them
 #   alone, and one given the whole folder is given each of those again at its own place
 #   (vendor_signins.held).
 # Errors: Refused when one cannot be put there, or a link is in its place already.
-def _account_mounts(entry_id: str, account, home: Path, *,
-                    skip: tuple[str, ...] = ()) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+def _account_mounts(entry_id: str, account, home: Path, *, skip: tuple[str, ...] = (),
+                    project: str = "") -> tuple[list[tuple[str, ...]], dict[str, str]]:
     from harness.entries import vendor_signins as accounts
 
     where = accounts.ensure(entry_id).resolve()
     out: list[tuple[str, ...]] = []
     try:
-        binds = accounts.home_binds(account, where, home)
+        mine = accounts.programs_home(entry_id, account, project) if account.programs else None
+        binds = accounts.home_binds(account, where, home, mine)
         if accounts.names_folder(account):
             out = [("--bind", str(p), str(p)) for p in (where, *accounts.held(account, where))]
     except (OSError, ValueError) as exc:

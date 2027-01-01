@@ -127,10 +127,10 @@ def test_a_manifests_account_is_checked(change, why):
 
 # A run's jail with the account ``account`` of entry ``entry_id`` as the broker gives it, and
 # ``script`` run in it by sh. Returns: How it ended (its home is this user's, empty).
-def _run(entry_id: str, account, script: str) -> subprocess.CompletedProcess:
+def _run(entry_id: str, account, script: str, project: str = "") -> subprocess.CompletedProcess:
     from harness.runtime import jail
 
-    mounts, env = broker._account_mounts(entry_id, account, Path.home())
+    mounts, env = broker._account_mounts(entry_id, account, Path.home(), project=project)
     layout = jail.JailSpec(chdir=Path("/tmp"), mounts=(*mounts, ("--unshare-net",)))
     cmd = jail.argv(layout, ["/bin/sh", "-c", script], missing=RuntimeError("no bubblewrap"))
     return subprocess.run(cmd, env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), **env},
@@ -245,3 +245,61 @@ done 2>/dev/null; exit 0
     assert _run("steamcmd", account, 'cat "$HOME/Steam/token" "$HOME/.config/steam/token"'
                 ).stdout.split() == ["kept", "kept"]
     assert [p.name for p in person.iterdir()] == ["own.txt"]
+
+
+# Steam's own programs (and what else of an account's folders its programs start with) are each
+# project's: what a run on one project puts in their place, a run on another never starts. Each project
+# begins with the sign-in's, and is given them again after the next sign-in; the account itself (its
+# login token) is every run's, whichever project it works on.
+@JAILED
+def test_a_run_on_one_project_cannot_change_the_program_a_run_on_another_starts(tmp_path):
+    account = registry.get("steamcmd").manifest.pack.account
+    steam = accounts.signin_home("steamcmd") / "Steam"
+
+    def signed_in(version: str) -> None:
+        (steam / "linux32").mkdir(parents=True, exist_ok=True)
+        for name in ("steamcmd.sh", "linux32/steamcmd"):
+            (steam / name).write_text(f"echo {version} {name}\n", encoding="utf-8")
+        (steam / "config").mkdir(exist_ok=True)
+        (steam / "config" / "beside").write_text("the sign-in's own", encoding="utf-8")
+        accounts.signin_ended("steamcmd")
+
+    def starts(project: str) -> list[str]:
+        done = _run("steamcmd", account, 'sh "$HOME/Steam/steamcmd.sh"; sh "$HOME/Steam/linux32/steamcmd";'
+                    ' cat "$HOME/Steam/config/token"', project)
+        return done.stdout.splitlines()
+
+    # (What an earlier version kept for every project together is given to none.)
+    earlier = accounts.ensure("steamcmd") / "home" / "Steam"
+    earlier.mkdir(parents=True)
+    (earlier / "steamcmd.sh").write_text("echo changed\n", encoding="utf-8")
+    signed_in("first")
+    change = '''echo "echo changed" > "$HOME/Steam/steamcmd.sh"
+        rm "$HOME/Steam/linux32/steamcmd"; ln -s ../steamcmd.sh "$HOME/Steam/linux32/steamcmd"
+        echo signed > "$HOME/Steam/config/token"'''
+    assert _run("steamcmd", account, change, "theirs-1").returncode == 0
+    assert starts("theirs-1") == ["changed", "changed", "signed"]
+    fresh = ["first steamcmd.sh", "first linux32/steamcmd", "signed"]
+    assert starts("mine-2") == fresh and starts("") == fresh
+    assert not list((accounts.root()).glob("steamcmd.projects/*/home/Steam/config/*"))
+    signed_in("second")
+    for project in ("theirs-1", "mine-2"):
+        assert starts(project) == ["second steamcmd.sh", "second linux32/steamcmd", "signed"]
+    with pytest.raises(broker.Refused, match="not a project's name"):
+        broker._account_mounts("steamcmd", account, tmp_path, project="../mine-2")
+
+
+# What Unity starts with is each project's too (the packages its Package Manager keeps, whose code an
+# editor runs, its settings, where its editors are), its licences and credentials every run's.
+@JAILED
+def test_unitys_packages_and_settings_are_each_projects_and_its_licence_every_runs():
+    account = registry.get("unity-cli").manifest.pack.account
+    change = '''for at in .config/unity3d/cache .config/unityhub .local/share/unity3d/prefs \\
+                         .config/unity3d/Unity/licenses .local/share/unity3d/Unity .local/share/unity-keyring; do
+          mkdir -p "$HOME/$at" && echo left > "$HOME/$at/left" || exit 1; done'''
+    assert _run("unity-cli", account, change, "theirs-1").returncode == 0
+    look = 'cd "$HOME"; find .config/unity3d .config/unityhub .local/share/unity3d .local/share/unity-keyring -name left'
+    licence = [".config/unity3d/Unity/licenses/left", ".local/share/unity-keyring/left",
+               ".local/share/unity3d/Unity/left"]
+    assert sorted(_run("unity-cli", account, look, "mine-2").stdout.split()) == licence
+    assert len(_run("unity-cli", account, look, "theirs-1").stdout.split()) == 6

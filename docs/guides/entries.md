@@ -2468,8 +2468,9 @@ tiling; its weights are gated by their authors, so a run downloads them with you
 Hugging Face token (connected in the Setup) at the revision its skill pins, kept in the entry's
 model cache and checked before each run against the sha256 recorded after the first download.
 What its other skills download from the Hugging Face Hub (transformers', hugging-science's,
-esm's models and datasets) is kept there too, between runs, as your own Hugging Face cache keeps
-it (`cache: keep_other_downloads`), shown and cleared with it in its Setup. **rowan** (Rowan's own terms) runs on its own environment (rowan-python 3.2.0) and
+esm's models and datasets) is kept there too, between runs on the same project, as your own
+Hugging Face cache keeps it (`cache: keep_other_downloads`): a run on one project is never given what
+a run on another left there. It is shown and cleared with it in its Setup. **rowan** (Rowan's own terms) runs on its own environment (rowan-python 3.2.0) and
 drives Rowan's hosted service with your own Rowan API key, connected in the Setup; its
 workflows spend your Rowan credits, billed to your account, outside your spending limit. Its
 skill is never carried or mirrored: each install fetches it from K-Dense's repository at the
@@ -3385,7 +3386,8 @@ offering them freely would break a rule:
     with their editors folder, and the Unreal Engine entry (Epic's EULA, accepted in its Setup)
     with their engine folder, each bound read-only at its own path (pack.own_programs). SteamCMD
     (Valve's Steam Subscriber Agreement) gives steam-publish, and its Steam sign-in is given to
-    Game Dev Skills' and Claude Code Game Studios' runs too. Its Roblox and Defold skills are
+    Game Dev Skills' and Claude Code Game Studios' runs too; SteamCMD's own program files, and the
+    packages and settings Unity starts with, are kept for each project apart. Its Roblox and Defold skills are
     offered. Unity's sign-in, in its Setup: in your browser (on any
     device), then Unity Personal if you accept its terms, or a service account or a licence
     serial.
