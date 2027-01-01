@@ -389,6 +389,15 @@ def test_zotero_desktops_pdfs_are_copies(tmp_path):
     held.symlink_to(other)
     runner.zotero_cache(storage, cache)
     assert other.read_text() == "theirs" and held.read_bytes() == mine.read_bytes()
+    # One it left in the folder's own place is no way to the person's files: one of theirs with two names keeps both.
+    theirs = tmp_path / "theirs"
+    theirs.mkdir()
+    os.link(other, theirs / "again.txt")
+    shutil.rmtree(cache)
+    cache.symlink_to(theirs, target_is_directory=True)
+    runner.zotero_cache(storage, cache)
+    assert [p.name for p in theirs.iterdir()] == ["again.txt"]
+    assert not cache.is_symlink() and [p.name for p in cache.iterdir()] == [held.name]
 
 
 # Its local embeddings, Zotero papers and Qdrant vector store, from the task's first lines.

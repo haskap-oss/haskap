@@ -437,12 +437,9 @@ def nemotron_hosts(params: dict, keys: dict[str, str]) -> tuple[tuple[str, ...],
 def zotero_cache(storage: Path, cache: Path) -> None:
     from harness.runtime import anchored
 
-    cache.mkdir(parents=True, exist_ok=True)
-    for held in cache.iterdir():
-        # (Haskap once put the person's files here as hard links: this name of them goes.)
-        st = held.lstat()
-        if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
-            held.unlink()
+    # (Haskap once put the person's files here as hard links: this name of them goes. A link that a run left in the
+    # folder's own place goes too, and what it leads to stays.)
+    anchored.swept(cache.parent, cache.name, lambda _n, st: stat.S_ISREG(st.st_mode) and st.st_nlink > 1)
     for folder in sorted(storage.iterdir()):
         if not folder.is_dir() or folder.is_symlink() \
                 or not re.fullmatch(r"[A-Z0-9]{8}", folder.name):
