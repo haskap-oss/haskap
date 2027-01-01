@@ -169,6 +169,8 @@ mod haskap_native {
     #[pymodule_export]
     use crate::haskap_agents::activity::part as activity;
     #[pymodule_export]
+    use crate::haskap_agents::docs::part as help_docs;
+    #[pymodule_export]
     use crate::haskap_agents::floor::part as floor;
     #[pymodule_export]
     use crate::haskap_agents::group_round::part as group_round;

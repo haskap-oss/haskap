@@ -4,6 +4,7 @@
 
 pub mod actions;
 pub mod activity;
+pub mod docs;
 pub mod floor;
 pub mod group_round;
 pub mod group_said;
