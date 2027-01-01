@@ -737,13 +737,16 @@ def test_its_adapters_last_step_is_done_in_the_guest_too(jail, monkeypatch, caps
     for name in ("out", "scratch"):
         (jail.dir / name).mkdir()
     (jail.dir / "scratch/left").write_text("what the run did")
+    (jail.dir / "out/out.txt").write_text("said")
     (jail.dir / "task.md").write_text("x")
     asked = {"entry": e.id, "entry_point": "go", "workspace": str(jail.dir / "ws"), "outputs_dir": str(jail.dir / "out"),
              "scratch": str(jail.dir / "scratch"), "inputs": {"task": str(jail.dir / "task.md")}, "connection": "api_key",
              "model": "m", "proxy_port": 1, "project": A}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(asked) + "\n" + json.dumps({"returncode": over}) + "\n"))
     assert vm_guest.main(["prepare"]) == 0
-    made, said = map(json.loads, capsys.readouterr().out.splitlines())
+    made, *rest = map(json.loads, capsys.readouterr().out.splitlines())
+    assert rest, made
+    [said] = rest
     assert made["stays"] and ["Use it here" in x for x in made["kept"]] == [True]
     assert said.get("status") == (None if over is None else "completed")
     assert (project_homes.given(e, A).mine / "settings").read_text() == "what the run did"

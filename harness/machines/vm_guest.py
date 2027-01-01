@@ -265,7 +265,8 @@ def _runner(ctx, held: contextlib.ExitStack):
 
     if not ctx.entry.custom or ctx.pack:
         return load_runner(ctx.entry)
-    places = [p for p in (ctx.workspace, ctx.outputs_dir, ctx.scratch) if p]
+    # (Its task, its other inputs and the skills it offers may be beside the run's own folders.)
+    places = [p for p in (ctx.workspace, ctx.outputs_dir, ctx.scratch, *ctx.inputs.values(), *(p for _n, p in ctx.skills)) if p]
     return confined.ConfinedRunner(ctx.entry, held.enter_context(confined._own_broker(places))[0])
 
 
