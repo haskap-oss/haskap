@@ -21,6 +21,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import agent_runs
 from tests.support.standin_responses import Responses, call, text
 
 
@@ -43,7 +44,7 @@ if sys.platform == "win32":
 
 
 def scenario(run_dir: Path, point: str = "change",
-             words: str = "Create hello.txt containing 'hello from codex'.\n", steps=STEPS):
+             words: str = "Create hello.txt containing 'hello from codex'.\n", steps=STEPS, on_event=None):
     stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
     task = run_dir / "task.md"
     task.write_text(words, encoding="utf-8")
@@ -55,7 +56,7 @@ def scenario(run_dir: Path, point: str = "change",
             proxy_port=stand.port, provider="openai", workspace=run_dir / "ws",
             outputs_dir=run_dir / "out", scratch=run_dir / "scratch", inputs={"task": task},
             connection="api_key", model="openai/gpt-5.4", checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, on_event=on_event)
     finally:
         b.stop()
         stand.close()
@@ -122,14 +123,16 @@ def test_it_runs_jailed_and_its_hook_blocks_what_haskap_refuses(tmp_path):
     assert all(r["authorized"] for r in stand.responses())
 
 
-# Its review on another model of the run's connection; one that connection does not serve is refused.
+# Its review on another model of the run's connection, which the run's record names; one that connection does not serve is refused.
 @pytest.mark.skipif(not _ready(), reason="Codex is not installed or listed here, or no sandbox")
 def test_its_review_runs_on_the_model_its_line_names(tmp_path):
     (tmp_path / "ws").mkdir()
     said = json.dumps({"findings": [], "overall_correctness": "patch is correct",
                        "overall_explanation": "Fine.", "overall_confidence_score": 1.0})
+    told: list[dict] = []
     outcome, stand, _results = scenario(tmp_path, "review", "Look for races.\ncodex: --review-model "
-                                        "gpt-5.4-mini\n", [text(said)])
+                                        "gpt-5.4-mini\n", [text(said)], told.append)
+    assert agent_runs.other_models(told) == ["gpt-5.4-mini"]
     assert outcome.status == "completed", outcome
     assert {r["body"]["model"] for r in stand.responses()} == {"gpt-5.4-mini"}
     with pytest.raises(entry_run.EntryRefused, match="connection serves"):

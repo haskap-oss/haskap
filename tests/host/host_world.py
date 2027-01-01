@@ -266,6 +266,7 @@ class World:
                           "call_id": call_id, "model": model, "workspace": Path(workspace),
                           "review": review, "inputs": dict(inputs), "kw": dict(_kw)}
         self.calls.append(self.mine.call)
+        grant = f"g-{len(self.calls)}"
         if review:
             from harness.host import checks
 
@@ -276,7 +277,7 @@ class World:
             a = self.script.get(entry_id, lambda _n: act())(n)
         on_event({"event": "adapter_started", "entry_id": entry_id,
                   "entry_point": entry_point_id, "commit": "abc", "connection": "api_key",
-                  "model": model, "grant_id": f"g-{len(self.calls)}",
+                  "model": model, "grant_id": grant,
                   **({"host": self.pack_host} if self.pack_host else {})})
         outs = []
         for name, (kind, rel, text) in a["outputs"].items():
@@ -307,7 +308,7 @@ class World:
                   "detail": outcome.detail,
                   "outputs": [{"name": o.name, "kind": o.kind, "path": str(o.path),
                                "sha256": o.sha256} for o in outs],
-                  "problems": [], "grant_id": f"g-{len(self.calls)}"})
+                  "problems": [], "grant_id": grant})
         return outcome
 
     # Returns: A Host for the workflow data on this world's run folder (a fresh one each

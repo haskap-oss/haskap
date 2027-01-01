@@ -9,14 +9,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
-from pathlib import Path
 
-# Extensions of more than one part, kept whole when a number is put before them.
-MULTI = (".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz", ".tar.lzma", ".env.example")
-# A number already at the end of a name's stem: "budget (2)".
-_NUMBERED = re.compile(r"^(.*\S) \((\d{1,6})\)$")
+from harness.platform import native
+
+# A name's parts, and the next free one (harness/platform/shared/native/src/record/same_name.rs).
+_native = native.part("same_name")
 # The settings file (in Haskap's settings folder).
 SETTINGS_FILE = "uploads.json"
 
@@ -24,66 +22,30 @@ SETTINGS_FILE = "uploads.json"
 # Returns: (stem, extension) of ``name``: "data.tar.gz" -> ("data", ".tar.gz"), "budget.xlsx"
 #   -> ("budget", ".xlsx"), ".env" -> (".env", ""), "README" -> ("README", "").
 def split(name: str) -> tuple[str, str]:
-    base = Path(str(name or "")).name
-    low = base.lower()
-    for ext in MULTI:
-        if low.endswith(ext) and len(base) > len(ext):
-            return base[:-len(ext)], base[-len(ext):]
-    stem, dot, ext = base.rpartition(".")
-    if not dot or not stem:
-        return base, ""
-    return stem, "." + ext
-
-
-# Returns: The stem before a copy number and the extension, including for "README (1)".
-def _parts(name: str) -> tuple[str, str]:
-    stem, ext = split(name)
-    m = _NUMBERED.match(stem)
-    return (m.group(1) if m else stem), ext
+    return _native.split(str(name or ""))
 
 
 # Returns: The name before numbering, for file types known by their whole name.
 def unnumbered(name: str) -> str:
-    stem, ext = _parts(name)
-    return stem + ext
+    return _native.unnumbered(str(name or ""))
 
 
 # Returns: A name within the attachment limit, reserving room for its extension and copy
 #   number. Workspace files have no attachment limit.
 def fit(name: str, limit: int | None) -> str:
-    if limit is None or len(name) <= limit:
-        return name
-    stem, ext = split(name)
-    match = _NUMBERED.match(stem)
-    number = stem[match.end(1):] if match else ""
-    if match:
-        stem = match.group(1)
-    if len(number) + len(ext) >= limit:
-        # An extension too long to fit must still leave a distinct name for each copy.
-        stem, ext = stem + ext, ""
-    return stem[:limit - len(number) - len(ext)].rstrip() + number + ext
+    return _native.fit(name, limit)
 
 
 # Returns: ``name`` with the number ``n`` before its extension: "budget (1).xlsx".
 def numbered(name: str, n: int) -> str:
-    stem, ext = _parts(name)
-    return f"{stem} ({n}){ext}"
+    return _native.numbered(str(name or ""), n)
 
 
 # Returns: ``name`` itself when no name in ``taken`` is the same (case-insensitive), else the
 #   lowest free "name (n).ext" (n from 1). A name that already ends in " (n)" is numbered from
 #   its own stem ("budget (1).xlsx" taken too gives "budget (2).xlsx").
 def free_name(name: str, taken: Iterable[str], *, limit: int | None = None) -> str:
-    have = {str(t).lower() for t in taken}
-    name = fit(name, limit)
-    if str(name).lower() not in have:
-        return name
-    n = 1
-    while True:
-        candidate = fit(numbered(name, n), limit)
-        if candidate.lower() not in have:
-            return candidate
-        n += 1
+    return _native.free_name(name, taken, limit)
 
 
 # Returns: Whether the person wants to be asked when an upload's name is already in their
@@ -114,5 +76,4 @@ def set_ask_on_upload(value) -> dict:
     return {"ask_same_name": value}
 
 
-__all__ = ("MULTI", "ask_on_upload", "fit", "free_name", "numbered", "set_ask_on_upload", "split",
-           "unnumbered")
+__all__ = ("ask_on_upload", "fit", "free_name", "numbered", "set_ask_on_upload", "split", "unnumbered")

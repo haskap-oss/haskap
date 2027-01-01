@@ -281,8 +281,8 @@ def test_the_theme_route_accepts_a_background_alone(world):
     world.answers.append(json.dumps({"name": "Ink", "shader": SHADER, "light": GOOD["light"]}))
     status, got = theme_maker.make(world.state, "anything")
     assert status == 422 and "not a theme Haskap can use" in got["error"], got
-    assert theme_maker.is_background({"shader": "x"}) and not theme_maker.is_background({"name": "x"})
-    assert not theme_maker.is_background(GOOD)
+    alone = theme_maker.ANSWERS.is_background
+    assert alone('{"shader": "x"}') and not alone('{"name": "x"}') and not alone(json.dumps(GOOD))
 
 
 # The fix route: the page sends the shader and the graphics card's error; the model answers with

@@ -482,7 +482,7 @@ fn is_answer(value: &[u8]) -> bool {
 
 // Returns: Whether a key's name says its value is a secret (api_key, password, token, ...), compared
 //   lowercase with "-" and spaces as "_", and not a digest, id or token count.
-fn secret_key(key: &[u8]) -> PyResult<bool> {
+pub fn secret_key(key: &[u8]) -> PyResult<bool> {
     let mut k = chars::lowered(key);
     for c in &mut k {
         if matches!(c, b'-' | b' ') {

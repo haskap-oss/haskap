@@ -102,7 +102,7 @@ def test_the_child_gets_exactly_its_own_options(ui, ready):  # noqa: F811
     assert status == 202, out
     argv = started[-1]
     flags = sorted(a.split("=", 1)[0] for a in argv if a.startswith("--"))
-    assert flags == ["--goal", "--max-usd", "--model", "--repo", "--run-id", "--runs-root"]
+    assert flags == ["--asked", "--goal", "--max-usd", "--model", "--repo", "--run-id", "--runs-root"]
     args = _parsed(argv)
     assert (args.model, args.max_usd, args.run_id) == ("anthropic/claude-haiku-4-5", 3.0,
                                                        out["run_id"])

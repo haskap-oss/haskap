@@ -14,18 +14,16 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 
 from harness.machines import incus
+from harness.platform import native
+
+# Sizes, and what was read put together (harness/platform/shared/native/src/machines/fit.rs).
+_native = native.part("machine_fit")
 
 # An Incus architecture name, as the platform tag Haskap's manifests use (manifest.PLATFORMS).
 _ARCH = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}
-_SIZE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([KMGTPE]i?B|B)?\s*$",
-                   re.IGNORECASE)
-_UNIT = {"": 1, "B": 1, "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4,
-         "PB": 1000 ** 5, "EB": 1000 ** 6, "KIB": 1024, "MIB": 1024 ** 2, "GIB": 1024 ** 3,
-         "TIB": 1024 ** 4, "PIB": 1024 ** 5, "EIB": 1024 ** 6}
 
 
 # Returns: The platform tag ("linux-x64", "linux-arm64") of an architecture name, or "".
@@ -41,14 +39,7 @@ def short_arch(arch: str) -> str:
 
 # Returns: An Incus size ("8GiB", "500MB", a number of bytes) in MiB, or None.
 def mib(value) -> int | None:
-    if isinstance(value, bool) or value in (None, ""):
-        return None
-    if isinstance(value, int | float):
-        return int(value // (1024 * 1024)) if value >= 0 else None
-    m = _SIZE.match(str(value))
-    if not m:
-        return None
-    return int(float(m.group(1)) * _UNIT[(m.group(2) or "").upper()] // (1024 * 1024))
+    return _native.mib(value)
 
 
 def _int(value) -> int | None:
@@ -139,25 +130,4 @@ def _card_name(c: dict) -> str:
 #   what it gave, SSH's for the rest; the GPU from both (Incus names the cards, SSH gives their
 #   memory).
 def merge(facts: dict, read_now: dict | None = None, ssh: dict | None = None) -> dict:
-    out = {**(facts or {})}
-    for k, v in (ssh or {}).items():
-        if v not in (None, "") and k != "gpu":
-            out[k] = v
-    for k, v in (read_now or {}).items():
-        if v is not None and k != "gpus":
-            out[k] = v
-    gpus = list((read_now or {}).get("gpus") or [])
-    told = (ssh or {}).get("gpu") or {}
-    if isinstance(told, dict) and told:
-        if not gpus and told.get("present"):
-            gpus = [{"name": told.get("name") or "GPU", "memory_mb": told.get("memory_mb")}]
-        elif gpus and told.get("memory_mb"):
-            gpus = [{**g, "memory_mb": g.get("memory_mb") or told.get("memory_mb")}
-                    for g in gpus]
-    if (read_now is not None and "gpus" in read_now) or told:
-        out["gpu"] = {"present": bool(gpus), "count": len(gpus),
-                      "name": gpus[0]["name"] if gpus else "none",
-                      "memory_mb": max((g.get("memory_mb") or 0 for g in gpus), default=0)
-                      or None}
-        out["gpus"] = gpus
-    return out
+    return _native.merge(facts, read_now, ssh)

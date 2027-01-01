@@ -18,4 +18,5 @@ pub mod run_lists;
 pub mod run_steps;
 pub mod run_web;
 pub mod step_details;
+pub mod theme;
 pub mod words;

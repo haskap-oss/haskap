@@ -851,7 +851,6 @@
  "its background shader used a #version, #extension or #include line": "sein Hintergrund-Shader nutzte eine #version-, #extension- oder #include-Zeile",
  "its background shader read a texture, and a background has none": "sein Hintergrund-Shader las eine Textur, und ein Hintergrund hat keine",
  "its background shader reacted to the mouse, and a background never does": "sein Hintergrund-Shader reagierte auf die Maus, und ein Hintergrund tut das nie",
- "its background was not an object": "sein Hintergrund war kein Objekt",
  "its background added keys Haskap does not use: {keys}": "sein Hintergrund fügte Schlüssel hinzu, die Haskap nicht nutzt: {keys}",
  "its background left out shader": "sein Hintergrund ließ shader weg",
  "its background name was not a short text": "der Name seines Hintergrunds war kein kurzer Text",

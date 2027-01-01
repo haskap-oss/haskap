@@ -592,6 +592,16 @@ def _merge_base_in(workspace, root: Path, follow: dict) -> bool:
         "read-tree", "-u", "--reset", oid).returncode == 0
 
 
+# Counts what run ``run_dir``, which has ended, says of the models that worked in it (harness.providers.model_evidence):
+#   numbers alone, kept on this computer. Nothing of it can fail the run.
+def _count(run_dir: Path, status: dict) -> None:
+    if status.get("status") == "ended":
+        with contextlib.suppress(Exception):
+            from harness.providers import model_evidence
+
+            model_evidence.record_run(run_dir)
+
+
 # `harness host run`: makes the run folder, its working copy and records, then drives the
 # workflow until it ends, waits for a person, or is paused.
 # Returns: 0 when it ended completed or waits/paused; 1 for another outcome; 2 refused.
@@ -795,6 +805,7 @@ def _run(args) -> int:
             own_view.begin(host_dir, workspace)
         status = _host(run_dir, settings, wf, p, audit).start()
     _print(status)
+    _count(run_dir, status)
     return 0 if status.get("outcome", "completed") == "completed" else 1
 
 
@@ -996,6 +1007,7 @@ def _resume(args) -> int:
             print(f"not resumed: {exc}", file=sys.stderr)
             return 2
     _print(status)
+    _count(run_dir, status)
     return 0 if status.get("outcome", "completed") == "completed" else 1
 
 

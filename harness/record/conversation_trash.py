@@ -24,7 +24,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,7 +31,8 @@ from harness import paths as _paths
 from harness.platform import native
 from harness.record import jsonl
 
-# The journal as it is read, and what it hides (harness/platform/shared/native/src/record/trash.rs).
+# The journal as it is read and what it hides, the settings checked, and what stops a deletion
+#   (harness/platform/shared/native/src/record/trash.rs).
 _native = native.part("conversation_trash")
 
 # How long a conversation stays in Trash before it is deleted permanently.
@@ -40,7 +40,7 @@ RETENTION_DAYS = 30
 DAY = timedelta(days=1)
 # Automatic cleanup: the inactivity choices the page offers, and the range of a custom one.
 CLEANUP_CHOICES = (7, 30, 60, 90, 180)
-DAYS_MIN, DAYS_MAX = 1, 3650
+DAYS_MIN, DAYS_MAX = _native.DAYS_MIN, _native.DAYS_MAX
 # The owner's conversation settings, kept in the conversations store's settings: ask
 # before a deletion (the dialog's "Don't ask me again" turns it off), and automatic
 # cleanup (off by default) with its number of days.
@@ -50,10 +50,6 @@ DEFAULTS = {"ask_before_delete": True, "auto_cleanup": False, "auto_cleanup_days
 JOURNAL = "conversation-trash.jsonl"
 # Who made a change, as the journal and the page say it.
 BY_YOU, BY_CLEANUP, BY_RETENTION = "you", "automatic cleanup", "retention"
-# The revision phases (harness.ui.server revision_view) in which a revision is still under
-# way or waits for the person (budget, clarification).
-REVISION_ACTIVE = frozenset({"requested", "started", "planning", "planned", "revising",
-                             "reviewing", "needs_budget", "clarifying"})
 
 
 # A refusal the page shows as it is. kind: "input" (a value that cannot be used), "missing"
@@ -94,51 +90,21 @@ def stamp(dt: datetime) -> str:
 # Errors: TrashError("input") with words for anything else: no value, a fraction, text, a
 #   boolean, zero, a negative number or more than DAYS_MAX.
 def days_of(v) -> int:
-    if isinstance(v, str) and re.fullmatch(r"\s*-?\d{1,9}\s*", v):
-        v = int(v)
-    if isinstance(v, float) and v.is_integer():
-        v = int(v)
-    if isinstance(v, bool) or not isinstance(v, int):
-        raise TrashError(f"Enter a whole number of days from {DAYS_MIN} to {DAYS_MAX}.")
-    if v < DAYS_MIN:
-        raise TrashError(f"The number of days must be at least {DAYS_MIN}.")
-    if v > DAYS_MAX:
-        raise TrashError(f"The number of days must be at most {DAYS_MAX} (about 10 years).")
-    return v
+    return _native.days_of(v)
 
 
 # Returns: The conversation settings in force from the store's saved settings doc: each of
 #   DEFAULTS, a saved value of the wrong type read as its default. A saved number of days
 #   that cannot be used also turns automatic cleanup off (a damaged file never deletes).
 def settings_of(saved: dict | None) -> dict:
-    saved = saved if isinstance(saved, dict) else {}
-    out = dict(DEFAULTS)
-    if isinstance(saved.get("ask_before_delete"), bool):
-        out["ask_before_delete"] = saved["ask_before_delete"]
-    days_ok = True
-    if "auto_cleanup_days" in saved:
-        try:
-            out["auto_cleanup_days"] = days_of(saved["auto_cleanup_days"])
-        except TrashError:
-            days_ok = False
-    if isinstance(saved.get("auto_cleanup"), bool):
-        out["auto_cleanup"] = saved["auto_cleanup"] and days_ok
-    return out
+    return _native.settings_of(saved, dict(DEFAULTS))
 
 
 # Checks the changes a page sends to the conversation settings.
 # Returns: The changes that are this module's keys, each validated (others are left out).
 # Errors: TrashError("input") for a value that is not a boolean, or days_of's refusal.
 def validate_changes(body: dict) -> dict:
-    out: dict = {}
-    for key in ("ask_before_delete", "auto_cleanup"):
-        if key in body:
-            if not isinstance(body[key], bool):
-                raise TrashError(f"{key} must be true or false.")
-            out[key] = body[key]
-    if "auto_cleanup_days" in body:
-        out["auto_cleanup_days"] = days_of(body["auto_cleanup_days"])
-    return out
+    return _native.validate_changes(body)
 
 
 # ---- journal -------------------------------------------------------------
@@ -211,40 +177,7 @@ def retention_over(trashed_at, now: datetime) -> bool:
 #   when nothing blocks. Which of them block depends on who deletes: see blocking().
 def blockers(rows: list[dict], *, turn_running: bool = False,
              all_rows: list[dict] | None = None) -> list[dict]:
-    out: list[dict] = []
-    if turn_running:
-        out.append({"state": "turn_running", "run_id": "",
-                    "words": "Haskap is answering in this conversation.",
-                    "todo": "Wait for the answer, or stop it."})
-    resumed = {str(r.get("resumed_from") or "") for r in (all_rows or rows)}
-    for r in rows:
-        rid = str(r.get("run_id") or "")
-        phase = r.get("phase") if isinstance(r.get("phase"), dict) else {}
-        pub = r.get("publication") if isinstance(r.get("publication"), dict) else {}
-        apv = pub.get("approval") if isinstance(pub.get("approval"), dict) else {}
-        state, rev = apv.get("state", ""), apv.get("revision") or {}
-        published = pub.get("state") in ("published", "pushed", "prepared")
-        if pub.get("state") == "in_progress" or state in ("approved", "publishing"):
-            out.append({"state": "publishing", "run_id": rid,
-                        "words": "A change from this conversation is being published.",
-                        "todo": "Wait for publishing to finish."})
-        elif r.get("live") or r.get("running") or phase.get("phase") == "working":
-            out.append({"state": "running", "run_id": rid, "words": "A run of this conversation is running.",
-                        "todo": "Stop the run, or wait for it to finish."})
-        elif state == "changes_requested" and (rev.get("phase") or "requested") in REVISION_ACTIVE:
-            out.append({"state": "revision", "run_id": rid,
-                        "words": "A revision of this conversation's work is under way or waits for you.",
-                        "todo": "Let the revision finish, or answer what it asks."})
-        elif phase.get("paused") and rid not in resumed and not published:
-            out.append({"state": "paused", "run_id": rid,
-                        "words": "A run of this conversation is paused and waits to continue.",
-                        "todo": "Continue the run or end it on its page."})
-        elif (state in ("", "awaiting_approval") and not published
-              and phase.get("phase") == "awaiting" and phase.get("action") == "approve"):
-            out.append({"state": "approval", "run_id": rid,
-                        "words": "A change from this conversation waits for your decision.",
-                        "todo": "Approve it or request changes on its Approve tab."})
-    return out
+    return _native.blockers(rows, turn_running, all_rows)
 
 
 # The reasons that do not stop a person's own deletion (in Trash, from Trash, or by the

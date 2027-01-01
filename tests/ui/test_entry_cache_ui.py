@@ -17,6 +17,7 @@ import pytest
 
 from harness.entries import accounts, entry_cache, install_queue, registry, setup
 from harness.runtime import confine, toolchains
+from tests.entries.test_entry_cache import _in_git
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.ui.test_entry_run_ui import _page
 
@@ -44,6 +45,9 @@ def _installed(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
     monkeypatch.setattr(toolchains, "install_root", lambda: tmp_path / "toolchains")
+    # (Only what Hugging Face lists for the pinned revision is kept.)
+    monkeypatch.setattr(entry_cache, "listed", lambda e: {
+        f"model:ratschlab/DeepSpotM@{REV}/model.safetensors": _in_git(WEIGHTS, True)})
     s = entry_cache.Session(registry.get("scientific-skills"))
     s.begin()
     repo = s.files / "models--ratschlab--DeepSpotM"

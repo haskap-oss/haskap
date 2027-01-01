@@ -27,14 +27,10 @@
 from __future__ import annotations
 
 import contextlib
-import itertools
 import json
-import math
 import re
 import secrets
-import threading
 import time
-from collections import Counter
 from pathlib import Path
 
 from harness.haskap_agents import hosting, tools
@@ -47,11 +43,12 @@ from harness.haskap_agents.conversation import (
     listing,
     load,
 )
+from harness.platform import native
 
+_DOCS = native.part("help_docs")
 KIND = "help"
-# The most of one section read_doc gives, and of a search result's excerpt (characters).
+# The most of one section read_doc gives (characters).
 SECTION_CHARS = 6000
-EXCERPT_CHARS = 280
 # How many sections search_docs returns.
 TOP = 5
 # The most actions one reply may propose, and sources it shows.
@@ -90,11 +87,6 @@ def _experiments_on() -> bool:
         return False
 
 
-# Returns: Whether documentation section ``s`` is an Experiment feature's, hidden while off.
-def _experiment_section(s: dict) -> bool:
-    return s["path"] in EXPERIMENT_DOCS or s["anchor"] == "experiments"
-
-
 # Returns: The check topics offered now (``crews`` only while the Experiments are on).
 def _topics() -> tuple:
     return TOPICS if _experiments_on() else tuple(t for t in TOPICS if t != "crews")
@@ -119,173 +111,19 @@ def docs_root() -> Path:
 # The folders of docs/ that are not the person's help: the translations (docs/i18n: only the
 # README and the security page are translated) and the test suite's own notes (docs/testing).
 LEFT_OUT = ("i18n", "testing")
-_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
-_FENCE = re.compile(r"^\s*(```|~~~)")
-_STOP = frozenset({
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "do", "does", "for", "from",
-    "how", "i", "in", "is", "it", "its", "me", "my", "of", "on", "or", "so", "that", "the",
-    "this", "to", "was", "what", "when", "where", "which", "who", "why", "will", "with", "you",
-    "your", "haskap", "s", "t"})
-_INDEX: dict = {"key": None, "sections": [], "df": Counter(), "avg": 1.0}
-_INDEX_MU = threading.Lock()
 
 
-# Returns: A heading as plain words: links as their text, code and emphasis marks left out.
-def _plain_title(raw: str) -> str:
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", raw)
-    return re.sub(r"[`*]", "", text).strip()
+# Returns: The documentation files that are not told of now (an Experiment's, while the Experiments are off).
+def _hidden() -> tuple:
+    return () if _experiments_on() else EXPERIMENT_DOCS
 
 
-# Returns: The anchor GitHub gives heading ``title`` (lower case, punctuation left out, spaces as
-#   hyphens), before duplicates are numbered.
-def slug(title: str) -> str:
-    text = re.sub(r"[^\w\- ]", "", title.lower(), flags=re.UNICODE)
-    return text.replace(" ", "-")
-
-
-# Returns: ``word`` reduced to a crude stem ("devices" and "device" match).
-def _stem(word: str) -> str:
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    if len(word) > 5 and word.endswith("ing"):
-        return word[:-3]
-    if len(word) > 4 and word.endswith("ed"):
-        return word[:-2]
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-        return word[:-1]
-    return word
-
-
-# Returns: The search words of ``text``: lower case, stemmed, common words left out.
-def words_of(text: str) -> list[str]:
-    return [_stem(w) for w in re.findall(r"[a-z0-9]+", str(text or "").lower())
-            if w not in _STOP]
-
-
-# Returns: The sections of one documentation file ``path`` (``rel`` its path as "docs/..."):
-#   [{"path", "anchor", "title", "page" (the file's first heading), "text" (the heading and its
-#   body up to the next heading)}]. Headings inside code blocks are not headings.
-def _split(path: Path, rel: str) -> list[dict]:
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return []
-    out: list[dict] = []
-    used: Counter = Counter()
-    cur = {"anchor": "", "title": path.stem, "lines": []}
-    fence = False
-    page = ""
-
-    def push():
-        body = "\n".join(cur["lines"]).strip()
-        if body:
-            out.append({"path": rel, "anchor": cur["anchor"], "title": cur["title"],
-                        "page": page or cur["title"], "text": body})
-
-    for line in lines:
-        if _FENCE.match(line):
-            fence = not fence
-        m = None if fence else _HEADING.match(line)
-        if m is None:
-            cur["lines"].append(line)
-            continue
-        push()
-        title = _plain_title(m.group(2))
-        base = slug(title)
-        anchor = base if not used[base] else f"{base}-{used[base]}"
-        used[base] += 1
-        page = page or title
-        cur = {"anchor": anchor, "title": title, "lines": [line]}
-    push()
-    return out
-
-
-# Returns: The documentation's sections and their word counts, read again when a file changed:
-#   {"sections": [section + "words" (Counter), "title_words", "page_words", "lower", "length"],
-#   "df" (in how many sections each word is), "avg" (the mean length in words)}.
-def index() -> dict:
-    root = docs_root()
-    files = sorted(p for p in root.rglob("*.md")
-                   if p.is_file() and p.relative_to(root).parts[0] not in LEFT_OUT) \
-        if root.is_dir() else []
-    key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files)
-    with _INDEX_MU:
-        if _INDEX["key"] == key:
-            return _INDEX
-        sections = []
-        for p in files:
-            rel = "docs/" + p.relative_to(root).as_posix()
-            for s in _split(p, rel):
-                ws = words_of(s["text"])
-                s.update(words=Counter(ws), length=max(len(ws), 1),
-                         title_words=set(words_of(s["title"])),
-                         page_words=set(words_of(s["page"])),
-                         lower=" ".join(re.findall(r"[a-z0-9]+", s["text"].lower())))
-                sections.append(s)
-        df: Counter = Counter()
-        for s in sections:
-            df.update(set(s["words"]))
-        _INDEX.update(key=key, sections=sections, df=df,
-                      avg=sum(s["length"] for s in sections) / max(len(sections), 1))
-        return _INDEX
-
-
-# Returns: A section's link, docs-relative ("docs/install/remote.md#from-anywhere").
-def href(s: dict) -> str:
-    return s["path"] + (f"#{s['anchor']}" if s["anchor"] else "")
-
-
-# Returns: About EXCERPT_CHARS of ``s``'s text around the first place one of ``terms`` (the
-#   rarest first) is found, on one line.
-def _excerpt(s: dict, terms: list[str]) -> str:
-    text = " ".join(re.sub(r"[`*#>|]", "", s["text"]).split())
-    low = text.lower()
-    at = -1
-    for t in terms:
-        at = low.find(t)
-        if at >= 0:
-            break
-    start = max(0, at - EXCERPT_CHARS // 3) if at > 0 else 0
-    piece = text[start:start + EXCERPT_CHARS].strip()
-    return ("…" if start else "") + piece + ("…" if start + EXCERPT_CHARS < len(text) else "")
-
-
-# Scores every section for ``query`` with keyword weights (BM25 over the section's words, its
-#   heading and its page's title counting more, and the query's word pairs found as written).
+# Finds the sections that fit ``query`` best (harness/platform/shared/native/src/haskap_agents/docs.rs: keyword weights,
+#   the section's heading and its page's title counting more).
 # Returns: The best ``k`` sections: [{"path", "anchor", "title", "excerpt"}]; [] when nothing
 #   matches.
 def search(query: str, k: int = TOP) -> list[dict]:
-    idx = index()
-    terms = list(dict.fromkeys(words_of(query)))
-    if not terms or not idx["sections"]:
-        return []
-    n = len(idx["sections"])
-    raw = re.findall(r"[a-z0-9]+", str(query).lower())
-    pairs = [f"{a} {b}" for a, b in itertools.pairwise(raw)
-             if not (a in _STOP and b in _STOP)]
-    idf = {t: math.log(1 + (n - idx["df"][t] + 0.5) / (idx["df"][t] + 0.5)) for t in terms}
-    hide_experiments = not _experiments_on()
-    scored = []
-    for s in idx["sections"]:
-        if hide_experiments and _experiment_section(s):
-            continue
-        score = 0.0
-        for t in terms:
-            tf = s["words"][t]
-            if tf:
-                score += idf[t] * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * s["length"] / idx["avg"]))
-            if t in s["title_words"]:
-                score += 2.0 * idf[t]
-            if t in s["page_words"]:
-                score += 0.5 * idf[t]
-        if score <= 0:
-            continue
-        score += sum(1.5 for p in pairs if p in s["lower"])
-        scored.append((score, s))
-    scored.sort(key=lambda x: -x[0])
-    rare = sorted(terms, key=lambda t: -idf[t])
-    return [{"path": s["path"], "anchor": s["anchor"], "title": s["title"],
-             "excerpt": _excerpt(s, rare)} for _score, s in scored[:k]]
+    return _DOCS.search(docs_root(), LEFT_OUT, query, k, _hidden())
 
 
 # Returns: One section of the documentation: {"path", "anchor", "title", "href", "text" (at most
@@ -294,38 +132,7 @@ def search(query: str, k: int = TOP) -> list[dict]:
 #   backslash, a file that is not Markdown, a folder in LEFT_OUT), a file that is not there, or
 #   an anchor the file does not have.
 def read(path: str, anchor: str = "") -> dict:
-    p = str(path or "").strip()
-    anchor = str(anchor or "").strip().lstrip("#")
-    if "#" in p:
-        p, _, tail = p.partition("#")
-        anchor = anchor or tail
-    if not p or "\\" in p or p.startswith("/") or ".." in p.split("/") or "\x00" in p:
-        raise ValueError("Give a documentation file under docs/, such as "
-                         "docs/install/remote.md: nothing outside it can be read.")
-    p = p.removeprefix("./").removeprefix("docs/")
-    if not p.endswith(".md") or p.split("/")[0] in LEFT_OUT:
-        raise ValueError("Only Haskap's English documentation (docs/**/*.md) can be read.")
-    root = docs_root().resolve()
-    full = (root / p).resolve()
-    if not full.is_relative_to(root) or not full.is_file():
-        raise ValueError(f"There is no documentation file docs/{p}; search with search_docs.")
-    rel = "docs/" + full.relative_to(root).as_posix()
-    if not _experiments_on() and (rel in EXPERIMENT_DOCS or anchor == "experiments"):
-        raise ValueError(f"docs/{p} is about an Experiment (Crews, voice calls or custom entries), "
-                         "which is off here; it is not in the help now. Search with search_docs.")
-    rows = [s for s in index()["sections"] if s["path"] == rel]
-    if anchor:
-        got = next((s for s in rows if s["anchor"] == anchor), None)
-        if got is None:
-            raise ValueError(f"{rel} has no section #{anchor}; its sections: "
-                             + ", ".join("#" + s["anchor"] for s in rows if s["anchor"])[:1500])
-        text, title = got["text"], got["title"]
-    else:
-        text = "\n\n".join(s["text"] for s in rows)
-        title = rows[0]["page"] if rows else full.stem
-    return {"path": rel, "anchor": anchor, "title": title,
-            "href": rel + (f"#{anchor}" if anchor else ""),
-            "text": text[:SECTION_CHARS], "cut": len(text) > SECTION_CHARS}
+    return _DOCS.read(docs_root(), LEFT_OUT, path, anchor, SECTION_CHARS, _hidden())
 
 
 # ----------------------------------------------------------------- this install's state
@@ -672,5 +479,5 @@ def ask(text: str, connection: str = "", root: Path | None = None, opener=None) 
     return shape(conv, connection)
 
 
-__all__ = ("KIND", "Helper", "ask", "check", "create", "docs_root", "href", "index", "latest",
-           "model_view", "new", "read", "refusal", "search", "shape", "slug", "view", "words_of")
+__all__ = ("KIND", "Helper", "ask", "check", "create", "docs_root", "latest", "model_view", "new", "read", "refusal",
+           "search", "shape", "view")

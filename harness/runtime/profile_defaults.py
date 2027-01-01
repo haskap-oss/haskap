@@ -920,18 +920,15 @@ def notice_seen(at) -> bool:
 # REASON_WORDS and the source texts.
 # include and skip as in plan. Reads local records; writes nothing.
 # runs_roots, when given, are scanned for finished runs not yet in the local model evidence
-# (model_evidence.scan, within a short time budget) before the proposal is computed. The answer
-# also carries "catalog" (catalog_refresh.view: each connection's last model-list refresh and
+# (model_evidence.scan_behind: what takes longer than a moment is there the next time) before the
+# proposal is computed. The answer also carries "catalog" (catalog_refresh.view: each connection's last model-list refresh and
 # "due") and "not_supported" (models a provider lists that Haskap does not support yet: never
 # an option).
 def summary(rts=None, *, include=(), skip=(), runs_roots=None) -> dict:
     from harness.providers import catalog_refresh, model_evidence
 
     if runs_roots:
-        try:
-            model_evidence.scan(runs_roots)
-        except OSError:
-            pass                      # evidence is a nudge; the proposal stands without it
+        model_evidence.scan_behind(runs_roots)
     p = plan(rts, include=include, skip=skip)
     cat = catalog_refresh.view(rts)
     return {"proposal": p["proposal"], "lines": mapping_lines(p["proposal"]),

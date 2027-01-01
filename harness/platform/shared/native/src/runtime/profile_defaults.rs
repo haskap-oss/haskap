@@ -460,7 +460,7 @@ impl<'py> Role<'py> {
                         .import("harness.providers.model_evidence")?
                         .getattr("stats")?;
                     let given = (&o.route, &o.model, &self.seat.kind, &self.class);
-                    let s = stats.call(given, Some(&dict!(py, {"store" => store})))?;
+                    let s = stats.call(given, Some(&dict!(py, {"store" => store, "unknown" => true})))?;
                     dict!(py, {
                         "n" => s.get_item("n")?,
                         "accepted" => s.get_item("good")?,

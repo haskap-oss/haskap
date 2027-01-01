@@ -266,18 +266,21 @@ function defChain(labels, off){
   return v;
 }
 
-// The confidence words: how far Haskap's own runs on this computer back a model for this kind of
-// work (model_evidence: none, under 20 results, 20 or more). Never a claim that a model is better.
-const DEF_CONF = {none: T('Not measured yet'), low: T('Low'), medium: T('Medium{#confidence}')};
+// How far Haskap's own runs on this computer back a model for this kind of work (model_evidence:
+// none, under 20 steps, 20 or more): a word for none and few, and for more what is known of them,
+// counted. Never a claim that a model is better.
+const DEF_CONF = {none: T('Not measured yet'), low: T('Low'), medium: ''};
+// Returns: what local evidence ``c`` of a model counts, in words.
+const defSteps = c => T('Finished {done} steps here and did not do {missed}; steps that failed for a reason Haskap cannot tell are not counted.',
+  {done: c.accepted || 0, missed: (c.n || 0) - (c.accepted || 0)});
 
-// The agent's confidence line from its primary's local evidence: the word, then what it rests on.
-// Returns the span.
+// The agent's confidence line from its primary's local evidence. Returns the span.
 function defConfidence(a){
   const c = (((a.positions || [])[0] || {}).confidence) || {};
-  const label = DEF_CONF[c.label] ? c.label : 'none';
+  const label = c.label in DEF_CONF ? c.label : 'none';
   const v = el('span', 'v'); v.dataset.part = 'defaults-confidence'; v.dataset.conf = label;
-  const rest = label === 'medium' ? String(c.line || '').replace(/\s*\(medium confidence\)\.?$/, '.')
-    : label === 'low' ? T('Few Haskap runs of this kind here.')
+  if (label === 'medium') { v.append(defSteps(c)); return v; }
+  const rest = label === 'low' ? T('Few Haskap runs of this kind here.')
     : T('No Haskap runs of this kind here; the order rests on the sources below.');
   v.append(el('b', null, DEF_CONF[label]), ' · ' + rest);
   return v;
@@ -308,7 +311,7 @@ function defPositions(a){
         r.append(el('span', 'sr-only', ': ' + p.reason)); li.append(r); }
       // Haskap's own runs, where there are any for this model and work.
       const c = p.confidence || {};
-      if (c.label === 'low' || c.label === 'medium') { const k = el('span', 'def-conf', c.label === 'low' ? T('Low confidence') : T('Medium confidence')); k.title = c.line || ''; k.dataset.part = 'defaults-position-confidence'; li.append(k); }
+      if (c.label === 'low' || c.label === 'medium') { const k = el('span', 'def-conf', c.label === 'low' ? T('Low confidence') : defSteps(c)); if (c.label === 'low') k.title = T('Few Haskap runs of this kind here.'); k.dataset.part = 'defaults-position-confidence'; li.append(k); }
       ol.append(li);
     });
     v.append(ol);

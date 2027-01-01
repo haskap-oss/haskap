@@ -20,17 +20,17 @@
 
 from __future__ import annotations
 
-import math
 import threading
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.paths import kimi_code_usage_path
+from harness.platform import native
+
+_RULES = native.part("kimi_usage")
 
 ROUTE = "kimi-code"
 USAGE_PATH = "/api/v1/oauth/usage?provider=managed:kimi-code"
-DOCS_URL = "https://www.kimi.com/code/docs/en/kimi-code-cli/reference/server-api.html"
 # Where Kimi says the Extra Usage switch and the quota are (the Membership page's
 # Subscription tab), for each of Kimi's separately run services (checked
 # 2026-10-11): www.kimi.ai is the international one and www.kimi.com the China one
@@ -42,27 +42,7 @@ CONSOLE_URLS = {"global": "https://www.kimi.ai/code/console",
                 "cn": "https://www.kimi.com/code/console"}
 REGION_NAMES = {"global": "International (kimi.ai)", "cn": "China (kimi.com)"}
 # A reading older than this is marked stale; usage moves with every request.
-STALE_AFTER_S = 600
-TIMEOUT_S = 8.0
-
-# The documented windows, in the order shown. Kimi documents only the keys;
-# what monthCode covers beyond its name is not stated.
-WINDOWS = (
-    ("limit5h", "5-hour window"),
-    ("limit7d", "Weekly window"),
-    ("monthTotal", "Monthly total"),
-    ("monthCode", "Monthly Kimi Code"),
-)
-# The documented wallet fields and the names Haskap reports them under.
-WALLET = (
-    ("balanceCents", "balance_cents", int),
-    ("totalCents", "total_cents", int),
-    ("monthlyChargeLimitEnabled", "monthly_charge_limit_enabled", bool),
-    ("monthlyChargeLimitCents", "monthly_charge_limit_cents", int),
-    ("monthlyUsedCents", "monthly_used_cents", int),
-    ("currency", "currency", str),
-)
-
+STALE_AFTER_S = _RULES.STALE_AFTER_S
 # One writer at a time for the state file (the page's server is threaded).
 _LOCK = threading.Lock()
 
@@ -85,16 +65,6 @@ def _store():
     return provider_keys
 
 
-# The stored reading, or {} when none or unreadable.
-def _state() -> dict:
-    return _store()._read_json(kimi_code_usage_path())
-
-
-# Writes the stored reading as a private file.
-def _save_state(data: dict) -> None:
-    _store()._write_private(kimi_code_usage_path(), {**data, "version": 1})
-
-
 # The signed-in Kimi account (Continue with Kimi), or None.
 def _who() -> dict | None:
     from harness.subscription import kimi_signin
@@ -106,85 +76,18 @@ def _who() -> dict | None:
 # Returns: ``usage_view`` afterwards.
 def disconnect() -> dict:
     with _LOCK:
-        state = _state()
-        state["usage"] = {}
-        _save_state(state)
+        _RULES.forget(kimi_code_usage_path())
     return usage_view()
 
 
 # ------------------------------------------------------------------ reading
 
-# An RFC 3339 time with a zone as UTC ISO text, or None when it is not one.
-def _when(value: object) -> str | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        dt = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return None
-    return dt.astimezone(UTC).isoformat().replace("+00:00", "Z")
-
-
-# The documented answer of ``GET /api/v1/oauth/usage`` as Haskap reports it: windows
+# parse_usage(data). Returns: The documented answer of ``GET /api/v1/oauth/usage`` as Haskap reports it: windows
 # (``used_ratio``, ``resets_at``, ``over_limit`` above 1), the wallet, and the names
 # of fields that are ``missing`` or ``unreadable``; nothing is filled in.
 # Errors: UsageError ``malformed`` (not the documented shape, or no windows) or
 #   ``account_error`` (Kimi's error answer).
-def parse_usage(data: object) -> dict:
-    if not isinstance(data, dict) or data.get("kind") not in ("ok", "error"):
-        raise UsageError("malformed", "The usage answer is not in the documented shape.")
-    if data["kind"] == "error":
-        status = data.get("status")
-        detail = str(data.get("message") or "no reason given")[:300]
-        raise UsageError("account_error", "Kimi did not return usage for this sign-in: "
-                                          + detail + (f" (HTTP {status})"
-                                                      if isinstance(status, int) else "")
-                                          + ". If the sign-in ended, choose Continue with Kimi "
-                                            "again.")
-    quota = data.get("quota")
-    usages = quota.get("usages") if isinstance(quota, dict) else None
-    if not isinstance(usages, dict):
-        raise UsageError("malformed", "The usage answer has no quota windows.")
-    windows, missing, unreadable = [], [], []
-    for key, name in WINDOWS:
-        entry = usages.get(key)
-        if entry is None:
-            missing.append(key)
-            continue
-        ratio = entry.get("usedRatio") if isinstance(entry, dict) else None
-        # The pinned CLI passes any finite number on (ratioValue, main.mjs
-        # 61387-61393): above 1 is a window used past its limit (said so,
-        # ``over_limit``); below 0 or not a number is not a share used.
-        if (not isinstance(ratio, (int, float)) or isinstance(ratio, bool)
-                or not math.isfinite(ratio) or ratio < 0):
-            unreadable.append(f"{key}.usedRatio")
-            continue
-        raw_reset = entry.get("resetAt")
-        resets_at = _when(raw_reset)
-        if raw_reset not in (None, "") and resets_at is None:
-            unreadable.append(f"{key}.resetAt")
-        windows.append({"id": key, "name": name, "used_ratio": round(float(ratio), 4),
-                        "resets_at": resets_at, "over_limit": ratio > 1})
-    wallet = None
-    reported = "extraUsage" in quota
-    raw = quota.get("extraUsage")
-    if raw is not None and not isinstance(raw, dict):
-        unreadable.append("extraUsage")
-    elif isinstance(raw, dict):
-        wallet = {}
-        for src, dst, kind in WALLET:
-            v = raw.get(src)
-            ok = (isinstance(v, bool) if kind is bool
-                  else isinstance(v, int) and not isinstance(v, bool) if kind is int
-                  else isinstance(v, str) and bool(v))
-            wallet[dst] = v if ok else None
-            if not ok:
-                unreadable.append(f"extraUsage.{src}")
-    elif not reported:
-        missing.append("extraUsage")
-    return {"windows": windows, "wallet": wallet, "missing": missing, "unreadable": unreadable}
+parse_usage = _RULES.parse_usage
 
 
 # Reads usage now through Haskap's Kimi Code CLI server for the account signed in
@@ -230,12 +133,7 @@ def refresh(now: float | None = None) -> dict:
 # another account first; under the module lock.
 def _record(who: dict, update: dict) -> None:
     with _LOCK:
-        state = _state()
-        usage = state.get("usage") or {}
-        if usage.get("for") != who.get("account"):
-            usage = {}
-        state["usage"] = {**usage, **update, "for": who.get("account")}
-        _save_state(state)
+        _RULES.record(kimi_code_usage_path(), who.get("account"), update)
 
 
 # ------------------------------------------------------------------ views
@@ -244,68 +142,13 @@ def _record(who: dict, update: dict) -> None:
 # since, or a reset time passed). Local records only, for the account signed in now.
 # Returns: A view dict with ``source`` "provider" or "unavailable" and the reason.
 def usage_view(now: float | None = None) -> dict:
-    now = time.time() if now is None else now
-    who = _who()
-    usage = _state().get("usage") or {}
-    if who is None or usage.get("for") != who.get("account"):
-        usage = {}
-    ok, attempt = usage.get("ok"), usage.get("attempt") or {}
-    error = attempt.get("error") if isinstance(attempt.get("error"), dict) else None
-    out = {"connected": who is not None,
-           "via": "Kimi Code CLI server, GET /api/v1/oauth/usage", "docs_url": DOCS_URL,
-           "experimental": True, "source": "unavailable", "read_at": None, "stale": False,
-           "stale_reasons": [], "stale_after_s": STALE_AFTER_S, "windows": [], "wallet": None,
-           "missing": [], "unreadable": [], "account": None, "server_version": None,
-           "error": error, "scope": "Reported by Kimi for the account signed in with Continue "
-                                    "with Kimi.",
-           "wallet_note": ("The Extra Usage wallet. Its balance and spending cap do not say "
-                           "whether Extra Usage is on.")}
-    if not isinstance(ok, dict):
-        out["reason"] = (error["message"] if error else
-                         "Not read yet." if who is not None else
-                         "Kimi reports usage only for its own sign-in, not for a membership key. "
-                         "Continue with Kimi to show it here.")
-        return out
-    read_at = float(ok.get("read_at") or 0)
-    reasons = []
-    if now - read_at > STALE_AFTER_S:
-        reasons.append("old")
-    if error and float(attempt.get("at") or 0) >= read_at:
-        reasons.append("refresh_failed")
-    windows = []
-    for w in ok.get("windows") or []:
-        passed = bool(w.get("resets_at")) and _epoch(w["resets_at"]) <= now
-        windows.append({**w, "reset_passed": passed})
-        if passed and "reset_passed" not in reasons:
-            reasons.append("reset_passed")
-    out.update(source="provider", read_at=read_at, stale=bool(reasons), stale_reasons=reasons,
-               windows=windows, wallet=ok.get("wallet"), missing=ok.get("missing") or [],
-               unreadable=ok.get("unreadable") or [], account=ok.get("account"),
-               server_version=ok.get("server_version"),
-               error=error if "refresh_failed" in reasons else None,
-               reason="" if windows else "Kimi reported no usage windows for this account.")
-    return out
+    return _RULES.usage_view(kimi_code_usage_path(), _who(), now)
 
 
-# An ISO 8601 time as a Unix time; infinity when it cannot be read.
-def _epoch(iso: str) -> float:
-    try:
-        return datetime.fromisoformat(iso).timestamp()
-    except ValueError:
-        return math.inf
-
-
-# ``global`` or ``cn`` for a region as Haskap or Kimi wrote it (Kimi's account answer
+# _region_word(value). Returns: ``global`` or ``cn`` for a region as Haskap or Kimi wrote it (Kimi's account answer
 # says ``REGION_OVERSEA`` or ``REGION_CN``; the pinned CLI 2.1.1 maps them to
 # ``oversea`` and ``cn``), or "".
-def _region_word(value: object) -> str:
-    v = str(value or "").strip().lower()
-    if v in ("global", "overseas", "oversea", "region_oversea", "international", "intl",
-             "kimi.ai"):
-        return "global"
-    if v in ("cn", "region_cn", "mainland-cn", "mainland", "china", "zh-cn", "kimi.com"):
-        return "cn"
-    return ""
+_region_word = _RULES.region_word
 
 
 # The Kimi service the connection in use belongs to: ``global`` (www.kimi.ai) or

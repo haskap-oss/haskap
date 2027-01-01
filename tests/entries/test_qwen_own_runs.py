@@ -66,10 +66,11 @@ def test_a_session_goes_on_in_another_copy(tmp_path):
             _bash("pwd > where.txt; echo HERE")
 
     where = tmp_path / "two" / "ws" / "where.txt"
-    for line in ("--continue", f"--resume {sid}", f"--resume {sid} --fork-session"):
-        stand = agent_runs.Stand(steps, done="SECONDRUN")
+    for line in ("--continue", f"--resume {sid} --fallback-model gpt-5.4", f"--resume {sid} --fork-session"):
+        stand, told = agent_runs.Stand(steps, done="SECONDRUN"), []
         out, _ = agent_runs.run("qwen-code", "change", tmp_path / "two",
-                                f"qwen: {line}\nMOREWORDS\n", stand, **RUN)
+                                f"qwen: {line}\nMOREWORDS\n", stand, on_event=told.append, **RUN)
+        assert agent_runs.other_models(told) == (["gpt-5.4"] if "--fallback-model" in line else [])
         assert out.status == "completed" and "qwen: --resume " in out.detail, out
         assert (sid in out.detail) == ("--fork-session" not in line)
         said = stand.said()

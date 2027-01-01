@@ -98,7 +98,8 @@ def test_few_results_move_nothing_and_enough_move_one_place_within_the_tier(tmp_
     assert [set(t) for t in got] == [set(t) for t in code], "never across tiers"
     assert HAIKU not in got[0]
     s = model_evidence.stats("", GLM, "code", "routine")
-    assert s["line"] == "Haskap runs: 25 of 25 succeeded (medium confidence)."
+    assert s["line"] == ("Finished 25 steps here and did not do 0; steps that failed for a reason Haskap cannot tell "
+                         "are not counted.")
     assert "best" not in s["line"].lower()
 
 
@@ -133,7 +134,7 @@ def test_the_profile_proposal_moves_one_place_with_enough_evidence(tmp_path, mon
     assert b["proposed"][0]["model"] == GLM
     assert all(not e["model"].startswith("anthropic/") for e in b["proposed"])
     assert b["positions"][0]["confidence"]["line"] == (
-        "Haskap runs: 30 of 30 succeeded (medium confidence).")
+        "Finished 30 steps here and did not do 0; steps that failed for a reason Haskap cannot tell are not counted.")
     assert b["positions"][0]["confidence"]["label"] == "medium"
     # Independence is still kept around the moved builder: the reviewers begin outside every
     # writer's family, now GLM's too.
@@ -199,7 +200,7 @@ def test_a_damaged_store_reads_as_empty(tmp_path):
     p = model_evidence._path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("{not json", encoding="utf-8")
-    assert model_evidence.load() == {"version": 1, "runs": [], "rows": {}}
+    assert model_evidence.load() == {"version": 1, "runs": [], "rows": {}, "host_runs": {}}
     assert model_evidence.nudge(pd.ORDERS["deep"], "deep", "hard") == pd.ORDERS["deep"]
 
 
