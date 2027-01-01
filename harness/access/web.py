@@ -142,15 +142,19 @@ class Access:
 
     # Signing in.
 
-    # Step one of a sign-in (login.Logins.sign_in()).
+    # Step one of a sign-in (login.Logins.sign_in()). Wrong passwords count against where they come from (``client``); those of
+    #   a browser that was signed in before ("known": its last session id, which opens nothing any more) against that browser
+    #   alone, so others who guess from the same address do not keep it out.
     # Returns: 200 with the challenge view and binding, or the LoginError's Result.
     def sign_in(self, body: dict, *, client: str, origin: str) -> Result:
         if not all(_encodable(v) for v in (body or {}).values()):
             return Result(400, {"error": tr("That sign-in has characters that cannot be sent."),
                                 "reason": "input"})
+        current = owner.load()
+        known = self.sessions.known(_one(body, "known"), owner.subject(current)) if current is not None else ""
         try:
             out = self.logins.sign_in(_one(body, "email"), _one(body, "password"),
-                                      client=client, origin=origin)
+                                      client=f"browser:{known}" if known else client, origin=origin)
         except LoginError as exc:
             return _error(exc)
         return Result(200, out)
@@ -430,7 +434,7 @@ class Access:
         if device == "all":
             n = self.sessions.revoke_all()
             return Result(200, {"revoked": n, "signed_out": True, "devices": []})
-        if not device or not self.sessions.revoke(device):
+        if not device or not self.sessions.revoke(device, "sign-out" if device == current.device else "revoke"):
             return Result(404, {"error": tr("No signed-in device has that name; reload the list."),
                                 "reason": "no_device"})
         return Result(200, {"revoked": 1, "signed_out": device == current.device,

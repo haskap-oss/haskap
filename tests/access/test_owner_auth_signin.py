@@ -373,3 +373,33 @@ def test_a_stalled_connection_is_dropped(enrolled, monkeypatch):
         assert s.recv(1024)[:12] in (b"", b"HTTP/1.0 408")   # not this test's own timeout
     finally:
         s.close()
+
+
+# A browser that was signed in before is not kept out by what others guess from the same address: its own wrong passwords
+# count against it alone, as many as anyone's. One whose session was revoked, or that only says it was here, waits as
+# everyone else does; and being known opens nothing.
+def test_others_who_guess_do_not_keep_out_a_browser_that_was_signed_in_before(enrolled):
+    w = enrolled
+
+    # Returns: The status of a sign-in with ``password`` by the browser whose last session was ``known``.
+    def sign_in(known="", password=PASSWORD) -> int:
+        return call(w.base, "/api/auth/sign-in", method="POST", body={"email": EMAIL, "password": password, "known": known})[0]
+
+    mine, lost = w.sign_in(), w.sign_in()
+    assert call(w.base, "/api/access/sign-out", method="POST", body={}, session=mine)[0] == 200
+    store = w.access().sessions
+    assert store.revoke(next(d["device"] for d in store.devices(lost) if d["current"]))
+    w.smtp.messages.clear()
+    for _ in range(login.FAILS_PER_ACCOUNT):
+        assert sign_in(password="not the password at all") == 401
+    assert [sign_in(k) for k in ("", "x" * 43, lost, "y" * 5000)] == [429] * 4
+    assert sign_in(mine) == 200 and w.get("/api/meta", mine)[0] == 401
+    for _ in range(login.FAILS_PER_ACCOUNT):
+        assert sign_in(mine, "not the password at all") == 401
+    assert sign_in(mine) == 429
+    # It is known after a restart too, and not once every session was ended.
+    w.restart()
+    assert [sign_in(password="not the password at all") for _ in range(login.FAILS_PER_ACCOUNT)] == [401] * login.FAILS_PER_ACCOUNT
+    assert (sign_in(), sign_in(mine)) == (429, 200)
+    w.access().sessions.revoke_all()
+    assert w.access().sessions.known(mine, owner.subject(owner.load())) == ""

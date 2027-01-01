@@ -23,6 +23,11 @@
 # lock, so the server's periodic "last used" write cannot bring back a session
 # the terminal just revoked.
 #
+# The file also names the sessions that ended by themselves or by signing out there
+# ("ended": the same hash, the owner subject, when): a browser that was signed in
+# before is known again when it signs in, so that what others guess does not count
+# against it (known()). Such a one opens nothing. One that was revoked is not known.
+#
 # Each write also appends a line to access-sessions.writers.log beside the
 # file: when, which process (pid, start time, command line) and why (created,
 # touch, expired, revoke, ...). No session id or hash is in it; it keeps about
@@ -51,6 +56,9 @@ from harness.runtime import file_lock
 TOUCH_SECONDS = 600
 _MAX_ID = 200
 WRITERS_MAX = 64 * 1024       # bytes of the writers log kept
+ENDED_MAX = 100               # ended sessions kept, the newest
+# The reasons of a write for which a browser whose session ends stays known.
+_STAYS_KNOWN = ("created", "expired", "sign-out")
 
 
 # Returns: The writers log beside the sessions file path.
@@ -117,6 +125,12 @@ def _record_writer(path: Path, reason: str, count: int) -> None:
         pass
 
 
+# Returns: What the sessions file ``data`` has under ``name``, by the hash of each session's id.
+def _rows(data: dict, name: str) -> dict[str, dict]:
+    raw = data.get(name)
+    return {k: v for k, v in (raw if isinstance(raw, dict) else {}).items() if isinstance(v, dict)}
+
+
 # Returns: The stored form of a session id: its SHA-256 hex digest.
 def _key(sid: str) -> str:
     return hashlib.sha256(sid.encode()).hexdigest()
@@ -169,6 +183,7 @@ class SessionStore:
         self._records: dict[str, dict] = {}
         self._signature: tuple | None = ("unread",)
         self._used: dict[str, float] = {}     # last use not yet written back
+        self._ended: dict[str, dict] = {}
 
     # Reading.
 
@@ -186,9 +201,8 @@ class SessionStore:
         sig = self._stat()
         if sig == self._signature:
             return
-        raw = files.read_json(self.path).get("sessions")
-        self._records = {k: v for k, v in (raw if isinstance(raw, dict) else {}).items()
-                         if isinstance(v, dict)}
+        data = files.read_json(self.path)
+        self._records, self._ended = _rows(data, "sessions"), _rows(data, "ended")
         self._signature = sig
         self._used = {k: v for k, v in self._used.items() if k in self._records}
 
@@ -228,12 +242,17 @@ class SessionStore:
     def _change(self, edit: Callable[[dict], object], reason: str) -> object:
         with files.locked(self.path):
             data = files.read_json(self.path)
-            raw = data.get("sessions")
-            records = {k: v for k, v in (raw if isinstance(raw, dict) else {}).items()
-                       if isinstance(v, dict)}
+            records, ended = _rows(data, "sessions"), _rows(data, "ended")
+            before = dict(records)
             result = edit(records)
-            files.write_json(self.path, {"version": 1, "sessions": records})
-            self._records, self._signature = records, self._stat()
+            if reason == "revoke-all" or reason == "revoke-others":
+                ended = {}
+            elif reason in _STAYS_KNOWN:
+                now = self.clock()
+                ended |= {k: {"subject": r.get("subject"), "at": now} for k, r in before.items() if k not in records}
+                ended = dict(list(ended.items())[-ENDED_MAX:])
+            files.write_json(self.path, {"version": 1, "sessions": records, "ended": ended})
+            self._records, self._ended, self._signature = records, ended, self._stat()
             _record_writer(self.path, reason, len(records))
             return result
 
@@ -326,16 +345,28 @@ class SessionStore:
                    and (subject is None or _same(r.get("subject"), subject))]
         return sorted(out, key=lambda d: -d["created"])
 
-    # Ends the session with this public handle.
+    # Returns: The handle of the session that ``sid`` is or was the id of, for a browser that was signed in as the owner
+    #   ``subject`` names and was not revoked since; "" for any other.
+    def known(self, sid: str, subject: str) -> str:
+        if not sid or len(sid) > _MAX_ID:
+            return ""
+        key = _key(sid)
+        with self._lock:
+            self._refresh()
+            rec = self._records.get(key) or self._ended.get(key)
+            return handle(key) if rec and _same(rec.get("subject"), subject) else ""
+
+    # Ends the session with this public handle; ``reason``: why, for the writers log ("sign-out": its browser stays
+    #   known).
     # Returns: True when one was removed.
-    def revoke(self, device: str) -> bool:
+    def revoke(self, device: str, reason: str = "revoke") -> bool:
         with self._lock:
             # Removes the record whose handle matches device; True when one did.
             def drop(records: dict) -> bool:
                 key = next((k for k in records if handle(k) == device), None)
                 return key is not None and records.pop(key, None) is not None
 
-            return bool(self._change(drop, "revoke"))
+            return bool(self._change(drop, reason))
 
     # Ends the session sid names (sign-out).
     # Returns: True when one was removed; False for an empty or over-long sid or
@@ -343,7 +374,7 @@ class SessionStore:
     def revoke_sid(self, sid: str) -> bool:
         if not sid or len(sid) > _MAX_ID:
             return False
-        return self.revoke(handle(_key(sid)))
+        return self.revoke(handle(_key(sid)), "sign-out")
 
     # Ends every session except keep_sid's.
     # Returns: How many ended.

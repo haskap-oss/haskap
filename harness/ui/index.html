@@ -1810,7 +1810,7 @@ function showSignIn(st, said){
     e.preventDefault();
     if (!email.value.trim() || !pw.value) { note.replaceChildren(wzNote('err', T('Enter your email address and password'), '')); (email.value ? pw : email).focus(); return; }
     go.disabled = true; note.replaceChildren();
-    const r = await authPost('/api/auth/sign-in', {email: email.value.trim(), password: pw.value});
+    const r = await authPost('/api/auth/sign-in', {email: email.value.trim(), password: pw.value, known: knownAs()});
     go.disabled = false;
     if (r.status === 200) {
       pw.value = '';
@@ -2321,12 +2321,15 @@ async function showReady(local){
   go.onclick = () => { s.close(); open('settings', 'models'); };
   s.foot.append(later, go);
 }
+// The session this browser had last, which opens nothing once it ended: signing in again with it, wrong passwords
+// that others try do not keep this browser out (harness/access/web.py).
+function knownAs(){ try { return localStorage.getItem('haskap_known') || SESSION; } catch (e) { return ''; } }
 // A session the server issued: kept in this origin's localStorage, the rest of the sign-in (and the
 // setup token) forgotten, and the app opened again at /.
 function signedIn(r){
   forgetSignin(); keepSignin(SETUP_KEY, null);
   if (!r.enrolled) keepSignin(WELCOME_KEY, null);
-  try { localStorage.setItem('haskap_session', r.session); } catch (e) { /* private window */ }
+  try { localStorage.setItem('haskap_session', r.session); localStorage.setItem('haskap_known', r.session); } catch (e) { /* private window */ }
   location.replace('/');
 }
 // POSTs b as JSON to /api path p through api() (session header, 401 handling). Returns the parsed answer.
