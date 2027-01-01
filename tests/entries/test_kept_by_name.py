@@ -608,10 +608,31 @@ def test_shinkas_own_record_of_its_models_stays(tmp_path):
         "for kind in (AsymmetricUCB, ThompsonSampler):\n"
         "    kind(arm_names=['a', 'b'], seed=1).save_state(at / shim.BANDIT)\n"
         "    shim.plain_numbers(at)\n"
-        "    kind(arm_names=['a', 'b'], seed=1).load_state(at / shim.BANDIT)\n"), str(tmp_path)],
+        "    kind(arm_names=['a', 'b'], seed=1).load_state(at / shim.BANDIT)\n"
+        # And a number of numpy's, and arrays of other numbers and shapes; but never one made by a call, or of objects.
+        "import pickle, numpy as np\n"
+        "class Made:\n"
+        "    def __init__(self, *how): self.how = how\n"
+        "    def __reduce__(self): return self.how\n"
+        "raw = (0x414141414141).to_bytes(8, 'little') * 2\n"
+        "new = np.zeros(1).__reduce__()[0]\n"
+        "array = lambda *state: Made(new, (np.ndarray, (0,), b'b'), (1, *state))\n"
+        "for good in (np.float64(1.5), np.zeros((2, 3), 'i4'), np.zeros((0, 2)), np.array([True]), np.zeros(3, '>f4')):\n"
+        "    (at / shim.BANDIT).write_bytes(pickle.dumps({'n': good}))\n"
+        "    shim.plain_numbers(at)\n"
+        "    assert (at / shim.BANDIT).exists(), good\n"
+        "print('the bad ones', flush=True)\n"
+        "for bad in (Made(np.ndarray, ((2,), np.dtype('O'), raw)), Made(np.ndarray, ((2,), np.dtype('f8'), raw)),\n"
+        "            Made(np.ndarray, ((1 << 40,),)), np.array([1, 'x'], dtype=object), np.zeros(2, 'i4,f8'),\n"
+        "            np.array(['a']), np.dtype('O'), Made(np.dtype, ('f8',)), Made(np.dtype, ('f8', False, False)),\n"
+        "            array((1 << 20,), np.dtype('f8'), False, raw), array((2,), np.dtype('O'), False, [1, 2]),\n"
+        "            Made(new, (np.ndarray, (9,), b'b')), Made(new, (np.ndarray, (0,), 'O')), Made(new, (np.matrix, (0,), b'b'))):\n"
+        "    (at / shim.BANDIT).write_bytes(pickle.dumps({'n': bad}))\n"
+        "    shim.plain_numbers(at)\n"
+        "    assert not (at / shim.BANDIT).exists(), getattr(bad, 'how', bad)\n"), str(tmp_path)],
         env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
             (str(entry.source_dir), str(entry.adapter_dir / "shim")))}, capture_output=True, text=True, check=False)
-    assert got.returncode == 0 and "Not loaded" not in got.stdout, got.stderr
+    assert got.returncode == 0 and "Not loaded" not in got.stdout.partition("the bad ones")[0], got.stdout + got.stderr
 
 
 @pytest.mark.parametrize("entry_id,top,before", [
