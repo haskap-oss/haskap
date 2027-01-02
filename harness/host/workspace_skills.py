@@ -42,8 +42,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
+from adapters._shared.injail import program_yaml
 from harness.runtime import file_lock
 
 # Where coding agents keep a project's skills (a folder per skill, with its SKILL.md), and
@@ -276,21 +275,17 @@ def _read(path: Path, root: Path) -> bytes:
         os.close(fd)
 
 
-# Returns: (the frontmatter of a skill or command's text, its body).
-# Errors: Refused when it has none, or it is not a YAML mapping.
-def _split(text: str, where: str) -> tuple[dict, str]:
-    if not text.startswith("---"):
-        raise Refused(f"{where} has no frontmatter (its name and when to use it)")
-    head, sep, body = text[3:].partition("\n---")
-    if not sep:
-        raise Refused(f"{where}'s frontmatter is not closed")
+# Returns: (the frontmatter of a skill or command's text, its body, whether it may be offered as it is), as Claude Code
+#   finds and reads them (adapters/_shared/injail/program_yaml.claude_head).
+# Errors: Refused when it has none, or none Haskap can read for certain.
+def _split(text: str, where: str) -> tuple[dict, str, bool]:
     try:
-        data = yaml.safe_load(head)
-    except yaml.YAMLError:
-        raise Refused(f"{where}'s frontmatter is not YAML") from None
-    if not isinstance(data, dict):
-        raise Refused(f"{where}'s frontmatter is not a mapping")
-    return data, body.split("\n", 1)[1] if "\n" in body else ""
+        data, body, sure = program_yaml.claude_head(text)
+    except ValueError as exc:
+        raise Refused(f"{where}: {exc}") from None
+    if not data:
+        raise Refused(f"{where} has no frontmatter that could be read (its name and when to use it)")
+    return data, body, sure
 
 
 # Errors: Refused when ``data`` (a skill or command's frontmatter, at ``where``) has keys
@@ -336,8 +331,9 @@ def _write(path: Path, data: bytes) -> None:
 def _copy_skill(root: Path, src: Path, name: str, to: Path) -> tuple[Offered, list[str]]:
     where = _rel(src / "SKILL.md", root)
     data = _read(src / "SKILL.md", root)
-    fm, _body = _split(_text(data, where), where)
+    fm, text, sure = _split(_text(data, where), where)
     _check_keys(fm, SKILL_KEYS, where)
+    offered = data if sure else program_yaml.claude_text(fm, text).encode("utf-8")
     if fm.get("name") != name:
         raise Refused(f"{where} is named {fm.get('name')!r}, not {name!r}")
     files, left_out = [], []
@@ -359,15 +355,15 @@ def _copy_skill(root: Path, src: Path, name: str, to: Path) -> tuple[Offered, li
                     or not stat.S_ISREG(os.lstat(p).st_mode)):
                 left_out.append(_rel(p, root))
                 continue
-            body = data if rel == "SKILL.md" else _read(p, root)
+            source = data if rel == "SKILL.md" else _read(p, root)
+            body = offered if rel == "SKILL.md" else source
             if rel != "SKILL.md":
                 _text(body, _rel(p, root))
             if len(files) >= MAX_SKILL_FILES:
                 raise Refused(f"the skill {name} has more than {MAX_SKILL_FILES} files to offer")
             _write(to / rel, body)
-            digest = _sha256(body)
             files.append({"skill": name, "path": f"{name}/{rel}", "source": _rel(p, root),
-                          "sha256": digest, "source_sha256": digest})
+                          "sha256": _sha256(body), "source_sha256": _sha256(source)})
     _seal(to)
     return Offered(name=name, kind="skill", source=_rel(src, root), folder=to,
                    files=tuple(files)), left_out
@@ -379,12 +375,11 @@ def _copy_skill(root: Path, src: Path, name: str, to: Path) -> tuple[Offered, li
 def _copy_command(root: Path, src: Path, name: str, to: Path) -> Offered:
     where = _rel(src, root)
     data = _read(src, root)
-    fm, body = _split(_text(data, where), where)
+    fm, body, _sure = _split(_text(data, where), where)
     _check_keys(fm, COMMAND_KEYS, where)
     head = {"name": name, "description": fm["description"].strip(),
             **({"argument-hint": str(fm["argument-hint"])} if fm.get("argument-hint") else {})}
-    skill = ("---\n" + yaml.safe_dump(head, sort_keys=False, allow_unicode=True) + "---\n"
-             + body).encode("utf-8")
+    skill = program_yaml.claude_text(head, body).encode("utf-8")
     _write(to / "SKILL.md", skill)
     _seal(to)
     return Offered(name=name, kind="command", source=where, folder=to, files=(

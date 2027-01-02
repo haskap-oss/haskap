@@ -29,10 +29,13 @@ import shlex
 import sys
 from pathlib import Path
 
-import yaml
-
 from adapters._shared import own_sessions, passed_on
-from adapters._shared.injail import claude_settings, helper_bin, plain_file
+from adapters._shared.injail import (
+    claude_settings,
+    helper_bin,
+    plain_file,
+    program_yaml,
+)
 from adapters._shared.project_copy import copy_plugin
 from harness.runtime import anchored, file_lock
 
@@ -737,19 +740,23 @@ def plugin(ctx, source: Path, entry: dict, shell: Path, server: Path, allowed, o
         if f.name != "SKILL.md" and f.relative_to(root).parts[0] not in ("commands", "agents"):
             continue
         try:
-            data_, body = claude_project.front_matter(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            # (Bytes that are no UTF-8 are signs of their own to Claude Code, which reads on.)
+            data_, body, sure = program_yaml.claude_head(plain_file.read_text(f, errors="replace", within=root))
+        except OSError:
+            continue
+        except ValueError as exc:
+            f.unlink()
+            said.append(f"its plugin {name}'s {f.relative_to(root)} ({exc})")
             continue
         if ctx.entry_point.id == TERMINAL and f.relative_to(root).parts[0] == "agents" \
                 and "model" in data_:
             # (In its terminal no list of models keeps an agent on the run's: runner.prepare.)
             data_ = {k: v for k, v in data_.items() if k != "model"}
-            head = yaml.safe_dump(data_, sort_keys=False, allow_unicode=True, width=1 << 20)
-            f.write_text(f"---\n{head}---\n{body}", encoding="utf-8")
+            f.write_text(program_yaml.claude_text(data_, body), encoding="utf-8")
         out.names_model |= "model" in data_
-        if data_.get("hooks"):
+        if not sure:
             text, left = claude_project._hooked_text(
-                {**data_, "hooks": filled(data_["hooks"])}, body, shell, allowed,
+                {**data_, "hooks": filled(data_.get("hooks"))}, body, shell, allowed,
                 f"its plugin {name}'s {f.stem}")
             f.write_text(text, encoding="utf-8")
             said += left
