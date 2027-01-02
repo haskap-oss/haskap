@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -139,6 +140,27 @@ def test_what_its_program_left_leads_nowhere(tmp_path):
     kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()
     (told,) = kept_later.before(entry, runner, entry_run._kept_for_next, entry_run._runner_ended)
     assert told.endswith("none, none, its chat")
+
+
+# The person deleted all that an agent keeps after Haskap was killed in a run of it: the chat of that run does not come back.
+#   One of a run that began later is kept as ever.
+def test_what_was_deleted_since_stays_deleted(tmp_path, monkeypatch):
+    from adapters.aider_adapter import own_runs, runner
+    from harness.entries import homes, setup
+
+    entry, home = registry.get("aider"), homes.home("aider")
+    monkeypatch.setattr(setup, "home_path", lambda _e: home)
+    for name, kept in (("before", []), ("after", ["after's chat"])):
+        ctx = dataclasses.replace(_ctx(entry, tmp_path / name), capabilities=None)
+        (ctx.outputs_dir / runner.HISTORY).write_text(f"{name}'s chat", encoding="utf-8")
+        (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
+        kept_later.begins(ctx, runner.RUNNER)
+        kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()                  # (Killed.)
+        if name == "before":
+            home.mkdir(parents=True, exist_ok=True)
+            assert setup.delete_home(entry)
+        told = kept_later.before(entry, runner.RUNNER, entry_run._kept_for_next, entry_run._runner_ended)
+        assert [p.read_text(encoding="utf-8") for p in home.rglob("*.md")] == kept and len(told) == len(kept) and _notes() == []
 
 
 # A step that goes on has the folders it had: what clears up after the run that was cut off leaves the new one's key files

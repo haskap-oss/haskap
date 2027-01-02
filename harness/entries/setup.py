@@ -958,8 +958,10 @@ def delete_home(entry, *, running: bool = False) -> bool:
     if running:
         raise SetupRefused("{name} is running now: turn off its services and let its runs end "
                            "first.", name=entry.manifest.name)
-    from harness.entries import homes
+    from harness.entries import homes, kept_later
 
+    # (First: what a run that was cut off left is else put in the new home by the next one.)
+    kept_later.all_deleted(entry.id)
     beside = homes.programs(home)
     homes.there(home, entry.manifest.name)
     # (Wherever it is cut off: first what waits to be put in the home, or it would bring back what was deleted; then

@@ -2,7 +2,8 @@
 # Purpose: What a run would have left for the entry's next one (Runner.keep), kept as that next one begins, where Haskap
 #   itself was killed, or the computer went off, before the run was over: each run notes as its program starts what its
 #   adapter needs to know of it, and takes the note back when it is over.
-# Used by: harness.entries.run, tests/entries/test_kept_later.py.
+#   Nothing is kept of a run from before the person deleted all that the entry keeps.
+# Used by: harness.entries.run, harness.entries.setup, tests/entries/test_kept_later.py.
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from harness.entries import left_over, run_links
 from harness.entries.contract import RunContext
+from harness.runtime import file_lock
 
 KIND = "runs-to-keep"
 # {a run's own folder: its note}, of the runs of this process.
@@ -38,6 +40,22 @@ def over(scratch: Path) -> None:
         one.done()
 
 
+# The person is about to delete all that entry ``entry_id`` keeps: no run before this leaves anything for a later one.
+# Errors: OSError when that cannot be noted.
+def all_deleted(entry_id: str) -> None:
+    top = left_over.folder(KIND)
+    file_lock.mkdir_private(top, parents=True, exist_ok=True)
+    (top / f"{entry_id}.deleted").write_text(repr(time.time()), encoding="utf-8")
+
+
+# Returns: Whether the run that the note ``what`` is of began before that.
+def _is_deleted(entry_id: str, what: dict) -> bool:
+    try:
+        return float(what["at"]) <= float((left_over.folder(KIND) / f"{entry_id}.deleted").read_text(encoding="utf-8"))
+    except (OSError, KeyError, TypeError, ValueError):
+        return False
+
+
 # Before a run of ``entry`` is prepared: has ``keep`` (runner, ctx -> (words, whether it is still at it)) put away what those
 #   of its runs left that were cut off, each once, then ``ended`` (runner, ctx) clear up after them.
 # Returns: What the person is told of each.
@@ -50,12 +68,13 @@ def before(entry, runner, keep, ended) -> list[str]:
         if ctx is None or not ctx.scratch.is_dir():
             one.done()
             continue
+        is_deleted = _is_deleted(entry.id, one.what)
         try:
             # (Nobody did when its program ended. No keep goes through a link that Haskap made there.)
             run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.scratch, ctx.outputs_dir])
-            words, late = keep(runner, ctx)
+            words, late = ("", False) if is_deleted else keep(runner, ctx)
         except OSError as exc:
-            words, late = f"What it left may not be kept: {exc}", False
+            words, late = "" if is_deleted else f"What it left may not be kept: {exc}", False
         ended(runner, ctx, wait=not late)
         one.done()
         if words:
