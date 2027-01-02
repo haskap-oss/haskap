@@ -58,7 +58,7 @@ class Place:
         if self.how == "home":
             sent = Trip(self.here, tmp).sent
         else:
-            noted = remote.note(self.here, self.here, tmp / "noted")
+            noted = remote.note(self.here, tmp / "noted")
             shutil.copytree(self.here, there, symlinks=True)
         change(there)
         meanwhile(self.here)

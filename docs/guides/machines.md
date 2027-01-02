@@ -165,7 +165,8 @@ no agent or X forwarding, and ends when Haskap does.
 * **What changes in your project here meanwhile** (by you, or by a custom entry that the step's agent uses
   as its tool) stays, and what the step did there comes to it. Where both changed the same file, yours
   stays and the one from the machine is kept in a folder of its own, which the run's outcome
-  names. The Linux VM on a Mac or Windows does the same.
+  names. Where both made commits with Git, your branch stays as it is, and the step's commits are in your
+  repository under names that the outcome gives, to merge. The Linux VM on a Mac or Windows does the same.
 * **Its results:** packed in the instance with a fingerprint for the archive and each file,
   pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
   then checked here as always.

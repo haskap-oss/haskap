@@ -80,7 +80,7 @@ import tempfile
 import threading
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from adapters._shared.injail import unix_client
@@ -803,6 +803,10 @@ def build_kit(into: Path) -> Path:
 # Mirroring what the entry wrote back into the run's places here
 
 
+# What mirror is told of a place of which nobody looked what changed in it meanwhile.
+NOTHING: tuple = ((), None, (), ())
+
+
 # Makes ``dst`` (here) what ``src`` (an unpacked copy) is: files written, links made,
 # what is no longer there removed (byte-code caches and what was never shipped kept).
 # Nothing is ever written, read or removed through a link in ``dst``.
@@ -812,13 +816,13 @@ def build_kit(into: Path) -> Path:
 #   ``left``: what was left out of ``src`` (Machine.fetch): what is there in ``dst`` stays. A link in ``src`` that leads out
 #   of it, or to a place that stays, is left out too, and one by which a link that is here already would lead out.
 #   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in. ``mine``: the names in
-#   ``dst`` of what changed here meanwhile, and what ``dst`` was when they were looked for (meanwhile): that stays, and so does
-#   what changes while this runs; what came back in its place is kept beside.
+#   ``dst`` of what changed here meanwhile, what ``dst`` was when they were looked for, and the rest of it (meanwhile): that stays,
+#   and so does what changes while this runs; what came back in its place is kept beside.
 # Returns: What the person should know of it, a sentence each.
 # Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or no folder where ``dst`` is
 #   one, or a folder on the way to a kept place did not come back as one; OSError.
 def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tuple[str, str]] = (),
-           sent: Iterable[Path] | None = None, mine: tuple = ((), None)) -> list[str]:
+           sent: Iterable[Path] | None = None, mine: tuple = NOTHING) -> list[str]:
     windows = _on_windows()
     problem = (_PLACES.led_out if os.path.islink(src) else _PLACES.way_problem)(src, list(kept), windows)
     problem = problem if isinstance(problem, str) else problem[0]
@@ -828,7 +832,8 @@ def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tupl
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
     links = [(rel, to) for rel, is_ in left if (to := brought_home.leads_to(is_))]
-    said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows, list(mine[0]), mine[1])
+    said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows, list(mine[0]), mine[1], list(mine[2]))
+    said += [(kind, rel, "") for kind, rel in mine[3]]
     taken = {rel for rel, to in left if brought_home.kind_of(to) == "twin"}
     said = [("twin" if kind == "link" and rel in taken else kind, rel, to) for kind, rel, to in said]
     if any(brought_home.kind_of(to) == "same" for _, to in left):
@@ -851,30 +856,43 @@ class Noted:
     was: Path
     # What the folder was then, as _PLACES.mark tells it.
     mark: str
+    # The file that says what Git's folders in it said (places.rs, note_git).
+    git: Path
 
 
-# Notes folder ``here``, which is sent as ``sent`` (_without_keys), in folder ``to``. ``had``: what is noted of it there already.
-# Returns: That. Errors: OSError.
-def note(here: Path, sent: Path, to: Path, had: Noted | None = None) -> Noted:
+# Notes folder ``here`` in folder ``to``, before anything of it is copied or sent: what changes here from then on is known to have
+#   (meanwhile). ``had``: what is noted of it there already.
+# Returns: That, as if it is sent as it is (sent_as). Errors: OSError.
+def note(here: Path, to: Path, had: Noted | None = None) -> Noted:
     to.mkdir(mode=0o700, exist_ok=True)
-    own, was = to / "own", to / "was"
+    own, git = to / "own", to / "git"
     digest, mark = _DIGESTS.note(here, own, had.own[1] if had is not None else "")
+    _PLACES.note_git(here, own, git)
+    return Noted(digest, (own, digest), own, mark, git)
+
+
+# Returns: ``noted`` of folder ``here``, which is sent as ``sent``: itself, or a copy without the keys (_without_keys).
+# Errors: OSError.
+def sent_as(noted: Noted, here: Path, sent: Path) -> Noted:
     if sent == here:
-        return Noted(digest, (own, digest), own, mark)
-    return Noted(_DIGESTS.note(sent, was, "")[0], (own, digest), was, mark)
+        return noted
+    was = noted.own[0].with_name("was")
+    return replace(noted, digest=_DIGESTS.note(sent, was, "")[0], was=was)
 
 
 # Looks for what changed in folder ``here`` since it was ``noted``, by whatever did it: a tool of the run's agent, another step, the
 #   person. What the run did not change of it is taken out of ``got``, what came back, before the keys are back in it.
 #   ``kept``: as mirror.
-# Returns: (the names of that, what the folder was then), for mirror's ``mine``. Errors: OSError.
+# Returns: (the names of that, what the folder was then, those of Git's files that come back all the same, what the person should
+#   know of it: places.rs, meanwhile), for mirror's ``mine``. Errors: OSError.
 def meanwhile(noted: Noted | None, here: Path, got: Path, kept: tuple[str, ...] = ()) -> tuple:
     if noted is None or any(p.is_symlink() or not p.is_dir() for p in (here, got)):
-        return (), None
+        return NOTHING
     then = _PLACES.look(here)
     if then.mark == noted.mark:
-        return (), then
-    return _PLACES.meanwhile(noted.own[0], noted.was, here, got, list(kept), _on_windows()), then
+        return (), then, (), ()
+    mine, theirs, said = _PLACES.meanwhile(noted.own[0], noted.was, noted.git, here, got, list(kept), _on_windows())
+    return mine, then, theirs, said
 
 
 # Makes in ``got``, a copy of what came back to ``here``, those of the links that were left out of it (``left``: Machine.fetch) that
@@ -1040,12 +1058,11 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
                 old.mkdir()
                 plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
             else:
+                noted = note(src, old) if op == "--bind" and src.is_dir() else None
                 with _without_keys(src, launch.keys) as sent:
-                    if op == "--bind" and src.is_dir():
-                        noted = plan.noted[len(plan.back)] = note(src, sent, old)
-                        m._ship(sent, noted.digest, there)
-                    else:
-                        m._ship(sent, tree_digest(sent), there)
+                    if noted is not None:
+                        noted = plan.noted[len(plan.back)] = sent_as(noted, src, sent)
+                    m._ship(sent, noted.digest if noted else tree_digest(sent), there)
             if op == "--bind":
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
                                if g[0] == "--ro-bind" and len(g) == 3

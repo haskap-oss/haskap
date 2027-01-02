@@ -58,7 +58,7 @@ def _now(place: Place) -> tuple[dict[str, str], dict[str, str]]:
             if p.is_symlink():
                 out[rel] = f"-> {os.readlink(p)}"
             elif p.is_file():
-                out[rel] = p.read_text()
+                out[rel] = p.read_text(errors="replace")
         return out
 
     here = files(place.here)
@@ -107,8 +107,11 @@ def test_what_changed_here_while_a_run_was_away_is_there(place, case):
     assert _now(place) == ({k: v for k, v in want.items() if v is not None}, beside), said
     said = re.sub(r"What these links of the project lead to was not sent.*?: data\.", "", said).strip()
     left_out = case == "a link there"
-    assert ("Something here changed these of" in said) == bool(beside) and ("they are links and something here" in said) == left_out
-    assert bool(said) == bool(beside or left_out), said
+    assert ("Something here changed these of" in said and "They stay as" not in said) == bool(beside) and ("they are links and something here" in said) == left_out
+    for which, one in (("gone here, changed there", "They are here again, as the run left them"),
+                       ("changed here, gone there", "They stay as they are here")):
+        assert (one in said) == (case == which), said
+    assert bool(said) == bool(beside or left_out or case in ("gone here, changed there", "changed here, gone there")), said
     # (And the next run has both.)
     place.run(lambda there: _put(there, {"a": "last", "d": "last"}))
     assert {"a": "last", "d": "last"}.items() <= _now(place)[0].items()
@@ -139,8 +142,9 @@ def test_a_file_with_a_key_is_no_change(tmp_path, monkeypatch):
     here.mkdir()
     for name in ("conf", "other"):
         (here / name).write_bytes(b"key=" + key)
+    noted = remote.note(here, tmp_path / "noted")
     with remote._without_keys(here, None) as sent:
-        noted = remote.note(here, sent, tmp_path / "noted")
+        noted = remote.sent_as(noted, here, sent)
         shutil.copytree(sent, got)
     assert noted.digest == remote.tree_digest(got) and key not in noted.was.read_bytes()
     (here / "other").write_bytes(b"changed, key=" + key)
@@ -152,12 +156,56 @@ def test_a_file_with_a_key_is_no_change(tmp_path, monkeypatch):
     assert (here / "other").read_bytes() == b"changed, key=" + key and (here / "conf").read_bytes() == b"new, key=" + key
 
 
+# What is written here while the copy without the keys is made, or is on its way, before the run has begun: it stays too.
+@pytest.mark.parametrize("how", ["project", "vm"])
+def test_what_is_written_while_it_is_sent_is_there(tmp_path, monkeypatch, how):
+    key, top, without = b"a-very-secret-key", tmp_path / "run", remote._without_keys
+    (spool := tmp_path / "spool").mkdir()
+    top.mkdir()
+    monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
+    monkeypatch.setattr(remote, "_swaps", lambda _keys: [(key, b"PLACEHOLDER-OF-KEY")])
+    place = Place(tmp_path, how)
+    (place.here / "conf").write_bytes(b"key=" + key)
+    _put(place.here, {"before": "old", "after": "old", "gone": "old", "both": "old", "work": "old"})
+
+    @contextlib.contextmanager
+    def slow(src, keys):
+        _put(place.here, {"before": "here"})
+        with without(src, keys) as sent:
+            _put(place.here, {"after": "here", "gone": None, "both": "here", "new": "here"})
+            yield sent
+    monkeypatch.setattr(remote, "_without_keys", slow)
+    if how == "vm":
+        place.vm.push([place.here])
+        there = Path(place.vm.there(place.here))
+    else:
+        m = remote.Machine(remote.LocalTransport(), root=str(tmp_path / "root"))
+        launch = SimpleNamespace(keys=None, entry_name="Echo", daemon=None, engine=None, stack=None, risk=None, tunnels=(),
+                                 shared=(), writable=(place.here,),
+                                 spec=SimpleNamespace(chdir="/", mounts=(("--bind", str(place.here), "/w"),)))
+        plan = remote._map_mounts(m, launch, str(top))
+        there = Path(plan.back[0][0])
+    assert key not in (there / "conf").read_bytes() and (there / "before").read_text() == "here"
+    _put(there, {"work": "theirs", "both": "theirs"})
+    if how == "vm":
+        assert place.vm.finish() == ""
+        said = " ".join(place.vm.told)
+    else:
+        left = m.fetch([str(there)], top)
+        said = "\n".join(remote._put_back(top / "0", place.here, None, (), left.get(0, []), launch, plan.noted[0]))
+        plan.old.cleanup()
+    here, kept = _now(place)
+    assert here == {"d/f": "f", "conf": f"key={key.decode()}", "before": "here", "after": "here", "both": "here", "new": "here",
+                    "work": "theirs"}
+    assert kept == {"both": "theirs"} and "both" in said
+
+
 # A place the run could not change is none of this, and nothing is read again where nothing changed here.
 def test_what_the_run_could_not_change_and_what_nobody_did(tmp_path, monkeypatch):
     here, got = tmp_path / "here", tmp_path / "got"
     (here / "conf").mkdir(parents=True)
     (here / "a").write_text("a")
-    noted = remote.note(here, here, tmp_path / "noted")
+    noted = remote.note(here, tmp_path / "noted")
     shutil.copytree(here, got)
     with monkeypatch.context() as m:
         m.setattr(remote, "_PLACES", SimpleNamespace(look=remote._PLACES.look))

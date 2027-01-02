@@ -19,6 +19,7 @@ use pyo3::sync::MutexExt;
 
 use crate::data::Any;
 use crate::disk::{bytes_of, joined, normal, path_of, python_name, refused_at};
+use crate::entries::git_sides;
 use crate::hash;
 use crate::walk::{Folder, Kind, is_gone, python};
 
@@ -1530,6 +1531,9 @@ struct Back<'a> {
     then: Option<&'a HashMap<Vec<u8>, Option<Stamp>>>,
     // The files that were put back so far.
     put: RefCell<HashSet<Vec<u8>>>,
+    // The indexes of Git's that come from the run, and what was staged in those here (git_sides.Sides): one whose times alone
+    // changed since is not another.
+    theirs: HashMap<Vec<u8>, String>,
     // Where what came back in the place of one of those links is kept.
     apart: &'a Path,
     said: Vec<Said>,
@@ -1584,6 +1588,10 @@ impl Back<'_> {
             return false;
         };
         let is_late = |at: &Folder, kind: Kind, rel: &[u8]| match kind {
+            Kind::File if let Some(is) = self.theirs.get(rel) => {
+                let last = rel.rsplit(|b| *b == b'/').next().unwrap_or(rel);
+                !git_sides::is_staged_as(at, last, is)
+            }
             Kind::Folder => !then.contains_key(rel),
             Kind::Link | Kind::File => {
                 let ends = if kind == Kind::File { 4 } else { 0 };
@@ -2082,7 +2090,7 @@ fn will_be(
 //   that lead out here, through one that stays. Where a link that is here already would lead out by what is new on its way
 //   (amiss), that is left out, or what was there stays. ``mine``: what changed here while the run was away (meanwhile), which
 //   stays too; what came back in its place is moved to ``apart``. ``then``: what ``dst`` was when that was looked for, None when it
-//   was not: what changes here while this runs stays as well.
+//   was not: what changes here while this runs stays as well. ``indexes``: of Git's, those that come from the run (meanwhile).
 // Returns: (what the person should know of it, the links here that lead out of ``dst``).
 // Errors: RemoteRefused for a kept place in the way; OSError.
 #[pyfunction]
@@ -2097,6 +2105,7 @@ fn put_back(
     windows: bool,
     mine: Vec<OsString>,
     then: Option<Py<Looked>>,
+    indexes: Vec<(OsString, String)>,
 ) -> PyResult<(Vec<Said>, Vec<Led>)> {
     py.detach(|| {
         let mine: BTreeSet<Vec<u8>> = mine.iter().map(|rel| bytes_of(rel)).collect();
@@ -2188,6 +2197,10 @@ fn put_back(
             mine,
             put: RefCell::default(),
             then: then.as_ref().map(|then| &then.get().each),
+            theirs: indexes
+                .into_iter()
+                .map(|(rel, is)| (bytes_of(&rel), is))
+                .collect(),
             apart: &apart,
             said,
         };
@@ -2248,20 +2261,72 @@ fn noted_at(root: &Folder, rel: &[u8]) -> PyResult<Option<Vec<u8>>> {
     }))
 }
 
-// Returns: The names in place ``here`` of what changed there since it was sent, which stays when copy ``got`` is put back
-//   (put_back's ``mine``); a database changes with all that is beside it. What the run did not change of that is taken out of
-//   ``got``; what it changed is left there, and comes back where it is gone here.
-//   ``own`` and ``was``: what was here then, and what was sent (Digests.note). ``kept``: as put_back. Errors: OSError.
+// Notes in file ``to`` what Git's folders in the tree at ``top`` say, which holds what is noted in ``own`` (Digests.note).
+// Errors: OSError.
 #[pyfunction]
+fn note_git(py: Python<'_>, top: PathBuf, own: PathBuf, to: PathBuf) -> PyResult<()> {
+    py.detach(|| {
+        let own = noted(&whole(&own)?);
+        let files = own.iter().filter(|(_, is)| is.starts_with(b"F"));
+        let all = git_sides::folders(files.map(|(rel, _)| rel));
+        let mut said = Vec::new();
+        if !all.is_empty() {
+            let root = Folder::open(&top).map_err(|e| python(&e, &top))?;
+            let each = all
+                .into_iter()
+                .map(|of| (of.clone(), git_sides::state(&root, &of)));
+            said = git_sides::said(&each.collect::<Vec<_>>());
+        }
+        fs::write(&to, said).map_err(|e| refused_at(&e, &to))
+    })
+}
+
+// Makes the file ``rel`` of ``root``, with what is in ``from``, and the folders on the way to it, through no link.
+fn put_in(root: &Folder, rel: &[u8], from: &Path) -> PyResult<()> {
+    let failed = |e: io::Error| python(&e, &root.path.join(path_of(rel)));
+    let parts: Vec<&[u8]> = rel.split(|b| *b == b'/').collect();
+    let (name, above) = parts
+        .split_last()
+        .ok_or(io::ErrorKind::InvalidInput.into())
+        .map_err(failed)?;
+    let mut at = root.at(Path::new("")).map_err(failed)?;
+    for folder in above {
+        let folder = path_of(folder);
+        match at.about(folder.as_os_str()) {
+            Err(e) if is_gone(&e) => {
+                within::make_folder(&at, folder.as_os_str()).map_err(failed)?
+            }
+            Err(e) => return Err(failed(e)),
+            Ok(_) => {}
+        }
+        at = at.folder(folder.as_os_str()).map_err(failed)?;
+    }
+    let name = path_of(name);
+    if let Ok(is) = at.about(name.as_os_str()) {
+        within::remove(&at, name.as_os_str(), is.kind)?;
+    }
+    within::make_file(&at, name.as_os_str(), from)
+}
+
+// Returns: (the names in place ``here`` of what changed there since it was sent, which stays when copy ``got`` is put back
+//   (put_back's ``mine``); of those that come back all the same, put_back's ``indexes``; what the person should know of it: what
+//   it is, and a name in the place, "kept": changed here, and taken away by the run; "again": the other way round; or as
+//   git_sides.Sides has it). A database changes with all that is beside it. What the run did not change of that is taken out of
+//   ``got``; what it changed is left there, and comes back where it is gone here.
+//   ``own`` and ``was``: what was here then, and what was sent (Digests.note); ``git``: note_git's. ``kept``: as put_back.
+// Errors: OSError.
+#[pyfunction]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn meanwhile(
     py: Python<'_>,
     own: PathBuf,
     was: PathBuf,
+    git: PathBuf,
     here: PathBuf,
     got: PathBuf,
     kept: Vec<PathBuf>,
     windows: bool,
-) -> PyResult<Vec<Told>> {
+) -> PyResult<(Vec<Told>, Vec<(Told, String)>, Vec<(&'static str, Told)>)> {
     py.detach(|| {
         let (own, was) = (noted(&whole(&own)?), noted(&whole(&was)?));
         let now = noted(&said_of(&held(&here)?));
@@ -2299,19 +2364,20 @@ fn meanwhile(
                 }
             })
             .collect();
-        let (mut mine, mut folders) = (Vec::new(), Vec::new());
+        let came = git_sides::came(&self::whole(&git)?, &root, &whole);
+        let (mut mine, mut folders, mut said) = (Vec::new(), Vec::new(), Vec::new());
         for name in whole {
             let mut its = vec![name.to_vec()];
             if is_file(name, true) {
                 its.extend(all_of(name).skip(1).filter(|it| is_file(it, true)));
             }
-            let mut came = Vec::new();
+            let mut is = Vec::new();
             for it in &its {
-                came.push(noted_at(&root, it)?);
+                is.push(noted_at(&root, it)?);
             }
             let is_as = |all: &Noted| {
                 its.iter()
-                    .zip(&came)
+                    .zip(&is)
                     .all(|(it, is)| all.get(it) == is.as_ref())
             };
             if is_as(&now) {
@@ -2329,6 +2395,14 @@ fn meanwhile(
                         Err(_) => {}
                     }
                 }
+            } else if !name.split(|b| *b == b'/').any(|part| part == b".git") {
+                let is_thing = |is: Option<&Vec<u8>>| is.is_some_and(|is| !is.starts_with(b"D"));
+                let (had, sent) = (is_thing(own.get(name)), is_thing(was.get(name)));
+                if sent && is[0].is_none() && is_thing(now.get(name)) {
+                    said.push(("kept", Told(name.to_vec())));
+                } else if had && !now.contains_key(name) && is_thing(is[0].as_ref()) {
+                    said.push(("again", Told(name.to_vec())));
+                }
             }
             // (What is left here of a database that is gone goes with it, but for what was written in it meanwhile.)
             let is_new = |it: &Vec<u8>| now.contains_key(it) && own.get(it) != now.get(it);
@@ -2343,13 +2417,34 @@ fn meanwhile(
             .filter(|base| !now.contains_key(*base) && came_as(base) == Some(Kind::File));
         let others: Vec<Vec<u8>> = others.map(<[u8]>::to_vec).collect();
         mine.extend(others);
+        let place = Folder::open(&here).map_err(|e| python(&e, &here))?;
+        let sides = git_sides::sides(came, &place, &mine, &|rel| came_as(rel) == Some(Kind::File));
+        for (rel, data) in sides.made {
+            let from = git.with_extension("new");
+            fs::write(&from, data).map_err(|e| refused_at(&e, &from))?;
+            set_mode(&from, 0o644)?;
+            put_in(&root, &rel, &from)?;
+        }
+        mine.retain(|rel| !sides.theirs.iter().any(|(it, _)| it == rel));
+        mine.extend(sides.mine);
+        said.extend(
+            sides
+                .said
+                .into_iter()
+                .map(|(what, name)| (what, Told(name))),
+        );
+        let theirs = sides
+            .theirs
+            .into_iter()
+            .map(|(rel, is)| (Told(rel), is))
+            .collect();
         // (Each after what is in it, and only when nothing is in it any more.)
         for folder in folders.iter().rev() {
             if let Ok((at, last)) = root.way(&path_of(folder)) {
                 let _ = fs::remove_dir(at.path.join(last));
             }
         }
-        Ok(mine.into_iter().map(Told).collect())
+        Ok((mine.into_iter().map(Told).collect(), theirs, said))
     })
 }
 
@@ -2359,7 +2454,7 @@ pub mod part {
     #[pymodule_export]
     use super::{
         Digests, archived, foreseen, holds_key, inward, leading_out, led_out, links_out, look,
-        mark, meanwhile, put_back, put_keys_back, remove_there, righted, seen, take_keys_out,
-        way_problem,
+        mark, meanwhile, note_git, put_back, put_keys_back, remove_there, righted, seen,
+        take_keys_out, way_problem,
     };
 }

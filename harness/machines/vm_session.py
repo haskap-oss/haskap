@@ -457,17 +457,18 @@ class Session:
             if not os.path.lexists(p):
                 continue
             self._sent.add(p)
+            noted = None
+            if (back is None or p in back) and p.is_dir():
+                if self._notes is None:
+                    self._notes = file_lock.temporary_folder(prefix="hx-sent-", dir=remote.spool_dir())
+                had = self._noted.get(p)
+                to = Path(self._notes.name) / str(len(self._noted)) if had is None else had.own[0].parent
+                noted = remote.note(p, to, had)
             # (Each account key in it taken out first: remote._without_keys.)
             with remote._without_keys(p, self.keys) as sent:
-                if (back is None or p in back) and p.is_dir():
-                    if self._notes is None:
-                        self._notes = file_lock.temporary_folder(prefix="hx-sent-", dir=remote.spool_dir())
-                    had = self._noted.get(p)
-                    to = Path(self._notes.name) / str(len(self._noted)) if had is None else had.own[0].parent
-                    self._noted[p] = remote.note(p, sent, to, had)
-                    digest = self._noted[p].digest
-                else:
-                    digest = tree_digest(sent)
+                if noted is not None:
+                    noted = self._noted[p] = remote.sent_as(noted, p, sent)
+                digest = noted.digest if noted else tree_digest(sent)
                 if self.m._agent("have", digest, self.there(p), ok=(0, 3, 4)).returncode != 0:
                     self.m._ship(sent, digest, self.there(p))
 

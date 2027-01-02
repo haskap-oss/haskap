@@ -603,6 +603,14 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
         "both": f"Something here changed these of {at} while the run was on the machine, and the run changed them there too. What "
                 f"is here stays; what came back from the machine is in {apart}: {{names}}. You can delete that folder when you "
                 "do not need it.",
+        "kept": f"Something here changed these of {at} while the run was on the machine, and the run took them away or gave them "
+                "other names there. They stay as they are here: {names}.",
+        "again": f"Something here took these of {at} away or gave them other names while the run was on the machine, and the run "
+                 "changed them there. They are here again, as the run left them: {names}.",
+        "commits": f"Something here made commits with Git in {at} while the run was on the machine, and the run made some there. What "
+                   "is here stays; the run's are in your repository too, and can be merged by these names: {names}.",
+        "unstaged": f"What something here staged with Git in {at} while the run was on the machine is not staged any more for these "
+                    "files, which the run changed there too: {names}.",
         "ours": f"Left out of what came back from the machine to {at}, since they are links and something here changed what has "
                 "their names meanwhile: {names}.",
         "late": f"Left out of what came back from the machine, since they are links and another program here made something of "
