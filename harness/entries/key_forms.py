@@ -12,10 +12,10 @@ import json
 import re
 from urllib.parse import quote, quote_plus
 
-# A key shorter than this (bytes) could be part of any word: it is known in base64 only where it stands alone there or
-#   between what sets a login apart, and is no proof by its letters in base64 alone.
+# A key shorter than this (bytes) could be part of any word: it has no placeholder and is never taken out, only found, where
+#   it stands by itself or between what sets a login apart.
 SHORT = 8
-# One shorter than this is not looked for in another form at all.
+# One shorter than this is found in base64 only as the end of a whole "user:key".
 LEAST = 4
 _RUNS = ((re.compile(rb"[A-Za-z0-9+/]{6,}={0,2}"), b"+/"), (re.compile(rb"[A-Za-z0-9_-]{6,}={0,2}"), b"-_"))
 _APART = rb"[\s:;,=/@\"'\x00]"
@@ -43,19 +43,21 @@ def letters(key: bytes) -> set[bytes]:
 class Forms:
 
     def __init__(self, swaps: dict[str, str]) -> None:
-        kept = {k: by for k, by in swaps.items() if len(k.encode()) >= LEAST}
+        kept = {k: by for k, by in swaps.items() if len(k.encode()) >= SHORT}
         # (Longest first: one key may be part of another.)
-        self._plain = sorted({f: (b, k) for k, by in kept.items() if len(k.encode()) >= SHORT
-                              for f, b in escaped(k, by)}.items(), key=lambda x: -len(x[0]))
-        self._whole = [(k.encode(), by.encode(), k, None if len(k.encode()) >= SHORT else re.compile(
-            rb"(?:(?<=" + _APART + rb")|^)" + re.escape(k.encode()) + rb"(?=" + _APART + rb"|$)"))
-            for k, by in sorted(kept.items(), key=lambda kv: -len(kv[0]))]
+        self._plain = sorted({f: (b, k) for k, by in kept.items() for f, b in escaped(k, by)}.items(), key=lambda x: -len(x[0]))
+        self._whole = [(k.encode(), by.encode()) for k, by in sorted(kept.items(), key=lambda kv: -len(kv[0]))]
+        # {a short key: (what finds it, what finds it with escapes, whether only as the end of a login)}.
+        self._short = {k: (_apart(k.encode()), [_apart(f) for f, _ in escaped(k, "")], len(k.encode()) < LEAST)
+                       for k in swaps if k and k not in kept}
         self._letters = {x: k for k in kept for x in letters(k.encode())}
         # (Base64 broken over lines: where a line ends in the key, one half of its letters is whole.)
         self._halves = {h: k for x, k in self._letters.items() if len(x) >= 2 * SHORT
                         for h in (x[:len(x) // 2], x[len(x) - len(x) // 2:])}
         # What a file is looked through for before it is read here.
-        self.signs = [f for f, _ in self._plain] + [x for x in self._letters if x] + list(self._halves)
+        self.signs = [f for f, _ in self._plain] + [x for x in self._letters if x] + list(self._halves) + [
+            x for k in self._short for x in ({f for f, _ in escaped(k, "")} | (
+                letters(b":" + k.encode()) if len(k.encode()) < LEAST else letters(k.encode()))) if x]
 
     # Returns: ``data`` without a key in any form but as it is. ``pairs`` is given (what was there, what is now).
     def without(self, data: bytes, pairs: list | None = None) -> bytes:
@@ -77,14 +79,10 @@ class Forms:
     def _opened(self, run: bytes, more: bytes) -> bytes:
         text = run.rstrip(b"=")
         for at in range(min(4, len(text))):
-            part = text[at:]
-            end = b""
-            if len(part) % 4 == 1:
-                part, end = part[:-1], part[-1:]
-            said = base64.b64decode(part + b"=" * (-len(part) % 4), altchars=more)
+            said, end = _said(text[at:], more)
             left = said
-            for key, by, _name, apart in self._whole:
-                left = left.replace(key, by) if apart is None else apart.sub(lambda _m, by=by: by, left)
+            for key, by in self._whole:
+                left = left.replace(key, by)
             for form, (by, _key) in self._plain:
                 left = left.replace(form, by)
             if left != said:
@@ -98,4 +96,39 @@ class Forms:
             if form in data:
                 return key
         return next((key for known in (self._letters, self._halves) for x, key in known.items()
-                     if len(x) >= SHORT and x in data), "")
+                     if len(x) >= SHORT and x in data), "") or (self._shortly(data) if self._short else "")
+
+    # Returns: The short key that ``data`` holds in another form than as it is, or "".
+    def _shortly(self, data: bytes) -> str:
+        for key, (_own, forms, _end) in self._short.items():
+            if any(f.search(data) for f in forms):
+                return key
+        for run, more in _RUNS:
+            for m in run.finditer(data):
+                text = m[0].rstrip(b"=")
+                for at in range(4):
+                    said, _ = _said(text[at:], more)
+                    for key, (own, _forms, end) in self._short.items():
+                        if (at == 0 and said.isascii() and said.decode().isprintable() and said.endswith(b":" + key.encode())
+                                if end else own.search(said)):
+                            return key
+        return ""
+
+
+# Returns: ``text`` with ``key`` replaced by ``by`` where it stands by itself.
+def replaced(text: str, key: str, by: str) -> str:
+    return _apart(key.encode("utf-8", "surrogateescape")).sub(
+        lambda _m: by.encode(), text.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
+
+
+# Returns: (what the base64 letters ``part``, without their end's "=", say; a last letter that says nothing).
+def _said(part: bytes, more: bytes) -> tuple[bytes, bytes]:
+    end = b""
+    if len(part) % 4 == 1:
+        part, end = part[:-1], part[-1:]
+    return base64.b64decode(part + b"=" * (-len(part) % 4), altchars=more), end
+
+
+# Returns: What finds ``key`` where it stands by itself.
+def _apart(key: bytes) -> re.Pattern:
+    return re.compile(rb"(?:(?<=" + _APART + rb")|^)" + re.escape(key) + rb"(?=" + _APART + rb"|$)")

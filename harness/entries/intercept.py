@@ -587,7 +587,8 @@ class KeyPlan:
     def scrub(self, text: str) -> str:
         for v, r in self.replacing().items():
             if v and v in text:
-                text = text.replace(v, r)
+                # (A short one is part of other words too.)
+                text = key_forms.replaced(text, v, r) if len(v.encode()) < key_forms.SHORT else text.replace(v, r)
         return self.forms().without(text.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
 
     # Returns: The plan's keys in their other forms.
@@ -597,10 +598,15 @@ class KeyPlan:
             self._forms = (now, key_forms.Forms(now))
         return self._forms[1]
 
-    # Returns: The name of the account whose key ``data`` still holds in another form, "" when it holds none.
+    # Returns: The account whose key ``data`` still holds in another form, and why it cannot be taken out, in words that
+    #   follow "your"; "" when it holds none.
     def left(self, data: bytes) -> str:
         key = self.forms().left(data)
-        return self.whose.get(key, "an account") if key else ""
+        if not key:
+            return ""
+        return f"{self.whose.get(key, 'account')} key " + (
+            f"(it has fewer than {key_forms.SHORT} characters, too few for Haskap to keep it here surely)"
+            if len(key.encode()) < key_forms.SHORT else "in a form Haskap cannot take out")
 
 
 # A member of a JSON value that holds a key (DNAnexus's auth_token, a service account's
@@ -628,7 +634,9 @@ def _connection_stand_in(value: str):
     for item in value.split(";"):
         name, eq, v = item.partition("=")
         low = name.strip().lower()
-        if eq and low == "accountkey" and len(v.strip()) >= 8:
+        if eq and low == "accountkey" and v.strip():
+            if len(v.strip()) < key_forms.SHORT:
+                return None
             ph = placeholder(v.strip())
             parts.append((v.strip(), ph, "text"))
             item = name + "=" + v.replace(v.strip(), ph)
@@ -637,7 +645,9 @@ def _connection_stand_in(value: str):
             for i, pair in enumerate(pairs):
                 k, eq2, sig = pair.partition("=")
                 real = unquote(sig)
-                if eq2 and k.strip().lstrip("?") == "sig" and len(real) >= 8:
+                if eq2 and k.strip().lstrip("?") == "sig" and real:
+                    if len(real) < key_forms.SHORT:
+                        return None
                     ph = placeholder(real)
                     parts.append((real, ph, "text"))
                     pairs[i] = k + "=" + quote(ph, safe="")
@@ -682,7 +692,7 @@ def _stand_in(value: str):
         if isinstance(doc, dict):
             inner = []
             for k, v in list(doc.items()):
-                if isinstance(v, str) and _SECRET_MEMBER.search(k) and len(v) >= 8 \
+                if isinstance(v, str) and _SECRET_MEMBER.search(k) and v \
                         and not _NOT_SECRET_MEMBER.search(k) and "://" not in v[:12]:
                     got = _stand_in(v)
                     if got is None:
@@ -690,7 +700,7 @@ def _stand_in(value: str):
                     doc[k] = got[0]
                     inner += got[1]
             return (json.dumps(doc, indent=2) + "\n", inner) if inner else None
-    if len(value) < 8:
+    if len(value.encode()) < key_forms.SHORT:
         return None
     ph = placeholder(value)
     return ph, [(value, ph, "text")]
@@ -800,7 +810,7 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                               h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)),
                               methods=svc.methods if svc else (),
                               plain=tuple(dict.fromkeys(plain)), registry=bool(svc and svc.registry))
-            kept, withheld = [], []
+            kept, withheld, short = [], [], []
             keys = [(f.env, (f.env, *f.also), mine[f.env], False) for f in a.fields
                     if f.secret and not f.file and f.env in mine]
             keys += [(k, (k,), v, False) for k, v in mcp_values.items()]
@@ -826,6 +836,8 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                         continue        # (Given to the run as it is, as every account is here.)
                     out.withheld[value] = ""
                     withheld.append(env)
+                    if len(value.encode()) < key_forms.SHORT and (service.hosts or wires):
+                        short.append(env)
                     continue
                 shown, parts = got
                 for real, ph, kind in parts:
@@ -860,7 +872,12 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                                    "on this computer: its jail on the machine ")
                                 + "holds a placeholder, which Haskap replaces with the key in "
                                 "each request to " + ", ".join(where) + " on the way out")
+                               + (f". Its {' and '.join(short)} is not given to the run: it has fewer than {key_forms.SHORT} "
+                                  "characters, too few for a placeholder" if short else "")
                                if kept else
+                               f"{a.name} is not given to this run: its key has fewer than {key_forms.SHORT} characters, too few for "
+                               "a placeholder, and never goes " + ("into this run's sandbox" if here else "to a machine")
+                               if short else
                                (f"{a.name} is not given to this run: Haskap does not stand in "
                                 "for its service, and its key never goes into this run's sandbox"
                                 if here else

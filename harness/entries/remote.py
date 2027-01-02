@@ -1097,7 +1097,7 @@ def _said_without_keys(value, keys):
 # Errors: RemoteRefused, naming the account, when ``text``, what is sent of ``what``, still holds a key of ``keys`` in some form.
 def _looked_at(text: str, keys, what: str) -> None:
     if whose := keys.left(text.encode("utf-8", "surrogateescape")):
-        raise RemoteRefused(f"{what} holds your {whose} key in a form Haskap cannot take out, so nothing was sent to the machine")
+        raise RemoteRefused(f"{what} holds your {whose}, so nothing was sent to the machine")
 
 
 # A withheld key shorter than this (bytes) is not taken out of text by substring: it would
@@ -1170,8 +1170,7 @@ def _without_keys(src: Path, keys, project: bool = False):
             made = keys.forms().without(file.read_bytes())
             if whose := keys.left(made):
                 at = src / file.relative_to(copy) if file != copy else src
-                raise RemoteRefused(f"{at} holds your {whose} key in a form Haskap cannot take out, so nothing was sent to the "
-                                    "machine")
+                raise RemoteRefused(f"{at} holds your {whose}, so nothing was sent to the machine")
             _written(file, made)
         yield copy
     finally:

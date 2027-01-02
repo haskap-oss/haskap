@@ -57,11 +57,34 @@ def test_a_key_with_escapes_is_found():
 
 
 # A short password is known only where a login says it; a word it is a part of is left as it is.
-def test_a_short_key_is_taken_out_of_a_login_alone():
-    forms = key_forms.Forms({"pass1": ""})
-    assert forms.without(_b64("me:pass1").encode()) == _b64("me:").encode()
-    for other in (_b64("compass12"), "cGFzc", "pass1"):
-        assert forms.without(other.encode()) == other.encode() and not forms.left(other.encode())
+# A short one would go as it is, or be taken out of other words: it is found in a login, and nothing is sent.
+@pytest.mark.parametrize("key", ["pass1", "p@ss1", "pw1", "x"])
+def test_a_short_key_is_found_in_a_login_alone(key, tmp_path):
+    keys = KeyPlan(withheld={key: ""}, whose={key: "Container registry"})
+    forms = keys.forms()
+    for other in (_b64("compass12"), "cGFzc", key, _b64(f"me:{key}2"), _b64("nothing at all: here")):
+        assert forms.without(other.encode()) == other.encode() and not forms.left(other.encode()), other
+    (tmp_path / "config.json").write_text(json.dumps({"auths": {"Q": {"auth": _b64(f"me:{key}")}}}).replace(key, "-"))
+    with pytest.raises(remote.RemoteRefused, match="Container registry key .it has fewer than 8 characters") as no, \
+            remote._without_keys(tmp_path, keys):
+        pass
+    assert key not in str(no.value) or key == "x"
+    with pytest.raises(remote.RemoteRefused, match="Container registry key .it has fewer than 8"):
+        remote._env_without_keys({"LOGIN": _b64(f"me@work.example:{key}")}, keys)
+    assert remote._env_without_keys({"PIN": key, "A": "b"}, keys) == {"A": "b"}
+
+
+# What the person is told of a password too short for a placeholder, alone or beside another key.
+def test_a_short_key_is_said_to_be_short(monkeypatch):
+    saved = {"SYFT_REGISTRY_AUTH_AUTHORITY": "ghcr.io", "SYFT_REGISTRY_AUTH_USERNAME": "me", "SYFT_REGISTRY_AUTH_PASSWORD": "pass1"}
+    monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
+    plan = intercept.plan(registry.get("trivy").manifest)
+    (said,) = plan.said
+    assert not plan.swaps and "fewer than 8 characters" in said["reason"] and "never goes to a machine" in said["reason"]
+    assert "pass1" not in json.dumps(said) and "SYFT_REGISTRY_AUTH_PASSWORD" not in json.dumps(plan.given)
+    # (Nor one inside a key file that other keys of are stood in for.)
+    assert intercept._stand_in(json.dumps({"client_secret": "a" * 20, "password": "pass1"})) is None
+    assert intercept._stand_in(json.dumps({"client_secret": "a" * 20, "password": "", "token_uri": "x"}))
 
 
 def _keys() -> KeyPlan:

@@ -333,7 +333,7 @@ class Session:
         if isinstance(value, str):
             shown = self.keys.scrub(value)
             if whose := self.keys.left(shown.encode("utf-8", "surrogateescape")):
-                raise VmRefused(f"your {whose} key would have gone to the guest in a form Haskap cannot take out, so the run did not")
+                raise VmRefused(f"what goes to the guest would hold your {whose}, so the run did not start")
             return shown
         if isinstance(value, dict):
             out = {k: self._scrubbed(v, k) for k, v in value.items()}
