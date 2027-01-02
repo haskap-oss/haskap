@@ -308,9 +308,9 @@ def started(record: Path, sid: str) -> None:
 # Returns: The session's id, "" when it left none.
 def ended(at: own_sessions.Place, record: Path, qwen_dir: Path, said: str = "") -> str:
     try:
-        sid = json.loads(record.read_text(encoding="utf-8")).get("session") or said
+        sid = json.loads(own_sessions.text(record.parent, record.name, 4096)).get("session") or said
         since = record.stat().st_mtime
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return ""
     here = project(at) / "chats"
     # (The run could write there: what a link leads to, any folder of it, is none of its sessions.)

@@ -120,9 +120,9 @@ def resumed(at: own_sessions.Place, found: dict[str, str], history: Path, record
 # Returns: (its id, "" when the run said nothing; whether it is kept beside another's).
 def ended(at: own_sessions.Place, history: Path, record: Path) -> tuple[str, bool]:
     try:
-        doc = json.loads(record.read_text(encoding="utf-8"))
+        doc = json.loads(own_sessions.text(record.parent, record.name, 4096))
         sid, was = doc["session"], doc["was"]
-    except (OSError, ValueError, KeyError):
+    except (ValueError, KeyError, TypeError):
         return "", False
     if not ID.fullmatch(sid) or not history.is_file() or history.is_symlink():
         return "", False

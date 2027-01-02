@@ -253,9 +253,9 @@ def started(record: Path, sid: str) -> None:
 # Returns: The session's id, "" when it left none.
 def ended(at: own_sessions.Place, record: Path) -> str:
     try:
-        sid = str(json.loads(record.read_text(encoding="utf-8")).get("session") or "")
+        sid = str(json.loads(own_sessions.text(record.parent, record.name, 4096)).get("session") or "")
         since = record.stat().st_mtime
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         return ""
     state, new, here = sessions(at), {}, (str(at.workspace.resolve()),)
     for folder in state.iterdir():

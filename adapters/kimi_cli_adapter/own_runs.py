@@ -190,11 +190,11 @@ def all_moved(at: own_sessions.Place) -> None:
 #   folder, whose kimi.json names what its terminal or page ended in), or "" for none.
 def session_of(at: own_sessions.Place, record: Path, share: Path) -> str:
     try:
-        doc = json.loads(record.read_text(encoding="utf-8"))
+        doc = json.loads(own_sessions.text(record.parent, record.name, 4096))
     except (OSError, ValueError):
         return ""
     try:
-        meta = json.loads((share / "kimi.json").read_text(encoding="utf-8"))
+        meta = json.loads(own_sessions.text(share, "kimi.json", 1 << 20))
         left = str(meta["work_dirs"][0].get("last_session_id") or "")
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
         left = ""
