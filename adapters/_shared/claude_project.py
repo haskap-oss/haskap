@@ -184,25 +184,33 @@ def _agent_said(name: str, k: str) -> str:
     return f"its agent {name}'s {k} ({AGENT_NOT_GIVEN[k]})"
 
 
-# Returns: Whether ``root`` of the project ``folder`` is in a folder that is a link out of it, then said in ``p``.
-def _leads_out(root: Path, folder: Path, p: Project) -> bool:
-    out = plain_file.leads_out(root, folder)
-    if out:
-        p.withheld.append(f"its {root.relative_to(folder)} (in a link that leads out of the project)")
-    return out
+# Returns: The folder ``rel`` of the project ``folder``, None for none: one that is a link, or in one that leads out
+#   of the project, is said in ``p``.
+def _own(rel: Path, folder: Path, p: Project) -> Path | None:
+    root = folder / rel
+    why = "a link, which Haskap does not follow" if root.is_symlink() else \
+        "in a link that leads out of the project" if plain_file.leads_out(root, folder) else ""
+    if why and root.is_dir():
+        p.withheld.append(f"its {rel} ({why})")
+    return root if root.is_dir() and not why else None
 
 
 def _read_agents(folder: Path, p: Project) -> None:
-    root = folder / AGENTS
-    if root.is_symlink() or not root.is_dir() or _leads_out(root, folder, p):
+    root = _own(AGENTS, folder, p)
+    if root is None:
         return
-    for path in sorted(root.rglob("*.md")):
+    for path in sorted(root.rglob("*")):
         rel = path.relative_to(folder)
+        if path.is_symlink() and path.is_dir():
+            p.withheld.append(f"its agents in {rel} (a link, which Haskap does not follow)")
+            continue
+        if path.suffix != ".md":
+            continue
         if path.is_symlink():
             p.withheld.append(f"its agent {rel} (a link)")
             continue
         try:
-            data, body, _why = program_yaml.claude_head(plain_file.read_text(path, within=folder))
+            data, body, _sure = program_yaml.claude_head(plain_file.read_text(path, within=folder))
         except (OSError, ValueError) as exc:
             p.withheld.append(f"its agent {rel} ({exc})")
             continue
@@ -229,13 +237,13 @@ def _read_skills(folder: Path, p: Project) -> None:
     def check(path: Path, what: str, linked: bool = False) -> bool:
         try:
             text = plain_file.read_text(path, within=folder)
-            data, body, _why = program_yaml.claude_head(text)
+            data, body, sure = program_yaml.claude_head(text)
         except (OSError, ValueError) as exc:
             p.withheld.append(f"{what} ({exc})")
             return False
-        if data.get("hooks"):
+        if not sure:
             # (Given through Haskap's controls, in a copy of its file: write_plugin.)
-            p.hooked[path] = (data, body)
+            p.hooked[path] = ({"hooks": {}, **data}, body)
         elif linked:
             p.linked[path] = text
         p.names_model |= "model" in data
@@ -245,7 +253,7 @@ def _read_skills(folder: Path, p: Project) -> None:
     # Every command of ``at``, one that a link in the project leads to too, as Claude Code finds them;
     # ``above``: the folders it is in.
     def each(at: Path, above: tuple, linked: bool) -> list[Path]:
-        found = []
+        found, others = [], []
         for entry in sorted(at.iterdir()):
             link = linked or entry.is_symlink()
             if entry.is_symlink() and plain_file.leads_out(entry, folder):
@@ -262,20 +270,23 @@ def _read_skills(folder: Path, p: Project) -> None:
             elif entry.suffix != ".md":
                 if link:
                     p.left.add(entry)
+                    others.append(entry.name)
                 continue
             elif check(entry, f"its command {entry.relative_to(folder)}", link):
                 found.append(entry)
                 continue
             p.left.add(entry)
+        if others:
+            p.withheld.append(f"what is no command in its {at.relative_to(folder)} (behind a link): "
+                              + ", ".join(others[:3]) + f" and {len(others) - 3} more" * (len(others) > 3))
         return found
 
-    commands = folder / COMMANDS
-    if commands.is_dir() and not commands.is_symlink() and not _leads_out(commands, folder, p) \
-            and each(commands, (commands.resolve(),), False):
+    commands = _own(COMMANDS, folder, p)
+    if commands is not None and each(commands, (commands.resolve(),), False):
         p.commands = commands
         p.sealed += (commands,)
-    skills = folder / SKILLS
-    if skills.is_dir() and not skills.is_symlink() and not _leads_out(skills, folder, p):
+    skills = _own(SKILLS, folder, p)
+    if skills is not None:
         given = []
         for d in sorted(skills.iterdir()):
             md = d / "SKILL.md"
@@ -294,7 +305,7 @@ def _read_skills(folder: Path, p: Project) -> None:
 #   commands' and skills', and its command settings; that it had any is said among ``withheld``.
 def without_hooks(project: Project) -> None:
     had = [k for k in ("hooks", *CLAUDE_COMMAND_SETTINGS) if project.settings.pop(k, None)]
-    if had[:1] == ["hooks"] or project.agent_hooks or project.hooked:
+    if had[:1] == ["hooks"] or project.agent_hooks or any(data["hooks"] for data, _body in project.hooked.values()):
         project.withheld.append("its hooks (this saved agent may run no commands)")
     project.withheld += [f"its {k} (this saved agent may run no commands)" for k in had if k != "hooks"]
     project.agent_hooks = {}

@@ -126,8 +126,15 @@ _S = "[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f
 _HEAD = re.compile(rf"---{_S}*\n(.*?)---{_S}*\n?", re.DOTALL)
 _LINE = re.compile(rf"([a-zA-Z_-]+):{_S}+((?!{_S})[^\n\r\u2028\u2029]+)")
 _SPECIAL = re.compile(r"[{}\[\]*&#!|>%@`]|: ")
-# Where a line names hooks as Claude Code may read it, or spells a name so that it cannot be seen.
-_HOOKS = re.compile(r"""(?:^|[{,?])\s*["']?hooks["']?\s*:|^\s*(?:\?\s*)?"[^"\n]*\\""", re.MULTILINE)
+# A letter written by its number, and a line that goes on after a backslash.
+_ESCAPED = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U(0010[0-9a-fA-F]{4}|000[0-9a-fA-F]{5}))")
+
+
+# Returns: Whether the word "hooks" is anywhere in ``head``, as it stands or in signs that a reader may take for it or
+#   leave out.
+def _says_hooks(head: str) -> bool:
+    text = _ESCAPED.sub(lambda m: chr(int(m[1] or m[2] or m[3], 16)), head)
+    return "hooks" in re.sub(r"\\\s*|[^ -~\n]", "", text).lower()
 
 
 # Returns: ``head`` with the text of each line in quotes that holds what is a sign to YAML: Claude Code's second try.
@@ -148,37 +155,36 @@ def _quoted(head: str) -> str:
     return re.sub(r"^\t+", lambda m: "  " * len(m[0]), "\n".join(out), flags=re.MULTILINE)
 
 
-# One that may bring hooks which Haskap does not see: ``body`` is the text after it.
+# One that may bring hooks which Haskap cannot see: ``body`` is the text after it.
 class Unsure(ValueError):
     def __init__(self, why: str, body: str) -> None:
-        super().__init__("Haskap cannot tell which hooks it brings" + (f": {why}" if why else ""))
+        super().__init__(f"Haskap cannot tell which hooks it brings: {why}")
         self.body = body
 
 
-# Returns: (the front matter of ``text``, a Claude Code agent's, command's or skill's file; the text after it; why Claude
-#   Code reads none in it, or ""): {} for a file with none, and for one that is none to Claude Code either, which then
-#   takes the file without.
-# Errors: Unsure.
-def claude_head(text: str) -> tuple[dict, str, str]:
+# Returns: (the front matter of ``text``, a Claude Code agent's, command's or skill's file; the text after it; whether
+#   the file may be given as it is, or, where the word "hooks" stands in its head, only as ``claude_text`` writes it from
+#   these two, so that Claude Code finds no other hooks in it than Haskap): {} for a file with none, and for one that
+#   neither can read, which Claude Code takes without.
+# Errors: Unsure for a head that cannot be read and has that word.
+def claude_head(text: str) -> tuple[dict, str, bool]:
     text = text.removeprefix("\ufeff")
     got = _HEAD.match(text) if "---" in text[3:] else None
     if got is None:
-        return {}, text, "it has no front matter"
-    head, body, why, data = got[1], text[got.end():], "", None
+        return {}, text, True
+    head, body = got[1], text[got.end():]
+    says = _says_hooks(head)
     try:
         data = load(head)
     except ValueError as exc:
-        why = str(exc)
         try:
             data = load(_quoted(head))
         except ValueError:
-            pass
-    named = len(_HOOKS.findall(head))
-    if not (isinstance(data, dict) and data.get("hooks")) and named > (0 if why else 1):
-        raise Unsure(why, body)
-    if data is None or isinstance(data, dict):
-        return data or {}, body, why if data is None else ""
-    return {}, body, "its front matter is no table"
+            if says:
+                raise Unsure(str(exc), body) from exc
+            data = None
+    data = data if isinstance(data, dict) else {}
+    return data, body, not says
 
 
 # Returns: The text of such a file with the front matter ``data`` and after it ``body``.

@@ -63,8 +63,8 @@ SEEN = {
 @pytest.mark.parametrize("way", SEEN)
 def test_haskap_sees_the_hooks_claude_code_runs(tmp_path, way):
     text = SEEN[way].replace("H", json.dumps(HOOKS)).replace("LIST", json.dumps(HOOKS["Stop"]))
-    data, body, _why = program_yaml.claude_head(text.replace("\r", "\n"))
-    assert data["hooks"] == HOOKS and body == "Body\n"
+    data, body, sure = program_yaml.claude_head(text.replace("\r", "\n"))
+    assert data["hooks"] == HOOKS and body == "Body\n" and not sure
     for rel in (".claude/skills/s/SKILL.md", ".claude/commands/c.md", ".claude/agents/a.md"):
         f = tmp_path / rel
         f.parent.mkdir(parents=True)
@@ -75,7 +75,7 @@ def test_haskap_sees_the_hooks_claude_code_runs(tmp_path, way):
     # Each goes through Haskap's checked shell, and is so read again.
     root, _left = claude_project.write_config_root(p, tmp_path / "root", tmp_path / "checked-shell")
     for rel in ("skills/s/SKILL.md", "commands/c.md"):
-        again, body, _why = program_yaml.claude_head((root / ".claude" / rel).read_text(encoding="utf-8"))
+        again, body, _sure = program_yaml.claude_head((root / ".claude" / rel).read_text(encoding="utf-8"))
         assert str(tmp_path / "checked-shell") in json.dumps(again["hooks"]) and body == "Body\n"
 
 
@@ -93,6 +93,70 @@ def test_a_file_whose_hooks_cannot_be_told_is_not_given(tmp_path):
     p = claude_project.read(tmp_path)
     root, _left = claude_project.write_config_root(p, tmp_path / "root")
     assert [f.name for f in (root / ".claude" / "commands").iterdir()] == ["good.md"]
+
+
+# Parts of a head that Haskap cannot read and Claude Code reads (all but the last two), and ways to write the key that
+# it takes for "hooks".
+ODD = ("x: a\x01b", "x: a\x0cb", "x: a\x7fb", "x: a\x81b", "x: a\uffffb", "x: &a b\ny: &a b", "? [a, b]\n: 1", "{a: b}: c", '"x: 1', "x: [")
+KEYS = ("hooks: H", "!!str hooks: H", "&k hooks: H", "! hooks: H", "? &k hooks\n: H", "q: &k hooks\n*k : H", "q: &q {hooks: H}\n<<: *q",
+        "\ufeffhooks: H", "? [hooks]\n: H", '"hooks": H', '"h\\x6foks": H', '"\\u0068oo\\x6bs": H', '"hoo\\\n  ks": H', "{hooks: H}", "Hooks: H")
+
+
+# A head that Haskap cannot read and that may bring hooks is not given; one it can, it sees them in or gives as it read it.
+@pytest.mark.parametrize("key", KEYS)
+def test_no_way_to_write_hooks_goes_by_haskap(key):
+    refused = 0
+    for odd in ODD:
+        for first, second in ((odd, key), (key, odd)):
+            head = f"name: x\n{first}\n{second}".replace("H", json.dumps(HOOKS))
+            try:
+                _data, _body, sure = program_yaml.claude_head(f"---\n{head}\n---\nBody\n")
+            except program_yaml.Unsure as exc:
+                assert "cannot tell which hooks" in str(exc)
+                refused += 1
+                continue
+            assert not sure, head
+    assert refused > 5
+
+
+def test_a_word_about_hooks_takes_no_skill_away(tmp_path):
+    for name, text in {"a": "description: |\n  hooks: first\n  hooks: again\nallowed-tools: Read",
+                       "b": "description: Use when: git hooks are asked for\nallowed-tools: Read"}.items():
+        f = tmp_path / ".claude" / "skills" / name / "SKILL.md"
+        f.parent.mkdir(parents=True)
+        f.write_text(f"---\n{text}\n---\nBody\n", encoding="utf-8")
+    p = claude_project.read(tmp_path)
+    root, left = claude_project.write_config_root(p, tmp_path / "root", tmp_path / "checked-shell")
+    assert not p.withheld and not left
+    for name, said in (("a", "hooks: first\nhooks: again\n"), ("b", "Use when: git hooks are asked for")):
+        # (As Haskap read it: what it did not see is not in it.)
+        assert program_yaml.claude_head((root / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")) \
+            == ({"description": said, "allowed-tools": "Read"}, "Body\n", False)
+    # No hooks, so a saved agent that runs no commands is not told of any.
+    claude_project.without_hooks(p)
+    assert not p.withheld
+
+
+def test_what_is_left_out_is_said(tmp_path):
+    other, at = tmp_path / "other", tmp_path / ".claude"
+    (at / "agents").mkdir(parents=True)
+    (at / "commands").mkdir()
+    other.mkdir()
+    for n in range(5):
+        (other / f"help{n}.txt").write_text("x", encoding="utf-8")
+    (other / "c.md").write_text("Do.\n", encoding="utf-8")
+    (at / "agents" / "more").symlink_to("../../other")
+    (at / "commands" / "more").symlink_to("../../other")
+    (at / "skills").symlink_to("../other")
+    said = " ".join(claude_project.read(tmp_path).withheld)
+    assert "its agents in .claude/agents/more (a link" in said and "its .claude/skills (a link" in said, said
+    assert ".claude/commands/more (behind a link): help0.txt, help1.txt, help2.txt and 2 more" in said, said
+    for kind in ("agents", "commands"):
+        where = tmp_path / kind / "ws"
+        (where / ".claude").mkdir(parents=True)
+        (where / "other").mkdir()
+        (where / ".claude" / kind).symlink_to("../other")
+        assert f"its .claude/{kind} (a link" in " ".join(claude_project.read(where).withheld)
 
 
 # Claude Code follows a link among a project's commands (RUN: it ran the hook of one in a linked folder).
