@@ -648,42 +648,57 @@ def test_a_body_whose_framing_lies_about_its_size_is_refused(tmp_path):
     assert body == b"hello"
 
 # A request that its service could end at another place than the gate is not sent on: what comes after it, with its key put in,
-#   would be a part of an upload to the service, which keeps it and shows it to others.
-@pytest.mark.parametrize("framing", [
-    ["Content-Length: {n}", "Content-Length: 0"], ["Content-Length: {n}", "Transfer-Encoding: xchunked"],
-    ["Content-Length: {n}", "Transfer-Encoding: identity", "Transfer-Encoding: chunked"], ["X-A: 1\rContent-Length: {n}"],
-    [" X: 1", "Content-Length: {n}", "Content-Length: 0"], ["Content-Length: -{n}"], ["Content-Length: +{n}"],
-    ["Content-Length: {n}_0"], ["Transfer-Encoding: chunked, identity"], "GET", "chunked"])
-def test_a_request_with_two_ends_hides_no_other_in_it(tmp_path, make_gate, framing):
+#   would be a part of an upload to the service, which keeps it and shows it to others. (The fields of a first request, and
+#   what is in its body: nothing, or for a service that does not see its length, a request that swallows the next one.)
+HIDDEN = "POST /upload HTTP/1.1\r\nContent-Length: 90\r\n\r\n"
+
+
+@pytest.mark.parametrize(("fields", "body"), [
+    (["Content-Length: {n}", "Content-Length: 0"], ""), (["Content-Length: {n}", "Transfer-Encoding: xchunked"], "0\r\n\r\n"),
+    (["Content-Length: {n}", "Transfer-Encoding: identity", "Transfer-Encoding: chunked"], "0\r\n\r\n"),
+    (["X-A: 1\rContent-Length: {n}"], ""), ([" X: 1", "Content-Length: {n}", "Content-Length: 0"], ""),
+    (["Content-Length: +0"], ""), (["Content-Length: -1"], ""), (["Content-Length: 0_0"], ""),
+    (["Transfer-Encoding: chunked, identity"], "0\r\n\r\n"), (["Transfer-Encoding: chunked"], "0_0\r\n\r\n"),
+    (["Transfer-Encoding: chunked"], "0\r\nPOST /upload HTTP/1.1\r\n\r\n"), (["Transfer-Encoding: chunked"], "0\r\nA B: 1\r\n\r\n"),
+    *((["Content-Length: {hidden}", *more], HIDDEN) for more in (["GET"], ["GET", "Expect: 200-ok"])),
+    *(([one, "Content-Length: {hidden}"], HIDDEN) for one in ("X Y: 1", "X\x01: 1", "two words", "\u00e9: 1", "X: 1\0", ": 1"))])
+def test_a_request_with_two_ends_hides_no_other_in_it(tmp_path, make_gate, fields, body):
     kept = []
-
-    def answer(method, _path, heads, body):
-        kept.append((method, heads.get("Authorization"), body))
-        return 200, {}, b"ok"
-
-    svc = _Https(tmp_path, ("discord.com",), answer)
+    svc = _Https(tmp_path, ("discord.com",), lambda m, p, _h, b: (kept.append((m, p, b)), (200, {}, b"ok"))[1])
     g = make_gate({"discord": {"DISCORD_BOT_TOKEN": "real-bot-token-0123456789", "DISCORD_ALLOWED_USERS": "1"}}, svc.port, svc.cafile)
     bot = g.given["DISCORD_BOT_TOKEN"]
     second = f"GET /me HTTP/1.1\r\nHost: discord.com\r\nAuthorization: Bot {bot}\r\n\r\n"
-    n = str(len(second.replace(bot, "real-bot-token-0123456789")))
-    if framing == "GET":                       # (One whose body the service does not read: what is in it is a request to it.)
-        hidden = "POST /upload HTTP/1.1\r\nContent-Length: 90\r\n\r\n"
-        first = f"GET /unread HTTP/1.1\r\nHost: discord.com\r\nContent-Length: {len(hidden)}\r\n\r\n{hidden}"
-    elif framing == "chunked":
-        first = "POST /upload HTTP/1.1\r\nHost: discord.com\r\nTransfer-Encoding: chunked\r\n\r\n0_0\r\n\r\n"
-    else:
-        first = "\r\n".join(["POST /upload HTTP/1.1", "Host: discord.com", *(ln.replace("{n}", n) for ln in framing), "", ""])
-        first += "0\r\n\r\n" if "chunked" in first else ""
+    sizes = {"{n}": str(len(second.replace(bot, "real-bot-token-0123456789"))), "{hidden}": str(len(HIDDEN))}
+    line = "GET /unread" if "GET" in fields else "POST /first"
+    first = "\r\n".join([f"{line} HTTP/1.1", "Host: discord.com", *(f for f in fields if f != "GET"), "", body])
+    for name, size in sizes.items():
+        first = first.replace(name, size)
     t = _connect(g, "discord.com")
     t.settimeout(3)
     with contextlib.suppress(OSError):
-        t.sendall((first + second).encode())
+        t.sendall((first + second).encode("latin-1"))
         while t.recv(4096):
             pass
     t.close()
     svc.close()
-    assert not any(b"real-bot-token" in body for _m, _a, body in kept), kept
-    assert not [m for m, _a, _b in kept if m == "POST"], kept
+    assert not [p for _m, p, _b in kept if p not in ("/first", "/unread")], kept
+    assert not any(b"real-bot-token" in b for _m, _p, b in kept), kept
+
+
+# A body in chunks is sent on with its sizes and its trailer written anew, so that no service ends it elsewhere.
+def test_chunks_are_written_anew():
+    import io
+
+    def on(body: bytes) -> bytes:
+        out = []
+        intercept._relay_body(io.BytesIO(body), SimpleNamespace(sendall=out.append), True, -1)
+        return b"".join(out)
+
+    assert on(b"5;x\nhello\r\n0;y\r\nX: 1\n\n") == b"5\r\nhello\r\n0\r\nX: 1\r\n\r\n"
+    for body in (b"5\r\nhelloXX0\r\n\r\n", b"5;" + b"x" * 2000 + b"\r\nhello\r\n0\r\n\r\n", b"0x5\r\nhello\r\n0\r\n\r\n",
+                 b"0\r\nX: 1\rY: 2\r\n\r\n", b"0\r\n\r\r\n\r\n", b"0\r\nX: 1\r\n", b"\r\n\r\n"):
+        with pytest.raises((OSError, ValueError)):
+            on(body)
 
 
 # An ordinary client's requests go on as they did: a body of a length or in chunks, several on one connection.
@@ -695,11 +710,14 @@ def test_ordinary_requests_go_on_as_they_did(tmp_path, make_gate):
     head = f"Host: discord.com\r\nAuthorization: Bot {g.given['DISCORD_BOT_TOKEN']}\r\n"
     for ask in (f"GET /\u00c3\u00a9?a=1 HTTP/1.1\r\n{head}\r\n", f"POST /a HTTP/1.1\r\n{head}Content-Length: 2\r\nContent-Length: 2\r\n\r\nhi",
                 f"POST /b HTTP/1.1\r\n{head}Transfer-Encoding: Chunked\r\nContent-Length: 9\r\n\r\n2;x=y\r\nhi\r\n00A \r\n0123456789\r\n0\r\nX-T: 1\r\n\r\n",
+                f"PUT /d HTTP/1.1\r\n{head}Connection: TE, keep-alive\r\nExpect: 100-continue\r\nContent-Length: 0\r\n\r\n",
                 f"DELETE /c HTTP/1.1\r\n{head}Content-Length: 2\r\n\r\nhi"):
         t.sendall(ask.encode("latin-1"))
-        assert t.recv(4096).startswith((b"HTTP/1.1 200", b"HTTP/1.1 501")), ask
+        said = t.recv(4096).removeprefix(b"HTTP/1.1 100 Continue\r\n\r\n") or t.recv(4096)
+        assert said.startswith((b"HTTP/1.1 200", b"HTTP/1.1 501")), ask
+        assert (b"Connection: close" in said) is ask.startswith("DELETE")
     svc.close()
-    assert [(m, p, b) for m, p, _a, b in kept] == [("GET", "/\u00c3\u00a9?a=1", b""), ("POST", "/a", b"hi"), ("POST", "/b", b"hi0123456789")]
+    assert [(m, p, b) for m, p, _a, b in kept] == [("GET", "/\u00c3\u00a9?a=1", b""), ("POST", "/a", b"hi"), ("POST", "/b", b"hi0123456789"), ("PUT", "/d", b"")]
     assert {a for _m, _p, a, _b in kept} == {"Bot real-bot-token-0123456789"}
     assert intercept._framed(["GET /\u00c3\u00a0 HTTP/1.1", "A : b", "C:"]) == ([("A", "b"), ("C", "")], False, 0)
 
@@ -3194,6 +3212,49 @@ def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, m
     assert got["headers"][b"content-length"] == str(len(got["body"])).encode()
     rec = _last_record(g.gate, host)
     assert rec["path"] == "/search" and "body" in rec["where"]
+
+
+# What an HTTP/2 client says in fields that a proxy before the service could read as others goes no further.
+@pytest.mark.parametrize(("fields", "trailers"), [
+    ([("Content-Length", "50")], []), ([("content-length ", "50")], []), ([("x", "1\r\nTransfer-Encoding: chunked")], []),
+    ([(":path", "/other")], []), ([], [("X Y", "1")]), ([], [(":path", "/other")]), ([], [("x", "1\n")]), ([("x-a", "1")], [("x-b", "2")])])
+def test_an_http2_requests_fields_are_read_by_all_alike(fields, trailers):
+    import h2.config
+    import h2.connection
+    import h2.events
+
+    from harness.entries import key_h2
+
+    class Plain:                                   # (As a TLS socket, which relay asks what it holds.)
+        def __init__(self, s):
+            self.fileno, self.recv, self.sendall, self.pending = s.fileno, s.recv, s.sendall, lambda: 0
+
+    client, cli = socket.socketpair()
+    srv, service = socket.socketpair()
+    went = threading.Thread(target=lambda: (key_h2.relay(Plain(cli), Plain(srv), [], lambda p, *_: p, lambda _n, v, *_: v, lambda *_: None),
+                                            cli.close(), srv.close()), daemon=True)
+    went.start()
+    conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=True, validate_outbound_headers=False, normalize_outbound_headers=False))
+    conn.initiate_connection()
+    conn.send_headers(1, [(":method", "POST"), (":path", "/a"), (":scheme", "https"), (":authority", "a.example"), *fields])
+    conn.send_data(1, b"hi", end_stream=not trailers)
+    if trailers:
+        conn.send_headers(1, trailers, end_stream=True)
+    client.sendall(conn.data_to_send())
+    at, got = h2.connection.H2Connection(h2.config.H2Configuration(client_side=False, validate_inbound_headers=False)), []
+    at.initiate_connection()
+    service.settimeout(3)
+    while data := service.recv(65536):
+        got += at.receive_data(data)
+        if any(isinstance(e, h2.events.StreamEnded) for e in got):
+            break
+    client.close()
+    service.close()
+    went.join(5)
+    ordinary = fields == [("x-a", "1")]
+    assert any(isinstance(e, h2.events.StreamEnded) for e in got) is ordinary
+    assert [n for e in got if isinstance(e, (h2.events.RequestReceived, h2.events.TrailersReceived)) for n, _v in e.headers if n[:1] != b":"] == (
+        [b"x-a", b"x-b"] if ordinary else [])
 
 
 # ---- OMERO: ZeroC Ice's Glacier2 login

@@ -1266,12 +1266,14 @@ class KeyGate:
             if low.get("expect", "").lower() == "100-continue":
                 # Its body is read here first: the client is told to send it now.
                 cli.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
-                headers = [(k, v) for k, v in headers if k.lower() != "expect"]
-            ws = "websocket" in low.get("upgrade", "").lower()
-            if (chunked or length > 0) and method.upper() not in ("POST", "PUT", "PATCH"):
-                # A service may leave the body of such a request unread, and take it for the next one: none comes after it.
-                low["connection"] = "close"
+            # (Nothing that makes a service, or a proxy before it, leave the body or drop its length.)
+            headers = [(k, _connection(v) if k.lower() == "connection" else v) for k, v in headers if k.lower() != "expect"]
+            # A service may leave a body unread, as of a request it refuses, and take it for the next one: then none comes after.
+            last = 1000 if not chunked and length == 0 else 400 if (
+                method in ("POST", "PUT", "PATCH") and low.get("transfer-encoding", "chunked").lower() == "chunked") else 0
+            if not last:
                 headers = [(k, v) for k, v in headers if k.lower() != "connection"] + [("Connection", "close")]
+            ws = "websocket" in low.get("upgrade", "").lower()
             # (A Nostr key's events are signed again in its websocket messages too.)
             taking = _taking(swaps, shown, ws)
             nostr = [s for s in swaps if s.kind == "nostr"]
@@ -1323,7 +1325,8 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method, every, lambda said: self._realm(every, said))
+            status, keep = _relay_answer(sf, cli, method, every, lambda said: self._realm(every, said),
+                                         last=last)
             if rec is not None:
                 rec["status"] = status
             if status == 101:
@@ -1616,14 +1619,18 @@ def _read_head(f) -> bytes | None:
     return head
 
 
+# A field of a head or a trailer as every service reads it (a line that is none ends the head for some).
+_FIELD = re.compile(r"([!#$%&'*+.^_`|~0-9A-Za-z-]+)[ \t]*:([^\0\r\n]*)")
+
+
 # Returns: (the fields of a request's head ``lines``, whether its body comes in HTTP chunks, else its length).
 # Errors: ValueError for a head that its service could read as another than the one read here. Where the two end a request at
 #   different places, the next one, with its key put in, would be a part of this one's body to the service, which may keep it.
 def _framed(lines: list[str]) -> tuple[list[tuple[str, str]], bool, int]:
-    if not re.fullmatch(r"[^ \t]+ [^ \t]+ HTTP/1\.[01]", lines[0]) or any(
-            re.search(r"[\0\r\n]", ln) or ln[:1] in (" ", "\t") for ln in lines):
+    fields = [_FIELD.fullmatch(ln) for ln in lines[1:]]
+    if not re.fullmatch(r"[^ \t\0\r\n]+ [^ \t\0\r\n]+ HTTP/1\.[01]", lines[0]) or None in fields:
         raise ValueError("no HTTP head")
-    headers = [(k.strip(), v.strip()) for k, _, v in (ln.partition(":") for ln in lines[1:])]
+    headers = [(m[1], m[2].strip()) for m in fields]
     sizes = {v for k, v in headers if k.lower() == "content-length"}
     coded = [v.lower() for k, v in headers if k.lower() == "transfer-encoding"]
     if coded:
@@ -1636,6 +1643,11 @@ def _framed(lines: list[str]) -> tuple[list[tuple[str, str]], bool, int]:
     return headers, False, int(sizes.pop()) if sizes else 0
 
 
+# Returns: The ``value`` of a Connection field without the names of fields that a proxy before the service would take out.
+def _connection(value: str) -> str:
+    return ", ".join(w for v in value.split(",") if (w := v.strip()).lower() in ("close", "keep-alive", "upgrade"))
+
+
 # Returns: The size that ``line``, the first of an HTTP chunk, gives it.
 # Errors: OSError when the connection ended before it; ValueError for a line that another could read as another size.
 def _chunk_size(line: bytes) -> int:
@@ -1645,6 +1657,20 @@ def _chunk_size(line: bytes) -> int:
     if m is None:
         raise ValueError("no HTTP chunk")
     return int(m[1], 16)
+
+
+# Returns: The trailer fields after a body's last chunk on ``f``, written anew, with the empty line that ends them.
+# Errors: OSError when the connection ends before that line; ValueError for a line that is no field, or too many.
+def _trailer(f) -> bytes:
+    out = b""
+    while (line := f.readline(MAX_HEAD)) not in (b"\r\n", b"\n"):
+        if not line:
+            raise OSError("closed")
+        line = line.removesuffix(b"\n").removesuffix(b"\r")
+        out += line + b"\r\n"
+        if len(out) > MAX_HEAD or not _FIELD.fullmatch(line.decode("latin-1")):
+            raise ValueError("no HTTP trailer")
+    return out + b"\r\n"
 
 
 def _head(method: str, target: str, version: str, headers) -> bytes:
@@ -1848,12 +1874,8 @@ def _read_body(f, chunked: bool, length: int) -> bytes:
         if size > MAX_BODY - len(body):
             raise ValueError("body too large")
         if size == 0:
-            while True:
-                trailer = f.readline(1024)
-                if trailer in (b"\r\n", b"\n"):
-                    return body
-                if not trailer:
-                    raise OSError("closed")
+            _trailer(f)
+            return body
         body += _exact(f, size)
         if not f.readline(1024):
             raise OSError("closed")
@@ -1892,12 +1914,7 @@ def _spool_chunked(f, spool) -> tuple[str, object, int]:
             if size > SPOOL_MAX - n:
                 raise ValueError("body too large")
             if size == 0:
-                while True:
-                    trailer = f.readline(MAX_HEAD)
-                    if trailer in (b"\r\n", b"\n"):
-                        break
-                    if not trailer:
-                        raise OSError("closed")
+                _trailer(f)
                 out.seek(0)
                 return h.hexdigest(), out, n
             n += size
@@ -2010,15 +2027,7 @@ class _Unchunked:
             self.left = _chunk_size(self.f.readline(1024))
             self.started = True
             if self.left == 0:
-                lines = []
-                while True:
-                    t = self.f.readline(MAX_HEAD)
-                    if t and (t[-1:] != b"\n" or b"\r" in t[:-1].removesuffix(b"\r")):
-                        raise ValueError("no HTTP trailer")
-                    lines.append(t)
-                    if t in (b"\r\n", b"\n", b""):
-                        break
-                self.trailer = b"".join(lines)
+                self.trailer = _trailer(self.f)
                 self.done = True
                 return False
         return True
@@ -2070,8 +2079,8 @@ class _Chunker:
         self.to.sendall(b"0\r\n" + (trailer or b"\r\n"))
 
 
-# Sends a body on from ``f`` to socket ``to`` as it comes: ``length`` bytes, or its chunks as
-# they are (with their sizes and trailer).
+# Sends a body on from ``f`` to socket ``to`` as it comes: ``length`` bytes, or its chunks, their
+# sizes and the trailer written anew.
 def _relay_body(f, to, chunked: bool, length: int) -> None:
     if not chunked:
         if length < 0:
@@ -2086,16 +2095,10 @@ def _relay_body(f, to, chunked: bool, length: int) -> None:
             left -= len(data)
         return
     while True:
-        size = _chunk_size(line := f.readline(1024))
-        to.sendall(line)
+        size = _chunk_size(f.readline(1024))
+        to.sendall(b"%x\r\n" % size)
         if size == 0:
-            while True:
-                t = f.readline(MAX_HEAD)
-                if t and (t[-1:] != b"\n" or b"\r" in t[:-1].removesuffix(b"\r")):
-                    raise ValueError("no HTTP trailer")
-                to.sendall(t)
-                if t in (b"\r\n", b"\n", b""):
-                    return
+            return to.sendall(_trailer(f))
         _relay_body(f, to, False, size)
         if (end := _exact(f, 2)) != b"\r\n":
             raise ValueError("no HTTP chunk")
@@ -2178,10 +2181,10 @@ class _Scrub:
 # body whose length that would change (a placeholder of another length) is read whole (at most
 # MAX_BODY) and its Content-Length made again; one in chunks is sent in chunks of its own. A
 # body the service sends compressed anyway (asked for uncompressed: _exchange) is sent on as
-# it is.
+# it is. With a status of ``last`` or more, the client is told that the connection closes.
 # Returns: (its status, whether the connection stays open for another request).
 # Errors: ValueError for a body to be read whole that is larger than MAX_BODY.
-def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None) -> tuple[int, bool]:
+def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None, last: int = 1000) -> tuple[int, bool]:
     pairs = _scrub_pairs(swaps)
     while True:
         raw = _read_head(sf)
@@ -2202,6 +2205,10 @@ def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None) ->
     if status == 401:
         refused(fields.get("www-authenticate", ""))
     keep = first.startswith("HTTP/1.1") and "close" not in fields.get("connection", "").lower()
+    if status >= last:
+        keep = False
+        raw = b"\r\n".join([ln for ln in raw.split(b"\r\n")[:-2] if not ln.lower().startswith(b"connection:")]
+                           + [b"Connection: close", b"", b""])
     if "content-length" in fields and int(fields["content-length"] or 0) < 0:
         raise ValueError("negative content-length")
     if method.upper() == "HEAD" or status in (204, 304):
