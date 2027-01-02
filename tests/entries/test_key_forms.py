@@ -7,12 +7,18 @@
 from __future__ import annotations
 
 import base64
+import html
 import json
 import os
+import random
+import re
+import shlex
+import string
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 import pytest
+import yaml
 
 from harness.entries import accounts, homes, intercept, key_forms, registry, remote
 from harness.entries.intercept import KeyPlan
@@ -132,8 +138,45 @@ def test_a_command_goes_without_keys():
     said = {"argv": ["run", f"--token={KEY}", f"--login={_b64('me:' + KEY)}"], "steps": [{"env": {"A": KEY}}], "n": 3}
     assert remote._said_without_keys(said, _keys()) == {
         "argv": ["run", f"--token={BY}", f"--login={_b64('me:' + BY)}"], "steps": [{"env": {"A": BY}}], "n": 3}
-    with pytest.raises(remote.RemoteRefused, match="too short"):
-        remote._said_without_keys({"argv": ["--pin=pass1"]}, KeyPlan(withheld={"pass1": ""}))
+    with pytest.raises(remote.RemoteRefused, match="your Container registry key.*longer key or password"):
+        remote._said_without_keys({"argv": ["--pin=pass1"]}, KeyPlan(withheld={"pass1": ""}, whose={"pass1": "Container registry"}))
+
+
+# A password with signs, as people have them, in each way that programs write one down; and any key in base64 that says base64.
+@pytest.mark.parametrize("key", ["p/w&r<d%x!y~1", "it's\"a\\pw%1", "ab+cd/ef==gh", "grüße & mehr", KEY])
+def test_a_key_as_other_programs_write_it(key):
+    forms, said = key_forms.Forms({key: BY}), json.dumps(key)[1:-1]
+    go = json.dumps(key, ensure_ascii=False).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
+    texts = [said, go, json.dumps(json.dumps({"p": key})), said.replace("/", "\\/"), shlex.quote(key), html.escape(key), yaml.safe_dump({"p": key}),
+             "p = " + key.replace("%", "%%"), *(quote(key, safe=x) for x in ("", "/", "-_.!~*'()", "-_.~$&+,;=")), quote_plus(key),
+             re.sub("%..", lambda m: m[0].lower(), quote(key, safe=""))]
+    texts = [x for x in texts if key not in x]
+    texts += [_b64(x) for x in (f"me:{key}", go, f"https://me:{quote(key, safe='')}@h/", json.dumps({"auth": _b64(f"me:{key}")}))]
+    for text in texts:
+        now = forms.without(text.encode())
+        assert now != text.encode() and not forms.left(now), text
+        assert any(x in text.encode() for x in forms.signs), text
+    assert key in go or json.loads(forms.without(go.encode())) == BY
+
+
+# Base64 of a long key, broken over lines, is found wherever the lines end.
+@pytest.mark.parametrize("line", [64, 76])
+def test_a_long_key_over_lines_is_found(line):
+    key = "".join(random.Random(4).choices(string.ascii_letters + string.digits, k=160))
+    forms = key_forms.Forms({key: BY})
+    for before in range(line):
+        text = _b64("x" * before + key + "tail")
+        text = "\n".join(text[i:i + line] for i in range(0, len(text), line)).encode()
+        assert any(x in text for x in forms.signs) and forms.left(forms.without(text)), before
+
+
+# The project is known by whatever name its folder has: a key's other forms in the person's own files are theirs.
+def test_the_project_reached_by_a_link(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    launch = SimpleNamespace(project=tmp_path / "link")
+    assert remote._is_project(launch, tmp_path / "real") and not remote._is_project(launch, tmp_path)
+    assert not remote._is_project(SimpleNamespace(project=None), tmp_path)
 
 
 # A registry by its name as image names have it: on its own port too, on a private address without TLS only where the

@@ -1023,7 +1023,7 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
                 old.mkdir()
                 plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
             else:
-                with _without_keys(src, launch.keys, src == launch.project) as sent:
+                with _without_keys(src, launch.keys, _is_project(launch, src)) as sent:
                     m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
@@ -1085,8 +1085,10 @@ def _said_without_keys(value, keys):
     for v, r in keys.replacing().items():
         # (A short one could be part of any word: it is known where it stands by itself.)
         if v and len(v) < _MIN_WITHHELD and v in re.split(r"[\s=]", value):
-            raise RemoteRefused("a command for the machine holds an account's key too short to be taken out of it surely, so it "
-                                "was not sent")
+            raise RemoteRefused(
+                f"its command or its prompt has a word that is also your {getattr(keys, 'whose', {}).get(v, 'account')} key. That "
+                f"has fewer than {_MIN_WITHHELD} characters, too few for Haskap to tell the two apart, so nothing was sent to the "
+                "machine. A longer key or password, connected again on its page, helps")
         if len(v) >= _MIN_WITHHELD:
             value = value.replace(v, r)
     value = keys.forms().without(value.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
@@ -1139,12 +1141,17 @@ def _unscrub(got: Path, here: Path, keys, project: bool = False) -> None:
         _PLACES.put_keys_back(got, here, swaps)
 
 
+# Returns: Whether ``path`` is the run's working copy, by whatever name.
+def _is_project(launch: Launch, path: Path) -> bool:
+    return launch.project is not None and os.path.realpath(path) == os.path.realpath(launch.project)
+
+
 # Yields: ``src`` (a run's place here) as it is shipped: itself when no file in it holds an
 #   account key of ``keys`` (harness.entries.intercept.KeyPlan, or None), else a copy (in the
 #   spool folder, removed after) in which each key is replaced by its placeholder, or by
 #   nothing when it is not given (a tool's .env its adapter wrote, a config file). Links are
-#   copied as links, never followed. But in the working copy (``project``), the person's own files, a key
-#   is looked for in its other forms too (harness.entries.key_forms), and once more when they are taken out.
+#   copied as links, never followed. Anywhere but in the working copy (``project``: the person's own files)
+#   a key is looked for in its other forms too (harness.entries.key_forms), and once more when they are taken out.
 # Errors: RemoteRefused, naming the file and the account, for a key that cannot be taken out of one.
 @contextlib.contextmanager
 def _without_keys(src: Path, keys, project: bool = False):
@@ -1554,7 +1561,7 @@ def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple
         from harness.entries import intercept
 
         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
-    _unscrub(got, here, launch.keys, here == launch.project)
+    _unscrub(got, here, launch.keys, _is_project(launch, here))
     if sent is None:
         return mirror(got, here, kept, left, _had_there(launch, here))
     return brought_home.put_back(got, sent, made, gone, launch.entry_name, left)
