@@ -325,6 +325,7 @@ def ended(at: own_sessions.Place, record: Path, qwen_dir: Path, said: str = "") 
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""
     if not ID.fullmatch(sid) or not (here / f"{sid}.jsonl").is_file():
         return ""
+    own_sessions.unbroken(at, here, f"{sid}.jsonl")
     own_sessions.note_last(at, sid, ID)
     return sid
 

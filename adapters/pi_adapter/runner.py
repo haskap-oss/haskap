@@ -520,22 +520,25 @@ class _Runner:
         (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
         return out
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        from adapters._shared import run_events
+
+        if not own_runs.applies(ctx):
+            return ""
+        at = own_sessions.place(ctx)
+        sid = own_runs.session_of(at, run_events.each(ctx.scratch / EVENTS, "session"),
+                                  _started(ctx) if ctx.entry_point.id == own_runs.TERMINAL else None)
+        return own_sessions.goes_on(sid if own_runs.ended(at, sid) else "", "pi: --session")
+
     # Returns: completed when it exited 0 having ended its turns with no error; failed otherwise,
     #   saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import closing, run_events
 
-        kept = ""
-        if own_runs.applies(ctx):
-            terminal = ctx.entry_point.id == own_runs.TERMINAL
-            sid = own_runs.session_of(own_sessions.place(ctx), run_events.each(ctx.scratch / EVENTS, "session"),
-                                      _started(ctx) if terminal else None)
-            if own_runs.ended(own_sessions.place(ctx), sid):
-                kept = f" Its session is kept: a `pi: --session {sid}` line goes on with it."
-            if terminal and returncode == 0 and not problems:
-                return Outcome(status="completed", outputs=outputs,
-                               detail="pi's terminal was closed." + kept
-                                      + withheld_said(ctx.scratch))
+        if own_runs.applies(ctx) and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="pi's terminal was closed." + withheld_said(ctx.scratch))
         # (Of its messages only the model's.)
         seen = run_events.Tally(ctx.scratch / EVENTS, "message_end", "agent_end", kind=lambda e: (
             e.get("type") if e.get("type") != "message_end" or isinstance(e.get("message"), dict)
@@ -546,12 +549,12 @@ class _Runner:
         detail = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and ended and steps and not bad:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"pi finished its task{detail}." + kept + withheld_said(ctx.scratch),
+                           detail=f"pi finished its task{detail}." + withheld_said(ctx.scratch),
                            said=closing.text_of(last.get("content")))
         why = str(last.get("errorMessage") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"pi exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + kept + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
 
 
 # Returns: When the run started (its WITHHELD file is written as it does), in seconds.

@@ -1,8 +1,8 @@
 # harness/entries/left_over.py
-# Purpose: Notes of what must be cleared away when a run is over (the files it holds a key in), each kept while the run
-#   goes on and locked by its process: one whose lock is free is of a run that could not clear up any more, as Haskap
-#   was killed, and the next one does it.
-# Used by: harness.entries.key_files, tests/entries/test_key_files.py.
+# Purpose: Notes of what must be cleared away when a run is over (its folder on a machine, the files it holds a key in),
+#   each kept while the run goes on and locked by its process: one whose lock is free is of a run that could not clear
+#   up any more, as Haskap was killed or the machine did not answer, and the next one does it.
+# Used by: harness.entries.remote, harness.entries.key_files, tests/entries/test_left_over.py.
 
 from __future__ import annotations
 
@@ -46,6 +46,11 @@ class Note:
         if self._fd >= 0:
             os.close(self._fd)
             self._fd = -1
+
+    # Returns: The same note, its lock kept beyond the search (``gone``) that found it.
+    def held(self) -> Note:
+        fd, self._fd = self._fd, -1
+        return Note(self.path, fd, self.what)
 
 
 # Returns: The new note of ``what`` (plain data, never a key) among those of ``kind``. Errors: OSError.

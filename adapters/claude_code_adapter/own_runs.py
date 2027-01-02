@@ -329,7 +329,8 @@ def session_said(ctx, config: Path, sid: str = "") -> str:
         sid = found.stem if found is not None and found.stat().st_mtime >= since else ""
     if not _ID.fullmatch(sid) or not (here / f"{sid}.jsonl").is_file():
         return ""
-    return f" Its session is kept: a `claude: --resume {sid}` line goes on with it."
+    own_sessions.unbroken(own_sessions.place(ctx), here, f"{sid}.jsonl")
+    return own_sessions.goes_on(sid, "claude: --resume")
 
 
 # ---- Its options

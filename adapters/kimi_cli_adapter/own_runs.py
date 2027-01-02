@@ -222,6 +222,8 @@ def ended(at: own_sessions.Place, sid: str) -> bool:
                 own_sessions.names(_system_prompt(line), (here,))
                 for line in own_sessions.text(folder, CONTEXT).split("\n"))):
             own_sessions.put(folder, FOLDER, here)
+    if ID.fullmatch(sid):
+        own_sessions.unbroken(at, sessions(at) / sid, CONTEXT)
     own_sessions.note_last(at, sid, ID)
     return bool(sid)
 

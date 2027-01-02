@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import contextvars
 import dataclasses
 import importlib.util
 import json
@@ -49,6 +50,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    kept_later,
     key_files,
     pack_kept,
     project_homes,
@@ -751,6 +753,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     kept_there: dict | None = None
     counting: tuple[str, ...] = ()
     meter = None
+    kept_words, kept_late = "", False
+    # The links of Haskap's own in its private folder as its program is started; None before that.
+    links = None
+
+    # Puts away what the run leaves for the next one, once no link its program left in ``of`` leads anywhere.
+    def put_away(of) -> None:
+        nonlocal kept_words, kept_late
+        run_links.take(scratch, outputs_dir, of, links)
+        if _vm is None:
+            kept_words, kept_late = _kept_for_next(runner, ctx)
+
     # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
     person_places.agents_write(workspace)
     try:
@@ -771,6 +784,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (Read here, before anything of the entry starts: harness.entries.project_names.)
             project=project, project_before=project_names.before(project)
             if project and entry.manifest.sandbox.home else ())
+        # (First: one that was cut off may have had the folders this one has, and its end clears them.)
+        from_before = kept_later.before(entry, runner, _kept_for_next, _runner_ended) if _vm is None else []
         # (Before its adapter writes one of the person's keys anywhere.)
         with contextlib.suppress(OSError):
             key_files.begin(entry.id, runner, scratch)
@@ -1249,7 +1264,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             request = {
                 "op": "launch", "entry": entry.id,
                 # (The person's own files in it are sent to a machine as they are, but for a key as it is.)
-                "working_copy": str(workspace),
+                "working_copy": str(workspace), "results": str(outputs_dir),
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],
@@ -1363,6 +1378,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 stack.enter_context(inbound.serve_exposed(
                     exposed_at, exposed, scratch / PREVIEW_DIR, emit,
                     f"{m.name}'s {point.id}", machine=bool(machine) or _vm is not None))
+            kept_later.begins(ctx, runner)
             emit({"event": "adapter_started", "entry_id": (pack or entry).id,
                   "entry_point": point.id, "commit": (pack or entry).manifest.pin,
                   "connection": connection, "model": model, "grant_id": grant_id,
@@ -1483,13 +1499,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         with contextlib.suppress(OSError):
             terminal_words.end(scratch)
         if not ran:
+            if links is not None:
+                # (Its program may have begun: what it left is kept, though Haskap failed.)
+                try:
+                    put_away([scratch, outputs_dir])
+                except OSError as exc:
+                    kept_words = f"{NOT_KEPT[0].upper()}{NOT_KEPT[1:]}: {exc}"
             account_slots.release(places)
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
             # Prepared but never launched: its clean-up still happens.
             if ctx is not None:
-                _runner_ended(runner, ctx)
-                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
+                _runner_ended(runner, ctx, wait=not kept_late)
+                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit, kept_words)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -1501,6 +1523,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # What its browser downloaded, handed on into its outputs folder (checked by kind
             # when it is collected), however it ended; an approval it waited for is withdrawn.
             browser.hand_on(outputs_dir)
+        began = exited.get("event") != "refused" and not exited.get("never_began")
+        if began and (memory.get("oom") or exited.get("stopped")):
+            # (One that ended by itself is looked at first, below.)
+            try:
+                put_away([outputs_dir])
+            except OSError as exc:
+                kept_words = f"{NOT_KEPT}: {exc}"
         if exited.get("event") == "refused":
             outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""), cause="not_started")
         elif memory.get("oom") and not exited.get("stopped"):
@@ -1514,7 +1543,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             found, problems = collect_outputs.collect(ctx)
             # (A link among its outputs is told as a problem first; its adapter then reads there by name.)
             try:
-                run_links.take(scratch, outputs_dir, [outputs_dir])
+                put_away([outputs_dir])
             except OSError as exc:
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
@@ -1536,7 +1565,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                   detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
         if _vm is not None and kept_there is None:
             # (Stopped, or never started.)
-            kept_there = _vm.over(None)
+            kept_there = _vm.over(None, began)
             outcome = _as_there(outcome, kept_there)
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
@@ -1583,13 +1612,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         account_slots.release(places)
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
-        _runner_ended(runner, ctx)
-        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
+        _runner_ended(runner, ctx, wait=not kept_late)
+        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit, kept_words)
         raise
     account_slots.release(places)
-    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx)})
+    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx, wait=not kept_late)})
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
+    outcome = _also_said(outcome, *from_before, kept_words or str((kept_there or {}).get("keeps") or ""), *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -2025,16 +2054,61 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 # Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
 #   the run is over however it ended. A clean-up that fails never changes how the run ended.
 # Returns: What is said of one that failed, as what the run left may then not be kept; "" otherwise.
-def _runner_ended(runner, ctx) -> str:
+# ``wait``: for as long as it takes; else a few seconds (its ``keep`` is still at work, and may hold what it needs).
+def _runner_ended(runner, ctx, wait: bool = True) -> str:
     ended, said = getattr(runner, "ended", None), ""
     if callable(ended):
         try:
-            ended(ctx)
+            if wait:
+                ended(ctx)
+            else:
+                _within(5, lambda: ended(ctx))
         except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
-            said = f"what this run left for the next one may not be kept: {exc}"
+            said = f"{NOT_KEPT}: {exc}"
     with contextlib.suppress(Exception):
         key_files.over(runner, ctx.scratch)
+    kept_later.over(ctx.scratch)
     return said
+
+
+NOT_KEPT = "what this run left for the next one may not be kept"
+# How long an adapter may take to put away what its run leaves for the next one (s).
+KEEP_MAX_S = 60
+
+
+# Returns: [what ``do`` returned], or [] when it is not done in ``seconds``: it goes on by itself. Errors: what it raised.
+def _within(seconds: float, do) -> list:
+    got, wrong = [], []
+
+    def work() -> None:
+        try:
+            got.append(do())
+        except BaseException as exc:  # noqa: BLE001 - raised again below
+            wrong.append(exc)
+
+    at_work = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
+    at_work.start()
+    at_work.join(seconds)
+    if wrong:
+        raise wrong[0]
+    return got
+
+
+# Returns: (what ``runner``'s optional keep says it kept of the run that is over for the next one, or why that may not be;
+#   whether it is still at it).
+def _kept_for_next(runner, ctx) -> tuple[str, bool]:
+    keep = getattr(runner, "keep", None)
+    if not callable(keep):
+        return "", False
+    try:
+        got = _within(KEEP_MAX_S, lambda: keep(ctx))
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+        return f"{NOT_KEPT[0].upper()}{NOT_KEPT[1:]}: {exc}", False
+    if got:
+        return str(got[0] or ""), False
+    late = (f"Putting away what this run left for the next one took more than {KEEP_MAX_S} seconds, so Haskap does not wait "
+            "for it: some of it may be missing in the next run.")
+    return late, True
 
 
 # Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
@@ -2073,12 +2147,12 @@ def _interpreted(runner, ctx, returncode: int, outputs: tuple, problems: tuple):
             f"{where.lineno}). It exited with status {returncode}."))
 
 
-# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the person's other
-#   projects (_passed_on), when it left anything.
-def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit) -> None:
+# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the entry's next run
+#   (``kept``) and for the person's other projects (_passed_on), when it left anything.
+def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit, kept: str = "") -> None:
     from harness.record import redaction
 
-    if words := _passed_on(runner, ctx):
+    if words := "\n".join(w for w in (kept, _passed_on(runner, ctx)) if w):
         with contextlib.suppress(Exception):
             emit({"event": "adapter_finished", "entry_id": entry_id, "entry_point": entry_point, "status": "failed",
                   "detail": redaction.hiding(ends=True)(words)[:DETAIL_MAX], "outputs": [], "problems": [], "grant_id": grant_id})
@@ -3106,7 +3180,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
             first = _while_it_waits(first, s, f, proxy_state, grant_id, controls, emit)
         if first.get("stopped"):
             emit({"event": "adapter_control", "control": "stop", "reason": first["reason"], "grant_id": grant_id})
-            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"]}
+            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"], "never_began": True}
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}

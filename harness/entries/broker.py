@@ -3537,9 +3537,10 @@ class Broker:
             pack = registry.get(str(req["pack"]), self.base) if got.pack_homes else None
             own = _homes(got.entry, kept_home)
             launch = remote.Launch(
-                entry_name=got.entry.manifest.name, spec=got.layout, argv=got.argv,
+                entry_name=got.entry.manifest.name, machine=machine, spec=got.layout, argv=got.argv,
                 env={**subprocess_env(got.env, harness_tools=False), **got.tokens},
                 writable=list(self.writable), project=Path(str(req["working_copy"])) if req.get("working_copy") else None,
+                results=Path(str(req["results"])) if req.get("results") else None,
                 shared=[*own, *_kept_programs(got.entry), *got.pack_homes],
                 apart=kept_home is not None, locked=got.pack_homes,
                 # (A key or a sign-in kept in a file there is never sent.)

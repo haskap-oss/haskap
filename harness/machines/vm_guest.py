@@ -337,31 +337,40 @@ def _prepare() -> int:
         except OSError as exc:
             said = {"problem": f"what this run left for the next one may not be kept: {exc}"}
         else:
-            said = _over(runner, ctx, (over or {}).get("returncode"))
+            said = _over(runner, ctx, (over or {}).get("returncode"), bool(over is None or over.get("began", True)))
         print(json.dumps(said), file=answers, flush=True)
     return 0
 
 
 # Has ``runner`` keep what ``ctx``'s run left here, as harness.entries.run does on a Linux PC; ``returncode``: how its
-#   program ended, None when it was stopped or never started.
-# Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "problem": why what it
-#   left may not be kept; "passed_on": what it left for the person's other projects; "kept" and "here": of what
-#   its skill pack keeps, what the person is told and what goes back to their computer (pack_kept.after, back_there).
-def _over(runner, ctx, returncode: int | None) -> dict:
+#   program ended, None when it was stopped or never started; ``began``: whether it may have started.
+# Returns: {"status", "detail"} of what its adapter makes of a run that ended by itself; "keeps": what it says it kept;
+#   "problem": why what it left may not be kept; "passed_on": what it left for the person's other projects; "kept" and
+#   "here": of what its skill pack keeps, what the person is told and what goes back to their computer (pack_kept.after,
+#   back_there).
+def _over(runner, ctx, returncode: int | None, began: bool = True) -> dict:
     from adapters._shared import outputs
     from harness.entries import run_links
-    from harness.entries.run import _interpreted, _passed_on, _runner_ended
+    from harness.entries.run import (
+        _interpreted,
+        _kept_for_next,
+        _passed_on,
+        _runner_ended,
+    )
 
-    said = {}
+    said, late = {}, False
     try:
         # (No link of its program's leads what is read by name here out of its own folders.)
         run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.scratch, ctx.outputs_dir])
         run_links.record(ctx.scratch).unlink(missing_ok=True)
+        if began:
+            words, late = _kept_for_next(runner, ctx)
+            said["keeps"] = words
         if returncode is not None:
             got = _interpreted(runner, ctx, returncode, *outputs.collect(ctx))
-            said = {"status": got.status, "detail": got.detail}
+            said |= {"status": got.status, "detail": got.detail}
     finally:
-        lost = _runner_ended(runner, ctx)
+        lost = _runner_ended(runner, ctx, wait=not late)
     return {**said, **({"problem": lost} if lost else {}), "passed_on": _passed_on(runner, ctx),
             **(_pack_over(ctx.pack, ctx.project) if ctx.pack else {})}
 

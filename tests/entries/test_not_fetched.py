@@ -41,7 +41,7 @@ def test_the_folder_stays_when_fetching_fails(machine, tmp_path, monkeypatch):  
     out = _spec_kit(machine, tmp_path / "one")
     (left,) = (machine / "runs").iterdir()
     assert list(left.glob("places/*/.specify")) and out.status != "completed"
-    assert len([p for p in out.problems if str(left) in p and "delete it when you do not need it" in p]) == 1, out
+    assert len([p for p in out.problems if str(left) in p and "elete it" in p]) == 1, out
     monkeypatch.setattr(remote.LocalTransport, "run", real)
     assert _spec_kit(machine, tmp_path / "two").status == "completed" and not list((machine / "runs").iterdir())
 

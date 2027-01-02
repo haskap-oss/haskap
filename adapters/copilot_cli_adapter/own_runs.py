@@ -268,6 +268,7 @@ def ended(at: own_sessions.Place, record: Path) -> str:
     if sid not in new:
         sid = max(new, key=new.get) if new else ""
     if sid:
+        own_sessions.unbroken(at, state / sid, "events.jsonl")
         own_sessions.note_last(at, sid, ID)
     return sid
 

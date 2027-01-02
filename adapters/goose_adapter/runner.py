@@ -731,7 +731,8 @@ class _Runner:
     def passed_on(self, ctx) -> str:
         return passed_on.said(own_sessions.place(ctx))
 
-    def interpret(self, ctx, returncode, outputs, problems):
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
         said, point = "", ctx.entry_point.id
         at = own_sessions.place(ctx)
         if point == "cron" and own(ctx):
@@ -767,6 +768,10 @@ class _Runner:
             if rows:
                 said += (f" Its session {rows[0][0]} ({rows[0][1]}) is kept: a task's "
                         f'"resume: {rows[0][0]}" line continues it.')
+        return said.strip()
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        point = ctx.entry_point.id
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs, detail={
                 "terminal": "goose's chat was closed.",
@@ -774,9 +779,9 @@ class _Runner:
                 "serve": "goose's server was closed.",
                 "cron": "goose's scheduled job ran.",
                 "gateway": "goose's gateway stopped.",
-            }.get(point, "goose finished its task.") + said)
+            }.get(point, "goose finished its task."))
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"goose exited with status {returncode}." + said)
+                       detail=f"goose exited with status {returncode}.")
 
 
 # Returns: The list in the file ``path`` of a run's scratch, [] for none.

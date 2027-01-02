@@ -1145,6 +1145,27 @@ class _Runner:
             with contextlib.suppress(OSError):
                 anchored.remove(s, rel)
 
+    # However its program ended: what the run added to its session history, merged into the home Haskap keeps for it
+    #   (harness.entries.contract), and what it did to its scheduled jobs.
+    def keep(self, ctx) -> str:
+        db, said = ctx.scratch / "hermes-home" / STATE_DB, []
+        with contextlib.suppress(OSError):
+            said += (anchored.read_bytes(ctx.scratch, HISTORY_SAID, 2000) or b"").decode(errors="replace").splitlines()
+        if db.is_file() and not db.is_symlink() and not db.parent.is_symlink():
+            from adapters.hermes_agent_adapter import sessions
+
+            try:
+                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, said,
+                                    hashlib.sha256(str(ctx.scratch).encode()).hexdigest()[:20])
+            except run_database.NoSandbox as exc:
+                said.append("The sessions of this run were not added to the history Haskap keeps "
+                            f"for it: {exc.strerror}. They are still in {db}.")
+            except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+                said.append(f"Its session history could not be merged back ({exc}). It is still in {db}.")
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            said += job_changes.ended(kept_home(ctx), ctx.scratch)
+        return " ".join(said)
+
     # What it left for the person's other projects (harness.entries.run puts it in the outcome).
     def passed_on(self, ctx) -> str:
         return passed_on.said(own_sessions.place(ctx))
@@ -1154,25 +1175,7 @@ class _Runner:
     #   exited 0; failed otherwise, saying what it reported. Its .env is emptied first.
     def interpret(self, ctx, returncode, outputs, problems):
         self.ended(ctx)
-        # What its run added to its session history, merged into the home Haskap keeps for it.
-        db, left = ctx.scratch / "hermes-home" / STATE_DB, []
-        with contextlib.suppress(OSError):
-            left += (anchored.read_bytes(ctx.scratch, HISTORY_SAID, 2000) or b"").decode(errors="replace").splitlines()
-        if db.is_file() and not db.is_symlink() and not db.parent.is_symlink():
-            from adapters.hermes_agent_adapter import sessions
-
-            try:
-                sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB, left,
-                                    hashlib.sha256(str(ctx.scratch).encode()).hexdigest()[:20])
-            except run_database.NoSandbox as exc:
-                problems = (*problems, ("the sessions of this run were not added to the history Haskap keeps "
-                                        f"for it: {exc.strerror}. They are still in {db}"))
-            except Exception as exc:
-                problems = (*problems, f"its session history could not be merged back ({exc}). It is still in {db}")
-        point = ctx.entry_point.id
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            left += job_changes.ended(kept_home(ctx), ctx.scratch)
-        refused = refused_in_run(ctx) + "".join(f" {what}" for what in left)
+        point, refused = ctx.entry_point.id, refused_in_run(ctx)
         if point == EXTRAS_POINT:
             said = " ".join(line.strip() for line in _lines(ctx.scratch / EVENTS)[-12:])
             if returncode == 0 and not problems:

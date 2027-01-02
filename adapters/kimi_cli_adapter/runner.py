@@ -534,16 +534,23 @@ class _Runner:
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        if not own_runs.applies(ctx) or ctx.entry_point.id == "vis":
+            return ""
+        at = own_sessions.place(ctx)
+        sid = own_runs.session_of(at, ctx.scratch / own_runs.RECORD, ctx.scratch / HOME_DIR / ".kimi")
+        return own_sessions.goes_on(sid if own_runs.ended(at, sid) else "", "kimi: --session")
+
     # Returns: completed when it exited 0 (its web interface or visualizer: also when it was
     #   closed); failed otherwise, saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        kept = _kept(ctx) if own_runs.applies(ctx) else ""
         if ctx.entry_point.id in SERVED and not problems and returncode in (0, -15, 143):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Kimi CLI's {SERVED[ctx.entry_point.id]} was closed." + kept)
+                           detail=f"Kimi CLI's {SERVED[ctx.entry_point.id]} was closed." + _not_given(ctx))
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Kimi CLI's terminal was closed." + kept)
+                           detail="Kimi CLI's terminal was closed." + _not_given(ctx))
         from collections import deque
 
         from adapters._shared import closing, run_events
@@ -555,12 +562,12 @@ class _Runner:
         detail = f" ({steps} steps)" if steps else ""
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Kimi CLI finished its task{detail}." + kept,
+                           detail=f"Kimi CLI finished its task{detail}." + _not_given(ctx),
                            said=closing.text_of(seen.last("assistant").get("content")))
         why = " ".join(said)[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Kimi CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + kept)
+                              + (f": {why}" if why else ".") + _not_given(ctx))
 
 
 # Returns: The LaunchPlan of one of its own runs (own_runs.py): its print mode, or its terminal, on
@@ -660,15 +667,10 @@ def own_plan(ctx):
               host_agents.KIMI_HOOKS_MODULE, *plan.argv[2:]], "Kimi CLI")))
 
 
-# Returns: What the outcome says of the session one of its own runs left, noted as its project's
-#   last, and of what of the project it was not given; "" for nothing.
-def _kept(ctx) -> str:
-    share = ctx.scratch / HOME_DIR / ".kimi"
-    sid = "" if ctx.entry_point.id == "vis" else \
-        own_runs.session_of(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD, share)
-    out = ""
-    if ctx.entry_point.id != "vis" and own_runs.ended(own_sessions.place(ctx), sid):
-        out = f" Its session is kept: a `kimi: --session {sid}` line goes on with it."
+# Returns: What the outcome says of what of the project one of its own runs was not given; "" for nothing.
+def _not_given(ctx) -> str:
+    if not own_runs.applies(ctx):
+        return ""
     try:
         said = json.loads((ctx.scratch / NOT_GIVEN).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -678,7 +680,7 @@ def _kept(ctx) -> str:
         said += [f"its MCP server {line}" for line in dict.fromkeys(ended)]
     except OSError:
         pass
-    return out + (f" Not given: {'; '.join(said)}." if said else "")
+    return (f" Not given: {'; '.join(said)}." if said else "")
 
 
 # Returns: ``plan`` with its output written to HASKAP_STREAM: /bin/sh started as `exec`, the

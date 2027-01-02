@@ -70,12 +70,10 @@ def test_its_outcome_says_it_and_what_it_is_held_against_is_out_of_its_reach(hom
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(runner, "kept_home", lambda ctx: home)
-    monkeypatch.setattr(runner._Runner, "ended", lambda self, ctx: None)
     ctx = SimpleNamespace(scratch=scratch, entry_point=SimpleNamespace(id="gateway"), workspace=tmp_path)
     job_changes.begins(home, scratch)
     _write(home, _job("mail", prompt="Something else"))
-    out = runner._Runner().interpret(ctx, 0, (), ())
-    assert out.status == "completed" and "\u201cMail\u201d was changed during this run" in out.detail
+    assert "\u201cMail\u201d was changed during this run" in runner._Runner().keep(ctx)
     job_changes.look(home)
     assert (added.programs(home) / job_changes.SEEN).is_file() and not (home / job_changes.SEEN).exists()
 
