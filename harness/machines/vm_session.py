@@ -14,7 +14,8 @@
 #     are a skill pack with its host (its tools, its working copy, its checkout and its brief made
 #     there, the optional data the person turned on fetched there) and an orchestrator's agent; a
 #     licence the person accepted here holds there;
-#   * its adapter says what to start there (``prepare``);
+#   * its adapter says what to start there (``prepare``), and keeps there what the run leaves for the
+#     entry's next one, once it is over (``over``);
 #   * Haskap's entry broker there checks the launch and starts it in its bubblewrap jail, with
 #     every Linux control (the exec check, a network namespace, a display, containers).
 #   No folder of the Mac is shared with the guest. The run's own places (its working copy, its
@@ -54,9 +55,10 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections import deque
 from pathlib import Path, PurePosixPath
 
-from harness.entries import remote
+from harness.entries import pack_kept, remote
 from harness.entries.remote import tree_digest
 from harness.machines import local_vm, vm_guest
 from harness.machines.registry import MachineError
@@ -65,6 +67,8 @@ from harness.runtime.language import kept
 from harness.ui.words import saying
 
 READY_WAIT = 60.0
+# For how many seconds an entry's adapter there may keep what a run left.
+KEEP_TIMEOUT = 600.0
 INSTALL_TIMEOUT = 3600.0
 
 
@@ -108,6 +112,18 @@ def there(p, backend=None) -> str:
 def guest_data(data, backend=None):
     m = _mapping(backend)
     return m.guest_data(data) if m is not None else data
+
+
+# Returns: ``data`` with the guest's paths in it given as this computer's.
+def host_data(data, backend=None):
+    m = _mapping(backend)
+    if m is None:
+        return data
+    if isinstance(data, dict):
+        return {k: host_data(v, backend) for k, v in data.items()}
+    if isinstance(data, list):
+        return [host_data(v, backend) for v in data]
+    return m.host_path(data) if isinstance(data, str) else data
 
 
 # Returns: The guest's ``plan`` with the paths of its places (each a Path) given as this
@@ -252,6 +268,9 @@ class Session:
         self._sent: set[Path] = set()
         self.id = uuid.uuid4().hex[:10]
         self._ssh: subprocess.Popen | None = None
+        # Where the entry keeps anything there: what prepared it, which waits for the run to be over.
+        self._keeps: subprocess.Popen | None = None
+        self._keeps_said: deque[bytes] = deque(maxlen=5)
         self._made: list[str] = []
         self._local_sock: Path | None = None
         self._record: str = ""
@@ -421,19 +440,21 @@ class Session:
 
     # Has the guest make what installed skill pack ``pack`` gives its host for this run's entry
     # point ``point`` (vm_guest's ``pack``): its working copy, in ``scratch`` (brought back here),
-    # and with ``checkout`` the checkout kept across its runs and what it keeps for
-    # ``project``: what the person is told of that is added to ``kept``.
+    # with ``checkout`` the checkout kept across its runs, and what it keeps for ``project``: what
+    # the person is told of that is added to ``kept``. ``here``: what the files of it say that
+    # Haskap itself reads (pack_kept.there); ``over`` says what they say once the run is over.
     # Returns: (the brief before the task, "" for none, naming the guest's folders; its working
     #   copy here, or None).
     # Errors: ValueError with why the pack cannot run there; VmRefused.
     def pack(self, pack, point, *, outputs_dir: Path, scratch: Path, checkout: bool,
-             said=None, project: str = "", kept: list | None = None) -> tuple[str, Path | None]:
+             said=None, project: str = "", kept: list | None = None, here: dict | None = None) -> tuple[str, Path | None]:
         self.push([scratch])
         store = {} if self._keys_dir is None else {
             "accounts_store": self.there(self._keys_dir / "entry-accounts.json")}
         got = self._guest("pack", input=json.dumps({
             **store, "pack": pack.id, "entry_point": point.id, "outputs_dir": self.there(outputs_dir),
-            "scratch": self.there(scratch), "checkout": checkout, "project": project}).encode() + b"\n",
+            "scratch": self.there(scratch), "checkout": checkout, "project": project,
+            "here": guest_data(here or {}, self.backend)}).encode() + b"\n",
             timeout=INSTALL_TIMEOUT)
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
@@ -482,7 +503,8 @@ class Session:
                     remote._unscrub(got, here, self.keys)
                     try:
                         here.parent.mkdir(parents=True, exist_ok=True)
-                        said = remote.mirror(got, here, left=left.get(i, ()), sent=self._sent if here == project else None)
+                        out = remote.inward(got, here, left.get(i, []), [self.there(here)])
+                        said = remote.mirror(got, here, left=out, sent=self._sent if here == project else None)
                     except remote.BROKEN as exc:
                         lost.append(f"{remote.why_not(exc)}{remote.kept_copy(got)}")
                         continue
@@ -491,10 +513,11 @@ class Session:
                 raise remote.RemoteRefused("; ".join(lost))
 
     # Has the entry's adapter prepare the run in the guest (its places shipped first, and what
-    # the adapter wrote into them brought back after).
+    # the adapter wrote into them brought back after). What the person is told of what it keeps there
+    # for its project is added to ``kept``.
     # Returns: The LaunchPlan, its paths the guest's (the same as here for the run's places).
     # Errors: ValueError with the adapter's own refusal; VmRefused.
-    def prepare(self, ctx, extra=()) -> object:
+    def prepare(self, ctx, extra=(), kept: list | None = None) -> object:
         self.places = [p for p in dict.fromkeys(
             (ctx.workspace, ctx.outputs_dir, ctx.scratch)) if p]
         self._project = Path(ctx.workspace) if ctx.workspace else None
@@ -505,18 +528,35 @@ class Session:
         data = self._scrubbed(guest_data(vm_guest.context_data(ctx), self.backend))
         if self._keys_dir is not None:
             data["accounts_store"] = self.there(self._keys_dir / "entry-accounts.json")
+        # (Its broker there holds this while it is there: still_running.py.)
+        data["lock"] = f"{self._own()}/lock"
+        self._made = [self._own()]
+        self._keeps = self.popen(self.b.ssh_argv(
+            f"{self.guest} -m harness.machines.vm_guest {shlex.join(['prepare', *self._custom])}"))
+        # (What it says meanwhile is read as it comes, so that it never waits for that.)
+        errors = self._keeps.stderr
+        self._keeps_heard = threading.Thread(target=lambda: self._keeps_said.extend(errors or ()), daemon=True)
+        self._keeps_heard.start()
         # (An orchestrator's agent is installed there the first time it is asked for.)
-        got = self._guest("prepare", input=json.dumps(data).encode() + b"\n",
-                          timeout=INSTALL_TIMEOUT if getattr(ctx.entry.manifest, "agents", ())
-                          else remote.COMMAND_TIMEOUT)
+        got = self._told(data, INSTALL_TIMEOUT if getattr(ctx.entry.manifest, "agents", ())
+                         else remote.COMMAND_TIMEOUT)
+        if not got.get("stays"):
+            self._let_go()
         if got.get("refused"):
             raise ValueError(str(got["refused"]))
+        if kept is not None:
+            kept += [str(x) for x in got.get("kept") or ()]
         plan = host_plan(vm_guest.plan_from(got["plan"]), self.backend)
         if plan.agent_jails:
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
                             f"give in {name(self.backend)} yet")
         self.pull(self.places)
         return plan
+
+    # Returns: This run's own folder there: in /tmp in a VM; on a machine in Haskap's folder of the machine's user
+    #   (backend.runs_dir), with the run's private tmp in it, short: "t".
+    def _own(self) -> str:
+        return f"{getattr(self.b, 'runs_dir', '/tmp')}/hx-vm-{self.id}"
 
     # Starts Haskap's broker in the guest for launch ``request`` (as harness.entries.run built
     # it), with every service socket it names forwarded home, and the run's places shipped
@@ -531,9 +571,7 @@ class Session:
         if request.get("agents_socket"):
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
                             f"give in {name(self.backend)} yet")
-        # (Its own folder there: in /tmp in a VM; on a machine in Haskap's folder of the
-        # machine's user, backend.runs_dir, with the run's private tmp in it, short: "t".)
-        own = f"{getattr(self.b, 'runs_dir', '/tmp')}/hx-vm-{self.id}"
+        own = self._own()
         if hasattr(self.b, "runs_dir"):
             self._tmp = (Path(tmp), f"{own}/t")
         if self.keys is not None:
@@ -565,7 +603,7 @@ class Session:
         os.close(fd)
         os.unlink(sock_name)
         self._local_sock = Path(sock_name)
-        conf = {"socket": f"{own}/broker.sock", "private_tmp": self.there(tmp),
+        conf = {"socket": f"{own}/broker.sock", "lock": f"{own}/lock", "private_tmp": self.there(tmp),
                 "writable": [self.there(p) for p in self.places]}
         if hasattr(self.b, "runs_dir"):
             # On a saved machine (never in a VM, which has no Docker of its own for one), an
@@ -599,6 +637,70 @@ class Session:
                             + (f": {last[0][:300]}" if last else ""))
         return sock_name
 
+    # Writes ``line`` to what prepared the run there. Returns: Its JSON answer.
+    # Errors: VmRefused when there is none within ``timeout`` seconds.
+    def _told(self, line: dict, timeout: float) -> dict:
+        proc, got = self._keeps, []
+        assert proc is not None and proc.stdin is not None and proc.stdout is not None
+
+        # (What an adapter itself prints is none.)
+        def read() -> None:
+            with contextlib.suppress(OSError, ValueError):
+                for raw in proc.stdout:
+                    with contextlib.suppress(ValueError, RecursionError):
+                        if isinstance(said := json.loads(raw), dict):
+                            got.append(said)
+                            return
+
+        with contextlib.suppress(OSError, ValueError):
+            proc.stdin.write(json.dumps(line).encode() + b"\n")
+            proc.stdin.flush()
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(timeout)
+        if got:
+            return got[0]
+        ended = not reader.is_alive()
+        with contextlib.suppress(OSError):
+            proc.kill()
+        self._keeps_heard.join(5)
+        last = [s for raw in list(self._keeps_said) if (s := raw.decode("utf-8", "replace").strip())][-1:]
+        self._let_go()
+        if not ended:
+            raise VmRefused(f"{self.where} did not answer: it took longer than {timeout:g} seconds")
+        raise VmRefused(f"{self.where} refused: {last[0][:400]}" if last else f"{self.where} did not answer")
+
+    # Lets what prepared the run there end: it keeps what there is to keep first, when the run was not said to be over.
+    def _let_go(self) -> None:
+        proc, self._keeps = self._keeps, None
+        if proc is None:
+            return
+        with contextlib.suppress(OSError, ValueError):
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=KEEP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        for stream in (proc.stdout, proc.stderr):
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                stream.close()
+
+    # Has the entry's adapter there keep what the run left for the entry's next one, once ``finish`` brought the run's
+    #   places back; ``returncode``: how its program ended, None when it was stopped.
+    # Returns: {"status", "detail", "passed_on", "kept", "here"} as they are said there (vm_guest._over), {} for an entry
+    #   that keeps nothing there; "problem": why what it left may not be kept.
+    def over(self, returncode: int | None) -> dict:
+        if self._keeps is None:
+            return {}
+        try:
+            got = self._told({"returncode": returncode}, KEEP_TIMEOUT)
+        except VmRefused as exc:
+            return {"problem": f"what this run left for the next one may not be kept: {exc}"}
+        self._let_go()
+        # (A run there may have made them: they are looked at before anything goes through them.)
+        return {**got, "here": host_data(pack_kept.readable(got["here"]), self.backend)} if "here" in got else got
+
     # After the entry ended: brings its places (and the exec check's record) back here.
     # Returns: "" or what could not be brought back.
     def finish(self) -> str:
@@ -627,6 +729,8 @@ class Session:
             except subprocess.TimeoutExpired:
                 self._ssh.kill()
             self._ssh = None
+        # (Once its broker there has ended the run, and while its places are still there.)
+        self._let_go()
         if self._local_sock is not None:
             with contextlib.suppress(OSError):
                 self._local_sock.unlink()

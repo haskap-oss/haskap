@@ -9,7 +9,8 @@
 #     the run's page which address goes with which service and what is stored for it, never a key, and a run is given it
 #     once they said yes. What cannot be shown whole is not offered. The stored pages (CACHE), and settings that hold
 #     neither an address nor a key, are copied at once;
-#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere), and a daily limit the person
+#   * what DataForSEO cost today is counted over all projects together (_spent_elsewhere), also those that ran in the Linux
+#     VM or on a saved machine from Windows, which keep their own (counted, count_of), and a daily limit the person
 #     set in Setup, with its account, holds on each (_limited): it is their money.
 #   The scripts read these files and no others that stay after a run (google_auth.py, backlinks_auth.py,
 #   matomo_auth.py, keyword_planner.py, dataforseo_costs.py; drift_baseline.py, commoncrawl_graph.py, moz_api.py). A
@@ -24,12 +25,13 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from harness.entries import accounts, pack_kept
+from harness.entries import accounts, homes, pack_kept
 from harness.runtime import anchored, file_lock
 
 CACHE, CONFIG = ".cache/claude-seo", ".config/claude-seo"
@@ -91,17 +93,136 @@ _HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]{2,45}\]
 COSTS, LIMITS = "dataforseo-costs.json", "DataForSEO's spending limits"
 DAILY, WITHOUT_ASKING = 10.0, 0.5
 # The daily limit the person set for every project, in Setup.
-SET = "DATAFORSEO_DAILY_LIMIT"
+SET, LOGIN = "DATAFORSEO_DAILY_LIMIT", "DATAFORSEO_LOGIN"
 ALWAYS_ASKED = frozenset(("backlinks_backlinks", "backlinks_domain_intersection", "ai_optimization_chat_gpt_scraper",
                           "ai_opt_llm_ment_search", "merchant_amazon_products_search"))
 # What DataForSEO cost, as large as it may be, and its lock; the endpoint Haskap's own line in it has, what the other
 # projects spent today; and how long its lock is waited for.
 LEDGER, LEDGER_LOCK, LEDGER_MOST = f"{CONFIG}/dataforseo-ledger.json", f"{CONFIG}/dataforseo-ledger.lock", 16 << 20
 ELSEWHERE, LOCK_S = "haskap_other_projects", 5
+# Beside the home, where no run comes: {another computer: what it cost today there, and whether a run there is not known to
+# have ended} ("": in the Linux VM or on a saved machine, what the person's computer said of all others).
+COMPUTERS = "haskap-dataforseo.json"
 # The largest daily limit Setup takes (harness.entries.accounts): a line that says more is no call's cost. What it costs
 # at least to ask DataForSEO anything (dataforseo_costs.py COST_TABLE).
 MOST_USD, LEAST_USD = 1e9, 0.001
 KNOWN = {*SETTINGS, COSTS, *(Path(x).name for x in (LEDGER, LEDGER_LOCK)), *(f for s in SERVICES for f in s.files)}
+
+
+# ---- A run on another machine
+
+# What of the settings' folder is sent there: settings that hold nothing but what Haskap knows to be no key (_is_plain),
+# and of what DataForSEO cost the amounts, each with when and for what (_entry_there). All else stays here, whatever it
+# is called: a service account's file may have any name.
+# What a site, a property or a folder's name is written with: no name and password in an address.
+_NAME = re.compile(r"[\w.:/~ -]{0,300}")
+# An endpoint of DataForSEO's, and a time, as they go there: no key passes for one.
+_ENDPOINT = re.compile(r"/?[a-z][a-z0-9]{0,15}(?:[_/][a-z0-9]{1,16}){0,9}")
+_WHEN = re.compile(r"\d{4}-\d\d-\d\d(?:[T ][\d:.]{0,15}(?:Z|[+-]\d\d:?\d\d)?)?")
+
+
+# Returns: Whether ``rel`` of a project's folder, which is at ``at``, stays on this computer: a key, a sign-in, or what may be
+#   one; or the part of it that is sent.
+def stays(rel: str, at: Path, _mine: Path | None = None) -> bool | pack_kept.Part:
+    if not rel.startswith(f"{CONFIG}/"):
+        # (Its scripts give no file another name; one that has may be a sign-in's.)
+        return rel.startswith(f"{CACHE}/") and at.is_file() and at.lstat().st_nlink > 1
+    if rel == LEDGER_LOCK:
+        return pack_kept.Part(lambda _at, to: to.write_bytes(b""), lambda *_: True)
+    if rel != LEDGER:
+        return not _is_plain(rel.removeprefix(f"{CONFIG}/"), at)
+    doc = _ledger(at.parent, at.name)
+    if not doc:
+        return True
+    there = {"entries": [_entry_there(e) for e in doc["entries"] if _cost(e) is not None]}
+    return pack_kept.Part(lambda _at, to: to.write_bytes(_text(there)), _joined)
+
+
+# Returns: What another machine is told of line ``entry`` of the ledger: its note is an agent's words.
+def _entry_there(entry: dict) -> dict:
+    when, what = _WHEN.match(entry["timestamp"]), entry.get("endpoint")
+    return {"timestamp": when[0] if when else "", "cost": entry["cost"],
+            "endpoint": what if isinstance(what, str) and _ENDPOINT.fullmatch(what) else "another"}
+
+
+# Puts what a run on another machine did of its ledger in the one here, ``at``: each line it added, and without those it took
+#   out. ``was``: what it was given, ``there``: what it left. All else the one here says stays as it is, and Haskap's own line.
+# Returns: Whether that could be done.
+def _joined(at: Path, was: bytes, there: bytes) -> bool:
+    def name(line) -> str:
+        return json.dumps(line, sort_keys=True)
+
+    mine, had, got = at.parents[2], _said(was), _said(there)
+    if not isinstance((got or {}).get("entries"), list):
+        return False
+    gone = Counter(name(e) for e in had["entries"])
+    new = []
+    for e in got["entries"]:
+        if gone[name(e)] > 0:
+            gone[name(e)] -= 1
+        elif not _elsewhere(e):
+            new.append(e)
+    with _ledger_held(mine):
+        doc, left = _ledger(mine, LEDGER), []
+        if doc is None:
+            return False
+        for e in doc.get("entries", ()):
+            told = name(_entry_there(e)) if _cost(e) is not None and not _elsewhere(e) else ""
+            if gone[told] > 0:
+                gone[told] -= 1
+            else:
+                left.append(e)
+        if len(data := _text({**got, **doc, "entries": [*left, *new]})) > LEDGER_MOST:
+            return False
+        anchored.put_bytes(mine, LEDGER, data, mode=0o600)
+    return True
+
+
+# Returns: Whether the file ``at``, ``name`` in the settings' folder, holds nothing but which sites and properties, and how
+#   DataForSEO's spending is held, each as its scripts read it.
+def _is_plain(name: str, at: Path) -> bool:
+    # (A name that is there twice would hide what the first says.)
+    def once(pairs: list) -> dict:
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError("a name is there twice")
+        return dict(pairs)
+
+    def names(v) -> bool:
+        return isinstance(v, str) and _NAME.fullmatch(v) is not None
+
+    def site(v) -> bool:
+        return isinstance(v, dict) and set(v) <= {"gsc_property", "ga4_property_id"} and all(names(x) for x in v.values())
+
+    if name not in (*SETTINGS, COSTS) or _read(at.parent, at.name) is None:
+        return False
+    try:
+        doc = json.loads(_bytes(at.parent, at.name) or b"", object_pairs_hook=once)
+    except (ValueError, RecursionError):
+        return False
+    if name == COSTS:
+        return _limits(doc)[2] == 0 and all(names(x) for x in doc.get("warn_endpoints", ()))
+    its = {"sites": lambda v: isinstance(v, dict) and all(names(k) and site(x) for k, x in v.items()),
+           "bing_verified_sites": lambda v: isinstance(v, list) and all(names(x) for x in v)}
+    return set(doc) <= set(PLAIN) and all(its.get(k, names)(v) for k, v in doc.items())
+
+
+# Returns: What the person is told of a run on the project with folder ``mine`` that goes without those there.
+def left_here(mine: Path, name: str) -> list[str]:
+    docs = {f: _read(mine, f"{CONFIG}/{f}") or {} for f in SETTINGS}
+    there = [s.name for s in SERVICES if any(docs[s.file].get(k) for k in s.fields)
+             or any(_is_there(mine / CONFIG / f) for f in s.files)]
+    said = [pack_kept.keys_stay(name, list(dict.fromkeys(there)))] if there else []
+    keys = {k for s in SERVICES for k in s.fields}
+    # (What it is asked for a site, or may spend, is in the same file.)
+    if other := [f for f in (*SETTINGS, COSTS) if _is_there(at := mine / CONFIG / f) and not _is_plain(f, at)
+                 and not ((doc := _read(mine, f"{CONFIG}/{f}")) and set(doc) <= keys)]:
+        said.append(f"This run also goes without the other settings in {', '.join(other)} of {name}'s: a file that holds a "
+                    "key, or what Haskap does not know to be none, stays on this computer whole.")
+    if twins := sum(stays(f"{CACHE}/{f}", at) for top, _dirs, names in os.walk(mine / CACHE) for f in names
+                    if os.path.lexists(at := Path(top, f))):
+        said.append(f"It goes without {twins} stored page{'' if twins == 1 else 's'} of {name}'s too: each is also there under "
+                    "another name, which may be that of a sign-in.")
+    return said
 
 
 # ---- What was kept for every project
@@ -251,7 +372,7 @@ def before(mine: Path, run_dir: Path | None, entry, given: dict) -> list[str]:
                     f"whether this project uses them, so this run went without. They are still in {mine.parents[1]}. "
                     f"Connect the accounts you want in {name}'s Setup.")
     said += [*_set_aside(mine, name, ours, given), *_limited(mine, given),
-             *_spent_elsewhere(mine)]
+             *_spent_elsewhere(mine, bool(given.get(LOGIN)))]
     if dropped := _trimmed(mine):
         said.append(f"{dropped} older ones of the settings Haskap took out were deleted: it keeps the newest "
                     f"{ASIDE_FILES} of a project, {ASIDE_ALL >> 20} MB at most.")
@@ -474,9 +595,12 @@ def _reached(mine: Path, name: str) -> list[str]:
                 for e in (_ledger(mine, LEDGER) or {}).get("entries", ()) if _is_today(e))
     if type(limit) not in (int, float) or not spent or spent + LEAST_USD <= limit:
         return []
+    from_there = [f"{x['usd']:.2f} by {computer or 'your other computers'}" for computer, x in _computers(mine.parents[1]).items()
+                  if x["usd"] >= 0.01]
+    named = f" (of them, as named there: {', '.join(from_there)})" if from_there else ""
     own = f", or empty it (then each project's own limit holds, {DAILY:g} dollars where it has none)" \
         if _note(mine).get("limited") else ""
-    return [(f"DataForSEO: {spent:.2f} dollars are counted as spent today on all your projects together, and the daily "
+    return [(f"DataForSEO: {spent:.2f} dollars are counted as spent today on all your projects together{named}, and the daily "
             f"limit is {limit:g}, so {name} asks it for nothing more until midnight. To go on today, or "
             f"if so much was not spent (a run may have noted too much), raise the limit in Setup, with DataForSEO's "
             f"account{own}.")]
@@ -494,6 +618,55 @@ def _seen_spent(root: Path) -> tuple[float, bool]:
     return most, ledger is not None
 
 
+# Returns: {"usd": what DataForSEO cost today on every project here, and as far as is known on every other computer but
+#   ``machine``}, for a run that is about to start there ("": for the computer the person is at, once one ended here).
+def counted(home: Path, machine: str) -> dict:
+    top = home / pack_kept.FOLDER
+    spent = _spent_before(home) + sum(_seen_spent(p)[0] for p in _projects(top))
+    return {"usd": spent + sum(x["usd"] for name, x in _computers(home).items() if name != machine)}
+
+
+# Notes that a run ``given`` these accounts' variables is about to start on ``machine``: until it said what it cost (count_of)
+#   that is not known. Returns: Whether what it says counts: a run without DataForSEO's account has nothing to say of it.
+def starts(home: Path, machine: str, given: dict) -> bool:
+    if not given.get(LOGIN):
+        return False
+    there = _computers(home)
+    _computers(home, {**there, machine: {"usd": 0, **there.get(machine, {}), "going": True}})
+    return True
+
+
+# Takes note of what ``machine`` said of itself so. The largest it said today counts, as of a project.
+def count_of(home: Path, machine: str, said) -> None:
+    usd = said.get("usd") if isinstance(said, dict) else None
+    if type(usd) not in (int, float) or not 0 <= usd < MOST_USD:
+        return
+    there = _computers(home)
+    _computers(home, {**there, machine: {"usd": max(usd, there.get(machine, {}).get("usd", 0))}})
+
+
+# Returns: What other computers said today. ``now``: what is to be kept of it. (Each computer has its own day: what was
+#   said counts for the one it was heard on here.)
+def _computers(home: Path, now: dict | None = None) -> dict[str, dict]:
+    day = datetime.now().strftime("%Y-%m-%d")
+    if now is not None:
+        anchored.put_bytes(homes.closed(home), COMPUTERS, json.dumps({"day": day, "said": now}).encode(), mode=0o600)
+        return now
+    got = _read(homes.programs(home), COMPUTERS) or {}
+    return got.get("said") or {} if got.get("day") == day else {}
+
+
+# Returns: The folders of the projects in ``top``.
+def _projects(top: Path) -> list[Path]:
+    return sorted(p for p in top.iterdir() if not p.name.startswith(pack_kept.MAKING)) if top.is_dir() else []
+
+
+# Returns: What was spent today by the old ledger of every project. (No run writes it any more, and it was told once when it
+#   could not be read.)
+def _spent_before(home: Path) -> float:
+    return sum(_today(e) or 0 for e in (_ledger(home, LEDGER) or {}).get("entries", ()))
+
+
 # Puts what the other projects' runs spent on DataForSEO today in the project's own ledger, as one line of Haskap's, so
 #   that its script counts from the sum: the daily limit holds over all projects together. Each project's runs write
 #   their own ledger alone, so one can make the others' limit be reached earlier, and never lower what they count:
@@ -501,13 +674,16 @@ def _seen_spent(root: Path) -> tuple[float, bool]:
 #   most that was seen of each project counts (_seen_spent), its own too.
 #   What is left: a run can change its own ledger and its own file of limits while it runs, and two runs on different
 #   projects at the same moment do not see what the other spends meanwhile.
+#   ``used``: whether this run is given DataForSEO's account.
 # Returns: What the person is told: a ledger that could not be read, and what was missing in the project's own.
-def _spent_elsewhere(mine: Path) -> list[str]:
+def _spent_elsewhere(mine: Path, used: bool = True) -> list[str]:
     unread, said, home = [], [], mine.parents[1]
-    others = sorted(p for p in mine.parent.iterdir() if p != mine and not p.name.startswith(pack_kept.MAKING))
-    # (The old one of every project: no run writes it any more, and it was told once when it could not be read.)
-    spent = sum(_today(e) or 0 for e in (_ledger(home, LEDGER) or {}).get("entries", ()))
-    for root in others:
+    there = _computers(home)
+    spent = _spent_before(home) + sum(x["usd"] for x in there.values())
+    if used and (going := [name for name, x in there.items() if x.get("going")]):
+        said.append(f"What DataForSEO cost today in {', '.join(going)} is not known to the end: a run there is still going on, "
+                    "or the connection broke before it could say. This run's daily limit counted what Haskap last saw of it.")
+    for root in (p for p in _projects(mine.parent) if p != mine):
         most, read = _seen_spent(root)
         spent += most
         unread += [] if read else [root.name]
@@ -605,8 +781,13 @@ def _bytes(root: Path, rel: str, most: int = MOST) -> bytes | None:
 
 # Returns: The settings in file ``rel`` of ``root``, None for none that can be read.
 def _read(root: Path, rel: str, most: int = MOST) -> dict | None:
+    return _said(_bytes(root, rel, most) or b"")
+
+
+# Returns: What ``data`` says, None when it is no settings.
+def _said(data: bytes) -> dict | None:
     try:
-        doc = json.loads(_bytes(root, rel, most) or b"")
+        doc = json.loads(data)
     except (ValueError, RecursionError):
         return None
     return doc if isinstance(doc, dict) and not _deeper(doc, DEEP) else None
@@ -623,7 +804,11 @@ def _deeper(doc, most: int) -> bool:
 
 
 def _write(root: Path, rel: str, doc: dict) -> None:
-    anchored.put_bytes(root, rel, json.dumps(doc, indent=2).encode(), mode=0o600)
+    anchored.put_bytes(root, rel, _text(doc), mode=0o600)
+
+
+def _text(doc: dict) -> bytes:
+    return json.dumps(doc, indent=2).encode()
 
 
 def _is_there(path: Path) -> bool:

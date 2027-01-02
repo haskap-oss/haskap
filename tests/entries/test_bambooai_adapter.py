@@ -844,9 +844,10 @@ def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypat
         plan("prompts: ../task.md\nMean of y?")
 
 
-# A picture whose Chromium never answers has it ended and is asked for once more; the second time it is
-# an error like any other, never a wait without end. (Kaleido's process as it is: a shell script that
-# starts the program that answers.)
+# A picture whose Chromium never answers has it ended, also one that starts only after that time, and is
+# asked for once more; the second time it is an error like any other, never a wait without end; and that
+# Chromium is not started in one process, as BambooAI would have it: there its page could ask for a place
+# to draw on for ever. (Kaleido's process as it is: a shell script that starts the program that answers.)
 @pytest.mark.skipif(sys.platform == "win32", reason="its stand-in is a shell script")
 def test_a_picture_that_never_comes_does_not_hold_the_run(tmp_path):
     shim = registry.get("bambooai").adapter_dir / "shim"
@@ -855,19 +856,46 @@ def test_a_picture_that_never_comes_does_not_hold_the_run(tmp_path):
     (tmp_path / "kaleido" / "__init__.py").write_text("")
     (base.parent / "__init__.py").write_text("")
     base.write_text(
-        "import subprocess\n\n\nclass BaseScope:\n    _proc = None\n\n"
+        "import subprocess\nimport time\n\n\nclass BaseScope:\n    _proc = None\n\n"
+        "    def _build_proc_args(self):\n        return ['kaleido', '--no-sandbox', '--single-process']\n\n"
         "    def _perform_transform(self, data, **kw):\n"
-        "        self._proc = subprocess.Popen(['/bin/sh', '-c', data.pop(0) + '; true'],\n"
+        "        does = data.pop(0)\n        time.sleep(1.5 * does.startswith('late'))\n"
+        "        self._proc = subprocess.Popen(['/bin/sh', '-c', does.removeprefix('late ') + '; true'],\n"
         "                                      stdout=subprocess.PIPE)\n"
         "        got = self._proc.stdout.readline()\n        if not got:\n"
         "            raise ValueError('Transform failed')\n        return got\n")
     program = (f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(shim)!r}]\n"
                "import haskap_bamboo_export as e\nfrom kaleido.scopes.base import BaseScope\n"
-               "e.limit_exports(1)\nask = BaseScope()._perform_transform\n"
+               "e.limit_exports((1, 2))\nask = BaseScope()._perform_transform\n"
                "print(ask(['sleep 60', 'echo drawn']))\n"
+               "print(ask(['late sleep 60', 'echo drawn']))\nprint(BaseScope()._build_proc_args())\n"
                "for wants in (['sleep 60', 'sleep 60'], ['false', 'echo drawn']):\n"
                "    try:\n        print(ask(wants))\n    except ValueError as x:\n        print(x)\n")
     got = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=50,
                          check=False)
-    assert got.stdout.splitlines() == ["b'drawn\\n'", "its picture was not drawn within 1 seconds",
-                                       "Transform failed"], got.stderr
+    assert got.stdout.splitlines() == ["b'drawn\\n'", "b'drawn\\n'", "['kaleido', '--no-sandbox']",
+                                       "its picture was not drawn within 2 seconds", "Transform failed"], got.stderr
+
+
+# A picture that could not be drawn is told to the person, with where its figure is kept.
+def test_a_picture_that_was_not_drawn_is_told(tmp_path):
+    from adapters.bambooai_adapter import runner
+    from harness.entries.contract import RunContext
+
+    e = registry.get("bambooai")
+    point = next(p for p in e.manifest.entry_points if p.id == "analyse")
+    ctx = RunContext(entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
+                     outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={}, connection="api_key",
+                     model="openai/gpt-4.1-mini", proxy_port=broker.PROXY_PORT, proxy_token="hx-grant")
+    (tmp_path / "out").mkdir()
+
+    def detail(*figures: str) -> str:
+        (tmp_path / "out" / "run.json").write_text(json.dumps({"replay": "reproduced", "figures": figures}), encoding="utf-8")
+        return runner.RUNNER.interpret(ctx, 0, {}, []).detail
+
+    one = "BambooAI answered in its report, with 1 figure(s); its replay reproduced the cited results."
+    assert detail("figure-1.json", "figure-1.png") == one
+    assert detail("figure-1.json", "figure-1.png", "figure-2.json") == one + (
+        " 1 picture could not be drawn; its figure is kept as Plotly data (figures/figure-2.json).")
+    assert detail("figure-1.json", "figure-2.json").endswith(
+        " 2 pictures could not be drawn; their figures are kept as Plotly data (figures/figure-1.json, figures/figure-2.json).")

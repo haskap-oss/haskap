@@ -247,10 +247,12 @@ BUILD_SHIM = HERE / "shim" / "haskap_ralph_build.py"
 RALPH_SHIM = HERE / "shim" / "haskap_ralph.py"
 # Its dashboard's port in the jail (its own frontend's).
 WEB_PORT = 5173
-# Ralph's own hat collections (presets/, embedded in its binary) a task may name: every one but
+# Ralph's own hat collections (presets/, but for FILED embedded in its binary) a task may name: every one but
 # "merge-loop", which Ralph itself runs to merge its parallel loops.
 BUILD_HATS = ("code-assist", "code-assist-multimodel", "debug", "research", "autoresearch",
               "pdd-to-code-assist", "review", "wave-review", "hatless-baseline")
+# The one of them that is in its source alone, not in its binary: Ralph is given the file (presets/).
+FILED = "builtin:wave-review"
 # The one whose hats each name a Claude model of their own.
 MULTIMODEL = "builtin:code-assist-multimodel"
 # What of `ralph run`'s options Haskap decides, and why.
@@ -573,15 +575,20 @@ class _Runner:
             elif asked[key] and asked[key] != "none" and not asked[key].startswith("builtin:") \
                     and not (ctx.workspace / asked[key]).exists():
                 raise ValueError(f"there is no {asked[key]!r} in the working copy")
+        if asked["hats"] == FILED:
+            collection = ctx.entry.source_dir / "presets" / f"{FILED.removeprefix('builtin:')}.yml"
+            if not collection.is_file():
+                raise ValueError(f"Ralph's source is not here, which has its {collection.stem} hats: install the entry again")
+            asked["hats"] = str(shutil.copyfile(collection, front / collection.name))
         program = install.program(ctx.entry, ctx.install_dir)
         bin_dir, apart = ctx.scratch / "bin", bool(ctx.more)
         place = project_home.folder(ctx, kept_by_project.TURNS)
         # (A run on this same working copy that was stopped with Ralph's state in it: gone on with, or put where it belongs
         # first.)
         mark, before = kept_by_project.copy_mark(ctx.workspace), None
-        name, mine = kept_by_project.stopped_in(place, mark)
+        name, note = kept_by_project.stopped_in(place, mark)
         there = (ctx.workspace / ".ralph").is_dir()
-        left = kept_by_project.work_in(ctx.workspace, mine) if name else project_home.Work()
+        left = kept_by_project.work_in(ctx.workspace, note) if name else project_home.Work()
         kept, again = project_home.turn(ctx, place, kept_by_project.KIND, resume=asked["resume"], must=asked["must"],
                                         stopped=(name if there else "", left))
         if name and name != kept.name:

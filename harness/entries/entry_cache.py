@@ -9,8 +9,11 @@
 #   jail starts, everything that is not a file of the manifest's pinned revisions is removed,
 #   and every file is checked against the sha256 Haskap recorded after it was first downloaded
 #   (a file that changed, or that Haskap never recorded, is deleted, so the run downloads it
-#   again), and given the one time and permissions all have, and no extended attribute, so nothing there says
-#   anything of an earlier run but what the files hold; the folder is then bound read-write at INSIDE, the only writable place it adds, with
+#   again), and given the one time and permissions all have, no extended attribute, and a place on the disk of
+#   Haskap's choosing: each file is copied once (after the run that wrote it, else before the next:
+#   _copies_later), each folder made anew, so nothing there says anything of an earlier run but what the files
+#   hold, which of the pinned files are there (one bit a file), and on a full disk, until there is room, how what an
+#   earlier run wrote lies on it; the folder is then bound read-write at INSIDE, the only writable place it adds, with
 #   the cache's own variables pointed at it; after the jail exits, what is not of the pinned
 #   revisions is removed again, a file changed during the run is deleted, and so is a new one that is not
 #   the file git has for the revision (listed: its adapter's cache_files.yaml); each other new file's
@@ -47,9 +50,12 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
+import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from harness.entries import project_names
@@ -73,19 +79,32 @@ FILES = "files"
 # in EARLIER, where no one can say which run wrote what: it is removed.
 HUBS, EARLIER = "hubs", "hub"
 _PROJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# What all that is in FILES lies in for a moment, beside it, while Haskap makes that folder anew, and until the next start where it
+# ended or the disk was full just then (entry_cache.rs, WHOLE).
+_WHOLE = re.compile(r"haskap-whole-[0-9]+")
 RECORD = "record.json"
 LOCK = ".lock"
 # Where the cache is bound in the jail, the same for every entry.
 INSIDE = "/run/haskap-cache"
+# What its record says of a file that is as Haskap copied it. The lock Haskap holds while it makes those copies between two
+# runs; from how many bytes on it does so then, and says that a run waits for it: less is done in a moment.
+COPIED, COPYING, LARGE = "copied", ".copying", 64 << 20
 # Each kind's settings in the run (manifest CACHE_HOLDS, CACHE_ENV): the Hugging Face Hub's
 # cache folder. HF_HOME (where a token would be stored) is left as it is, never in the cache.
 ENV = {"huggingface-hub": {"HF_HUB_CACHE": INSIDE, "HUGGINGFACE_HUB_CACHE": INSIDE}}
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _CHUNK = 1 << 20
+# How many seconds go by between two looks for whether the person stopped the run, while files are read.
+_LOOKS = 0.1
 
 
 # (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
 class Busy(EntryRefused):
+    pass
+
+
+# The person stopped the run while it waited for Haskap's copies.
+class Stopped(Exception):
     pass
 
 
@@ -169,7 +188,7 @@ def _signature(st: os.stat_result) -> list[int]:
 
 # Returns: (the sha256 of regular file ``path``, its stat), read without following a link.
 # Errors: OSError when it is not a regular file with one link, or cannot be read.
-def _sha256(path: Path) -> tuple[str, os.stat_result]:
+def _sha256(path: Path, step: Callable[[], None] = lambda: None) -> tuple[str, os.stat_result]:
     fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))
     try:
         st = os.fstat(fd)
@@ -178,6 +197,7 @@ def _sha256(path: Path) -> tuple[str, os.stat_result]:
         h = hashlib.sha256()
         while chunk := os.read(fd, _CHUNK):
             h.update(chunk)
+            step()
         return h.hexdigest(), st
     finally:
         os.close(fd)
@@ -215,6 +235,15 @@ def _bytes(files: Path) -> int:
     return sizes.usage([files])
 
 
+# Returns: The folders in ``where`` that hold its checked files: FILES, and what of it a start left beside it (_WHOLE).
+def _checked(where: Path) -> list[Path]:
+    try:
+        left = [p for p in where.iterdir() if _WHOLE.fullmatch(p.name) and _is_dir(p)]
+    except OSError:
+        left = []
+    return [where / FILES, *left]
+
+
 # Makes entry folder ``where`` and its cache folder, each private (0700); a cache folder that
 # is not a folder (a link) is replaced by an empty one.
 def _make(where: Path) -> Path:
@@ -228,12 +257,12 @@ def _make(where: Path) -> Path:
     return files
 
 
-# Returns: The descriptor holding entry folder ``where``'s lock, taken without waiting.
+# Returns: The descriptor holding entry folder ``where``'s lock (``name``), taken without waiting.
 # Errors: Busy when another launch holds it.
-def _lock(where: Path) -> int:
+def _lock(where: Path, name: str = LOCK) -> int:
     from harness.runtime import file_lock
 
-    fd = os.open(where / LOCK, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
+    fd = os.open(where / name, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | getattr(os, "O_CLOEXEC", 0), 0o600)
     try:
         file_lock.flock(fd, file_lock.LOCK_EX | file_lock.LOCK_NB)
@@ -243,13 +272,74 @@ def _lock(where: Path) -> int:
     return fd
 
 
+# Returns: Whether Haskap makes its copies there now (_copies_later).
+def _copying(where: Path) -> bool:
+    if (where / COPYING).is_file():
+        try:
+            os.close(_lock(where, COPYING))
+        except Busy:
+            return True
+    return False
+
+
+# Returns: As _lock, once Haskap has made its copies there (``waits`` is called when that is to be waited for, ``step``
+#   again and again meanwhile).
+def _lock_after_copies(where: Path, waits: Callable[[], None] = lambda: None, step: Callable[[], None] = lambda: None) -> int:
+    unseen = 0
+    while True:
+        copies = _copying(where)
+        try:
+            return _lock(where)
+        except Busy:
+            # (It may have begun since that look.)
+            unseen = 0 if copies else unseen + 1
+            if unseen > 1:
+                raise
+            if unseen:
+                continue
+        waits()
+        waits = lambda: None
+        step()
+        time.sleep(0.1)
+
+
+# What Haskap found when it made its copies (Session._begin), by the cache's folder, until a run is told.
+_FOUND: dict[Path, dict] = {}
+# The names of files in it, by what was wrong with them.
+_NOTHING = {"replaced": (), "unrecorded": (), "foreign": (), "missing": ()}
+
+
+# Has Haskap make its copies of what a run on ``entry`` (``project``) downloaded, with the lowest priority, so that the next
+# run's start has nothing to wait for. (Haskap may end meanwhile: that start makes what is left.) ``waited``: a run waits
+# for it now.
+def _copies_later(entry, project: str, where: Path, waited: bool = False) -> threading.Thread:
+    def make() -> None:
+        with contextlib.suppress(Exception), contextlib.ExitStack() as held:
+            if sys.platform.startswith("linux") and not waited:
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 19)
+            held.callback(os.close, _lock(where, COPYING))
+            one = Session(entry, project)
+            held.callback(one.release)
+            one._fd = _lock(where)
+            _FOUND[where] = one._begin()
+
+    thread = threading.Thread(target=make, name="haskap-model-cache", daemon=True)
+    thread.start()
+    return thread
+
+
+# Returns: How much must be free for a copy of a file ``size`` long (entry_cache.rs, SPARE).
+def _for_a_copy(size: int) -> int:
+    return size + min(size, 1 << 30)
+
+
 # One launch's hold on an entry's cache (the broker's: begin before its jail starts, finish
 # after it exits). Only one launch of the entry holds it at a time.
 class Session:
 
     # project: The name of the project the launch works on (harness.entries.project_names; "" for none).
     def __init__(self, entry, project: str = "") -> None:
-        self.entry = entry
+        self.entry, self.project = entry, project
         self.cache = entry.manifest.cache
         self.where = folder(entry.id)
         self.files = self.where / FILES
@@ -262,6 +352,8 @@ class Session:
             self.hub = self.where / HUBS / name
         self._fd: int | None = None
         self._record: dict = {}
+        # How many things were removed before its copies were made.
+        self._removed = 0
         self._listed = listed(entry)
 
     # Returns: The binds of this launch's jail ("--bind", here, in the jail), in order: its
@@ -323,30 +415,85 @@ class Session:
     #   recorded, or that is not its pinned revision's.
     # Returns: What it found ({"phase": "checked", "what", "checked", "unchanged", "replaced",
     #   "unrecorded", "foreign", "missing", "removed", "bytes"}).
-    # Errors: Busy when another launch of it holds the cache (nothing is changed then).
-    def begin(self) -> dict:
+    #   ``waits`` is given what is waited for, {"phase": "copies", "what", "bytes"}, when that takes long; ``stop`` tells
+    #   whether the person stopped the run, and is asked again and again.
+    # Errors: Busy when another launch of it holds the cache (nothing is changed then); Stopped (Haskap goes on with its
+    #   copies, for the next run).
+    def begin(self, waits: Callable[[dict], None] = lambda _said: None, stop: Callable[[], bool] = lambda: False) -> dict:
         self.where.mkdir(parents=True, exist_ok=True)
-        self._fd = _lock(self.where)
+
+        def told(size: int = 0) -> None:
+            waits({"phase": "copies", "what": self.cache.what, "bytes": size or _bytes(self.files)})
+
+        def step() -> None:
+            if stop():
+                raise Stopped("stopped by the person")
+
+        looked = time.monotonic()
+
+        def seldom() -> None:
+            nonlocal looked
+            if time.monotonic() - looked >= _LOOKS:
+                step()
+                looked = time.monotonic()
+
+        self._fd = _lock_after_copies(self.where, told, step)
         try:
-            return self._begin()
+            if size := self._to_copy():
+                told(size)
+                # (Beside it, as the person may stop the run.)
+                self.release()
+                copies = _copies_later(self.entry, self.project, self.where, waited=True)
+                while copies.is_alive():
+                    step()
+                    copies.join(0.1)
+                self._fd = _lock_after_copies(self.where, step=step)
+            found = self._with(self._begin(seldom), _FOUND.pop(self.where, {}))
+            try:
+                step()
+            except Stopped:
+                _FOUND[self.where] = found
+                raise
+            return found
         except BaseException:
             self.release()
             raise
 
-    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: they are to be given to a run,
-    #   which finds no extended attribute, access list, permissions or time there that an earlier one set.
-    def _seen(self, given: bool = False):
+    # Returns: ``found``, with what ``earlier`` says that was removed then.
+    def _with(self, found: dict, earlier: dict) -> dict:
+        found["removed"] += self._removed + earlier.get("removed", 0)
+        for k in _NOTHING:
+            found[k] = list(dict.fromkeys([*earlier.get(k, ()), *found[k]]))
+        if "no_room" in earlier:
+            found.setdefault("no_room", earlier["no_room"])
+        return found
+
+    # Returns: How many bytes Haskap has to copy before this launch, 0 where that takes a moment only.
+    def _to_copy(self) -> int:
+        _make(self.where)
+        seen = self._seen()
+        self._removed = seen.removed
+        size = self._uncopied(seen, self._recorded())
+        return size if size >= LARGE else 0
+
+    # Returns: Its folder with only the files of its pinned revisions left in it; ``given``: the record of them, when they are
+    #   to be given to a run, which finds no extended attribute, access list, permissions or time there that an earlier one set.
+    def _seen(self, given: dict | None = None):
         return _RULES.Cache(self.files, [(r.kind, r.repo, r.revision) for r in self.cache.revisions], given)
+
+    def _recorded(self) -> dict:
+        pinned = tuple(_key(r, "") for r in self.cache.revisions)
+        return {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
 
     # Reads ``files`` ([(one below its folder, its record keys)]).
     # Returns: {file: (its sha256, _signature, the keys it is the pinned revision's file for), or None for one
-    #   that cannot be read}.
-    def _read(self, files: list[tuple[Path, list[str]]]) -> dict:
+    #   that cannot be read}. ``step`` is called again and again meanwhile.
+    def _read(self, files: list[tuple[Path, list[str]]], step: Callable[[], None] = lambda: None) -> dict:
         out = {}
         for name, keys in files:
             blob = self.files / name
             try:
-                got = _sha256(blob)
+                got = _sha256(blob, step)
             except OSError:
                 out[name] = None
                 continue
@@ -365,14 +512,52 @@ class Session:
                 **({"others_removed": others, "others_bytes": _bytes(self.hub)}
                    if self.hub is not None else {})}
 
-    def _begin(self) -> dict:
+    # Returns: How many bytes of the files in ``seen`` Haskap has still to write, by ``record``: a copy of each, or where
+    #   there is no room for that what fills its holes.
+    def _uncopied(self, seen, record: dict) -> int:
+        if os.name == "nt":
+            return 0
+        changed, free, out = {blob for blob, _ in seen.files(record)}, shutil.disk_usage(self.files).free, 0
+        for blob, keys in seen.files():
+            # (What is not in the record is not given to a run.)
+            if keys[0] in record and (blob in changed or not any(record.get(k, {}).get(COPIED) for k in keys)):
+                with contextlib.suppress(OSError):
+                    st = (self.files / blob).lstat()
+                    out += st.st_size if free >= _for_a_copy(st.st_size) else max(0, st.st_size - st.st_blocks * 512)
+        return out
+
+    # Returns: What is said of the files of ``first`` that were deleted for want of room, ``lost`` ({one: its size}).
+    def _no_room(self, first, lost: dict) -> dict:
+        listed_as, needs, names = self._listed or {}, 0, []
+        for blob, keys in first.files():
+            if blob in lost:
+                needs += (listed_as.get(keys[0]) or {"size": lost[blob]})["size"]
+                names += [f"{k.split(':', 1)[1].split('@')[0]}/{k.split('@', 1)[1].split('/', 1)[1]}" for k in keys]
+        return {"entry": self.entry.manifest.name, "files": names, "bytes": needs,
+                "short": max(0, needs - shutil.disk_usage(self.files).free)}
+
+    # ``step``: called again and again while it reads the files. What was found is kept for the next run when that raises.
+    def _begin(self, step: Callable[[], None] = lambda: None) -> dict:
         _make(self.where)
-        pinned = tuple(_key(r, "") for r in self.cache.revisions)
-        recorded = {k: v for k, v in _RULES.record(self.where / RECORD).items() if k.startswith(pinned)}
-        seen = self._seen(given=True)
+        recorded, first, free = self._recorded(), self._seen(), shutil.disk_usage(self.files).free
+        sizes = {blob: (self.files / blob).lstat().st_size for blob, _ in first.files()}
+        seen = self._seen(given=recorded)
+        # (One whose place on the disk a run chose, and that Haskap has no room to write anew, is given to no run.)
+        lost = {blob: n for blob, n in sizes.items() if free < _for_a_copy(n) and not os.path.lexists(self.files / blob)}
         os.chmod(self.files, 0o700)
-        found, self._record = seen.begin(recorded, self._read(seen.files()))
-        found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record)}
+        also = {"no_room": self._no_room(first, lost)} if lost else {}
+        try:
+            read = self._read(seen.files(), step)
+        except Stopped:
+            _FOUND[self.where] = self._with({"removed": first.removed + seen.removed - len(lost), **_NOTHING, **also},
+                                            _FOUND.pop(self.where, {}))
+            raise
+        found, self._record = seen.begin(recorded, read)
+        found["removed"] += first.removed - len(lost)
+        found = {"phase": "checked", "what": self.cache.what, **found, **self._settle(self._record), **also}
+        if lost:
+            for k in ("replaced", "unrecorded", "missing"):
+                found[k] = [n for n in found[k] if n not in also["no_room"]["files"]]
         self._link_pinned()
         return found
 
@@ -384,17 +569,23 @@ class Session:
     def finish(self) -> dict | None:
         if self._fd is None:
             return None
+        later = False
         try:
-            return self._finish()
+            done, later = self._finish()
+            return done
         finally:
             self.release()
+            if later:
+                _copies_later(self.entry, self.project, self.where)
 
-    def _finish(self) -> dict:
+    # Returns: (what finish does, whether enough is left to copy that Haskap does it before the next run).
+    def _finish(self) -> tuple[dict, bool]:
         if not _is_dir(self.files):
             _make(self.where)
         seen = self._seen()
         done, record = seen.finish(self._record, self._read(seen.files(self._record)), time.time())
-        return {"phase": "recorded", "what": self.cache.what, **done, **self._settle(record)}
+        later = self._uncopied(seen, record) >= LARGE
+        return {"phase": "recorded", "what": self.cache.what, **done, **self._settle(record)}, later
 
     # Lets the cache go without recording anything (a launch refused before its jail started).
     def release(self) -> None:
@@ -428,11 +619,15 @@ def words(report: dict) -> str:
     if phase == "machine":
         return (f"Its model cache ({what}) is kept on this computer, so this run on a machine "
                 "downloads its own copy there.")
+    if phase == "copies":
+        return (f"Haskap makes its own copy of its model cache ({what}, {_size(report.get('bytes') or 0)}), once after a "
+                "download or a change, so that nothing but the files themselves reaches this run from an earlier one. It "
+                "starts after that.")
     if phase == "unavailable":
         return f"Its model cache ({what}): {report.get('why') or 'it could not be used'}."
     out: list[str] = []
     if phase == "checked":
-        if not report.get("checked") and not report.get("missing"):
+        if not report.get("checked") and not report.get("missing") and not report.get("no_room"):
             out.append(f"Its model cache ({what}) is empty: this run downloads them, and Haskap "
                        "keeps them for later runs.")
         elif report.get("unchanged"):
@@ -450,6 +645,12 @@ def words(report: dict) -> str:
                        f"{'was' if len(report['unrecorded']) == 1 else 'were'} not recorded by "
                        "Haskap: deleted, so this run downloads "
                        f"{'it' if len(report['unrecorded']) == 1 else 'them'} again.")
+        if no_room := report.get("no_room"):
+            out.append(f"The disk has no room for Haskap to write {_list(no_room['files'])} of {no_room['entry']} anew, which an "
+                       "earlier run left with parts of it not on the disk, so it was deleted. "
+                       + (f"Free at least {_size(no_room['short'])} on the disk, or the download of it fails."
+                          if no_room["short"] else
+                          f"This run downloads it again, which needs {_size(no_room['bytes'])} on the disk."))
         gone = list(report.get("missing") or [])
         if gone:
             out.append(f"{_list(gone)} {'was' if len(gone) == 1 else 'were'} missing from its "
@@ -504,7 +705,7 @@ def view(entry) -> dict | None:
 
     where = folder(entry.id)
     rec = _RULES.record(where / RECORD)
-    pinned, others = _bytes(where / FILES), _bytes(where / HUBS) + _bytes(where / EARLIER)
+    pinned, others = sum(map(_bytes, _checked(where))), _bytes(where / HUBS) + _bytes(where / EARLIER)
     held = pinned + others
     return {"what": c.what, "bytes": held, "size_words": sizes.words(held) if held else "",
             # Its checked files' share, and its other downloads' (keep_other_downloads).
@@ -517,7 +718,7 @@ def view(entry) -> dict | None:
             "in_use": in_use(entry.id)}
 
 
-# Returns: Whether a launch of entry ``entry_id`` holds its cache now.
+# Returns: Whether a launch of entry ``entry_id`` holds its cache now (Haskap's own copying is none).
 def in_use(entry_id: str) -> bool:
     where = folder(entry_id)
     if not (where / LOCK).is_file():
@@ -525,7 +726,7 @@ def in_use(entry_id: str) -> bool:
     try:
         fd = _lock(where)
     except (Busy, OSError):
-        return True
+        return not _copying(where)
     os.close(fd)
     return False
 
@@ -541,17 +742,19 @@ def clear(entry) -> int:
     if not where.is_dir():
         return 0
     try:
-        fd = _lock(where)
+        fd = _lock_after_copies(where)
     except Busy:
         raise Busy("a run of it is using its model cache now: clear it once that run "
                    "ends") from None
     try:
-        held = [where / name for name in (FILES, HUBS, EARLIER)]
-        freed = sum(_bytes(d) for d in held)
+        held = [*_checked(where), where / HUBS, where / EARLIER]
+        freed = sum(map(_bytes, held))
         for d in held:
             _RULES.remove(d)
+        freed -= sum(map(_bytes, held))
         with contextlib.suppress(OSError):
             (where / RECORD).unlink()
+        _FOUND.pop(where, None)
         _make(where)
         return freed
     finally:

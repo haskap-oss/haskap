@@ -12,6 +12,8 @@ from pathlib import Path
 from adapters.pm_claude_skills_adapter import schedules
 
 BY_PROJECT = (schedules.FOLDER,)
+# Haskap starts them, also those that a run in the Linux VM set.
+HERE = (schedules.TABLE,)
 
 
 # Writes in ``making``, the folder of a project that has none yet, the schedules that were set on it while every project's

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ import pytest
 from harness.entries import brought_home, remote, remote_agent
 from harness.machines import placement, vm_session
 from tests.entries.test_brought_home import Trip
-from tests.entries.test_links_back import _back, _nothing_kept_after, _tree  # noqa: F401
+from tests.entries.test_links_back import _nothing_kept_after, _tree  # noqa: F401
 
 
 # A place of the person's here, with a link of theirs to another disk, and runs that change a copy of it elsewhere.
@@ -27,6 +28,8 @@ class Place:
 
     def __init__(self, tmp: Path, how: str) -> None:
         self.tmp, self.how, self.n = tmp, how, 0
+        # Where what comes back is unpacked (None: in a folder of the run's).
+        self.into = None
         self.here, self.disk = tmp / "here", tmp / "disk"
         (self.here / "d").mkdir(parents=True)
         (self.here / "d" / "f").write_text("f")
@@ -44,11 +47,6 @@ class Place:
         self.n += 1
         tmp = self.tmp / f"run{self.n}"
         tmp.mkdir()
-        if self.how == "home":
-            trip = Trip(self.here, tmp)
-            change(trip.there)
-            meanwhile(self.here)
-            return trip.back()
         if self.how == "vm":
             self.vm.push([self.here])
             change(Path(self.vm.there(self.here)))
@@ -56,11 +54,20 @@ class Place:
             told = len(self.vm.told)
             assert self.vm.finish() == ""
             return " ".join(self.vm.told[told:])
-        there = tmp / "there"
-        shutil.copytree(self.here, there, symlinks=True)
+        there, sent = tmp / "there", None
+        if self.how == "home":
+            sent = Trip(self.here, tmp).sent
+        else:
+            shutil.copytree(self.here, there, symlinks=True)
         change(there)
         meanwhile(self.here)
-        return _back(there, self.here, tmp, m=self._incus(there, tmp) if self.how == "incus" else None)
+        m = self._incus(there, tmp) if self.how == "incus" else remote.Machine(remote.LocalTransport(), root=str(tmp / "root"))
+        into = (self.into or tmp) / "into"
+        into.mkdir()
+        left = m.fetch([str(there)], into)
+        launch = SimpleNamespace(keys=None, entry_name="Echo", spec=SimpleNamespace(
+            chdir="/", mounts=(("--bind", str(self.here), str(there)),)))
+        return "\n".join(remote._put_back(into / "0", self.here, sent, (), left.get(0, []), launch))
 
     def _incus(self, there: Path, tmp: Path) -> placement.IncusMachine:
         pack = [sys.executable, "-I", remote_agent.__file__, "packto", str(tmp / "back.tar"), str(there)]
@@ -101,16 +108,18 @@ def test_a_new_link_through_one_of_the_persons_that_stays(place):
         _put(there, "data")
         (there / "data" / "x").write_text("theirs")
         os.symlink("data/x", there / "rel")
-        os.symlink("d/f", there / "good")
+        os.symlink(there / "data" / "x", there / "abs")
+        os.symlink(there / "d" / "f", there / "good")
     said = place.run(change)
     assert place.now() == ([], {**was, "good": "-> d/f"})
-    assert ": rel." in said and "data" in said
+    assert "abs" in said and "rel" in said and "data" in said and "good" not in said
 
 
 def _one(there):
     (there / "d" / "e").mkdir()
     (there / "d" / "e" / "w").write_text("w")
     os.symlink("d/e/../../x", there / "rel")
+    os.symlink(there / "d" / "e" / ".." / ".." / "x", there / "abs")
     (there / "x").write_text("x")
 
 
@@ -118,7 +127,7 @@ def _one(there):
 def test_a_folder_on_the_way_that_another_run_makes_a_link(place):
     place.run(_one)
     was = place.now()
-    assert was[0] == [] and was[1]["rel"] == "-> d/e/../../x"
+    assert was[0] == [] and was[1]["rel"] == was[1]["abs"] == "-> d/e/../../x"
 
     def two(there):
         _put(there, "d/e", ".")
@@ -133,6 +142,7 @@ def test_a_third_run_that_undoes_a_part(place):
 
     def two(there):
         (there / "rel").unlink()
+        (there / "abs").unlink()
         _put(there, "d/e", ".")
     assert place.run(two) == ""
     assert place.now()[1]["d/e"] == "-> ."
@@ -160,6 +170,106 @@ def test_a_link_of_the_persons_own_is_not_turned(place):
     (place.here / "mine").unlink()
     place.run(lambda there: _put(there, "deep", "d"))
     assert place.now()[1]["deep"] == "-> d"
+
+
+# The person's own link that leads out, or that names the place by its whole path, leads where they meant it after any run.
+@pytest.mark.parametrize("to", ["{here}/d/e/../../x", "../here/d/e/../../x", "d/e/../../../disk/x", "{here}/d/e/../../../disk/x"])
+def test_where_a_link_of_the_persons_leads_outside_stays(tmp_path, place, to):
+    (place.here / "d" / "e").mkdir()
+    (place.here / "x").write_text("mine")
+    (tmp_path.parent / "disk").mkdir(exist_ok=True)
+    (tmp_path.parent / "disk" / "x").write_text("another")
+    os.symlink(to.format(here=place.here), place.here / "mine")
+    was, leads = place.now(), os.path.realpath(place.here / "mine")
+    said = place.run(lambda there: _put(there, "d/e", "."))
+    assert place.now() == was and os.path.realpath(place.here / "mine") == leads
+    assert "already would lead out of" in said and ": d/e." in said
+    shutil.rmtree(tmp_path.parent / "disk")
+
+
+def test_a_link_on_its_way_may_change_within_the_place(place):
+    for n in ("1", "2"):
+        (place.here / "versions" / n).mkdir(parents=True)
+        (place.here / "versions" / n / "f").write_text(n)
+    os.symlink("1", place.here / "versions" / "now")
+    os.symlink(place.here / "versions" / "now" / "f", place.here / "mine")
+    said = place.run(lambda there: _put(there, "versions/now", "2"))
+    assert "Left out" not in said and "stay as they were" not in said
+    assert (place.here / "mine").read_text() == "2"
+
+
+# A link that goes round in a circle leads nowhere, and not out, until something else is on its way.
+def test_a_link_in_a_circle(tmp_path, place):
+    (place.here / "b" / "b").mkdir(parents=True)
+    os.symlink("b/../l", place.here / "b" / "l")
+    (tmp_path / "l").write_text("SECRET")
+    was = place.now()
+    said = place.run(lambda there: _put(there, "b/b", ".."))
+    assert place.now() == was and ": b/b." in said
+    assert place.run(lambda there: (there / "b" / "l").unlink()) == "" and "b/l" not in place.now()[1]
+
+
+# Where the system takes "D" and "d" for one (a Mac, Windows; here a folder of memory made so), a new "D/5" is on the way of a
+# link that names "d/5"; and of two files of one name one is there, and the other is said.
+ONE_NAME = '''
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+at = Path(sys.argv[1])
+subprocess.run(["mount", "-t", "tmpfs", "-o", "casefold", "none", str(at)], check=True)
+(at / "one").mkdir()
+subprocess.run(["chattr", "+F", str(at / "one")], check=True)
+from harness.entries import remote
+from tests.entries.test_links_turned import Place
+from tests.entries.test_remote_entry import _archive, _Packs
+remote.spool_dir = lambda: str(at / "one")
+out = {}
+for how in ("project", "home", "vm", "incus"):
+    for was, new in (("d/5", "D/5"), ("\\u00e9/5", "\\u00c9/5"), ("e\\u0301", "\\u00e9")):
+        tmp = at / "one" / f"{how}{len(out)}"
+        tmp.mkdir()
+        place = Place(tmp, how)
+        (place.here / was).mkdir(parents=True)
+        os.symlink(f"{was}/{'../' * len(Path(was).parts)}x", place.here / "1")
+        (place.here / "x").write_text("mine")
+
+        def change(there):
+            shutil.rmtree(there / Path(was).parts[0])
+            (there / new).parent.mkdir(exist_ok=True)
+            os.symlink(".", there / new)
+            (there / "b").write_text("b")
+            if not (there / "B").exists():
+                (there / "B").write_text("B")
+        said = place.run(change)
+        out[f"{how} {was}"] = [place.now()[0], (place.here / "b").read_text(), said]
+got = at / "got"
+got.mkdir()
+for name in "bB":
+    (got / name).write_text(name)
+(at / "one" / "here").mkdir()
+out["mirror"] = [[], "", " ".join(remote.mirror(got, at / "one" / "here"))]
+(at / "one" / "into").mkdir()
+archive = _archive([("0", b"5", ""), ("0/b", b"0", "b"), ("0/B", b"0", "B"), ("0/D", b"5", ""), ("0/D/f", b"0", "f")])
+left = remote.Machine(_Packs(archive), root="/nowhere").fetch(["/a"], at / "one" / "into")
+said = " ".join(remote.mirror(at / "one" / "into" / "0", at / "one" / "here", left=left[0]))
+out["unpack"] = [[], (at / "one" / "here" / "B").read_text(), said]
+print(json.dumps(out))
+'''
+
+
+def test_two_names_that_are_one_here(tmp_path):
+    at = tmp_path / "cf"
+    at.mkdir()
+    able = subprocess.run(["unshare", "-rm", "sh", "-c", 'mount -t tmpfs -o casefold none "$1" && mkdir "$1/x" && chattr +F "$1/x"',
+                           "sh", str(at)], check=False, capture_output=True)
+    if able.returncode:
+        pytest.skip(f"no folder can be made here that takes two names for one: {able.stderr.decode()[-200:]}")
+    p = subprocess.run(["unshare", "-rm", sys.executable, "-c", ONE_NAME, str(at)], check=False, capture_output=True, text=True,
+                       cwd=Path(remote.__file__).parents[2])
+    assert p.returncode == 0, p.stderr
+    out = json.loads(p.stdout)
+    assert len(out) == 14 and all(leads_out == [] for leads_out, *_ in out.values()), out
+    assert "takes their names for the names of others" in out["mirror"][2], out
+    assert out["unpack"][1] == "b" and " instead: B. " in out["unpack"][2], out
 
 
 # Links of two runs, each on the way of the next, as high up as one likes.

@@ -6,6 +6,7 @@
 
 import errno
 import json
+import mmap
 import os
 import re
 import shutil
@@ -19,13 +20,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
-from harness.entries import broker, brought_home, homes, remote
+from harness.entries import broker, brought_home, homes, pack_kept, remote, remote_agent
+from harness.entries import run as entry_run
 from harness.entries.contract import KeptDatabase
 from harness.platform import native
-from harness.runtime import plain_copy
+from harness.runtime import anchored, plain_copy
 from tests.entries import test_remote_entry as entry
-from tests.entries.test_run_entry import ECHO, RUNNER
+from tests.entries.test_run_entry import ECHO, RUNNER, _bwrap_works
 
 PLACES = native.part("places")
 KEEPER = ECHO + r'''
@@ -44,7 +47,7 @@ os.remove(os.path.join(home, "sessions/forgotten-but-used.jsonl"))
 # A home here, sent with ``send`` to the folder ``there``, where a test changes it as a run would, and put ``back``.
 class Trip:
 
-    def __init__(self, home: Path, tmp: Path, databases=(), place: Path | None = None, without_keys=nullcontext) -> None:
+    def __init__(self, home: Path, tmp: Path, databases=(), place: Path | None = None, without_keys=nullcontext, **more) -> None:
         self.home, self.there, self.old, self.tmp = home, tmp / "there", tmp / "old", tmp
         self.old.mkdir()
 
@@ -54,7 +57,8 @@ class Trip:
             assert remote.tree_digest(tmp / "sent" / "t") == digest
             (tmp / "sent" / "t").rename(self.there)
 
-        self.sent = brought_home.send(home, place or home, databases, remote._pack, go, without_keys, home, self.old, None)
+        self.sent = brought_home.send(home, place or home, databases, remote._pack, go, without_keys, home, self.old, None,
+                                      **more)
 
     def back(self, covered=()) -> str:
         got = self.tmp / "got"
@@ -136,6 +140,129 @@ def test_a_run_on_a_machine_leaves_what_others_kept_here_meanwhile(tmp_path, mon
     assert any("another run changed settings.txt" in p for p in outcome.problems), outcome
 
 
+# What a skill pack's scripts keep for the project is there on a machine too, and what they did there is here for its next
+# run, whatever another run kept here meanwhile; its adapter looks at it before the run and once it ended.
+def test_what_a_packs_scripts_keep_is_kept_from_a_run_on_a_machine(tmp_path, monkeypatch):
+    script = ("import os, pathlib\nkept = pathlib.Path(os.environ['HOME'], '.cache/kp')\n"
+              "pathlib.Path(os.environ['OUT'], 'report.md').write_text('had ' + (kept / 'list.jsonl').read_text())\n"
+              "with open(kept / 'list.jsonl', 'a') as f:\n    f.write('there\\n')\n(kept / 'new').write_text('made there')\n")
+    monkeypatch.setattr(entry, "KEY_CHECK", script)
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    looked = []
+
+    def look(when, mine, run_dir):
+        looked.append((when, sorted(p.name for p in (mine / ".cache/kp").glob("*")), run_dir))
+        return [f"Its adapter looked {when}."]
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=(".cache/kp",), first=lambda _home, _making: None,
+        before=lambda mine, run_dir, *_a: look("before", mine, run_dir),
+        after=lambda mine, run_dir, *_a: look("after", mine, run_dir)),))
+    w, close = entry._world(tmp_path, monkeypatch)
+    entry._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = [".cache/kp"], {"home": True}
+    at.write_text(yaml.safe_dump(m))
+    mine = homes.home("key-pack") / "by-project/app-1/.cache/kp"
+    shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
+    mine.mkdir(parents=True)
+    (mine / "list.jsonl").write_text("here\n")
+    fetch = remote.Machine.fetch
+
+    def fetched(*a, **k):
+        with open(mine / "list.jsonl", "a") as out:
+            out.write("meanwhile\n")
+        return fetch(*a, **k)
+    monkeypatch.setattr(remote.Machine, "fetch", fetched)
+    try:
+        outcome = entry_run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
+            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=entry._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], machine="m1", project="app-1")
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert (w["run"] / "out/report.md").read_text() == "had here\n"
+    assert _files(mine) == {"list.jsonl": "here\nmeanwhile\nthere\n", "new": "made there"}
+    assert [(when, names) for when, names, _d in looked] == [("before", ["list.jsonl"]), ("after", ["list.jsonl", "new"])]
+    assert "Its adapter looked before." in outcome.detail and "Its adapter looked after." in outcome.detail
+
+
+# A key or a sign-in the pack's own files hold stays here, whatever its adapter names so: the run there has none of it, is
+# said to go without, and what it makes of it there is not put here; its other files go and come back. A folder that is not
+# sent at all does not come back either. Where only part of a file goes, that is what the run there has, and all of it stays here.
+def test_a_sign_in_a_pack_keeps_is_not_sent_to_a_machine(tmp_path, monkeypatch):
+    script = ("import json, os, pathlib\nhome = pathlib.Path(os.environ['HOME'])\nseen = {}\n"
+              "for top in ('.cache/kp', 'models'):\n    for p in sorted((home / top).rglob('*')):\n"
+              "        seen[str(p.relative_to(home))] = p.read_text() if p.is_file() else ''\n"
+              "pathlib.Path(os.environ['OUT'], 'report.md').write_text(json.dumps(seen))\n"
+              "(home / '.cache/kp/token.json').write_text('made there')\n(home / '.cache/kp/more').mkdir(exist_ok=True)\n"
+              "(home / '.cache/kp/more/b.json').write_text('made there')\n(home / '.cache/kp/new.json').write_text('made there')\n"
+              "(home / '.cache/kp/both').write_text('there')\n(home / 'models/x').write_text('large')\n")
+    monkeypatch.setattr(entry, "KEY_CHECK", script)
+    monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+    keep = (".cache/kp", "models")
+
+    def stays(rel: str, at: Path, _mine: Path) -> bool | pack_kept.Part:
+        assert os.path.lexists(at), at
+        if rel == ".cache/kp/part":
+            return pack_kept.Part(lambda _at, to: to.write_text("7"), lambda *_: False)
+        return rel in ("models", ".cache/kp/token.json", ".cache/kp/more") or rel.startswith((".cache/kp/more/", "models/"))
+
+    monkeypatch.setattr(pack_kept, "_all_rules", lambda _root: (SimpleNamespace(
+        BY_PROJECT=keep, first=lambda _home, _making: None, before=lambda *_a: [], after=lambda *_a: [], stays=stays,
+        left_here=lambda mine, name: [pack_kept.keys_stay(name, ["Acme"])] if (mine / ".cache/kp/token.json").is_file() else []),))
+    w, close = entry._world(tmp_path, monkeypatch)
+    entry._add_key_pack(w)
+    at = w["co"] / "adapters/key_pack_adapter/manifest.yaml"
+    m = yaml.safe_load(at.read_text())
+    del m["pack"]["accounts_env"], m["accounts"]
+    m["pack"]["keeps"], m["sandbox"] = list(keep), {"home": True}
+    at.write_text(yaml.safe_dump(m))
+    shutil.rmtree(homes.home("key-pack"), ignore_errors=True)       # (another test's)
+    mine = homes.home("key-pack") / "by-project/app-1"
+    had = {".cache/kp/token.json": "kept-secret-5f1c", ".cache/kp/more/a.json": "kept-secret-5f1c", ".cache/kp/list": "here", ".cache/kp/both": "here",
+           ".cache/kp/part": "7, kept-secret-5f1c", "models/m": "kept-secret-5f1c model"}
+    for rel, text in had.items():
+        (mine / rel).parent.mkdir(parents=True, exist_ok=True)
+        (mine / rel).write_text(text)
+    # (Another name of the sign-in's file.)
+    os.link(mine / ".cache/kp/token.json", mine / ".cache/kp/a")
+    had[".cache/kp/a"] = "kept-secret-5f1c"
+    sent, fetch, send = [], remote.Machine.fetch, remote.Machine._send
+
+    def fetched(*a, **k):
+        (mine / ".cache/kp/both").write_text("meanwhile")
+        return fetch(*a, **k)
+
+    def went(self, fh, *a, **k):
+        sent.append(fh.read())
+        fh.seek(0)
+        return send(self, fh, *a, **k)
+
+    monkeypatch.setattr(remote.Machine, "fetch", fetched)
+    monkeypatch.setattr(remote.Machine, "_send", went)
+    try:
+        outcome = entry_run.run_entry(
+            "key-pack", "use", proxy_state=w["state"], proxy_port=w["port"], provider="openai", workspace=w["run"] / "ws",
+            outputs_dir=w["run"] / "out", scratch=w["run"] / "scratch", inputs={"task": w["task"]}, connection="api_key",
+            model="gpt-x", checker=entry._Checker(), broker_path=str(w["ptmp"] / broker.SOCKET_NAME), tmp=w["ptmp"],
+            base=w["co"], machine="m1", project="app-1")
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert json.loads((w["run"] / "out/report.md").read_text()) == {
+        ".cache/kp/list": "here", ".cache/kp/both": "here", ".cache/kp/part": "7"}
+    assert sent and not any(b"kept-secret-5f1c" in s for s in sent)
+    assert _files(mine) == {**had, ".cache/kp/new.json": "made there", ".cache/kp/both": "meanwhile"}
+    assert "goes without what Key pack's own files hold on this computer: Acme." in outcome.detail
+    # (What it says of them names the pack, not the agent that hosted it.)
+    assert any("of what Key pack keeps too" in p for p in outcome.problems), outcome
+
+
 # A machine that goes away before all of it came back.
 def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monkeypatch):
     home = homes.home("gone-agent")
@@ -148,6 +275,99 @@ def test_what_is_kept_here_stays_whole_when_the_machine_goes_away(tmp_path, monk
             raise remote.RemoteRefused("the connection was lost")
     assert "lost" in remote._bring_back(Gone(), plan, launch, "/run", None)
     assert _files(home) == {"a.jsonl": "here\n"}
+
+
+# ---- A file of which only a part was sent
+
+# Whatever became of the part there, the whole one here is never replaced by it, nor taken away: the pack joins them, or what
+# came back is kept beside.
+@pytest.mark.parametrize("name", ["a.txt", "a.json"])
+def test_the_whole_file_here_outlives_its_part(home, trip, name):
+    def sent(joined):
+        (home / name).write_text("[1, 2]")
+        return trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda _at, to: to.write_text("[1]"), joined))
+
+    t = sent(lambda *_: False)
+    assert (t.there / name).read_text() == "[1]" and t.back() == ""
+    (t := sent(None)).there.joinpath(name).unlink()
+    assert t.back() == "" and (home / name).read_text() == "[1, 2]"
+    for joined in (None, lambda *_: False):
+        (t := sent(joined)).there.joinpath(name).write_text("[1, 3]")
+        assert name in t.back() and (home / name).read_text() == "[1, 2]"
+        assert [p.read_text() for p in (home / brought_home.FROM).rglob(name)] == ["[1, 3]"]
+        shutil.rmtree(home / brought_home.FROM)
+    got = []
+    (t := sent(lambda *how: got.append(how) is None)).there.joinpath(name).write_text("[1, 3]")
+    assert t.back() == "" and got == [(home / name, b"[1]", b"[1, 3]")] and (home / name).read_text() == "[1, 2]"
+    # An account key is taken out of a part as of any file.
+    asked = []
+    without = contextmanager(lambda at: (asked.append((at / name).read_text()), (yield at)))
+    trip(stays=lambda rel, _at: rel == name and pack_kept.Part(lambda _at, to: to.write_text("[1]")), without_keys=without)
+    assert asked == ["[1]"]
+
+
+# Puts at ``at`` what a run can leave there: a link to the file or folder ``far``, or to nothing, a pipe, or a folder.
+def planted(at: Path, what: str, far: Path) -> None:
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.unlink(missing_ok=True)
+    if what == "a pipe":
+        os.mkfifo(at)
+    elif what == "a folder":
+        at.mkdir()
+        (at / "in it").write_text("x")
+    else:
+        at.symlink_to({"a link": far, "a link to a folder": far.parent, "a link to nothing": far.parent / "nothing"}[what])
+
+
+PLANTED = ("a link", "a link to a folder", "a link to nothing", "a pipe", "a folder")
+
+
+# What a run leaves at the name of a file that goes in part is never written through by Haskap, which could reach what the
+# run cannot: on the way there, also when it is put there at the last moment, and on the way back.
+@pytest.mark.skipif(sys.platform == "win32", reason="a run there makes none")
+@pytest.mark.parametrize("what", PLANTED)
+def test_a_part_is_never_written_through_what_a_run_left_there(home, trip, tmp_path, monkeypatch, what):
+    far = tmp_path / "far/file"
+    far.parent.mkdir()
+    far.write_text("the person's")
+    wrote = []
+    stays = lambda rel, _at: rel == "d/a" and pack_kept.Part(
+        lambda _at, to: to.write_text("[1]"), lambda at, _was, there: wrote.append(at) or not anchored.put_bytes(home, "d/a", there))
+    planted(home / "d/a", what, far)
+    t = trip(stays=stays)
+    # (A pipe is no thing that is sent.)
+    stayed = {"d/a"} - ({"d/a"} if what == "a pipe" else set())
+    assert stayed <= t.sent.stayed and not t.sent.parts and not (t.there / "d/a").is_file()
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    copy, late = plain_copy.copy_tree, [1]
+
+    def copied(src, *a, **k):
+        if late and late.pop():
+            planted(home / "d/a", what, far)
+        return copy(src, *a, **k)
+    monkeypatch.setattr(plain_copy, "copy_tree", copied)
+    t = trip(stays=stays)
+    assert not late and stayed <= t.sent.stayed and not t.sent.parts
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    t = trip(stays=stays)
+    (t.there / "d/a").write_text("[1, 3]")
+    planted(home / "d/a", what, far)
+    assert "d/a" in t.back() and wrote == []
+    # A link for the folder on the way.
+    shutil.rmtree(home / "d")
+    (home / "d").mkdir()
+    (home / "d/a").write_text("[1, 2]")
+    t = trip(stays=stays)
+    (t.there / "d/a").write_text("[1, 3]")
+    shutil.rmtree(home / "d")
+    (far.parent / "a").write_text("the person's")
+    (home / "d").symlink_to(far.parent)
+    t.back()
+    assert wrote == [] and sorted((p.name, p.read_text()) for p in far.parent.iterdir()) == [("a", "the person's"), ("file", "the person's")]
 
 
 # ---- Files
@@ -195,6 +415,27 @@ def test_a_file_in_a_folders_place_and_a_folder_in_a_files(home, trip):
     (t.there / "f/y").write_text("y")
     assert t.back() == ""
     assert _files(home) == {"d": "a file now", "f/y": "y"}
+
+
+# A file beside a folder is no database's log, whatever it is called: it neither goes with the folder nor is it left out with it.
+def test_a_file_beside_a_folder_is_no_log_of_it(home, trip):
+    (home / "d").mkdir()
+    (home / "d-wal").write_text("mine")
+    t = trip()
+    (t.there / "d").rmdir()
+    (t.there / "n").mkdir()
+    (t.there / "n-journal").write_text("new")
+    assert t.back() == "" and not (home / "d").exists()
+    assert _files(home) == {"d-wal": "mine", "n-journal": "new"}
+
+
+# What a run leaves of a log whose database it took away is not lost without a word.
+def test_a_log_that_is_left_of_a_database_is_there(home, trip):
+    (home / "d.db").write_text("mine")
+    t = trip()
+    (t.there / "d.db").unlink()
+    (t.there / "d.db-wal").write_text("its log")
+    assert t.back() == "" and _files(home) == {"d.db-wal": "its log"}
 
 
 def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
@@ -379,7 +620,8 @@ def test_what_finds_no_room_here_is_kept_where_it_came(tmp_path, monkeypatch, tr
     monkeypatch.setattr(brought_home.anchored, "put_file", full)
     plan = remote._Plan(mounts=[], back=[("/there", home)], forwards=[], sent={0: t.sent})
     machine = SimpleNamespace(fetch=lambda _paths, into: plain_copy.copy_tree(t.there, into / "0") and {})
-    said = remote._bring_back(machine, plan, SimpleNamespace(keys=None, entry_name="Echo", guard=None), "/run", None)
+    launch = SimpleNamespace(keys=None, entry_name="Echo", guard=None, spec=SimpleNamespace(chdir="/", mounts=()))
+    said = remote._bring_back(machine, plan, launch, "/run", None)
     assert (home / "a").read_text() == "a" and "No space left" in said
     [there] = tmp_path.glob("hx-kept-*/0")
     assert str(there) in said and (there / "a").read_text() == "there"
@@ -675,7 +917,8 @@ def test_what_a_program_writes_as_the_database_is_put_back_is_never_lost(home, t
         real = brought_home._is_open
         monkeypatch.setattr(brought_home, "_is_open", lambda *a: (real(*a), opened())[0])
         put = brought_home.anchored.put_file
-        monkeypatch.setattr(brought_home.anchored, "put_file", lambda *a: (opened() if SESSIONS in a[3] else None, put(*a))[1])
+        monkeypatch.setattr(brought_home.anchored, "put_file", lambda *a: (
+            opened() if SESSIONS in a[3] or a[3].endswith("-db") else None, put(*a))[1])
     else:
         for name, do in (("replace", os.replace), ("link", os.link)):
             monkeypatch.setattr(brought_home.os, name, lambda *a, _do=do, **k: (
@@ -691,6 +934,125 @@ def test_what_a_program_writes_as_the_database_is_put_back_is_never_lost(home, t
     with closing(sqlite3.connect(home / SESSIONS)) as db:
         there = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
         assert (db.execute("SELECT count(*) FROM mine").fetchone()[0] if "mine" in there else 0) == wrote, said
+
+
+# A disk that gives no file a second name says so in many ways: a new database is put in its place there as well, but not over
+# one made here just then.
+@pytest.mark.parametrize("made_here", [False, True])
+@pytest.mark.parametrize("says", [errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL, errno.EMLINK])
+def test_a_new_database_has_its_place_on_any_disk(home, trip, tmp_path, monkeypatch, says, made_here):
+    t = trip(databases=[_how(home)])
+    _db(t.there, "a")
+    (tmp_path / "other").mkdir()
+    _db(tmp_path / "other", "b")
+    link = os.link
+
+    def refused(*a, **k):
+        if Path(a[1]).name != Path(SESSIONS).name:
+            return link(*a, **k)
+        if made_here and not (home / SESSIONS).exists():
+            shutil.copy(tmp_path / "other" / SESSIONS, home / SESSIONS)
+        raise OSError(says, os.strerror(says))
+
+    monkeypatch.setattr(brought_home.os, "link", refused)
+    assert t.back() == ""
+    monkeypatch.undo()
+    assert _said(home) == {"a": ["first"], **({"b": ["first"]} if made_here else {})}
+
+
+# Nor over one that is made here at the last moment.
+@pytest.mark.parametrize("at_once", [True, False])
+def test_a_new_database_is_never_put_over_one_made_just_then(home, trip, tmp_path, monkeypatch, at_once):
+    t = trip(databases=[_how(home)])
+    _db(t.there, "a")
+    (tmp_path / "other").mkdir()
+    _db(tmp_path / "other", "b")
+    link, looked, placed = os.link, anchored.names_at, getattr(brought_home, "_only_there", None)
+
+    def made() -> None:
+        if not (home / SESSIONS).exists():
+            shutil.copy(tmp_path / "other" / SESSIONS, home / SESSIONS)
+
+    def refused(*a, **k):
+        if Path(a[1]).name != Path(SESSIONS).name:
+            return link(*a, **k)
+        raise OSError(errno.EPERM, "no")
+
+    # (Right after it was looked for.)
+    def names(fd):
+        got = looked(fd)
+        if any(n.endswith("-db") or n.startswith("s.db.") for n in got):
+            made()
+        return got
+
+    def put(*a):
+        made()
+        return placed(*a)
+
+    monkeypatch.setattr(brought_home.os, "link", refused)
+    if placed is None:
+        monkeypatch.setattr(anchored, "names_at", names)
+    else:
+        monkeypatch.setattr(brought_home, "_only_there", put)
+        if not at_once:
+            monkeypatch.setattr(brought_home.ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace())
+    assert t.back() == ""
+    monkeypatch.undo()
+    assert _said(home) == {"a": ["first"], "b": ["first"]}
+
+
+# What was made ready beside its place by a Haskap that was killed then goes to no machine, and does not stay.
+def test_what_a_killed_haskap_left_of_a_database_is_taken_away(home, trip, monkeypatch):
+    t, link, left = trip(databases=[_how(home)]), os.link, []
+    _db(t.there, "a")
+
+    def seen(src, to, **k):
+        if Path(to).name == Path(SESSIONS).name:
+            left.append((home / SESSIONS).with_name(Path(src).name))
+        return link(src, to, **k)
+
+    monkeypatch.setattr(brought_home.os, "link", seen)
+    assert t.back() == ""
+    assert len(left) == 1 and not left[0].exists()
+    left[0].write_bytes(b"half of it")
+    t = trip(databases=[_how(home)])
+    assert [p.name for p in (t.there / SESSIONS).parent.iterdir()] == ["s.db"] and not left[0].exists()
+
+
+# What stays here is what the links of a run there are judged by, and not what the run there had made in its place: a link that
+# led to a file of the home by that leads out of it here. What is said of it names whose home it is.
+def test_a_link_through_what_stayed_here_is_judged_by_what_is_here(home, trip, tmp_path):
+    (home / "keys").mkdir()
+    (home / "keys/token").write_text("a sign-in")
+    (tmp_path / "outside").write_text("mine")
+    (home / "signed").symlink_to(tmp_path / "outside")
+    t = trip(stays=lambda rel, _at: rel in ("keys", "signed") or rel.startswith("keys/"), name="Key pack")
+    assert not any(t.there.iterdir())
+    (t.there / "a/b").mkdir(parents=True)
+    (t.there / "outside").write_text("there")
+    (t.there / "keys").symlink_to("a/b")
+    (t.there / "signed").symlink_to("a")
+    (t.there / "out").symlink_to("keys/../../outside")
+    (t.there / "fine").symlink_to("keys/token")
+    said = t.back()
+    assert said == "Left out of what came back from the machine, since they are links that lead out of Key pack's own folder: out."
+    assert (home / "keys/token").read_text() == "a sign-in" and not (home / "keys").is_symlink()
+    assert os.readlink(home / "signed") == str(tmp_path / "outside") and not os.path.lexists(home / "out")
+    assert (home / "fine").read_text() == "a sign-in" and (home / "outside").read_text() == "there"
+
+
+# Nor does a link that is here already and goes by what stayed here count what the run had made in its place.
+def test_a_link_that_is_here_goes_by_what_stayed_here(home, trip):
+    (home / "keys").mkdir()
+    (home / "keys/token").write_text("a sign-in")
+    (home / "notes").write_text("mine")
+    (home / "see").symlink_to("keys/../notes")
+    t = trip(stays=lambda rel, _at: rel == "keys" or rel.startswith("keys/"), name="Key pack")
+    (t.there / "keys").symlink_to(".")
+    (t.there / "new").write_text("there")
+    assert t.back() == ""
+    assert (home / "see").read_text() == "mine" and (home / "keys/token").read_text() == "a sign-in"
+    assert (home / "new").read_text() == "there"
 
 
 # What a program that was ended left beside it says nothing of one at work.
@@ -778,6 +1140,73 @@ def test_a_database_that_is_written_all_the_while_is_sent_whole(home, trip, monk
             agent.kill()
     said = _said(home)
     assert said["there"] == ["first"] and len(said) > 2 and all(len(v) == 1 for v in said.values())
+
+
+# Returns: The memory SQLite shares beside database ``db``, which a program that was ended had open, its pages written to, so
+#   that what is written in them from now on is in none of the file's times.
+def _shared_memory(db: Path) -> mmap.mmap:
+    last = ("import os, sqlite3, sys\nb = sqlite3.connect(sys.argv[1])\n"
+            "b.execute('CREATE TABLE IF NOT EXISTS extra (x)')\nb.commit()\nos._exit(0)")
+    subprocess.run([sys.executable, "-c", last, str(db)], check=True)
+    with open(f"{db}-shm", "r+b") as fh:
+        memory = mmap.mmap(fh.fileno(), 0)
+    memory[-1] = 1
+    return memory
+
+
+# What SQLite shares changes while it is read and packed, which no time of a file says: the archive is what its digest says.
+def test_what_sqlite_shares_of_a_database_may_change_while_it_is_sent(home, tmp_path):
+    _db(home, "a")
+    memory, old, sent = _shared_memory(home / SESSIONS), tmp_path / "old", []
+    old.mkdir()
+
+    def pack(real, fh, *more):
+        memory[-1] += 1
+        remote._pack(real, fh, *more)
+
+    def go(fh, digest):
+        with tarfile.open(fileobj=fh, mode="r:") as tar:
+            tar.extractall(tmp_path / "sent", filter="data")
+        sent.append((digest, remote_agent.tree_digest(tmp_path / "sent" / "t")))
+
+    brought_home.send(home, home, [_how(home)], pack, go, nullcontext, home, old, None)
+    assert len(sent) == 1 and sent[0][0] == sent[0][1]
+    assert _said(tmp_path / "sent" / "t") == {"a": ["first"]}
+
+
+# A file that only has such a name is sent as it is.
+def test_a_file_that_only_has_the_name_of_what_sqlite_shares_is_any_other(home, trip):
+    for name, said in {"notes": "text", "notes-shm": "mine", "alone-shm": "mine too"}.items():
+        (home / name).write_text(said)
+    t = trip()
+    assert (t.there / "notes-shm").read_text() == "mine" and (t.there / "alone-shm").read_text() == "mine too"
+    (t.there / "alone-shm").write_text("there")
+    (t.there / "notes-shm").write_text("changed there")
+    assert t.back() == "" and (home / "alone-shm").read_text() == "there"
+    assert (home / "notes").read_text() == "text" and (home / "notes-shm").read_text() == "changed there"
+    # Nor is it taken away with a change of the file it is beside, or stays when a run took it away.
+    t = trip()
+    (t.there / "notes").write_text("new text")
+    assert t.back() == "" and (home / "notes").read_text() == "new text" and (home / "notes-shm").read_text() == "changed there"
+    t = trip()
+    (t.there / "notes-shm").unlink()
+    assert t.back() == "" and (home / "notes").read_text() == "new text" and not (home / "notes-shm").exists()
+
+
+# A run there that only reads the database changes nothing here; one in a place it cannot write reads it with its log too.
+@pytest.mark.skipif(not _bwrap_works(), reason="needs bubblewrap")
+def test_a_database_sent_with_its_log_is_read_there_also_where_nothing_can_be_written(home, trip):
+    _db(home, "a")
+    _shared_memory(home / SESSIONS).close()
+    t = trip(databases=[_how(home)])
+    assert (t.there / (SESSIONS + "-wal")).stat().st_size
+    look = ("import sqlite3, sys\nprint(sqlite3.connect(sys.argv[1]).execute('SELECT count(*) FROM sessions, extra').fetchone(),"
+            " sqlite3.connect(sys.argv[1]).execute('SELECT id FROM sessions').fetchall())")
+    for how in ("--ro-bind", "--bind"):
+        out = subprocess.run(["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", how, str(t.there), str(t.there), sys.executable, "-c",
+                              look, str(t.there / SESSIONS)], capture_output=True, text=True, check=False)
+        assert (out.stdout.strip(), out.stderr) == ("(0,) [('a',)]", "")
+    assert t.back() == "" and _said(home) == {"a": ["first"]}
 
 
 # A database a run there built to harm: the one here stays as it is.

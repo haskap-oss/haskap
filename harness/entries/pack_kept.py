@@ -16,7 +16,11 @@
 #   An entry that is no pack, whose own program keeps something there, has the same of its adapter, which names it
 #   (ENTRY): those folders are its alone. Where an adapter names its folders and no ``first``, what was kept in them for
 #   every project goes by that same rule; it may say how it is copied (``take``: promptfoo's database, row by row).
-# Used by: harness.entries.run (before, after), harness.machines.vm_guest (before), harness.entries.broker (folder,
+#   In the Linux VM, and on a saved machine from Windows, a pack keeps its folders there. Of a file in them that Haskap
+#   itself reads (the adapter's HERE, each of JSON: PM Claude Skills' schedules, which Haskap starts), each run there is
+#   given what it says here, and what the run changed in it comes back (given_there, there, back_there, brought). So does
+#   a count that holds over all computers (the adapter's ``counted``, ``count_of``: what DataForSEO cost today), each way.
+# Used by: harness.entries.run (before, after), harness.machines.vm_guest (before, after), harness.entries.broker (folder,
 #   apart), harness.entries.project_homes (the rest of a custom entry's home),
 #   adapters/claude_seo_adapter/kept_by_project.py, tests/entries/test_claude_seo_kept.py.
 
@@ -30,6 +34,8 @@ import re
 import stat
 import threading
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
@@ -47,9 +53,29 @@ COMMON = f"{FOLDER}/-all-projects"
 NOTE = "haskap-kept.json"
 # Haskap's note beside an entry's home of the projects it had run on before they were apart (only_on).
 BY = "haskap-before.json"
+# In a project's folder in the guest: what the files of HERE said when they were last the same here and there. And the
+# longest such file, in bytes.
+SAME, MOST = "haskap-here.json", 8 << 20
+# How deep such a file's lists may be in one another: what goes deeper is no such file, and stops whoever reads on.
+NESTED = 40
+# Beside what those files say, between the computers: the counts. No such file has a name like it.
+COUNTS = "/counts"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,63}")
 # How much is copied the first time: files, folders within folders, the bytes of one file and of all.
 FILES, DEEP, ONE, ALL = 5000, 16, 64 << 20, 256 << 20
+
+
+# What another machine is sent of a file that is never sent whole, as an adapter's ``stays`` says it: ``write`` is given
+#   a copy of that file, beside copies of its neighbours, and writes the part to the path it is given, a new file of Haskap's own. ``joined`` puts what a run there did of it in the one here: given where
+#   that is, in a folder where runs write (only to be read and written with harness.runtime.anchored), what was sent and what
+#   came back, it returns whether that could be done (None: it is a database, whose rows are joined by ``columns``, as
+#   harness.entries.contract.KeptDatabase has them). The one here is never replaced by what came back, nor taken away.
+#   Anything but a plain file of that name stays here whole.
+@dataclass(frozen=True)
+class Part:
+    write: Callable[[Path, Path], object]
+    joined: Callable[[Path, bytes, bytes], bool] | None = None
+    columns: dict[str, str] | None = None
 
 
 # Returns: The rules of the adapters under ``root`` that keep a folder by project.
@@ -231,6 +257,18 @@ def given(mine: Path) -> bool:
     return bool(_noted(mine).get("given"))
 
 
+# Returns: Whether runs on another project may have made what the project with folder ``mine`` was given of that: the person
+#   said it may be used there, where it was not known to be this project's alone.
+def of_others(mine: Path) -> bool:
+    if not given(mine):
+        return False
+    try:
+        note = json.loads(anchored.read_bytes(homes.closed(mine.parents[1]), BY) or b"{}")
+        return not note["began"] or not set(note["had"]) <= {mine.name, project_names.NONE}
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 # Notes of folder ``mine`` that it ``waits``, or no longer does.
 def waiting(mine: Path, waits: bool) -> None:
     anchored.put_bytes(mine, NOTE, json.dumps({"waits": waits}).encode(), mode=0o600)
@@ -244,29 +282,188 @@ def _noted(mine: Path) -> dict:
     return note if isinstance(note, dict) else {}
 
 
+# Returns: What tells whether a file of the home of ``entry`` (its name there, where it is) stays on this computer when a run
+#   on another machine is sent the rest, or what is sent of it: an adapter's ``stays`` says so of the folders it names (given
+#   the file's name there, where it is, and the folder of the project it is of, None for no project's).
+def staying(entry):
+    home = homes.home(entry.id)
+    rules = [(f"/{k}/", r.stays) for r in _of(entry)[0] if hasattr(r, "stays") for k in r.BY_PROJECT]
+
+    def stays(rel: str, at: Path) -> bool | Part:
+        # (It may be in a project's folder, which may have any name, and in a home of one's own there.)
+        parts = rel.split("/")
+        mine = home / FOLDER / parts[1] if parts[0] == FOLDER and len(parts) > 1 else None
+        whole = f"/{'/'.join(parts[2:] if parts[0] == FOLDER else parts)}/"
+        said = [says(whole[i + 1:-1], at, mine) for top, says in rules if (i := whole.find(top)) >= 0]
+        return True in said or next((s for s in said if isinstance(s, Part)), False)
+
+    return stays
+
+
+# Returns: What the person is told before a run of ``entry`` on ``project`` on another machine of what stays here that it may
+#   miss there (the adapter's ``left_here``). Errors: as ``folder``'s.
+def left_here(entry, project: str) -> list[str]:
+    rules = [r for r in _of(entry)[0] if hasattr(r, "left_here")]
+    return [s for r in rules for s in r.left_here(folder(entry, project), entry.manifest.name)]
+
+
+# Returns: That sentence for ``accounts``, whose keys or sign-ins are in files of entry ``name``'s.
+def keys_stay(name: str, accounts: list[str]) -> str:
+    return (f"This run is on another machine, where it goes without what {name}'s own files hold on this computer: "
+            f"{', '.join(accounts)}. Keys and sign-ins stay here, and what the run stores there in their place is not brought "
+            f"back. Connect them in {name}'s Setup to use them there too: Haskap then puts the key in from here.")
+
+
+# Returns: The files pack ``entry`` keeps for each project that Haskap itself reads.
+def here(entry) -> tuple[str, ...]:
+    return tuple(f for one in _rules(entry) for f in getattr(one, "HERE", ()))
+
+
+# Returns: {each of those files: what it says for ``project``}, where there is one that can be read; with the counts for
+#   computer ``machine``, where a run is about to start, when one is named. Errors: as ``folder``'s.
+def there(entry, project: str, machine: str = "") -> dict:
+    counts = _counted(entry, machine) if machine else {}
+    return {**_say(entry, project), **({COUNTS: counts} if counts else {})}
+
+
+# Returns: {adapter: what it counted here and on other computers but ``machine``}; "": the one the person is at.
+def _counted(entry, machine: str) -> dict:
+    home = homes.home(entry.id)
+    rules = [r for r in _rules(entry) if hasattr(r, "counted")]
+    with alone(home) if rules else contextlib.nullcontext():
+        return {r.__name__.split(".")[1]: r.counted(home, machine) for r in rules}
+
+
+# Notes that a run starts on computer ``machine`` now, whose counts are known once it ended (brought).
+# Returns: The adapters whose counts it has something to say of, by its accounts. Errors: ValueError.
+def starts(entry, machine: str) -> tuple[str, ...]:
+    home, rules = homes.home(entry.id), [r for r in _rules(entry) if hasattr(r, "starts")] if machine else []
+    given = _given(entry) if rules else {}
+    try:
+        with alone(home) if rules else contextlib.nullcontext():
+            return tuple(r.__name__.split(".")[1] for r in rules if r.starts(home, machine, given))
+    except OSError as exc:
+        raise ValueError(f"what {entry.manifest.name} keeps cannot be written: {exc}") from exc
+
+
+# Takes note of the ``counts`` that computer ``machine`` gave, of the adapters ``counting`` (None: of all).
+def _count_of(entry, machine: str, counts, counting: tuple[str, ...] | None = None) -> None:
+    home = homes.home(entry.id)
+    for r in _rules(entry):
+        if hasattr(r, "count_of") and isinstance(counts, dict) and (
+                name := r.__name__.split(".")[1]) in counts and (counting is None or name in counting):
+            with alone(home):
+                r.count_of(home, machine, counts[name])
+
+
+def _say(entry, project: str) -> dict:
+    out, mine = {}, folder(entry, project) if here(entry) else None
+    for rel in here(entry):
+        with contextlib.suppress(OSError, ValueError, RecursionError):
+            data = anchored.read_bytes(mine, rel, MOST + 1)
+            if data is not None and len(data) <= MOST and _is_shallow(got := json.loads(data)):
+                out[rel] = got
+    return out
+
+
+def _is_shallow(value) -> bool:
+    now = [value]
+    for _ in range(NESTED):
+        now = [x for v in now if isinstance(v, (dict, list)) for x in (v.values() if isinstance(v, dict) else v)]
+        if not now:
+            return True
+    return False
+
+
+# Returns: What the guest said of those files (back_there), None for one that cannot be read.
+def readable(said) -> dict:
+    return {rel: v if _is_shallow(v) else None for rel, v in said.items()} if isinstance(said, dict) else {}
+
+
+# Puts in ``project``'s files what was changed in them since they said ``was`` and until they said ``now``; what was changed
+#   here meanwhile stays. ``machine``: the computer that said it; ``counting``: what ``starts`` said. Returns: What the person is told: a file there that could
+#   not be read, or that was never heard of (the connection broke). Errors: as ``folder``'s.
+def brought(entry, project: str, was: dict, now: dict | None, machine: str = "",
+            counting: tuple[str, ...] = ()) -> list[str]:
+    name, told = entry.manifest.name, readable(now)
+    if machine:
+        _count_of(entry, machine, told.get(COUNTS), counting)
+    with alone(homes.home(entry.id)):
+        _merged(entry, project, was, {rel: v for rel, v in told.items() if v is not None})
+    if here(entry) and now is None:
+        return [(f"What this run changed of what {name} keeps was not heard of, as the connection ended first: a schedule it "
+                 "set or took away there is not known here. What is here stays as it was.")]
+    lost = [rel for rel in here(entry) if rel in told and told[rel] is None]
+    return [f"What this run made of {rel.rsplit('/', 1)[-1]}, which {name} keeps, cannot be read: what is here stays as it was."
+            for rel in lost]
+
+
+def _merged(entry, project: str, was: dict, now: dict) -> None:
+    from adapters._shared import own_sessions
+
+    had = _say(entry, project)
+    for rel in here(entry):
+        if rel in now and (new := own_sessions.merged(was.get(rel), now[rel], had.get(rel, now[rel]))) != had.get(rel):
+            anchored.put_bytes(folder(entry, project), rel, json.dumps(new, indent=1).encode(), mode=0o600)
+
+
+# In the guest, before a run on ``project``: the files there say what they say on the person's computer (``theirs``), with
+#   what a run there has changed since. Errors: as ``folder``'s.
+def given_there(entry, project: str, theirs: dict) -> None:
+    _count_of(entry, "", theirs.pop(COUNTS, None))
+    if not here(entry):
+        return
+    mine = folder(entry, project)
+    with alone(homes.home(entry.id)):
+        try:
+            was = json.loads(anchored.read_bytes(mine, SAME) or b"{}")
+        except (OSError, ValueError):
+            was = {}
+        # (One that is none any more on the person's computer says nothing.)
+        _merged(entry, project, was, {**{rel: {} for rel in was}, **theirs})
+        anchored.put_bytes(mine, SAME, json.dumps(theirs).encode(), mode=0o600)
+
+
+# In the guest, once such a run ended. Returns: as ``there``, for the person's computer (brought).
+def back_there(entry, project: str) -> dict:
+    counts = {COUNTS: got} if (got := _counted(entry, "")) else {}
+    if not here(entry):
+        return counts
+    with alone(homes.home(entry.id)):
+        now, mine = _say(entry, project), folder(entry, project)
+        anchored.put_bytes(mine, SAME, json.dumps(now).encode(), mode=0o600)
+    # (None for one a run there left so that it cannot be read.)
+    return {**{rel: None for rel in here(entry) if os.path.lexists(mine / rel)}, **now, **counts}
+
+
 # Looks at what the next run on ``project`` is given, before anything of it starts. ``run_dir``: the run's folder,
-#   where the person can be asked on its page (None for a run without one).
+#   where the person can be asked on its page (None for a run without one). ``ours``: only with the rules of what Haskap
+#   itself reads here, for a run in the guest.
 # Returns: What the person is told of it once the run ended, a sentence each.
 # Errors: as ``folder``'s.
-def before(entry, project: str, run_dir: Path | None) -> list[str]:
-    if not apart(entry):
+def before(entry, project: str, run_dir: Path | None, ours: bool = False) -> list[str]:
+    if not (here(entry) if ours else apart(entry)):
         return []
     mine, given, said = folder(entry, project), _given(entry), []
     with alone(homes.home(entry.id)):
-        for one in _rules(entry):
+        for one in _looking(entry, ours):
             said += one.before(mine, run_dir, entry, given)
         said += told(entry, mine)
     return said
 
 
 # Looks at what ``project`` keeps once a run on it, the one in ``run_dir``, ended. Returns: as before.
-def after(entry, project: str, run_dir: Path | None) -> list[str]:
-    rules = _rules(entry)
+def after(entry, project: str, run_dir: Path | None, ours: bool = False) -> list[str]:
+    rules = _looking(entry, ours)
     if not rules:
         return []
     mine = folder(entry, project)
     with alone(homes.home(entry.id)):
         return [x for one in rules for x in one.after(mine, run_dir, entry)]
+
+
+def _looking(entry, ours: bool) -> list:
+    return [r for r in _rules(entry) if not ours or getattr(r, "HERE", ())]
 
 
 # Notes in folder ``mine`` what its first copy left out (``left``) and how much it copied; ``given``: also when it is none.

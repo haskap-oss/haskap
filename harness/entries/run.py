@@ -428,6 +428,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     pack, skills, workdir = None, (), None
     kept_said: list[str] = []
     kept_common = False
+    kept_here: dict = {}
     if workspace_skills:
         # Skills an earlier host step wrote into the working copy, copied read-only by Haskap
         # (harness.host.workspace_skills): offered to a host agent as a pack's skills are.
@@ -453,9 +454,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 _keys_to(_vm, entry.manifest, pack, emit)
                 _vm.pack_installed(pack, emit)
                 _pack_first_use(pack, checker, emit, machine, _vm)
+                # (What of it Haskap itself reads is here.)
+                kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None), ours=True)
+                kept_here = pack_kept.there(pack, project, getattr(_vm, "where", ""))
                 brief, workdir = _vm.pack(pack, point, outputs_dir=outputs_dir, scratch=scratch,
                                           checkout=not machine, said=emit, project=project,
-                                          kept=kept_said)
+                                          kept=kept_said, here=kept_here)
             else:
                 skills = packs.skills(pack)
                 # A pack that gives its host an engine's programs: installed as pinned (the
@@ -465,7 +469,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # scratch (never written back to catalog_upstream/).
                 workdir = packs.prepare_workdir(pack, scratch)
                 brief = packs.brief(pack, outputs_dir, workdir, point)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             raise refused_as(exc) from exc
         if inputs.get("task") is not None:
             brief += _steps_brief(entry, pack, point)
@@ -498,9 +502,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 packs.prepare_checkout(pack)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
-            # What its scripts keep, apart for each project, as this run is given it.
+        if _vm is None:
+            # What its scripts keep, apart for each project, as this run is given it, also on a machine.
             try:
                 kept_said += pack_kept.before(pack, project, getattr(checker, "run_dir", None))
+                if machine:
+                    kept_said += pack_kept.left_here(pack, project)
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
@@ -736,6 +743,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_files: dict = {}
     ctx = None
     counted = None
+    kept_there: dict | None = None
+    counting: tuple[str, ...] = ()
     meter = None
     # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
     person_places.agents_write(workspace)
@@ -768,11 +777,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 kept_said = pack_kept.before(entry, project, getattr(checker, "run_dir", None))
             except (ValueError, OSError) as exc:
                 raise refused_as(exc) from exc
+        if pack is None and machine and _vm is None:
+            try:
+                kept_said += pack_kept.left_here(entry, project)
+            except (ValueError, OSError) as exc:
+                raise refused_as(exc) from exc
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
                 ctx, extra=(*((library,) if library is not None else ()),
-                            *(p for _n, p in workspace_skills))))
+                            *(p for _n, p in workspace_skills)), kept=kept_said))
         except ValueError as exc:
             from adapters._shared import own_sessions
 
@@ -1356,6 +1370,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "other_models": sorted({*plan.role_models.values(), *plan.other_models}
                                          - {model.split("/", 1)[-1]}),
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
+            if (machine or _vm is not None) and workspace_of(m, point) != "none":
+                # (Before it starts: what it works without may be what it was started for.)
+                from harness.entries import remote
+
+                if left := remote.not_sent(Path(workspace), [
+                        scratch, outputs_dir, *plan.ro, *plan.rw, *_installations(entry, pack)]):
+                    emit({"event": "adapter_control", "control": "links_not_sent", "reason": left})
             if machine:
                 # Its model cache stays on this computer (harness.entries.entry_cache): on a
                 # machine its run downloads its own copy, which the record says.
@@ -1370,6 +1391,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # Haskap's broker in the VM, its service sockets forwarded home.
                 try:
                     broker_path = _vm.broker(request, tmp)
+                    if pack is not None:
+                        counting = pack_kept.starts(pack, getattr(_vm, "where", ""))
                 except ValueError as exc:
                     raise EntryRefused("{name}: {error}", name=m.name,
                                        error=getattr(exc, "say", None) or str(exc)) from exc
@@ -1486,6 +1509,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
                 outcome = _interpreted(runner, ctx, int(exited.get("returncode", -1)), found, problems)
+                if _vm is not None:
+                    # What it keeps for its next run is kept there, where it ran: its adapter there says so.
+                    kept_there = _vm.over(int(exited.get("returncode", -1)))
+                    outcome = _as_there(outcome, kept_there)
             # What its adapter put in the run's outputs as it read them shows its last steps too.
             live.files_kept()
             tail = str(exited.get("output") or "").strip()
@@ -1497,6 +1524,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
                 outcome = replace(outcome,
                                   detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
+        if _vm is not None and kept_there is None:
+            # (Stopped, or never started.)
+            kept_there = _vm.over(None)
+            outcome = _as_there(outcome, kept_there)
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
             from dataclasses import replace as _replace_stopped
@@ -1514,9 +1545,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             from dataclasses import replace as _replace_said
 
             outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
-        if pack is not None and not machine and _vm is None:
+        if pack is not None:
             try:
-                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None))
+                if _vm is not None:
+                    kept_said += [str(s) for s in (kept_there or {}).get("kept") or ()]
+                    there = kept_there or {}
+                    kept_said += pack_kept.brought(
+                        pack, project, kept_here, there.get("here", None if there.get("problem") else {}),
+                        getattr(_vm, "where", ""), counting)
+                kept_said += pack_kept.after(pack, project, getattr(checker, "run_dir", None), ours=_vm is not None)
             except (ValueError, OSError) as exc:
                 kept_said.append(f"what {pack.manifest.name} keeps cannot be looked at: {exc}")
         if kept_said or outcome.told:
@@ -1540,9 +1577,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
         raise
     account_slots.release(places)
-    _runner_ended(runner, ctx)
+    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx)})
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx))
+    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -1976,13 +2013,16 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 #   ``why`` ("finished", "stopped" or "failed"), or "expired" for a grant whose keep-alive had
 #   lapsed before it was revoked.
 # Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
-#   the run is over however it ended. A clean-up that fails is ignored: it never changes how the
-#   run is recorded.
-def _runner_ended(runner, ctx) -> None:
+#   the run is over however it ended. A clean-up that fails never changes how the run ended.
+# Returns: What is said of one that failed, as what the run left may then not be kept; "" otherwise.
+def _runner_ended(runner, ctx) -> str:
     ended = getattr(runner, "ended", None)
     if callable(ended):
-        with contextlib.suppress(Exception):
+        try:
             ended(ctx)
+        except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+            return f"what this run left for the next one may not be kept: {exc}"
+    return ""
 
 
 # Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
@@ -1993,6 +2033,16 @@ def _passed_on(runner, ctx) -> str:
         return said(ctx) if said is not None else ""
     except Exception:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
         return "Haskap could not tell what this run left for your other projects."
+
+
+# Returns: ``outcome`` with what the adapter in the Linux VM, or on the machine, ``there`` says more (Session.over): that what
+#   its agent did is kept there, and how it is gone on with; or why it may not be kept.
+def _as_there(outcome, there: dict):
+    from dataclasses import replace
+
+    if there.get("status") == outcome.status and (said := str(there.get("detail") or "")).startswith(outcome.detail):
+        outcome = replace(outcome, detail=said)
+    return replace(outcome, problems=(*outcome.problems, str(there["problem"]))) if there.get("problem") else outcome
 
 
 # Returns: What ``runner`` makes of the run that is over (Runner.interpret). What a run wrote may have any shape: one whose
@@ -3000,6 +3050,34 @@ def _cache_said(report, emit, grant_id: str) -> None:
           "reason": entry_cache.words(report), "grant_id": grant_id})
 
 
+# Waits while the broker does (its event ``first``), connected by ``s`` and ``f``: the run's grant stays good, and the person
+#   may stop it. Returns: What the broker says next.
+def _while_it_waits(first: dict, s, f, proxy_state, grant_id: str, controls: Controls, emit) -> dict:
+    over = threading.Event()
+
+    def look() -> None:
+        beat = 0.0
+        while not over.wait(0.2):
+            if grant_id and time.monotonic() - beat >= HEARTBEAT:
+                proxy_state.extend(grant_id, proxy_grant_ttl())
+                beat = time.monotonic()
+            if controls.stop.is_set():
+                with contextlib.suppress(OSError):
+                    s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
+                return
+
+    looking = threading.Thread(target=look, daemon=True)
+    looking.start()
+    try:
+        while first.get("event") == "waits":
+            _cache_said(first.get("cache"), emit, grant_id)
+            first = json.loads(f.readline() or b"{}")
+    finally:
+        over.set()
+        looking.join()
+    return first
+
+
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
@@ -3008,6 +3086,11 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         f = s.makefile("rb")
         s.sendall(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
+        if first.get("event") == "waits":
+            first = _while_it_waits(first, s, f, proxy_state, grant_id, controls, emit)
+        if first.get("stopped"):
+            emit({"event": "adapter_control", "control": "stop", "reason": first["reason"], "grant_id": grant_id})
+            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"]}
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}

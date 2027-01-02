@@ -254,6 +254,38 @@ def test_with_runs_on_two_projects_each_begins_with_nothing_until_the_person_say
     assert not [i for g in setup.kept(entry)["groups"] for i in g["items"] if i.get("use")]
 
 
+# On another machine promptfoo goes on with the project's own evals alone, and what it makes there is here afterwards, beside
+# those of before that the person gave to the project.
+def test_on_another_machine_it_has_the_projects_own_evals_alone(tmp_path, runs, monkeypatch):
+    for repo in ("my-shop", "other"):
+        (tmp_path / repo).mkdir()
+        _recorded(runs, tmp_path / repo)
+    home, name, entry = _old(tmp_path), project_names.of(tmp_path / "my-shop"), registry.get(base.ENTRY)
+    run(tmp_path, name, "eval", {"promptfooconfig.yaml": f"description: new\n{FAILS}"})
+    pack_kept.use(entry, name)
+    old = {"number 0", "number 1", "number 2"}
+    assert _kept(home, name)[0] == {*old, "new"}
+    (said,) = pack_kept.left_here(entry, name)
+    assert "3 evals, scans and saved configs from before" in said
+    (tmp_path / "trip").mkdir()
+    t = base.Trip(home, tmp_path / "trip", place=home / "by-project" / name / "promptfoo", stays=pack_kept.staying(entry))
+    far = tmp_path / "far" / base.ENTRY
+    (far / "by-project" / name).mkdir(parents=True)
+    t.there.rename(far / "by-project" / name / "promptfoo")
+    assert _kept(far, name) == ({"new"}, (1, 0), [])
+    with monkeypatch.context() as m:
+        m.setattr(homes, "home", lambda i: tmp_path / "far" / i)
+        _got, said = _listed(tmp_path, name, "listed-there")
+        assert "new" in said and not any(x in said for x in old)
+        run(tmp_path, name, "eval", {"promptfooconfig.yaml": f"description: there\n{FAILS}"}, name="there")
+    assert _kept(far, name)[0] == {"new", "there"}
+    (far / "by-project" / name / "promptfoo").rename(t.there)
+    assert t.back() == ""
+    assert _kept(home, name) == ({*old, "new", "there"}, (5, 0), [])
+    _got, said = _listed(tmp_path, name, "listed-here")
+    assert all(x in said for x in (*old, "new", "there")), said
+
+
 # What a hostile run can put there to hold up or fill up Haskap: each is left behind, at once and told of.
 def test_bad_rows_and_huge_pictures_are_left_behind_quickly(tmp_path, runs):
     import hashlib

@@ -44,9 +44,8 @@ from pathlib import Path
 # Haskap's in-jail helpers, beside every adapter's own.
 sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
 import limit_watch
+from haskap_bernstein_own import OWN
 
-# Bernstein's own runtime folders in a worktree, never part of an attempt's change.
-OWN = (".sdd", ".claude/settings.local.json")
 SERVER_PORT = 8052
 # How long its task server may take to answer: on Windows, where its Python modules are compiled
 # at each start (its installation is read-only and nothing is cached) and a busy PC's files are

@@ -1785,6 +1785,10 @@ interactive session then gets the same controls as a headless one:
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
   merges is put in your working copy as it is merged, what was changed in the rig's own folder
   when you leave, and the project's beads, mail and memories are there the next time.
+  What you keep for a Gas City or a `bd` of your own (`.gc`, `.beads`) the city is not given, and it stays as it is; what an agent
+  writes below `.gc` does not come back. Nor do new files that an agent leaves in `.claude`, `.codex`, `.gemini`, `.opencode`
+  or `.github/hooks` of a worktree of its own, where Gas City has git leave them out of its commits: the run names
+  them, and they are in `left-by-agents/` of its outputs.
 * **GitHub Copilot CLI's and Kimi CLI's terminals:** Copilot CLI runs only in the city's work
   folders, each trusted in advance (so it asks nothing). What a trusted folder would load that
   starts programs outside the check (workspace MCP and language servers, repository settings
@@ -1978,7 +1982,10 @@ Bernstein gives each task to one by its own routing), in Bernstein's own git wor
   `--max-cost-usd 5`...); `timeout: 12h` how long it may take (8 hours unless said). It works on a copy of the working copy, kept with Bernstein's state in the
   home Haskap keeps for the project, so `resume: on` goes on from the last run; what was merged is
   put in the working copy at the end. While it runs, Bernstein's own web page (`/ui/`) is the run's
-  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`.
+  live preview. It writes `orchestration.json` and Bernstein's `retrospective.md`. A task
+  whose work Bernstein did not merge, or not all of it (a quality gate of the project's that it did not pass, a change
+  that does not go together with another's, files its agent had not committed), does not count as done: the run names it
+  with the reason, and that work is a patch in `not-merged/`.
 * **terminal** (Linux): Bernstein's own commands on that kept project, in the run's live preview:
   `run --goal "..."` opens its live dashboard, and `status`, `plan`, `approve`, `cost`, `recap`,
   `replay` and the rest work as in your own terminal.
@@ -2693,12 +2700,13 @@ wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
   needs no account. Ahrefs and Firecrawl (their MCP servers), SE Ranking and Profound work once
   you connect your key in its Setup.
 * **Kept between runs:** its page snapshots, so its drift skill can compare a page with the last
-  time, and its own settings, for each project apart. A run on another machine starts without them.
+  time, and its own settings, for each project apart. A run in the Linux VM, and one on another
+  machine started from Windows, keep their own there.
   What it kept for all your projects together before is treated so: the stored pages are copied to
   each project once; for addresses and keys, each project's first run asks you, and shows you which
   address goes with which service. An account you connected in its Setup is always used before what
   these files say. DataForSEO's daily limit counts what all your projects
-  spent that day; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
+  spent that day, on all your computers that Haskap runs it on; you can set one for all of them in its Setup, with DataForSEO's account. Once it is
   reached it holds until midnight, and raising it there lets work go on the same day.
 * **Its hook** checks the structured data (JSON-LD) in each file the agent edits, on Claude Code,
   Codex and OpenCode.

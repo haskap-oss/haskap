@@ -420,7 +420,15 @@ class Launcher:
 
             b.sendall(json.dumps(launch).encode() + b"\n")
             first = json.loads(bf.readline() or b"{}")
+            if first.get("event") == "waits":
+                # (The broker sees a stop meanwhile, and has all it is told once it started.)
+                with self._lock:
+                    self._live.add(op)
+                while first.get("event") == "waits":
+                    first = json.loads(bf.readline() or b"{}")
             if first.get("event") != "started":
+                with self._lock:
+                    self._live.discard(op)
                 return tell({"event": "refused",
                              "reason": str(first.get("reason") or "it was not started")})
             with self._lock:

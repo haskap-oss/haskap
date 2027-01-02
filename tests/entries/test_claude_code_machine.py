@@ -481,7 +481,7 @@ class _StandinVm:
     def there(self, path):
         return str(path)
 
-    def prepare(self, ctx, extra=()):
+    def prepare(self, ctx, extra=(), kept=None):
         from harness.entries.run import load_runner
 
         self.ctx = ctx

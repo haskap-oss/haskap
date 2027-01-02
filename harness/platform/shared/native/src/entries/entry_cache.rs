@@ -2,7 +2,7 @@
 // Purpose: What an entry's model cache holds, seen and put in order before and after a run that could write anything in
 //   it: only the pinned revisions' files as the Hugging Face Hub keeps them stay, each as it was recorded, and the folders
 //   those are in (every project's runs see them: a folder left there could say something to another's, and so could the
-//   text of a link, or an extended attribute, an access list, the permissions or a time of anything), and of its other
+//   text of a link, or an extended attribute, an access list, a flag, the permissions, a time or the room of anything), and of its other
 //   downloads only the Hub's own layout. Each folder is opened from the one it is in, so no link is followed and
 //   nothing is too deep to be found, whatever a run left.
 // Used by: harness/platform/shared/native/src/lib.rs, for harness/entries/entry_cache.py, which reads the files.
@@ -54,10 +54,10 @@ impl Seen {
 mod system {
     use super::*;
     use rustix::fs::{
-        AtFlags, Mode, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, mkdirat, renameat,
-        statat, unlinkat, utimensat,
+        AtFlags, Mode, OFlags, Timespec, Timestamps, chmodat, fdatasync, flistxattr, fremovexattr,
+        fstat, fstatvfs, ftruncate, mkdirat, openat, renameat, statat, unlinkat, utimensat,
     };
-    use rustix::io::Errno;
+    use rustix::io::{Errno, pread, pwrite};
     use std::os::fd::AsFd;
 
     // Returns: What ``name`` in ``at`` is itself, None when it cannot be looked at.
@@ -101,9 +101,29 @@ mod system {
     // The longest list of the names of a file's extended attributes (Linux's own bound).
     const NAMES: usize = 64 << 10;
 
-    // Gives ``name`` in ``at``, a link, a file or a folder of its own, the permissions and times all have, and no
-    //   extended attribute or access list. Returns: Whether it has only those now.
-    pub fn plain(at: &Folder, name: &OsStr) -> bool {
+    // What the copy of a file is called while it is made, and in a folder that is made anew what is to be in its place; and
+    //   that, whole, beside the folder, which is empty by then: with the inode of that one after it.
+    const ANEW: &str = "haskap-anew";
+    const WHOLE: &str = "haskap-whole-";
+
+    pub fn full() -> io::Error {
+        Errno::NOSPC.into()
+    }
+
+    // Returns: Whether the disk had no room for it (or the person no more of it, or of files).
+    fn is_full(e: &Errno) -> bool {
+        matches!(*e, Errno::NOSPC | Errno::DQUOT)
+    }
+
+    // Returns: Whether that was done, or the disk had no room for it: nothing a run closed to Haskap.
+    fn or_full<T>(done: Result<T, Errno>) -> bool {
+        done.err().is_none_or(|e| is_full(&e))
+    }
+
+    // Gives ``name`` in ``at``, a link, a file or a folder of its own, the permissions and times all have, no extended
+    //   attribute, access list or flag, and no more room than it needs. Returns: Whether it has only those now.
+    // (``copies``: cut's.)
+    pub fn plain(at: &Folder, name: &OsStr, copies: &mut Copies) -> bool {
         let Some(is) = seen(at, name) else {
             return true;
         };
@@ -112,13 +132,31 @@ mod system {
         } else {
             0o644
         };
-        let mode = || chmodat(at, name, Mode::from_raw_mode(bits), AtFlags::empty()).is_ok();
+        let mode = || {
+            or_full(chmodat(
+                at,
+                name,
+                Mode::from_raw_mode(bits),
+                AtFlags::empty(),
+            ))
+        };
         let bare = match is.kind {
             // (One has neither.)
             Kind::Link => true,
             // (An access list is one of its attributes; without it the permissions are what they say.)
-            Kind::File => mode() && at.file(name).is_ok_and(|f| bare(&f)) && mode(),
-            Kind::Folder => mode() && at.folder(name).is_ok_and(|f| bare(&f)) && mode(),
+            Kind::File => {
+                let only = |f| unflagged(&f) && bare(&f);
+                // (First: a new one has what its folder gives it.)
+                mode() && cut(at, name, copies) && at.file(name).is_ok_and(only) && mode()
+            }
+            Kind::Folder => {
+                let only = |f| clear(&f) && bare(&f);
+                // (It may have kept the size it had with many names, or tell its names in the order they came.)
+                anew(at, name, &mut copies.is_left)
+                    && mode()
+                    && at.folder(name).is_ok_and(only)
+                    && mode()
+            }
             Kind::Other => false,
         };
         let on = Timespec {
@@ -129,7 +167,245 @@ mod system {
             last_access: on,
             last_modification: on,
         };
-        bare && utimensat(at, name, &times, AtFlags::SYMLINK_NOFOLLOW).is_ok()
+        bare && or_full(utimensat(at, name, &times, AtFlags::SYMLINK_NOFOLLOW))
+    }
+
+    // Puts a copy of the plain file ``name`` in ``at`` in its place, but for one of ``copies``, where the new one is then too:
+    //   how a file lies on the disk is told to whoever may read it, and a program can choose that, block by block, its holes
+    //   and the room that is reserved after its end. Where there is no room for a copy, it stays, with its holes filled and
+    //   that room given back. Returns: Whether it is as long as it was, and such.
+    fn cut(at: &Folder, name: &OsStr, copies: &mut Copies) -> bool {
+        let how = OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let Ok(file) = openat(at, name, how, Mode::empty()) else {
+            return false;
+        };
+        let Ok(is) = fstat(&file) else { return false };
+        if copies.made.contains(&(is.st_ino as i128)) {
+            return true;
+        }
+        let had = is.st_size as u64;
+        if let Ok(inode) = copied(at, name, &file, had) {
+            return copies.made.insert(inode);
+        }
+        // (Some disks do nothing where the length stays the same. A full one may refuse the second change after the first,
+        // until what it holds back is written.)
+        let _ = ftruncate(&file, had + 1);
+        let is_back = |_| {
+            let _ = ftruncate(&file, had);
+            fstat(&file).is_ok_and(|is| is.st_size as u64 == had) || {
+                let _ = fdatasync(&file);
+                false
+            }
+        };
+        (0..5).any(is_back) && filled(&file, had)
+    }
+
+    // Writes the zeros that ``file``, ``size`` long, says it has where it has no room of its own, when there is enough on the
+    //   disk. Returns: Whether it has room for all of it now.
+    // (A disk that knows of no such place says that there is one at its end, or nothing.)
+    #[cfg(target_os = "linux")]
+    fn filled(file: impl AsFd, size: u64) -> bool {
+        use rustix::fs::{SeekFrom, seek};
+
+        let holes = || {
+            let (mut all, mut from) = (Vec::new(), 0);
+            while let Ok(hole) = seek(&file, SeekFrom::Hole(from)) {
+                if hole >= size {
+                    break;
+                }
+                // (No data after it: it goes on to the end.)
+                from = seek(&file, SeekFrom::Data(hole)).unwrap_or(size).min(size);
+                all.push((hole, from));
+            }
+            all
+        };
+        let had = holes();
+        if !has_room(&file, had.iter().map(|(hole, end)| end - hole).sum()) {
+            return had.is_empty();
+        }
+        let zeros = vec![0; 1 << 20];
+        for (mut at, end) in had {
+            while at < end {
+                let most = zeros.len().min((end - at) as usize);
+                match pwrite(&file, &zeros[..most], at) {
+                    Ok(put) if put > 0 => at += put as u64,
+                    _ => return false,
+                }
+            }
+        }
+        // (A full disk may say so only as it is written there.)
+        fdatasync(&file).is_ok() && holes().is_empty()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn filled(_file: impl AsFd, _size: u64) -> bool {
+        true
+    }
+
+    // What stays free on the disk beside a copy, in bytes, and less beside a small one: other programs need it meanwhile.
+    const SPARE: u64 = 1 << 30;
+
+    // Returns: Whether the disk ``of`` is on has room for ``size`` bytes more.
+    #[allow(clippy::unnecessary_cast)]
+    fn has_room(of: impl AsFd, size: u64) -> bool {
+        let free = |d: rustix::fs::StatVfs| (d.f_bavail as u64).saturating_mul(d.f_frsize as u64);
+        fstatvfs(of).is_ok_and(|disk| free(disk) >= size.saturating_add(size.min(SPARE)))
+    }
+
+    // Puts a copy of ``file``, ``size`` long, in its place as ``name`` in ``at``. Returns: Its inode. Errors: The system's.
+    // (Each part is read and written: the disk itself would have both lie in one place.)
+    #[allow(clippy::unnecessary_cast)]
+    fn copied(at: &Folder, name: &OsStr, file: impl AsFd, size: u64) -> io::Result<i128> {
+        if !has_room(at, size) || !gone(at, ANEW.as_ref()) {
+            return Err(Errno::NOSPC.into());
+        }
+        let how =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let new = openat(at, ANEW, how, Mode::from_raw_mode(0o644))?;
+        let all = || -> io::Result<i128> {
+            let (mut part, mut done) = (vec![0; 1 << 20], 0);
+            while done < size {
+                let got = pread(&file, &mut *part, done)?;
+                if got == 0 {
+                    return Err(io::ErrorKind::UnexpectedEof.into());
+                }
+                let mut left = &part[..got];
+                while !left.is_empty() {
+                    let put = pwrite(&new, left, done)?;
+                    (left, done) = (&left[put..], done + put as u64);
+                }
+            }
+            renameat(at, ANEW, at, name)?;
+            Ok(fstat(&new)?.st_ino as i128)
+        };
+        all().inspect_err(|_| remove(at, ANEW.as_ref()))
+    }
+
+    // Removes the file or empty folder ``name`` in ``at``. Returns: Whether nothing is there now.
+    fn gone(at: &Folder, name: &OsStr) -> bool {
+        let _ = unlinkat(at, name, AtFlags::empty());
+        let _ = unlinkat(at, name, AtFlags::REMOVEDIR);
+        seen(at, name).is_none()
+    }
+
+    // Returns: What the whole of folder ``of`` is called beside it (WHOLE).
+    fn beside(of: &Seen) -> OsString {
+        format!("{WHOLE}{}", of.now[0]).into()
+    }
+
+    // Puts a new folder with all that is in it in the place of folder ``name`` in ``at``. Returns: Whether it is there, or the
+    //   disk had no room for it: then the folder is as it was, or ``is_left`` says that part of it is still elsewhere.
+    // (Haskap may end at any moment: ``whole`` puts together what is there then.)
+    fn anew(at: &Folder, name: &OsStr, is_left: &mut bool) -> bool {
+        let (Some(is), Ok(old)) = (seen(at, name), at.folder(name)) else {
+            return false;
+        };
+        let up = beside(&is);
+        if !gone(&old, ANEW.as_ref()) || !gone(at, &up) {
+            *is_left = true;
+            return true;
+        }
+        let moved = || -> io::Result<()> {
+            make(&old, ANEW.as_ref())?;
+            let new = old.folder(ANEW.as_ref())?;
+            let mut all: Vec<_> = super::names(&old).filter(|n| n != ANEW).collect();
+            all.sort();
+            for n in &all {
+                renameat(&old, n, &new, n)?;
+            }
+            renameat(&old, ANEW, at, &*up)?;
+            Ok(renameat(at, &*up, at, name)?)
+        };
+        let Err(why) = moved() else { return true };
+        // (In one step: what is in it is never in two places.)
+        let _ = renameat(at, &*up, &old, ANEW);
+        *is_left |= !back(&old) || seen(at, &up).is_some();
+        *is_left || Errno::from_io_error(&why).is_some_and(|e| is_full(&e))
+    }
+
+    // Puts back in ``at`` what was moved to the folder that was to be in its place. Returns: Whether nothing is left there:
+    //   a full disk may refuse that, and then it stays where it is.
+    fn back(at: &Folder) -> bool {
+        if let Some(new) = folder(at, ANEW.as_ref()) {
+            for n in super::names(&new) {
+                // (A name that is taken, or a folder that cannot be moved with all the permissions it can have: a run made it.)
+                let no_one = |e: Errno| matches!(e, Errno::ACCESS | Errno::PERM);
+                let put = || {
+                    folder(&new, &n);
+                    renameat(&new, &n, at, &n)
+                };
+                if seen(at, &n).is_some() || put().is_err_and(no_one) {
+                    remove(&new, &n);
+                }
+            }
+        }
+        gone(at, ANEW.as_ref())
+    }
+
+    // Puts folder ``at`` and those below it together again, where Haskap ended while it made one of them anew. ``only``: the
+    //   one of those below it that may be meant, when it holds others, which are left alone.
+    // Errors: The disk is so full that this cannot be done now. Nothing is lost then.
+    pub fn whole(at: &Folder, depth: usize, only: Option<&OsStr>) -> io::Result<()> {
+        let done = |is: bool| is.then_some(()).ok_or_else(full);
+        done(back(at))?;
+        let (up, below): (Vec<_>, Vec<_>) =
+            super::names(at).partition(|n| n.as_encoded_bytes().starts_with(WHOLE.as_bytes()));
+        let may = |n: &&OsString| only.is_none_or(|only| *n == only);
+        for new in up {
+            // (The folder it belongs to is empty.)
+            let is_its = |n: &&OsString| {
+                seen(at, n).is_some_and(|is| beside(&is) == new)
+                    && folder(at, n).is_some_and(|f| f.list().is_ok_and(|all| all.is_empty()))
+            };
+            let its = below.iter().filter(may).find(is_its);
+            match its.filter(|_| folder(at, &new).is_some()) {
+                Some(its) => done(renameat(at, &*new, at, &**its).is_ok())?,
+                None => remove(at, &new),
+            }
+        }
+        if only.is_none() && depth < super::TO_REVISION + super::DEEPEST {
+            for inner in below.iter().filter_map(|n| folder(at, n)) {
+                whole(&inner, depth + 1, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    // Takes a folder's flags away, before anything is made in it: what is made there gets them from it. Returns: Whether
+    //   none is left.
+    pub fn clear(of: impl AsFd) -> bool {
+        // (On btrfs: what is written there is not written anew elsewhere. A file that has something in it keeps that.)
+        const NO_COW: u32 = 0x0080_0000;
+        without(of, GIVEN | NO_COW)
+    }
+
+    fn unflagged(of: impl AsFd) -> bool {
+        without(of, GIVEN)
+    }
+
+    const GIVEN: u32 = 0x2243_84cf;
+
+    // Takes away the flags a program can give what is its own (no dump, no time of reading, sync, compressed, past its end,
+    //   straight to the disk, the project of its folder and the like).
+    //   Returns: Whether none of ``these`` is left.
+    #[cfg(target_os = "linux")]
+    fn without(of: impl AsFd, these: u32) -> bool {
+        use rustix::fs::{IFlags, ioctl_getflags, ioctl_setflags};
+
+        let Ok(had) = ioctl_getflags(&of) else {
+            // (This disk keeps none.)
+            return true;
+        };
+        if had.bits() & these == 0 {
+            return true;
+        }
+        let _ = ioctl_setflags(&of, IFlags::from_bits_retain(had.bits() & !these));
+        ioctl_getflags(&of).is_ok_and(|now| now.bits() & these == 0)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn without(_of: impl AsFd, _these: u32) -> bool {
+        true
     }
 
     // Takes away the extended attributes of ``of``. Returns: Whether only the system's own are left.
@@ -242,7 +518,20 @@ mod system {
         at.folder(name).ok()
     }
 
-    pub fn plain(_at: &Folder, _name: &OsStr) -> bool {
+    pub fn plain(_at: &Folder, _name: &OsStr, _copies: &mut Copies) -> bool {
+        true
+    }
+
+    // (No folder is made anew there, and none has such flags.)
+    pub fn whole(_at: &Folder, _depth: usize, _only: Option<&OsStr>) -> io::Result<()> {
+        Ok(())
+    }
+
+    pub fn full() -> io::Error {
+        io::ErrorKind::StorageFull.into()
+    }
+
+    pub fn clear(_of: &Folder) -> bool {
         true
     }
 
@@ -274,6 +563,16 @@ mod system {
 }
 
 use system::{folder, remove, seen};
+
+#[derive(Default)]
+struct Copies {
+    // Files that are as Haskap copied them (system::cut), by their inodes.
+    made: HashSet<i128>,
+    // Whether the disk was so full that a folder is in two parts (system::anew): nothing may be removed then.
+    is_left: bool,
+}
+// What the record of such a file says.
+const COPIED: &str = "copied";
 
 // Returns: What is in folder ``at``, none when it cannot be read.
 fn names(at: &Folder) -> impl Iterator<Item = OsString> {
@@ -464,15 +763,19 @@ fn prune(files: &Folder, revisions: &[Revision]) -> (Vec<Kept>, u64) {
 
 // Has all that stayed in ``at`` say nothing but what it holds (system::plain); what cannot be made so is removed.
 // Returns: How many things were.
-fn plain(at: &Folder, depth: usize) -> u64 {
+fn plain(at: &Folder, depth: usize, copies: &mut Copies) -> u64 {
     let mut removed = 0;
+    system::clear(at);
     for name in names(at) {
         if depth < TO_REVISION + DEEPEST
             && let Some(inner) = folder(at, &name)
         {
-            removed += plain(&inner, depth + 1);
+            removed += plain(&inner, depth + 1, copies);
         }
-        if !system::plain(at, &name) {
+        if copies.is_left {
+            break;
+        }
+        if !system::plain(at, &name, copies) {
             remove(at, &name);
             removed += 1;
         }
@@ -606,6 +909,7 @@ struct Found {
     files: PathBuf,
     kept: Vec<Kept>,
     removed: u64,
+    copies: Copies,
 }
 
 // What a run's start or end found, and the record after it.
@@ -630,6 +934,19 @@ impl Found {
 
     fn open(&self) -> Option<Folder> {
         opened(&self.files).ok()
+    }
+
+    // Returns: Those that nobody changed since ``record`` says Haskap copied them.
+    fn copied(top: &Folder, kept: &[Kept], record: &Dict) -> Copies {
+        let as_it_was = |k: &Kept| {
+            let rec = said(record, &k.key).filter(|rec| val::get(rec, COPIED).is_some())?;
+            let now = Found::now(Some(top), &k.blob)?;
+            val::same(val::get(rec, "stat")?, &mark(&now)).then_some(now[0])
+        };
+        Copies {
+            made: kept.iter().filter_map(as_it_was).collect(),
+            is_left: false,
+        }
     }
 
     // Returns: What tells the file ``blob`` now.
@@ -685,6 +1002,10 @@ impl Found {
                 (Some(rec), Some(got)) if is_recorded(rec, Some(got)) => {
                     if got.2.contains(&k.key) {
                         rec.insert("stat".into(), mark(&got.1));
+                        rec.shift_remove(&Text::from(COPIED));
+                        if self.copies.made.contains(&got.1[0]) {
+                            rec.insert(COPIED.into(), Val::Bool(true));
+                        }
                         continue;
                     }
                     // (An earlier version recorded whatever the first run had left.)
@@ -729,6 +1050,7 @@ impl Found {
                 }
                 if let Some(got) = got.filter(|got| is_recorded(rec, Some(got))) {
                     rec.insert("stat".into(), mark(&got.1));
+                    rec.shift_remove(&Text::from(COPIED));
                     continue;
                 }
                 told.changed.push(shown(&k.key));
@@ -819,35 +1141,57 @@ pub struct Cache(Found);
 
 #[pymethods]
 impl Cache {
-    // That of folder ``files`` and ``revisions`` [(kind, repository, revision)]; ``given``: it is to be given to a run, which
-    //   finds nothing there but what the files hold. Errors: OSError.
+    // That of folder ``files`` and ``revisions`` [(kind, repository, revision)]; ``given``: the record of it, when it is to be
+    //   given to a run, which finds nothing there but what the files hold. Errors: OSError, one too where the disk is so
+    //   full that it cannot be put in order now: nothing of it is lost then, and the next one does that.
     #[new]
+    #[pyo3(signature = (files, revisions, given=None))]
     fn new(
         py: Python<'_>,
         files: PathBuf,
         revisions: Vec<(String, String, String)>,
-        given: bool,
+        given: Option<Val>,
     ) -> PyResult<Self> {
         let all: Vec<_> = revisions
             .iter()
             .map(|(k, r, v)| Revision::new(k, r, v))
             .collect();
+        let given = given.as_ref().and_then(Val::dict);
         let found = py.detach(|| {
-            opened(&files).map(|top| {
-                let (kept, removed) = prune(&top, &all);
-                let more = if given { plain(&top, 0) } else { 0 };
-                if given && let (Some(above), Some(name)) = (files.parent(), files.file_name()) {
-                    let _ = Folder::open(above).map(|above| system::plain(&above, name));
+            let (above, name) = (files.parent(), files.file_name());
+            let above = above.and_then(|above| Folder::open(above).ok());
+            if let Some(above) = &above {
+                system::whole(above, 0, name)?;
+            }
+            let top = opened(&files)?;
+            system::whole(&top, 0, None)?;
+            let (kept, mut removed) = prune(&top, &all);
+            let mut copies = Copies::default();
+            if let Some(record) = given {
+                copies = Found::copied(&top, &kept, record);
+                removed += plain(&top, 0, &mut copies);
+                if let (Some(above), Some(name), false) = (&above, name, copies.is_left) {
+                    system::plain(above, name, &mut copies);
                 }
-                (kept, removed + more)
-            })
+                if copies.is_left {
+                    return Err(system::full());
+                }
+            }
+            Ok((kept, removed, copies))
         });
-        let (kept, removed) = found.map_err(|e| python(&e, &files))?;
+        let (kept, removed, copies) = found.map_err(|e| python(&e, &files))?;
         Ok(Cache(Found {
             files,
             kept,
             removed,
+            copies,
         }))
+    }
+
+    // How many things were removed.
+    #[getter]
+    fn removed(&self) -> u64 {
+        self.0.removed
     }
 
     // Returns: [(the file below its folder, its keys)] of all there are, in the order of their keys; with ``record``,

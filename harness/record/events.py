@@ -376,7 +376,7 @@ class AdapterControl(AuditEvent):
                      # agent jails and Linux VM, and its optional data and environments.
                      "account_key", "account_keys", "wire_withheld", "presigned_left",
                      "exposed_port", "exposed_connection", "inbound", "inbound_connection",
-                     "inbound_unavailable", "local_server", "preview_unavailable",
+                     "inbound_unavailable", "links_not_sent", "local_server", "preview_unavailable",
                      "container_created", "container_started", "container_removed",
                      "container_image", "container_oom", "container_exec_refused",
                      "container_daemon_started", "container_daemon_stopped",

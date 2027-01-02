@@ -148,6 +148,8 @@ entry_points:
       - {name: change, kind: files}
       # {"beads": [...], "merged": [...], "changed": [...], "requests", "usage", "why"}
       - {name: record, kind: data, glob: collaborate.json}
+      # What an agent made where Gas City has git hide it (shim/haskap_gascity_hidden.py).
+      - {name: left-by-agents, kind: data, glob: "left-by-agents/**/*", required: false}
     timeout_s: 604800
   - id: city
     summary: >-
@@ -162,6 +164,8 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: record, kind: data, glob: collaborate.json}
+      # What an agent made where Gas City has git hide it (shim/haskap_gascity_hidden.py).
+      - {name: left-by-agents, kind: data, glob: "left-by-agents/**/*", required: false}
     terminal: true
     timeout_s: 28800
 # The agents it starts: Claude Code, Gas City's default provider; on the ChatGPT plan the

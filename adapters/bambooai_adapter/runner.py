@@ -386,10 +386,17 @@ class _Runner:
                    else f"BambooAI exited with status {returncode}")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"{why}.")
-        figures = [f for f in record.get("figures") or [] if f.endswith(".png")]
+        kept = [str(f) for f in record.get("figures") or []]
+        figures = [f for f in kept if f.endswith(".png")]
+        undrawn = [f for f in kept if f.endswith(".json") and f.removesuffix(".json") + ".png" not in figures]
         replay = str(record.get("replay") or "")
         detail = (f"BambooAI answered in its report, with {len(figures)} figure(s); its replay "
                   f"{'reproduced the cited results' if replay == 'reproduced' else replay or 'did not run'}.")
+        if undrawn:
+            one = len(undrawn) == 1
+            detail += (f" {len(undrawn)} picture{'' if one else 's'} could not be drawn; "
+                       f"{'its figure is' if one else 'their figures are'} kept as Plotly data "
+                       f"({', '.join(f'figures/{f}' for f in undrawn)}).")
         return Outcome(status="completed", outputs=outputs, detail=detail)
 
 

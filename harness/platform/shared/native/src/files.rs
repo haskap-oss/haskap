@@ -8,7 +8,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use pyo3::exceptions::{PyOSError, PyPermissionError, PyValueError};
+use pyo3::exceptions::{PyFileExistsError, PyOSError, PyPermissionError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -28,6 +28,7 @@ pub fn raised(py: Python<'_>, error: &io::Error, path: &Path) -> PyErr {
             io::ErrorKind::InvalidInput => {
                 PyValueError::new_err("open: embedded null character in path")
             }
+            io::ErrorKind::AlreadyExists => PyFileExistsError::new_err(error.to_string()),
             _ => PyOSError::new_err(error.to_string()),
         };
     };

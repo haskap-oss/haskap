@@ -126,7 +126,9 @@ no agent or X forwarding, and ends when Haskap does.
   inside the sandbox there; the ports listening there are listed on the run's page as they are
   here. A port Haskap uses itself, or one the entry's adapter excludes, is never listed or
   reached. A port an entry exposes to this computer (ZAP's proxy) is carried the same way.
-* **Its accounts' keys:** never sent to the machine. Its sandbox there holds a placeholder for
+* **Its accounts' keys:** never sent to the machine. That holds for a key or sign-in an entry stored in its own files
+  too: those files stay here, and the run says which accounts it goes without until you connect them in the entry's Setup.
+  Its sandbox there holds a placeholder for
   each key, a random value of the key's own shape for this run only (a key file or a JSON key: a
   file of the same shape, a private key in it made for the run). Its requests to that account's
   own service go home through the same tunnel, where Haskap stands in for the service (a
@@ -158,6 +160,10 @@ no agent or X forwarding, and ends when Haskap does.
   Setup. Haskap checks that folder there and gives it read-only to the run.
 * **Another machine's programs** (Google's x86-64 Android SDK on arm64) run on a machine through
   the installation's pinned emulator; that machine needs Linux 6.7 or later.
+* **Links in your project:** what a link leads to outside the project is not sent, so a run there
+  works without it, and says so before it starts and in its outcome. Your own links stay as they are,
+  whatever the run did with them there. A new link out of the project is left out and named; one that
+  gives a project file's whole path comes back as a relative link to that file.
 * **Its results:** packed in the instance with a fingerprint for the archive and each file,
   pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
   then checked here as always.
@@ -225,8 +231,10 @@ so.
   bubblewrap sandbox as on a Linux PC. The run's working copy, outputs and scratch folders
   are shipped to the same paths in the guest and brought back, each checked by digest; each
   of the run's service sockets is forwarded home over the one SSH session, so the guest holds
-  only the run's grant. A skill pack is installed there with its host agent and an orchestrator
-  with the agent it starts, a licence you accepted holds there, and optional data you turned on is
+  only the run's grant. What the entry keeps for its next run on the project (an agent's sessions,
+  Gas City's beads, mutmut's results) is kept in the guest, where that run finds it. The schedules
+  that PM Claude Skills sets there come back here, where Haskap starts them. A skill pack is installed
+  there with its host agent and an orchestrator with the agent it starts, a licence you accepted holds there, and optional data you turned on is
   fetched there. The accounts you connected go as they do to any machine: a placeholder for each
   key, put in by the run on the Mac.
 * **Nothing to install on the Mac** for an entry with no Mac build: once the VM is set up, its
