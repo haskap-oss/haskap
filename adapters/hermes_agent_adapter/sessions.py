@@ -650,23 +650,30 @@ def start_copy(kept_db: Path, run_db: Path, base_db: Path, workspace: Path | Non
     base_db.unlink(missing_ok=True)
     if not _has_one(kept_db):
         return ""
-    try:
-        with _locked(kept_db), _taken(kept_db) as (own, left, anew):
-            if not own.is_file():
-                return "\n".join(left)
-            copy_db(own, run_db, moved=not anew)
-            if anew:
-                _put_back(own, kept_db)
-    except run_database.Unfinished as exc:
-        return (f"Its earlier session history stays as it is in {kept_db}, but this run began without it: {exc.strerror}. "
-                "The next run tries again, and the sessions of this one are added to it then.")
-    with contextlib.closing(_open(run_db)) as con:
-        con.execute("BEGIN IMMEDIATE")
-        con.execute(f"DELETE FROM main.{META} WHERE key LIKE 'haskap.%'")
-        if workspace is not None:
-            _as_history(con, workspace)
-        con.execute("COMMIT")
-    copy_db(run_db, base_db)
+    rooms = programs(kept_db.parent)
+    file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
+    # (Opened there alone: an earlier start of the run could write where both are to be.)
+    with file_lock.temporary_folder(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
+        given = Path(room) / "given.db"
+        try:
+            with _locked(kept_db), _taken(kept_db) as (own, left, anew):
+                if not own.is_file():
+                    return "\n".join(left)
+                copy_db(own, given, moved=not anew)
+                if anew:
+                    _put_back(own, kept_db)
+        except run_database.Unfinished as exc:
+            return (f"Its earlier session history stays as it is in {kept_db}, but this run began without it: {exc.strerror}. "
+                    "The next run tries again, and the sessions of this one are added to it then.")
+        with contextlib.closing(_open(given)) as con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(f"DELETE FROM main.{META} WHERE key LIKE 'haskap.%'")
+            if workspace is not None:
+                _as_history(con, workspace)
+            con.execute("COMMIT")
+        # (What it is merged against first: without that, all in its copy would be taken for what the run added.)
+        copy_db(given, base_db)
+        copy_db(given, run_db, moved=True)
     return "\n".join(left)
 
 
@@ -802,8 +809,9 @@ def _without(con, sid: str) -> None:
 #   was taken away or put aside there (_taken). ``run`` names the run: one that was merged and went on has only what is
 #   new merged again.
 #   Where the home's history cannot be worked on now, they wait beside it, and that is said (_wait).
-# Errors: ValueError for what the run left that is no history (it can write there); run_database.Unreadable, which says
-#   why, for one that cannot be read, or has no end; other OSError, sqlite3.Error for a fault of the home's (a full disk).
+# Errors: ValueError for what the run left that is no history (it can write there, and where what it began with lies, too);
+#   run_database.Unreadable, which says why, for one that cannot be read, or has no end; other OSError, sqlite3.Error for
+#   a fault of the home's (a full disk).
 def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | None = None, run: str = "") -> dict:
     said = [] if said is None else said
     if not run_db.is_file():
@@ -813,7 +821,7 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
     kept_db.parent.mkdir(parents=True, exist_ok=True)
     rooms = programs(kept_db.parent)
     file_lock.mkdir_private(rooms, parents=True, exist_ok=True)
-    base = base_db if base_db is not None and base_db.is_file() and _has_one(kept_db) else None
+    base = base_db if base_db is not None and os.path.lexists(base_db) and _has_one(kept_db) else None
     run = run or f"once-{time.time_ns()}"
     # (Read before the lock is taken: however long that takes, no other run waits for it.)
     for old in rooms.glob(f"{READING}*"):
@@ -822,8 +830,9 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
                 file_lock.rmtree(old, ignore_errors=True)
     with file_lock.temporary_folder(prefix=READING, dir=rooms, ignore_cleanup_errors=True) as room:
         rows = Path(room) / "rows.db"
-        copying, left = _rows_of(run_db, rows, base), []
+        base = None if base is None else _apart(base, Path(room) / "base.db")
         last = None if base is None else _last_in(base)
+        copying, left = _rows_of(run_db, rows, base), []
         try:
             with _locked(kept_db), _taken(kept_db) as (own, left, _anew):
                 if own.is_file():
@@ -848,10 +857,34 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path, said: list | N
     return got
 
 
-# Returns: The id of the last message in ``base``, what a run began with.
+# Gives ``base``, what a run began with, the name ``to`` in a folder that no run can reach. It was where its run can write:
+#   what stands beside it, a journal say that names a file of the person's for SQLite to delete, is none of Haskap's and
+#   stays behind.
+# Returns: ``to``.  Errors: ValueError when it is no plain file; run_database.Unreadable when it cannot be copied.
+def _apart(base: Path, to: Path) -> Path:
+    if base.is_symlink() or not base.is_file():
+        raise ValueError("the run left something else in the place of what it began with")
+    if sys.platform == "win32":
+        shutil.copyfile(base, to, follow_symlinks=False)
+        return to
+    room = os.open(to.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with anchored.parent_of(base.parent, base.name) as (d, name):
+            run_database.given(d, name, room, to.name, time.monotonic() + run_database.MOST_SECONDS)
+    except run_database.Never as exc:
+        raise run_database.Unreadable(errno.EIO, f"what the run began with could not be read: {exc}") from None
+    finally:
+        os.close(room)
+    return to
+
+
+# Returns: The id of the last message in ``base``, what a run began with, read as the run's own history is, by a process
+#   that reaches nothing else.
 def _last_in(base: Path) -> int:
-    with contextlib.closing(sqlite3.connect(base)) as was:
-        return was.execute(f"SELECT coalesce(max(id), 0) FROM {MESSAGES}").fetchone()[0]
+    found = run_database.rows(base, MESSAGES, f"SELECT id FROM {MESSAGES} ORDER BY id DESC")
+    if found and not isinstance(found[0][0], int):
+        raise NotHistory("what the run began with is no history of Hermes Agent's")
+    return found[0][0] if found else 0
 
 
 # Makes the home's first history, ``own``, of ``rows``, those of run ``run``.
