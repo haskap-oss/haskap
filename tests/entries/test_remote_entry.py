@@ -33,6 +33,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -2074,6 +2075,70 @@ def test_an_entrys_own_account_key_is_put_in_its_requests_here(tmp_path, monkeyp
     here = (w["run"] / "scratch" / ".svc" / ".env").read_text(encoding="utf-8")
     assert f"ROWAN_API_KEY={KEY}\n" in here and f"DEFINITE_API_KEY={OTHER_KEY}\n" in here
     assert said["key"] not in here and KEY not in dotenv and OTHER_KEY not in dotenv
+
+
+# A program of a run on a machine whose account is the person's own server at an http:// address, which names another address
+# as that server's (as a jail whose connections are redirected names what its client asked for): the key does not go there.
+TO_ANOTHER_ADDRESS = r'''
+import json, os, socket, urllib.parse
+key, its = os.environ["GITEA_TOKEN"], urllib.parse.urlsplit(os.environ["GITEA_URL"])
+# (The run's way out, where its model's address is too.)
+way = next(urllib.parse.urlsplit(v) for k, v in os.environ.items() if k != "GITEA_URL" and v.startswith("http://127.0.0.1:"))
+def ask(at):
+    s = socket.create_connection((way.hostname, way.port), timeout=30)
+    s.sendall(f"CONNECT {at}:{its.port} HTTP/1.1\r\nX-Haskap-Name: {its.hostname}\r\n\r\n".encode())
+    got = s.recv(4096).decode()
+    s.sendall(f"GET /x HTTP/1.1\r\nHost: {its.netloc}\r\nAuthorization: token {key}\r\nConnection: close\r\n\r\n".encode())
+    return got + s.recv(4096).decode()
+said = {"key": key, "its": ask(its.hostname), "other": ask("127.0.0.2")}
+open(os.path.join(os.environ["OUT"], "said.json"), "w").write(json.dumps(said))
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Asked\n")
+'''
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="127.0.0.2 is an address of every Linux alone")
+def test_a_key_goes_to_no_other_address_that_a_run_names_as_its_servers(tmp_path, monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+
+    from harness.entries import accounts, way_out
+
+    seen = {"127.0.0.1": [], "127.0.0.2": []}
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen[self.server.server_address[0]].append(self.headers.get("Authorization"))
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    class Gate(way_out.HostsGate):        # (The public web is this computer alone here.)
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **{**kw, "local": True})
+
+    monkeypatch.setattr(way_out, "HostsGate", Gate)
+    mine = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    other = ThreadingHTTPServer(("127.0.0.2", mine.server_address[1]), H)
+    for srv in (mine, other):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    saved = {"gitea": {"GITEA_URL": f"http://127.0.0.1:{mine.server_address[1]}", "GITEA_TOKEN": KEY}}
+    monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(saved)))
+    w, close = _world(tmp_path, monkeypatch, script=TO_ANOTHER_ADDRESS, accounts=["gitea"],
+                      network={"models": "proxy-only", "search": "none", "web": "public"})
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER, encoding="utf-8")
+    try:
+        outcome = _run(w)
+        assert outcome.status == "completed", outcome
+        said = json.loads((w["run"] / "out" / "said.json").read_text(encoding="utf-8"))
+    finally:
+        close()
+        for srv in (mine, other):
+            srv.shutdown()
+            srv.server_close()
+    print(said, seen)
+    assert said["key"] != KEY
+    assert seen["127.0.0.1"] == [f"token {KEY}"] and not any(KEY in (a or "") for a in seen["127.0.0.2"]), seen
 
 
 # The host's runner for the pack: its program's environment as the broker gives it (the pack's
