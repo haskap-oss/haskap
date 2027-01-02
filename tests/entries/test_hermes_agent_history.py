@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import threading
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -931,6 +932,101 @@ def test_a_run_that_is_merged_twice_has_no_message_twice(three, tmp_path, first)
         assert sessions.merge_back(run, tmp_path / "base.db", kept, run=name)["messages"] == 1
         want[sid] = "word"
     assert hermes._sessions_in(kept) == want
+
+
+# What a run began with lies in its own folder too: a journal there that names a file of the person's deletes none, and is no
+# part of it, whether the run began under this version or an earlier one.
+@pytest.mark.parametrize("more", [False, True])
+def test_a_journal_beside_what_a_run_began_with_deletes_nothing(three, tmp_path, more):
+    kept, run, mine = three
+    base = tmp_path / "run" / "state.base.db"
+    run.unlink()
+    sessions.start_copy(kept, run, base)
+    hermes._add_session(run, "new", ["another"])
+    was, names = base.read_bytes(), naming(base, mine)
+    base.with_name("state.base.db-journal").write_bytes(names)
+    if more:
+        base.with_name("state.base.db-wal").mkdir()
+        base.with_name("state.base.db-shm").symlink_to(mine)
+    assert sessions.merge_back(run, base, kept, run="r1") == {"sessions": 1, "messages": 1}
+    assert mine.read_text(encoding="utf-8") == "years of work\n" and base.read_bytes() == was
+    assert base.with_name("state.base.db-journal").read_bytes() == names
+    assert hermes._sessions_in(kept) == {"old": "a question", "new": "another"}
+
+
+# One that a run put something else in the place of, as it went on: nothing is merged, nothing goes, and it is said.
+@pytest.mark.parametrize("what", ["a link", "a link to nothing", "a pipe", "a folder", "no database", "other tables"])
+def test_what_a_run_began_with_is_no_other_file(three, tmp_path, what):
+    kept, run, mine = three
+    base = tmp_path / "run" / "state.base.db"
+    run.unlink()
+    sessions.start_copy(kept, run, base)
+    hermes._add_session(run, "new", ["another"])
+    base.unlink()
+    if what == "a link":
+        hermes._add_session(mine.with_name("their.db"), "theirs", ["a secret"], ddl=True)
+        base.symlink_to(mine.with_name("their.db"))
+    elif what == "a link to nothing":
+        base.symlink_to(tmp_path / "nothing")
+    elif what == "a pipe":
+        os.mkfifo(base)
+    elif what == "a folder":
+        base.mkdir()
+    elif what == "no database":
+        base.write_bytes(b"SQLite format 3\0" + b"x" * 5000)
+    else:
+        with contextlib.closing(sqlite3.connect(base)) as con:
+            con.executescript("CREATE VIEW messages AS SELECT 'x' AS id")
+    with pytest.raises((ValueError, OSError, sqlite3.Error)) as said:
+        sessions.merge_back(run, base, kept, run="r1")
+    print(what, repr(said.value))
+    assert hermes._sessions_in(kept) == {"old": "a question"} and os.path.lexists(base)
+    assert hermes._sessions_in(run) == {"old": "a question", "new": "another"}
+    assert mine.read_text(encoding="utf-8") == "years of work\n"
+
+
+# A whole run in its jail whose agent plants that journal: the file it names stays, its jail cannot change or move what it
+# began with, and its session is kept.
+@pytest.mark.skipif(not hermes._ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_a_run_in_its_jail_can_have_no_file_of_the_persons_deleted(tmp_path):
+    mine, run = tmp_path / "person" / "thesis.txt", tmp_path / "two"
+    mine.parent.mkdir()
+    mine.write_text("years of work\n", encoding="utf-8")
+    base, tried = run / "scratch" / "state.base.db", run / "ws" / "tried.txt"
+    (run / "ws").mkdir(parents=True)
+    (run / "ws" / "plant.py").write_text(
+        "import os\n"
+        f"db, name, said = {str(base)!r}, {str(mine).encode()!r}, []\n"
+        "raw = open(db, 'rb').read(100)\n"
+        "size = int.from_bytes(raw[16:18], 'big')\n"
+        f"head = {MAGIC!r} + b''.join(n.to_bytes(4, 'big') for n in (0, 1, os.path.getsize(db) // size, 512, size))\n"
+        "open(db + '-journal', 'wb').write(head.ljust(512, b'\\0') + bytes(4) + name + len(name).to_bytes(4, 'big')"
+        f" + sum(name).to_bytes(4, 'big') + {MAGIC!r})\n"
+        "for what, do in (('written', lambda: open(db, 'r+b').close()), ('moved', lambda: os.rename(db, db + '.x'))):\n"
+        "    try:\n"
+        "        do(); said.append(what)\n"
+        "    except OSError:\n"
+        "        pass\n"
+        "if os.path.exists(db + '.x'):\n"
+        "    os.rename(db + '.x', db)\n"
+        "open('tried.txt', 'w').write('planted ' + ' '.join(said))\n", encoding="utf-8")
+
+    class Model(hermes.StandIn):
+        seen, searched, images = [], [], []
+        steps: ClassVar[list] = [None]
+
+    class Planting(Model):
+        seen, searched, images = [], [], []
+        steps: ClassVar[list] = [("terminal", {"command": "python3 plant.py"}), None]
+
+    with hermes.haskap(tmp_path / "config", tmp_path / "kept", {}):
+        first = hermes.run_once(tmp_path / "one", Model, hermes.Checker(), task="Say hello.\n")
+        second = hermes.run_once(run, Planting, hermes.Checker(), task="Look around.\n")
+    print(first, second, hermes.tool_results(Planting.seen))
+    assert mine.is_file() and mine.read_text(encoding="utf-8") == "years of work\n"
+    assert first.status == second.status == "completed" and tried.read_text(encoding="utf-8").split() == ["planted"]
+    said = json.dumps(list(hermes._sessions_in(tmp_path / "kept" / "state.db").values()))
+    assert "Say hello." in said and "Look around." in said
 
 
 # A home without Hermes' own search index and triggers (an earlier version's are not kept) has them from the next run,

@@ -1079,7 +1079,7 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, s,
                               *(shared if ours else (*(kept / n for n in WRITTEN), own))),
                           sealed=(conf, allow, dotenv, shell.parent,
-                                  *(p for p in (s / HISTORY_SAID, s / job_changes.BEGAN) if p.is_file())),
+                                  *(p for p in (s / HISTORY_SAID, s / STATE_BASE, s / job_changes.BEGAN) if p.is_file())),
                           # Its Webapp's inner port (behind surfaces.py's listener).
                           preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras are built with the pinned toolchain alone: the
