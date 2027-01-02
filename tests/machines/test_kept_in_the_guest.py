@@ -160,7 +160,7 @@ def made(tmp_path):
         s = vm_session.Session(transport=SimpleNamespace(run=run_there), popen=popen,
                                guest=f"{shlex.quote(sys.executable)} {shlex.quote(str(guest))}",
                                backend=SimpleNamespace(name=lambda: "the test's VM", ssh_argv=lambda cmd, **_k: command(cmd)))
-        s.push = s.pull = lambda _paths: None
+        s.push = s.pull = lambda _paths, _back=None: None
         for folder in ("out", "scratch"):
             (tmp_path / name / folder).mkdir(parents=True)
         sessions.append(s)

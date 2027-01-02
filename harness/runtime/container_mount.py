@@ -23,7 +23,6 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 _FOLDER = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
-_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
 
 
 class MountError(RuntimeError):
@@ -92,7 +91,7 @@ def make(image: Path, upper: Path, work: Path, at: Path, more: Sequence[str] = (
     cmd = [shutil.which("bwrap") or "bwrap", "--unshare-user", "--die-with-parent", "--dev-bind", "/", "/",
            "--overlay-src", str(image), "--overlay", str(upper), str(work), str(at), *more]
     with subprocess.Popen([*cmd, "--", "/bin/sh", "-c", "echo $$; read -r _"], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_ENV) as p:
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}) as p:
         started(p)
         # (Its own number: it has no process namespace of its own.)
         pid = p.stdout.readline().strip().decode()

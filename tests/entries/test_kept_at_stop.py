@@ -125,6 +125,7 @@ def test_hermes_goes_on_with_it_and_tells_of_its_jobs(tmp_path):
 
 
 # Two runs stopped at the same moment: the chat of each is kept and named.
+@pytest.mark.skipif(install.installed(registry.get("pi")) is None, reason="pi is not installed here")
 def test_two_that_end_at_once(tmp_path):
     via, _last, named, _plain, step = AGENTS["pi"]
     both, outs = threading.Barrier(2, timeout=60), {}
