@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import struct
 from types import SimpleNamespace
@@ -55,7 +56,8 @@ SIGN_INS = [
     ("hotjar", "/v1/oauth/token", urlencode({"client_id": "c", "client_secret": SHOWN})),
     ("kit", "/v3/forms/1/subscribe", {"api_key": SHOWN, "email": "e"}), ("kit", "/v3/broadcasts", {"api_secret": SHOWN, "subject": "s"}),
     ("mixpanel", "/track", [{"event": "a", "properties": {"token": SHOWN}}, {"event": "b", "properties": {"token": SHOWN}}]),
-    ("mixpanel", "/engage", [{"$token": SHOWN, "$set": {}}]),
+    ("mixpanel", "/engage", [{"$token": SHOWN, "$set": {}}]), ("mixpanel", "/engage", {"$token": SHOWN, "$set": {}}),
+    ("mixpanel", "/groups", [{"$token": SHOWN, "$group_key": "c"}]), ("mixpanel", "/groups", {"$token": SHOWN, "$group_key": "c"}),
     ("snov", "/v1/oauth/access_token", {"client_id": "c", "client_secret": SHOWN}),
     ("zoominfo", "/authenticate", {"username": "u", "password": SHOWN}),
     ("deepl", "/v2/translate", urlencode({"auth_key": SHOWN, "text": "t"})),
@@ -191,3 +193,10 @@ def test_a_custom_entrys_own_account():
             assert intercept._body(SHOWN.encode(), "multipart/form-data; boundary=B", taking, []) == SHOWN.encode()
     with pytest.raises(CustomRefused):
         own.declared([{**row, "body": ["login key"]}])
+
+
+# Mixpanel's /import takes the project's token as a user's name, in the header.
+def test_a_token_that_is_a_users_name_goes_on_being_put_in():
+    swap, used = SimpleNamespace(account="mixpanel", service=intercept.SERVICES["mixpanel"], placeholder=SHOWN, value=REAL, kind="text", headers=()), []
+    said = intercept._header("Authorization", "Basic " + base64.b64encode(f"{SHOWN}:".encode()).decode(), [swap], used)
+    assert base64.b64decode(said.removeprefix("Basic ")) == f"{REAL}:".encode() and used == [("mixpanel", "header")]

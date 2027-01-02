@@ -278,6 +278,9 @@ accounts:
       - "/track *.properties.token"
       - "/track properties.token"
       - "/engage *.$token"
+      - "/engage $token"
+      - "/groups *.$token"
+      - "/groups $token"
       - "/import *.properties.token"
   - id: onesignal
     name: OneSignal
