@@ -416,7 +416,8 @@ class Runner(Protocol):
     #   remembers), and returns what the outcome says of it, a plain sentence or two; "" for nothing. harness.entries.run
     #   calls it once, before interpret, however the program ended: by itself, stopped, at a limit or out of memory; not when
     #   it never started. It starts nothing, and takes KEEP_MAX_S at the most (harness.entries.run): then the run goes on
-    #   without it. What it raises is said as why something may not be kept.
+    #   without it. What it raises is said as why something may not be kept. After Haskap was killed the entry's next run
+    #   calls it (harness.entries.kept_later), with every link out of the run's folders taken away: it needs none there.
 
     # Optional: key_files, the files of the run's own folder (ctx.scratch) in which its adapter or its program keeps one
     #   of the person's keys or sign-ins: paths there, "*" for any one name. Haskap removes them once the run is over,

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import signal
@@ -16,12 +17,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import install, kept_later, left_over, registry
+from harness.entries import install, kept_later, key_files, left_over, registry
+from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from tests.entries import test_kept_at_stop as agents
 from tests.support import agent_runs
 
-# A run of pi in a process of its own, which is killed as the model is asked the second time.
+# A run of an agent in a process of its own, which is killed as the model is asked the second time.
 KILLED = """
 import os, shutil, signal, sys, tempfile
 from pathlib import Path
@@ -39,8 +41,9 @@ class Stand(t._Stand):
                 shutil.rmtree(d, ignore_errors=True)
             os.kill(os.getpid(), signal.SIGKILL)
         return super().step(body)
-via, _last, _named, _plain, step = t.AGENTS["pi"]
-t._run("pi", Path(sys.argv[2]), "WORDS-B\\n", Stand([step("B")]), via)
+entry = sys.argv[3]
+via, _last, _named, plain, step = t.AGENTS[entry]
+t._run(entry, Path(sys.argv[2]), "WORDS-B\\n", Stand([step("B")], plain=plain), via)
 """
 
 
@@ -56,20 +59,21 @@ def _notes() -> list[dict]:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="it is killed by a signal")
-def test_the_next_run_goes_on_with_one_whose_haskap_was_killed(tmp_path):
-    if install.installed(registry.get("pi")) is None:
-        pytest.skip("pi is not installed here")
-    via, last, named, _plain, step = agents.AGENTS["pi"]
-    agents._run("pi", tmp_path / "a", "WORDS-A\n", agents._Stand([step("A")]), via)
+@pytest.mark.parametrize("entry", [*agents.AGENTS])
+def test_the_next_run_goes_on_with_one_whose_haskap_was_killed(tmp_path, entry):
+    if install.installed(registry.get(entry)) is None:
+        pytest.skip(f"{entry} is not installed here")
+    via, last, named, plain, step = agents.AGENTS[entry]
+    agents._run(entry, tmp_path / "a", "WORDS-A\n", agents._Stand([step("A")], plain=plain), via)
     assert _notes() == []
     top = Path(__file__).parents[2]
-    p = subprocess.run([sys.executable, "-c", KILLED, str(tmp_path / "homes"), str(tmp_path / "b")], cwd=top, check=False,
+    p = subprocess.run([sys.executable, "-c", KILLED, str(tmp_path / "homes"), str(tmp_path / "b"), entry], cwd=top, check=False,
                        env={**os.environ, "PYTHONPATH": str(top)}, capture_output=True, text=True, timeout=100)
     assert p.returncode == -signal.SIGKILL, p
     (what,) = _notes()
-    assert what["entry"] == "pi" and "token" not in json.dumps(what)
-    third = agents._Stand()
-    out = agents._run("pi", tmp_path / "c", f"{last}\nWORDS-C\n", third, via)
+    assert what["entry"] == entry and "token" not in json.dumps(what)
+    third = agents._Stand(plain=plain)
+    out = agents._run(entry, tmp_path / "c", f"{last}\nWORDS-C\n", third, via)
     said = json.dumps(third.seen)
     assert "WORDS-B" in said and "ANSWER-B" in said and "WORDS-A" not in said, out
     assert "was cut off when Haskap ended" in out.detail and out.detail.count(f"`{named}") == 2, out.detail
@@ -114,6 +118,54 @@ def test_each_is_kept_once_with_what_its_adapter_was_told(tmp_path):
         want = {"proxy_port": 0, "proxy_token": ""}.get(f.name, getattr(ctx, f.name))
         assert getattr(seen[0], f.name) == want, f.name
     assert kept_later.before(entry, runner, keep, over) == [] and _notes() == []
+
+
+# Nobody looked at what its program left: no link of it leads what is kept to a file outside of the run, and a pipe holds
+#   nothing up.
+@pytest.mark.skipif(sys.platform == "win32", reason="it makes links and pipes")
+def test_what_its_program_left_leads_nowhere(tmp_path):
+    entry = registry.get("pi")
+    (tmp_path / "theirs").write_text("THE PERSON'S", encoding="utf-8")
+
+    def keep(ctx) -> str:
+        return ", ".join((ctx.scratch / n).read_text(encoding="utf-8") if (ctx.scratch / n).exists() else "none"
+                         for n in ("link", "pipe", "chat"))
+
+    runner, ctx = SimpleNamespace(keep=keep), _ctx(entry, tmp_path / "a")
+    kept_later.begins(ctx, runner)
+    (ctx.scratch / "link").symlink_to(tmp_path / "theirs")
+    os.mkfifo(ctx.scratch / "pipe")
+    (ctx.scratch / "chat").write_text("its chat", encoding="utf-8")
+    kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()
+    (told,) = kept_later.before(entry, runner, entry_run._kept_for_next, entry_run._runner_ended)
+    assert told.endswith("none, none, its chat")
+
+
+# A step that goes on has the folders it had: what clears up after the run that was cut off leaves the new one's key files
+#   noted, for whoever comes after it if Haskap is killed again.
+def test_one_that_goes_on_in_its_folders_still_has_its_key_files_noted(tmp_path, monkeypatch):
+    entry, real, noted = registry.get("pi"), entry_run.run_entry, []
+    runner = entry_run.load_runner(entry)
+    monkeypatch.setattr(runner, "key_files", ("key",), raising=False)
+    monkeypatch.setattr(runner, "keep", lambda _ctx: "KEPT", raising=False)
+
+    def prepare(ctx):
+        noted.extend(key_files._HELD)
+        raise ValueError("no more")
+
+    def again(*a, **k):
+        k["scratch"].mkdir(parents=True)
+        ctx = _ctx(entry, tmp_path / "x")
+        kept_later.begins(dataclasses.replace(ctx, scratch=k["scratch"]), runner)
+        kept_later._HELD.pop(os.path.realpath(k["scratch"])).kept()
+        return real(*a, **k)
+
+    monkeypatch.setattr(runner, "prepare", prepare)
+    monkeypatch.setattr(entry_run, "load_runner", lambda _e: runner)
+    monkeypatch.setattr(entry_run, "run_entry", again)
+    with pytest.raises(entry_run.EntryRefused):
+        agents._run("pi", tmp_path / "a", "Go\n", agents._Stand(), agent_runs.ANTHROPIC)
+    assert noted == [os.path.realpath(agent_runs.scratch_in(tmp_path / "a"))] and _notes() == [] and not key_files._HELD
 
 
 # One whose folder is gone, or of an entry point that is no more, or that cannot be kept, is not asked about again.

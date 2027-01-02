@@ -51,7 +51,8 @@ def before(entry, runner, keep, ended) -> list[str]:
             one.done()
             continue
         try:
-            run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.outputs_dir])
+            # (Nobody did when its program ended. No keep goes through a link that Haskap made there.)
+            run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.scratch, ctx.outputs_dir])
             words, late = keep(runner, ctx)
         except OSError as exc:
             words, late = f"What it left may not be kept: {exc}", False

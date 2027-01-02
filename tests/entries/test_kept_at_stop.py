@@ -215,6 +215,32 @@ def test_it_is_kept_once_before_the_run_is_over(tmp_path, monkeypatch, how):
     assert seen == ["keep", "ended"] and out.detail.count("It is KEPT.") == 1, out
 
 
+# Haskap itself fails once the program began: what the run left is kept all the same, and the record says so.
+@pytest.mark.parametrize("when", ["at its end", "after"])
+def test_it_is_kept_where_haskap_fails(tmp_path, monkeypatch, when):
+    if install.installed(registry.get("pi")) is None:
+        pytest.skip("pi is not installed here")
+    pi, seen, told, real = entry_run.load_runner(registry.get("pi")), [], [], entry_run._launch_and_wait
+    monkeypatch.setattr(pi, "keep", lambda ctx: seen.append("keep") or f"KEPT{(ctx.scratch / 'link').exists()}", raising=False)
+    monkeypatch.setattr(pi, "ended", lambda _ctx: seen.append("ended"), raising=False)
+    monkeypatch.setattr(entry_run, "load_runner", lambda _e: pi)
+    (tmp_path / "theirs").write_text("x", encoding="utf-8")
+
+    def launch(*a, **k):
+        real(*a, **k)
+        (agent_runs.scratch_in(tmp_path / "a") / "link").symlink_to(tmp_path / "theirs")
+        raise RuntimeError("the broker is gone")
+
+    def fails(*_a, **_k):
+        raise RuntimeError("no outcome")
+
+    monkeypatch.setattr(entry_run, *(("_launch_and_wait", launch) if when == "at its end" else ("_interpreted", fails)))
+    with pytest.raises(RuntimeError):
+        agent_runs.run("pi", "change", tmp_path / "a", "Go\n", _Stand(), on_event=told.append)
+    assert seen == ["keep", "ended"]
+    assert [e["detail"] for e in told if e["event"] == "adapter_finished"] == ["KEPTFalse"]
+
+
 def test_nothing_is_kept_of_a_run_that_never_began(tmp_path, monkeypatch):
     def prepare(_ctx):
         raise ValueError("the test says no")

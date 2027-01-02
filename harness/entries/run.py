@@ -749,6 +749,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     kept_there: dict | None = None
     counting: tuple[str, ...] = ()
     meter = None
+    kept_words, kept_late = "", False
+    # The links of Haskap's own in its private folder as its program is started; None before that.
+    links = None
+
+    # Puts away what the run leaves for the next one, once no link its program left in ``of`` leads anywhere.
+    def put_away(of) -> None:
+        nonlocal kept_words, kept_late
+        run_links.take(scratch, outputs_dir, of, links)
+        if _vm is None:
+            kept_words, kept_late = _kept_for_next(runner, ctx)
+
     # (What it leaves there opens nothing of the person's to the tests and installs that come after.)
     person_places.agents_write(workspace)
     try:
@@ -769,10 +780,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (Read here, before anything of the entry starts: harness.entries.project_names.)
             project=project, project_before=project_names.before(project)
             if project and entry.manifest.sandbox.home else ())
+        # (First: one that was cut off may have had the folders this one has, and its end clears them.)
+        from_before = kept_later.before(entry, runner, _kept_for_next, _runner_ended) if _vm is None else []
         # (Before its adapter writes one of the person's keys anywhere.)
         with contextlib.suppress(OSError):
             key_files.begin(entry.id, runner, scratch)
-        from_before = kept_later.before(entry, runner, _kept_for_next, _runner_ended) if _vm is None else []
         if point.terminal:
             # Only the person's own page may type in its terminal.
             from adapters._shared import terminal as _terminal
@@ -1483,21 +1495,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         with contextlib.suppress(OSError):
             terminal_words.end(scratch)
         if not ran:
+            if links is not None:
+                # (Its program may have begun: what it left is kept, though Haskap failed.)
+                try:
+                    put_away([scratch, outputs_dir])
+                except OSError as exc:
+                    kept_words = f"{NOT_KEPT[0].upper()}{NOT_KEPT[1:]}: {exc}"
             account_slots.release(places)
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
             # Prepared but never launched: its clean-up still happens.
             if ctx is not None:
-                _runner_ended(runner, ctx)
-                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
-    # Puts away what the run leaves for the next one, once its links lead nowhere.
-    def put_away() -> None:
-        nonlocal kept_words, kept_late
-        run_links.take(scratch, outputs_dir, [outputs_dir])
-        if _vm is None:
-            kept_words, kept_late = _kept_for_next(runner, ctx)
-
-    kept_words, kept_late = "", False
+                _runner_ended(runner, ctx, wait=not kept_late)
+                _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit, kept_words)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -1513,7 +1523,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if began and (memory.get("oom") or exited.get("stopped")):
             # (One that ended by itself is looked at first, below.)
             try:
-                put_away()
+                put_away([outputs_dir])
             except OSError as exc:
                 kept_words = f"{NOT_KEPT}: {exc}"
         if exited.get("event") == "refused":
@@ -1529,7 +1539,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             found, problems = collect_outputs.collect(ctx)
             # (A link among its outputs is told as a problem first; its adapter then reads there by name.)
             try:
-                put_away()
+                put_away([outputs_dir])
             except OSError as exc:
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
@@ -1598,8 +1608,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         account_slots.release(places)
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
-        _runner_ended(runner, ctx)
-        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
+        _runner_ended(runner, ctx, wait=not kept_late)
+        _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit, kept_words)
         raise
     account_slots.release(places)
     outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx, wait=not kept_late)})
@@ -2133,12 +2143,12 @@ def _interpreted(runner, ctx, returncode: int, outputs: tuple, problems: tuple):
             f"{where.lineno}). It exited with status {returncode}."))
 
 
-# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the person's other
-#   projects (_passed_on), when it left anything.
-def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit) -> None:
+# Records, of a run that ends with an error of Haskap's own and so has no outcome, what it left for the entry's next run
+#   (``kept``) and for the person's other projects (_passed_on), when it left anything.
+def _told_all_the_same(runner, ctx, entry_id: str, entry_point: str, grant_id, emit, kept: str = "") -> None:
     from harness.record import redaction
 
-    if words := _passed_on(runner, ctx):
+    if words := "\n".join(w for w in (kept, _passed_on(runner, ctx)) if w):
         with contextlib.suppress(Exception):
             emit({"event": "adapter_finished", "entry_id": entry_id, "entry_point": entry_point, "status": "failed",
                   "detail": redaction.hiding(ends=True)(words)[:DETAIL_MAX], "outputs": [], "problems": [], "grant_id": grant_id})
