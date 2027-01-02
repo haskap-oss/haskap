@@ -563,6 +563,9 @@ open(os.path.join(os.environ["OUT"], "cgroup.txt"), "w").write(open("/proc/self/
 '''
 
 
+# (Asked once: a second scope of the same name, before systemd has forgotten the first, is refused, and the
+# tests that need one would be skipped.)
+@functools.cache
 def _scope_here() -> bool:
     return remote_agent._scope_works()[0]
 
