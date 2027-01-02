@@ -1,10 +1,11 @@
 # tests/runtime/test_jail_tie.py
 # Purpose: Checks that no jail outlives the process that started it (harness/runtime/jail_tie.py), at whatever moment
-#   that process is killed, and that a jail's program is started as it was before.
+#   that process is killed, or the jail alone is, and that a jail's program is started as it was before.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
@@ -82,6 +83,44 @@ def test_nothing_of_a_jail_outlives_what_started_it(tmp_path, kind):
     finally:
         for pid in _with(mark):
             os.kill(pid, signal.SIGKILL)
+
+
+# Stopped at any moment of its start, with Haskap still there, a jail's program does not go on.
+@pytest.mark.parametrize("kind", ["jail", "sandboxes"])
+def test_no_program_outlives_a_stop_of_its_jail(tmp_path, kind):
+    from harness.runtime import sandbox
+
+    mark = f"300.{os.getpid()}{time.time_ns() % 10**6:06}"
+    run = ["/usr/bin/sleep", mark]
+    argv = (jail.argv(jail.JailSpec(chdir=Path("/"), mounts=(jail.rw(tmp_path),)), run, missing=RuntimeError()) if kind == "jail"
+            else sandbox.bwrap_argv(run, sandbox.Binds(), private_tmp=tmp_path, cwd=Path("/")))
+
+    # (Not bubblewrap's inner half that was never told to begin: jail_tie's header. It has started nothing.)
+    def going() -> list[int]:
+        found = []
+        for pid in _with(mark):
+            try:
+                found += [pid] * (Path(f"/proc/{pid}/comm").read_text() != "bwrap\n")
+            except OSError:
+                continue
+        return found
+
+    try:
+        for n in range(300):
+            with subprocess.Popen(argv, stderr=subprocess.DEVNULL) as p:
+                until = time.perf_counter() + n * 0.00002
+                while time.perf_counter() < until:
+                    pass
+                p.kill()
+        until = time.monotonic() + 10
+        while (left := going()) and time.monotonic() < until:
+            time.sleep(0.05)
+        assert not left
+    finally:
+        for pid in _with(mark):
+            # (What was in the same jail may be gone with the one before.)
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
 
 
 # The program is started with the arguments, input, folder and answer it had without it, and as the same process.
