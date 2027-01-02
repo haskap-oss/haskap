@@ -17,6 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from harness.entries import run as entry_run
+
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
                                 reason="an ordinary Windows user may make no symbolic link")
 
@@ -187,7 +189,8 @@ def test_the_clean_up_does_not_reach_the_persons_sign_ins(ran):
         id="plugin", outputs=())}), 0, (), ())
     browser_use.RUNNER.interpret(SimpleNamespace(**{**vars(ran.ctx), "entry_point": SimpleNamespace(
         id="cli", outputs=())}), 0, (), ())
-    hermes.RUNNER.ended(ran.ctx)
+    for runner in (trivy.RUNNER, browser_use.RUNNER, hermes.RUNNER):
+        entry_run._runner_ended(runner, ran.ctx)
     copilot.drop_cache(scratch / copilot.CACHE_DIR)
     assert {p: p.read_text(encoding="utf-8") for p in theirs} == theirs
     assert ran.person.stat().st_mode & 0o777 == 0o755
@@ -196,12 +199,13 @@ def test_the_clean_up_does_not_reach_the_persons_sign_ins(ran):
 # The run's own ones are cleared as ever; a link in its cache to a folder of the person's is
 # removed, the folder's permissions as they were.
 def test_the_clean_up_still_clears_the_runs_own(ran):
+    from adapters.browser_use_adapter import runner as browser_use
     from adapters.copilot_cli_adapter import runner as copilot
     from adapters.hermes_agent_adapter import runner as hermes
     from adapters.trivy_adapter import runner as trivy
 
     scratch = ran.ctx.scratch
-    for rel in ("docker/config.json", "hermes-home/.env", f"{copilot.CACHE_DIR}/p/bin"):
+    for rel in ("docker/config.json", "hermes-home/.env", "config/browser-harness/auth.json", f"{copilot.CACHE_DIR}/p/bin"):
         (scratch / rel).parent.mkdir(parents=True)
         (scratch / rel).write_text("x", encoding="utf-8")
     (scratch / copilot.CACHE_DIR / "p" / "l").symlink_to(ran.person)
@@ -209,10 +213,11 @@ def test_the_clean_up_still_clears_the_runs_own(ran):
     ran.person.chmod(0o755)
     trivy.RUNNER.interpret(SimpleNamespace(**{**vars(ran.ctx), "entry_point": SimpleNamespace(
         id="plugin", outputs=())}), 0, (), ())
-    hermes.RUNNER.ended(ran.ctx)
+    for runner in (trivy.RUNNER, browser_use.RUNNER, hermes.RUNNER):
+        entry_run._runner_ended(runner, ran.ctx)
     copilot.drop_cache(scratch / copilot.CACHE_DIR)
-    assert not (scratch / "docker" / "config.json").exists()
-    assert (scratch / "hermes-home" / ".env").read_text(encoding="utf-8") == ""
+    for rel in ("docker/config.json", "hermes-home/.env", "config/browser-harness/auth.json"):
+        assert not (scratch / rel).exists() and (scratch / rel).parent.is_dir()
     assert not (scratch / copilot.CACHE_DIR).exists()
     assert ran.person.stat().st_mode & 0o777 == 0o755
     _untouched(ran)
