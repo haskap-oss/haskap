@@ -599,8 +599,8 @@ def test_its_page_is_served_in_its_jail_until_stopped(tmp_path):
     assert page.outcome.status == "stopped", page.outcome.detail
     summary = json.loads((tmp_path / "out" / "videolingo.json").read_text(encoding="utf-8"))
     assert summary["stage"] == "page"
-    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text(encoding="utf-8"))
-    assert cfg["tts_method"] == "edge_tts"
+    # (Its settings hold the run's key: gone with the run.)
+    assert (tmp_path / "scratch" / "videolingo").is_dir() and not (tmp_path / "scratch" / "videolingo" / "config.yaml").exists()
 
 
 # Returns: The outcome of its subtitle-video entry point run in its real jail on ``ws`` with
