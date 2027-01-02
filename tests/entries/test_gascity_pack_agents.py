@@ -478,3 +478,8 @@ def test_a_codex_city_with_a_claude_code_agent_and_one_in_the_rig(tmp_path, monk
     left = subprocess.run(["git", "-C", str(rig), "status", "--porcelain"], capture_output=True,
                           text=True, check=True).stdout
     assert ".codex" not in left
+    # And the project's own is as it was: nothing Gas City writes for Codex came into it.
+    ws = tmp_path / "ws"
+    assert (ws / ".codex/config.toml").read_text(encoding="utf-8") == "model_verbosity = \"low\"\n"
+    now = subprocess.run(["git", "-C", str(ws), "status", "--porcelain", "-uall"], capture_output=True, text=True, check=True).stdout
+    assert now.splitlines() == ["?? from-helper.txt"]

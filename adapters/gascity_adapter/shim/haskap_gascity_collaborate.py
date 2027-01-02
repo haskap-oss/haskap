@@ -47,6 +47,7 @@ import shlex
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -157,11 +158,13 @@ def _beside(name: str):
 # those files as the copy holds them. The links to Gas City's skills that an earlier city left in the
 # project are in neither, and are named in ``left`` (haskap_gascity_placed.py). ``covered``: the
 # paths Haskap covers in the rig's own folder too, which is there already with them: its files are
-# put in it but those (without_covered).
+# put in it but those (without_covered). What of the project cannot be read is in neither, and is named in ``unread``.
 # Returns: That commit's id.
 def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
-             covered: list[str] | None = None, left: list[str] | None = None) -> str:
-    shutil.copytree(ws, base, symlinks=True, ignore=lambda folder, names: _placed().own_state(ws, folder, names))
+             covered: list[str] | None = None, left: list[str] | None = None, unread: list[str] | None = None) -> str:
+    could_not = _copied(ws, base, lambda folder, names: _placed().own_state(ws, folder, names))
+    if unread is not None:
+        unread += could_not
     if files and Path(files).is_dir():
         shutil.copytree(files, base, dirs_exist_ok=True)
     gone = _placed().left_over(base)
@@ -182,8 +185,31 @@ def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
         without_covered(rig, "HEAD", covered)
     # (bd reads the person's own formulas there, and makes its store beside them.)
     if (own := ws / ".beads" / "formulas").is_dir():
-        shutil.copytree(own, rig / ".beads" / "formulas", symlinks=True, dirs_exist_ok=True)
+        _copied(own, rig / ".beads" / "formulas")
     return run([*GIT, "--git-dir", str(bare), "rev-parse", "main"]).stdout.strip()
+
+
+# Copies the folder ``top`` to ``to``, links as links, but what is no file, such as a pipe or a socket, which git holds none of.
+# Returns: The paths in it that cannot be read. Errors: OSError for what else could not be copied, and when ``top`` is one.
+def _copied(top: Path, to: Path, ignore=None) -> list[str]:
+    try:
+        shutil.copytree(top, to, symlinks=True, ignore=ignore, dirs_exist_ok=True)
+        return []
+    except shutil.Error as exc:
+        failed = exc.args[0]
+    unread = []
+    for at, _, why in failed:
+        try:
+            mode = os.lstat(at).st_mode
+        except FileNotFoundError:
+            continue        # (It went meanwhile.)
+        except PermissionError:
+            mode = 0
+        if mode == 0 or stat.S_ISREG(mode) and not os.access(at, os.R_OK) or stat.S_ISDIR(mode) and not os.access(at, os.R_OK | os.X_OK):
+            unread.append(os.path.relpath(at, top))
+        elif stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+            raise OSError(f"{os.path.relpath(at, top)} of your project could not be copied: {why}")
+    return sorted(unread)
 
 
 # Writes ``text`` to ``path`` through a temporary file of its own and a rename, never through a
@@ -622,7 +648,7 @@ def _as_held(target: Path) -> bytes | None:
 # copy ``ws``, file by file (added and changed files written with their mode, deleted ones
 # removed); nothing of the repository's configuration is involved. What Gas City itself put there
 # (``placed``, a haskap_gascity_placed.Placed) is not written: where the project has something of
-# its own at such a path (commit ``had``), that stays. (Named in ``placed``: a repository within it,
+# its own at such a path (commit ``had``), that stays, and so does what was changed there meanwhile. (Named in ``placed``: a repository within it,
 # as git holds none of its files; what could not be written, or what has something of the project's
 # in its place, which costs no other file its way back.)
 # ``only``: the paths written, when not all of them; ``look``: none is, they are only told.
@@ -698,11 +724,18 @@ def _put(blobs: Blobs, row: tuple, ws: Path, placed, mine: list[str], look: bool
             (own, mode), status = mine_now.first, ""
     if look:
         return True
-    if own is not None and had is None and (unread or there not in (None, own) and (mine_now is None or there != mine_now.left)):
-        raise OSError(errno.EEXIST, "your project has a file there that git ignores")
+    if mine_now and own == mine_now.left != there:
+        # (Nothing new since it was written: what was done with it there after that stays.)
+        return True
+    ignored = "your project has a file there that git ignores"
     if unread:
-        raise OSError(errno.EACCES, "what is there now cannot be read")
+        raise OSError(errno.EACCES, ignored if had is None and mine_now is None else "what is there now cannot be read")
+    if there != own and (there is not None or not target.is_dir()) and (why := placed.by_another(path, had, there)):
+        raise OSError(errno.EEXIST, why)
+    if had is None and mine_now is None and there not in (None, own):
+        raise OSError(errno.EEXIST, ignored)
     first = mine_now.first if mine_now else (there, LINK if target.is_symlink() else RUNS if os.access(target, os.X_OK) else PLAIN)
+    _not_by_link(ws, target)
     if own is None:
         target.unlink(missing_ok=True)
     else:
@@ -731,11 +764,15 @@ def _write(target: Path, data: bytes, mode: str) -> None:
         raise
 
 
+# Errors: OSError, where ``target`` of the project ``ws`` is reached by a link in it.
+def _not_by_link(ws: Path, target: Path) -> None:
+    if any((ws / folder).is_symlink() for folder in target.relative_to(ws).parents[:-1]):
+        raise OSError(errno.ELOOP, "a link of your project is in the place of its folder")
+
+
 # Makes room for ``target`` of the project ``ws``: its folder is made, and there is no folder with nothing left in it.
 # Errors: OSError, where another thing of the project's is in its place, or in that of its folder.
 def _in_place(ws: Path, target: Path) -> None:
-    if any((ws / folder).is_symlink() for folder in target.relative_to(ws).parents[:-1]):
-        raise OSError(errno.ELOOP, "a link of your project is in the place of its folder")
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.is_dir() and not target.is_symlink():
         kept = next((Path(folder, names[0]) for folder, _, names in os.walk(target) if names), None)
@@ -1042,7 +1079,7 @@ def relative_links(root: Path, places=()) -> None:
 # Returns: The tree of ``rig``'s files as the city left them, before those links were changed: a link
 #   of the person's own that is taken out of the work folder is none they deleted. ("" without a
 #   rig, or when it could not be had.)
-def teardown(city: Path, sup, places=(), rig: Path | None = None, look=lambda: None) -> str:
+def teardown(city: Path, sup, places=(), rig: Path | None = None, look=lambda: None, unread: list[str] | None = None) -> str:
     if (city / "city.toml").is_file():
         run(["gc", "stop", str(city)], cwd=city, check=False, timeout=180)
     if sup is not None and sup.poll() is None:
@@ -1056,7 +1093,7 @@ def teardown(city: Path, sup, places=(), rig: Path | None = None, look=lambda: N
         run(["tmux", "-S", str(sock), "kill-server"], check=False, timeout=30, quiet=True)
     after = ""
     try:
-        after = tree_of(rig) if rig is not None else ""
+        after = tree_of(rig, unread) if rig is not None else ""
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         say(f"what was changed in the rig's folder could not be read: {exc}")
     look()
@@ -1172,11 +1209,19 @@ class Unseen:
 #   is in it too where the project does not hide it: the files it puts MCP servers in, by its lines in
 #   the rig's .gitignore, and the coding agents' folders, by the exclude file of the rig's git: its
 #   worktree-setup.sh.)
-def tree_of(rig: Path) -> str:
+def tree_of(rig: Path, unread: list[str] | None = None) -> str:
     index = {**os.environ, "GIT_INDEX_FILE": str(rig / ".git" / "haskap-index")}
     run([*GIT, "-C", str(rig), "read-tree", "HEAD"], env=index, quiet=True)
-    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in _placed().STATE)],
-        env=index, quiet=True)
+    which = ["--", ".", *(f":(exclude){f}" for f in _placed().STATE)]
+    got = run([*GIT, "-C", str(rig), "add", "-A", "--ignore-errors", *which], env=index, quiet=True, check=False)
+    if got.returncode:
+        # (One that cannot be read keeps no other out.)
+        rest = {f for f in run([*GIT, "-C", str(rig), "ls-files", "-m", "-o", "-z", "--exclude-standard", *which],
+                               env=index, quiet=True).stdout.split("\0") if f}
+        if not rest or any(os.access(rig / f, os.R_OK) for f in rest):
+            raise RuntimeError(f"git could not read the rig's folder: {got.stderr.strip()[-300:]}")
+        if unread is not None:
+            unread += sorted(rest)
     project = rig.with_name("snapshot")
     hidden = [f for f in _placed().MCP_FILES if (rig / f).is_file() and run(
         [*GIT, "-C", str(project), "check-ignore", "-q", "--no-index", "--", f], check=False, quiet=True).returncode == 1]
@@ -1469,10 +1514,11 @@ def main() -> int:
     _log = (work / "gascity.log").open("a", encoding="utf-8")
     city, rig = work / "city", work / "rig"
     record: dict = {"roles": [], "beads": [], "merged": [], "changed": [], "requests": 0,
-                    "usage": {}, "why": "", "ok": False, "left_over": [],
+                    "usage": {}, "why": "", "ok": False, "left_over": [], "unread": [],
                     "agents": dict(x.split("=", 1) for x in a.pack_agent)}
     signal.signal(signal.SIGTERM, _stopped)
     sup, rig_tree, rig_after, placed, unseen = None, "", "", None, None
+    closed: list[str] = []
     try:
         task = Path(a.task).read_text(encoding="utf-8") if a.task else ""
         for k, v in (*IDENTITY, ("init.defaultBranch", "main")):
@@ -1481,10 +1527,10 @@ def main() -> int:
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
         record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files,
-                                  a.covered if a.rig_covered else None, record["left_over"])
+                                  a.covered if a.rig_covered else None, record["left_over"], record["unread"])
         say("Starting the city")
         sup = city_start(city, rig, a, work)
-        rig_tree, placed = tree_of(rig), _placed().Placed(work)
+        rig_tree, placed = tree_of(rig), _placed().Placed(work, a.covered or ())
         unseen = Unseen(_hidden().Hidden(city / ".gc" / "worktrees" / a.rig, rig, placed, a.covered, out))
         if a.open and a.kept:
             n, left = bring_beads(city, a.rig, Path(a.kept))
@@ -1508,7 +1554,7 @@ def main() -> int:
     finally:
         if a.kept and sup is not None and sup.poll() is None:
             keep_beads(city, a.rig, Path(a.kept))
-        rig_after = teardown(city, sup, a.place, rig if a.open and rig_tree else None, unseen.last if unseen else lambda: None)
+        rig_after = teardown(city, sup, a.place, rig if a.open and rig_tree else None, unseen.last if unseen else lambda: None, closed)
     if a.codex_home:
         meter_codex(Path(a.codex_home), meter)
     used, usage, sessions = metered(meter)
@@ -1523,13 +1569,14 @@ def main() -> int:
             record["merged"] = [ln for ln in run(
                 [*GIT, "--git-dir", str(repo), "log", "--format=%h %s",
                  f"{record['base']}..{final}"], quiet=True).stdout.splitlines() if ln]
-            placed = placed or _placed().Placed(work)
+            placed = placed or _placed().Placed(work, a.covered or ())
             record["changed"] = write_back(repo, record["base"], final, ws, placed, record["base"])
             if rig_after:
                 record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws, placed)
             elif a.open and rig_tree:
                 record["why"] = record["why"] or "what was changed in the rig's folder could not be read"
             record.update(repositories=placed.repositories)
+            placed.failed.update((path, ("what is in the rig's folder cannot be read", None)) for path in closed)
             if placed.failed:
                 record["failed"] = {path: why for path, (why, _) in sorted(placed.failed.items())}
                 n = len(placed.failed)
