@@ -56,12 +56,12 @@ class _Stand(agent_runs.Stand):
         return "ALLDONE"
 
 
-def _run(entry: str, run, task: str, stand: _Stand, via: str):
+def _run(entry: str, run, task: str, stand: _Stand, via: str, point: str = "change"):
     if install.installed(registry.get(entry)) is None:
         pytest.skip(f"{entry} is not installed here")
     agent_programs.git_that_tells(run / "ws")
     more = {"timeout_s": 12} if stand.how == "time" else {"controls": stand.controls}
-    return agent_runs.run(entry, "change", run, task, stand, via=via, **more)[0]
+    return agent_runs.run(entry, point, run, task, stand, via=via, **more)[0]
 
 
 AIDER = "ANSWER-{}\n\nNEWFILE\n\n{}.txt\n```\n<<<<<<< SEARCH\n=======\nmade\n>>>>>>> REPLACE\n```\n"
@@ -100,6 +100,22 @@ def test_what_gemini_was_told_to_remember(tmp_path, how):
     second = _Stand()
     _run("gemini-cli", tmp_path / "b", "Hello\n", second, agent_runs.GEMINI)
     assert "REDWOOD" in json.dumps(second.seen)
+
+
+# Hermes Agent's own session of a stopped run is in the history its next one begins with, and its jobs are told of.
+def test_hermes_goes_on_with_it_and_tells_of_its_jobs(tmp_path):
+    job = {"id": "aaaaaaaaaaaa", "name": "Mail", "prompt": "x", "schedule": {"kind": "cron", "display": "daily 08:00"}}
+    made = f"echo ANSWER-B; echo '{json.dumps({'jobs': [job]})}' > $HERMES_HOME/cron/jobs.json"
+    def hermes(name: str, task: str, stand: _Stand):
+        return _run("hermes-agent", tmp_path / name, task, stand, agent_runs.OPENAI, "solve")
+
+    hermes("a", "WORDS-A\n", _Stand())
+    out = hermes("b", "WORDS-B\n", _Stand([("terminal", {"command": made})], "stop"))
+    assert out.status == "stopped" and "\u201cMail\u201d was set" in out.detail, out
+    third = _Stand()
+    out = hermes("c", "options: --resume latest\nWORDS-C\n", third)
+    said = json.dumps(third.seen)
+    assert "WORDS-B" in said and "ANSWER-B" in said and "WORDS-A" not in said, out
 
 
 # Two runs stopped at the same moment: the chat of each is kept and named.
