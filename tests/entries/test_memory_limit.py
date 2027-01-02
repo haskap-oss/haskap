@@ -107,7 +107,7 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
         root: str | None = None
         held: tuple = ()
 
-    got = SimpleNamespace(layout=Layout(), cmd=lambda: ["/bin/true"], env={"A": "1"},
+    got = SimpleNamespace(layout=Layout(), cmd=lambda apart=True: ["/bin/true"], env={"A": "1"},
                           tokens={"T": "hx-t"}, memory_mb=64, tasks_max=0,
                           entry=SimpleNamespace(id="e"), signin=None, stack=None, mac=None,
                           program_env=lambda env: env, hold=lambda _roots: None)

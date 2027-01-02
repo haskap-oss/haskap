@@ -672,14 +672,20 @@ class Engine:
         return False
 
     # Runs one exec in container ``c``'s jail, one bwrap command on its persistent overlay,
-    # held to the memory limit in a scope of its own, its output framed to ``conn``.
+    # held to the memory limit in a scope of its own (without a limit too, where it needs one), its output framed to ``conn``.
     def _run_exec(self, c: _Container, ex: dict, conn) -> int:
         import subprocess
 
         unit = memory_limit.unit_name(f"exec-{c.cid[:6]}")
         watch = memory_limit.Watch(unit, self.memory_mb) if self.memory_mb else None
-        scope = ((self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
-                 if self.memory_mb else [])
+        scope = []
+        if self.memory_mb:
+            scope = (self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
+        elif self.scope_argv is None:
+            # (Not on another machine, whose kit has no such file.)
+            from harness.runtime import jail_scope
+
+            scope = jail_scope.prefix()
         try:
             with c.lock:
                 if c.layout is None:

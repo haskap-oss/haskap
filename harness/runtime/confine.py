@@ -402,6 +402,7 @@ def _no_index_credentials(name: str, value: str) -> bool:
 # agent's open terminal's. In the last two, on loopback only what it listens
 # on itself and the configured indexes (``confine_net``). LOOPBACK is a local service's
 # (a model server Haskap runs): on loopback only what its own tree listens on, nowhere else.
+# OPEN reaches what listens on this computer, by the address it has in its network: nothing Haskap starts is given it.
 NONE, REGISTRIES, OPEN, LOOPBACK = "none", "registries", "open", "loopback"
 
 
@@ -420,6 +421,13 @@ def _keep_compiled() -> None:
 
 
 # Builds the argv that runs argv through this module (sys.executable -I -S confine_start.py).
+# For what needs no bubblewrap: a project's own tests and the installs of its packages (untrusted.run), Haskap's git
+#   (host_git), documents and voice (confined_driver), archives (archive_reader), the local model server and its install, the
+#   voice and the tool search workers. On Linux they get no control group of their own, as sandboxes do (jail_scope): they have
+#   no process numbers of their own, so it would tell harness.access.peers nothing. What keeps them from Haskap's port is this
+#   confinement: no connection to what it did not start itself, by any address or Unix socket (tests/security/test_landlock_reach.py
+#   tries each from inside). Agents, builds from source and a custom entry's steps never come here instead of bubblewrap: without
+#   it they do not start (tests/runtime/test_jail_scope.py).
 # Inputs: writable are the only places it may change; hidden are places it may not read
 #   (readable_roots), except writable and readable beneath them; net is NONE (default),
 #   REGISTRIES (needs proxy, the allow-listing proxy's URL), OPEN or LOOPBACK; indexes

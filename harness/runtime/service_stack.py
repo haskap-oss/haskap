@@ -221,6 +221,11 @@ class Stack:
         if not python:
             raise StackError("no system python3 to hold the stack's network")
         scope: list[str] = []
+        if not self.memory_mb and self.scope_argv is None:
+            # (Not on another machine, whose kit has no such file.)
+            from harness.runtime import jail_scope
+
+            scope = jail_scope.prefix()
         if self.memory_mb:
             unit = memory_limit.unit_name(self.name)
             self._watch = memory_limit.Watch(unit, self.memory_mb)

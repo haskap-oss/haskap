@@ -75,6 +75,7 @@ WHY = {
         "harness/machines/windows_vm.py": "keys qemu_create qemu_start run _wait_ssh _wsl",
         "harness/runtime/confine_check.py": "host", "harness/runtime/display.py": "install _missing_libraries",
         "harness/runtime/host_git.py": "_version_of", "harness/runtime/jail.py": "binds_by_fd",
+        "harness/runtime/jail_scope.py": "_end _more",
         "harness/runtime/memory_limit.py": "literal problem _show ended", "harness/runtime/podman_engine.py": "close",
         "harness/runtime/remote_access.py": "_docker reload_gateway vpns", "harness/runtime/sandbox.py": "available",
         "harness/runtime/service_stack.py": "close",

@@ -4,7 +4,7 @@
 #   were started by the login (startx), all of them are in one group; and a program in a sandbox that made its connection
 #   in that group could pass for one of those (harness.access.peers tells who called by the group too).
 # Used by: harness.cli (the window's server, before it serves; installing an entry), harness.host.cli (a run started from a terminal),
-#   tests/runtime/test_own_group.py.
+#   harness.runtime.jail_scope, tests/runtime/test_own_group.py.
 #
 # The person's own systemd makes the group (a scope) and moves this process there: nothing is started anew, and its
 # terminal, its parent and its signals stay what they were. It takes about 5 to 20 ms, and never more than LATEST seconds.
@@ -16,7 +16,8 @@
 # starts them there, as Xfce or i3 may): a run goes on after such a logout, as the login lasts as long as something is in its group,
 # and with the last login the person's systemd ends, and all that it has. Where the person's systemd outlasts logins
 # (`loginctl enable-linger`), it leaves that group too. A desktop that starts each program in a group of the person's systemd
-# (GNOME, KDE) ends them with the last logout, before as well as now.
+# (GNOME, KDE) ends them with the last logout, before as well as now. There only what runs in a sandbox leaves, each in a group of
+# its own (harness.runtime.jail_scope).
 
 from __future__ import annotations
 
@@ -41,11 +42,13 @@ ANSWERS, LATEST = 2, 4
 _STARTED = re.compile(r"(app-|session-|vte-spawn-|ptyxis-spawn-|kitty-|tmux-spawn-|gnome-launched-|dbus-:).*\.(scope|service)"
                       r"|(tab\(\d+\)|main)\.scope")
 # The files of a group that say what it is held to, and what they say where it is held to nothing. (How many processes it may
-# have is said of every group by systemd itself: that is taken along, see _processes.)
+# have is said of every group by systemd itself: that is taken along, see processes.)
 _FREE = {"memory.max": ("max",), "memory.high": ("max",), "memory.swap.max": ("max",), "memory.swap.high": ("max",),
          "memory.zswap.max": ("max",), "cpu.max": ("max",), "cpu.weight": ("100",), "cpu.idle": ("0",), "cpuset.cpus": (),
          "cpuset.mems": (), "io.max": (), "io.latency": (), "io.weight": ("default", "100")}
 LINGERS = Path("/var/lib/systemd/linger")
+# Why Haskap stays in the group of a login.
+LOGOUT = "what goes on after a logout would end with it"
 # As many processes as there may be, as systemd takes it. And the group that systemd was asked in vain to take Haskap out of: told
 # to what Haskap starts (a run), which does not wait for it once more.
 UNLIMITED, ASKED = "18446744073709551615", "HASKAP_GROUP_ASKED"
@@ -83,9 +86,9 @@ def _stays(path: str) -> str:
 
         try:
             if not (LINGERS / pwd.getpwuid(os.getuid()).pw_name).exists():
-                return "what goes on after a logout would end with it"
+                return LOGOUT
         except KeyError:
-            return "the person has no name here"
+            return LOGOUT
     return ""
 
 
@@ -98,9 +101,16 @@ def current() -> str:
     return lines[0].removeprefix("0::") if len(lines) == 1 and lines[0].startswith("0::/") else ""
 
 
+# Returns: The group of a login that Haskap shares with other programs of the person's and stays in, so that a logout ends no run;
+#   "" where it is in another.
+def of_login() -> str:
+    path = current() if sys.platform == "linux" else ""
+    return path if path and _stays(path) == LOGOUT else ""
+
+
 # Returns: How many processes control group ``path`` may have, by itself and the groups around it up to the slice, where the new
 #   one is made: as many as before, where systemd would give it a number of its own.
-def _processes(path: str) -> str:
+def processes(path: str) -> str:
     parts, least = path.strip("/").split("/"), UNLIMITED
     for deep in range(len(parts), 0, -1):
         if parts[deep - 1].endswith(".slice"):
@@ -136,7 +146,7 @@ def _moved(path: str, more: tuple[str, ...] = ()) -> str:
     busctl = shutil.which("busctl")
     if busctl is None:
         return "there is no systemd here"
-    more = (*more, "TasksMax", "t", _processes(path))
+    more = (*more, "TasksMax", "t", processes(path))
     name = f"haskap-{os.getpid()}-{secrets.token_hex(4)}.scope"
     asked = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
              "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", str(4 + len(more) // 3),
@@ -176,10 +186,17 @@ def own(anew: bool = False) -> Callable[[], None]:
             return
         if why:
             _log.debug("Haskap stays in the control group it was started in: %s", why)
+        # (What is left over of a Haskap that was killed while a sandbox started.)
+        try:
+            from harness.runtime import jail_scope
+
+            jail_scope.tidy()
+        except Exception:  # noqa: BLE001 - the next start does it
+            _log.debug("The control groups left over were not looked for", exc_info=True)
 
     thread = threading.Thread(target=go, name="own-group", daemon=True)
     thread.start()
     return lambda: thread.join(LATEST)
 
 
-__all__ = ("current", "leave", "own")
+__all__ = ("current", "leave", "of_login", "own", "processes")

@@ -86,6 +86,7 @@ from harness.runtime import (
     execve_guard,
     file_lock,
     jail,
+    jail_scope,
     no_core,
     sock_compat,
     winsock_unix,
@@ -781,8 +782,9 @@ class _Launch:
 
     # Returns: The jail command on this computer (checked by confine_check.jailed); on macOS
     #   the same jail as a Seatbelt policy started by sandbox-exec (harness.platform.macos.macos_jail).
+    #   apart: whether it begins with what gives it a control group of its own where it needs one (jail.JailSpec.apart).
     # Errors: Refused when bwrap is not installed, or (macOS) for what has no macOS form.
-    def cmd(self) -> list[str]:
+    def cmd(self, apart: bool = True) -> list[str]:
         if sys.platform == "darwin":
             from harness.platform.macos import macos_jail
 
@@ -824,7 +826,7 @@ class _Launch:
                 raise Refused(f"{self.entry.manifest.name} cannot run on this Windows PC yet: "
                               f"{exc}") from exc
             return list(self.win.argv)
-        return jail.argv(self.layout, self.argv, missing=Refused(
+        return jail.argv(dataclasses.replace(self.layout, apart=apart), self.argv, missing=Refused(
             "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
             "of its own; not starting it"))
 
@@ -3202,7 +3204,7 @@ class Broker:
                     # (First: the sockets of these are among the places held.)
                     beside()
                     got.hold(self._shared_roots())
-                cmd, asked, tokens = got.cmd(), got.env, got.tokens
+                cmd, asked, tokens = got.cmd(apart=False), got.env, got.tokens
                 guard = self._exec_guard(got, req)
                 if guard is not None:
                     try:
@@ -3229,6 +3231,7 @@ class Broker:
             watch = None
             # A launch made by Launch has its Windows jail here (None elsewhere).
             win = getattr(got, "win", None)
+            scope = []
             if got.memory_mb and win is None:
                 # Its whole jail in a scope of its own, held to its memory limit; systemd-run
                 # runs it in place, so its pid, signals and descriptors are unchanged.
@@ -3236,10 +3239,13 @@ class Broker:
 
                 unit = memory_limit.unit_name(got.entry.id)
                 scope = memory_limit.argv(got.memory_mb, unit, got.tasks_max or None)
-                # Behind the exec check's helper: the scope holds the jail alone, never the
-                # check's own supervisor (ExecGuard.under).
-                cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
                 watch = memory_limit.Watch(unit, got.memory_mb)
+            elif sys.platform.startswith("linux"):
+                # One without a limit, where its jail would share a group with the person's own programs.
+                scope = jail_scope.prefix()
+            # Behind the exec check's helper: the scope holds the jail alone, never the
+            # check's own supervisor (ExecGuard.under).
+            cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
             try:
                 bus = {}
                 if watch is not None:

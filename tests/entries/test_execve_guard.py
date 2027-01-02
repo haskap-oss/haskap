@@ -524,7 +524,8 @@ def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
             f"/bin/echo entry-ran https://example.invalid; {pip} install ./x; echo rc=$?"]
     forward = jail.Forward(socket=relay, forwarder=broker.FORWARDER, port=broker.PROXY_PORT,
                            python="/usr/bin/python3", inside=broker.PROXY_INSIDE)
-    layout = jail.JailSpec(chdir=tmp_path, mounts=(jail.rw(tmp_path),), forward=forward)
+    # (What gives it a control group of its own would come before the check: harness.runtime.jail_scope.)
+    layout = jail.JailSpec(chdir=tmp_path, mounts=(jail.rw(tmp_path),), forward=forward, apart=False)
     cmd = jail.argv(layout, argv, missing=RuntimeError("no bwrap"))
     policy = _Policy()
     record = tmp_path / eg.RECORD_NAME

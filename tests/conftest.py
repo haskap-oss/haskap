@@ -319,6 +319,15 @@ def _own_state_dir(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(ssh_config, "file", lambda: config / "ssh" / "config")
 
 
+# Autouse, per test: a sandbox starts as on a desktop, also where the tests were started in a text console or over SSH, whose
+#   group of programs a sandbox leaves (harness.runtime.jail_scope; tests/runtime/test_jail_scope.py has that).
+@pytest.fixture(autouse=True)
+def _in_no_login(monkeypatch):
+    from harness.runtime import own_group
+
+    monkeypatch.setattr(own_group, "of_login", lambda: "")
+
+
 # Autouse, per test: no browser's language has been seen yet, so one test's page in French does
 #   not make the next test's messages French.
 @pytest.fixture(autouse=True)
