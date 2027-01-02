@@ -33,7 +33,10 @@ accounts:
       - {env: MATOMO_SITE_ID, label: "Site ID", secret: false, required: false, also: [MATOMO_IDSITE]}
     url: https://matomo.org/faq/general/faq_114/
     query: [token_auth]
-    body: [token_auth]
+    body:
+      - "/**/ token_auth"
+      - "/**/index.php token_auth"
+      - "/**/matomo.php token_auth"
     url_fields: [MATOMO_URL]
   - id: indexnow
     name: IndexNow
@@ -50,7 +53,8 @@ accounts:
       - "searchadvisor.naver.com"
       - "indexnow.yep.com"
     query: [key]
-    body: [key]
+    body:
+      - "/indexnow key"
   - id: google-api-key
     name: Google API key
     what: claude-seo reads PageSpeed Insights and the Chrome UX Report with your Google API key.

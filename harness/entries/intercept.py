@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import ipaddress
 import json
 import os
@@ -272,8 +273,8 @@ def keys_env(where: Path, env: dict) -> dict[str, str]:
 
 # Where an account's service takes its key: its hosts (exact names, or "*.example.com" for any
 # name under one), and beyond the headers that carry a credential (AUTH_HEADER), the query
-# parameters, the JSON or form fields of a request body (and of a websocket message) and the
-# path prefixes ("/bot{}/", "{}" for the key) its documented authentication uses. ``url_fields``
+# parameters, the fields of a request body (``body``) and the path prefixes ("/bot{}/", "{}" for the key) its documented
+# authentication uses. ``url_fields``
 # name the account's own setting that holds its server's address (a self-hosted server's), whose
 # https host is one of its hosts too. ``sign``: the client signs each request with the key itself
 # ("sigv4", "tc3", "jwt": an HS256 token made with it), so each is signed again here
@@ -281,6 +282,10 @@ def keys_env(where: Path, env: dict) -> dict[str, str]:
 # (the setting naming its host, the protocol, its default ports, the setting naming its port)
 # (harness.entries.key_wire). ``h2``: its client speaks HTTP/2 (gRPC), which the gate then speaks
 # to it and to the service (harness.entries.key_h2).
+# ``body``: each "<address> <field>": the path of its sign-in ("*" for one part of it, "**/" for any number of them), or "wss"
+# or "wss<path>" for a websocket's sign-in message, which "<name>=<value>|<value>" tells from others (else its first one);
+# and the field there, in full ("d.token", "*.token" for one of each in a list). Nowhere else: in a message, a file or a record
+# the service would keep the key and show it to others.
 @dataclass(frozen=True)
 class Service:
     hosts: tuple[str, ...] = ()
@@ -1268,7 +1273,9 @@ class KeyGate:
                 low["connection"] = "close"
                 headers = [(k, v) for k, v in headers if k.lower() != "connection"] + [("Connection", "close")]
             # (A Nostr key's events are signed again in its websocket messages too.)
-            in_body = [s for s in swaps if s.service.body or s.kind == "nostr"]
+            taking = _taking(swaps, shown, ws)
+            nostr = [s for s in swaps if s.kind == "nostr"]
+            in_body = bool(taking or nostr)
             # A key its client signs requests with: each request read whole, signed again here.
             from harness.entries import key_sign
 
@@ -1299,7 +1306,7 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
             elif (in_body or signer) and (chunked or length > 0 or signer):
                 sent = _read_body(cf, chunked, length) if (chunked or length > 0) else b""
-                body = _body(sent, low.get("content-type", ""), swaps, used)
+                body = _body(sent, low.get("content-type", ""), [] if ws else taking, used)
                 if signer:
                     headers, body = key_sign.resign(swaps, method, shown, target, original,
                                                     headers, sent, body, used, host=host)
@@ -1322,7 +1329,7 @@ class KeyGate:
             if status == 101:
                 before = len(used)
                 try:
-                    _websocket(cf, sf, cli, srv, in_body, used, host)
+                    _websocket(cf, sf, cli, srv, taking, nostr, used, host)
                 finally:
                     # What its messages were given (a key in a field, an event signed again).
                     self._record(host, "WEBSOCKET", shown, used[before:], status)
@@ -1696,39 +1703,115 @@ def _header(name: str, value: str, swaps, used) -> str:
     return value
 
 
-# Returns: ``body`` with the keys of ``swaps`` put in the JSON or form fields their service
-#   names (Service.body), only where a field's whole value is the placeholder; noted in ``used``.
-def _body(body: bytes, ctype: str, swaps, used) -> bytes:
+# Where a service takes a key in a body, one of an account's ``body`` (Service.body).
+@dataclass(frozen=True)
+class _Place:
+    field: tuple[str, ...]
+    path: re.Pattern | None = None       # None: at any address of its hosts
+    ws: bool = False
+    when: tuple[str, frozenset[str]] | None = None
+
+
+# Returns: The places ``rows`` (Service.body) name.
+# Errors: ValueError naming the one that cannot be read.
+@functools.lru_cache(maxsize=512)
+def places(rows: tuple[str, ...]) -> tuple[_Place, ...]:
+    out = []
+    for row in rows:
+        m = re.fullmatch(r"(?:(wss)?(/\S*)? )?(?:([\w-]+)=(\S+) )?([^\s/=]+)", row)
+        if m is None or row == "wss" or (m[3] and not m[1]) or not all(field := tuple(m[5].split("."))):
+            raise ValueError(f"body: {row!r} is no address with a field")
+        # (One spelling of the address and no other: another could be of something that the service keeps.)
+        path = None if m[2] is None else re.compile("".join(
+            {"**/": r"(?:(?!\.\.?/)[\w.~-]+/)*", "*": r"(?!\.\.?(?:/|$))[\w.~-]+"}.get(part, re.escape(part))
+            for part in re.split(r"(\*\*/|\*)", m[2])), re.ASCII)
+        out.append(_Place(field, path, bool(m[1]), (m[3], frozenset(m[4].split("|"))) if m[3] else None))
+    return tuple(out)
+
+
+# Returns: [(swap, place)] of ``swaps`` whose service takes its key in the body of a request for ``target``, or with ``ws``
+#   in a message of the websocket opened there. (A field with no address, of a custom entry's own account, is in any.)
+def _taking(swaps, target: str, ws: bool = False) -> list[tuple[Swap, _Place]]:
+    path = target.partition("?")[0]
+    return [(s, p) for s in swaps for p in places(s.service.body)
+            if (p.ws == ws or (p.path is None and not p.ws)) and (p.path is None or p.path.fullmatch(path))]
+
+
+# Returns: ``body`` with the keys of ``taking`` (_taking) put in, each only where the whole value of the very field its place
+#   names is the placeholder: of a JSON body, or of a form. Any other (an upload in parts) stays as it is, as does a field
+#   of that name elsewhere in it: a service may keep those and show them to others. Noted in ``used``.
+def _body(body: bytes, ctype: str, taking, used) -> bytes:
     from urllib.parse import quote_plus, unquote_plus
 
-    form = "x-www-form-urlencoded" in ctype.lower()
-    for s in swaps:
-        if not s.service.body or s.placeholder.encode() not in body:
-            continue
-        if form:
-            pairs = body.split(b"&")
+    taking = [(s, p) for s, p in taking if s.placeholder.encode() in body]
+    low = ctype.lower()
+    if not taking or "multipart/" in low:
+        return body
+    if "x-www-form-urlencoded" in low:
+        pairs = body.split(b"&")
+        for s, place in taking:
             for i, pair in enumerate(pairs):
                 k, eq, v = pair.partition(b"=")
-                if eq and unquote_plus(k.decode("latin-1")) in s.service.body \
-                        and unquote_plus(v.decode("latin-1")) == s.placeholder:
+                if eq and (unquote_plus(k.decode("latin-1")),) == place.field and unquote_plus(v.decode("latin-1")) == s.placeholder:
                     pairs[i] = k + b"=" + quote_plus(s.value).encode("ascii")
                     used.append((s.account, "body"))
-            body = b"&".join(pairs)
-            continue
-        for fname in s.service.body:
-            pattern = re.compile(rb'("' + re.escape(fname.encode()) + rb'"\s*:\s*")'
-                                 + re.escape(s.placeholder.encode()) + rb'"')
-            real = json.dumps(s.value)[1:-1].encode("utf-8")
-            body, n = pattern.subn(lambda mt, r=real: mt.group(1) + r + b'"', body)
-            if n:
+        return b"&".join(pairs)
+    try:
+        text = body.decode("utf-8")
+        doc = json.loads(text)
+        for s, place in taking:
+            if place.when and not (isinstance(doc, dict) and str(doc.get(place.when[0])) in place.when[1]):
+                continue
+            # (As it was written but for the key: what else is in it is none of Haskap's.)
+            for begin, end in reversed(_strings(text, place.field, s.placeholder)):
+                text = text[:begin] + json.dumps(s.value) + text[end:]
                 used.append((s.account, "body"))
-    return body
+    except (ValueError, RecursionError):
+        return body
+    return text.encode("utf-8")
 
 
-# Returns: An HTTP/2 request's body with its keys put in (harness.entries.key_h2): its JSON or
+_SPACE = re.compile(r"[ \t\n\r]*")
+
+
+# Returns: [(begin, end)] of the strings in JSON ``text`` that are ``value`` and stand at ``field`` (the names that lead to
+#   it, "*" for each of a list).
+# Errors: ValueError, RecursionError for text that is no JSON.
+def _strings(text: str, field: tuple[str, ...], value: str) -> list[tuple[int, int]]:
+    read, found = json.JSONDecoder(), []
+
+    def at(i: int) -> int:
+        return _SPACE.match(text, i).end()
+
+    def look(i: int, names: tuple[str, ...]) -> None:
+        i = at(i)
+        if not names:
+            if text[i:i + 1] == '"':
+                said, end = read.raw_decode(text, i)
+                if said == value:
+                    found.append((i, end))
+            return
+        if text[i:i + 1] != ("[" if names[0] == "*" else "{"):
+            return
+        i = at(i + 1)
+        while text[i:i + 1] not in ("]", "}", ""):
+            name = "*"
+            if names[0] != "*":
+                name, i = read.raw_decode(text, i)
+                i = at(at(i) + 1)
+            if name == names[0]:
+                look(i, names[1:])
+            i = at(read.raw_decode(text, i)[1])
+            i = at(i + 1) if text[i:i + 1] == "," else i
+
+    look(0, field)
+    return found
+
+
+# Returns: An HTTP/2 request's body for ``target`` with its keys put in (harness.entries.key_h2): its JSON or
 #   form fields (_body), and a Nostr event in it signed again.
-def _h2_body(body: bytes, ctype: str, swaps, used) -> bytes:
-    body = _body(body, ctype, swaps, used)
+def _h2_body(body: bytes, ctype: str, swaps, used, target: str) -> bytes:
+    body = _body(body, ctype, _taking(swaps, target), used)
     if any(s.kind == "nostr" for s in swaps):
         from harness.entries import key_nostr
 
@@ -2210,18 +2293,17 @@ def _relay_chunks_scrubbed(f, to, sc: _Scrub) -> None:
 
 
 # Carries a websocket both ways after its upgrade: the server's frames as they come; the jail's
-# client's frames read one at a time, each message's keys put in its JSON fields (Service.body:
-# Discord's IDENTIFY) when ``in_body`` has swaps, masked again for the server. A Nostr key's
+# client's frames read one at a time, the keys of ``taking`` (_taking) put in its sign-in message (Discord's
+# IDENTIFY), masked again for the server. A Nostr key's
 # (harness.entries.key_nostr): each event the jail signed signed again, and the server's frames
 # read one at a time too, its ["OK", id] answers told the id the jail made.
-def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
+def _websocket(cf, sf, cli, srv, taking, nostr, used, host: str = "") -> None:
     import secrets
     import struct
     import threading
 
     from harness.entries import key_nostr
 
-    nostr = [s for s in in_body if s.kind == "nostr"]
     ids: dict[str, str] = {}
 
     def down():
@@ -2268,7 +2350,7 @@ def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
     t.start()
     try:
         while True:
-            if not in_body:
+            if not (taking or nostr):
                 data = cf.read1(65536)
                 if not data:
                     break
@@ -2290,7 +2372,10 @@ def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
             if mask:
                 payload = bytes(c ^ mask[i % 4] for i, c in enumerate(payload))
             if b0 & 0x0F in (0, 1, 2):
-                payload = _body(payload, "application/json", in_body, used)
+                if b0 & 0x80 and b0 & 0x0F:
+                    payload = _body(payload, "application/json", taking, used)
+                # (Those whose message does not say that it is the sign-in: the first one alone.)
+                taking = [(s, p) for s, p in taking if p.when]
                 if nostr:
                     payload = key_nostr.client_message(payload, nostr, used, ids, host)
             key = secrets.token_bytes(4)

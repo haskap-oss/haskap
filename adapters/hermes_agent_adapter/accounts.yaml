@@ -17,7 +17,8 @@ accounts:
       - "Turn on the Message Content intent, invite the bot, and paste its token."
       - "For who may talk to it: in Discord, open User Settings, Advanced and turn on Developer Mode; then right-click your name and choose Copy User ID. Several IDs go one after another with commas between."
     hosts: [discord.com, gateway.discord.gg, "*.discord.gg"]
-    body: [token]
+    body:
+      - "wss op=2|6 d.token"
   - id: slack
     name: Slack app
     what: An agent answers you in Slack through your own Slack app.
@@ -136,7 +137,11 @@ accounts:
       - {env: DINGTALK_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
     hosts: [api.dingtalk.com, oapi.dingtalk.com]
     query: [appsecret]
-    body: [appSecret, appsecret]
+    body:
+      - "/v1.0/oauth2/accessToken appSecret"
+      - "/v1.0/oauth2/userAccessToken clientSecret"
+      - "/v1.0/gateway/connections/open clientSecret"
+      - "/gettoken appsecret"
   # Its mail account: IMAP and SMTP at the hosts it names, the password put in each LOGIN and AUTH
   # here (harness.entries.key_wire).
   - id: hermes-email
@@ -167,7 +172,9 @@ accounts:
       - {env: FEISHU_HOME_CHANNEL, label: "Home channel ID", secret: false, required: false}
       - {env: FEISHU_HOME_CHANNEL_NAME, label: "Home channel display name", secret: false, required: false}
     hosts: [open.feishu.cn, open.larksuite.com]
-    body: [app_secret]
+    body:
+      - "/open-apis/auth/v3/**/* app_secret"
+      - "/callback/ws/endpoint AppSecret"
   - id: hermes-google-chat
     name: Google Chat
     what: Hermes Agent answers you on Google Chat through your own account (its messaging gateway).
@@ -224,7 +231,11 @@ accounts:
       - {env: MATRIX_ALLOW_ALL_USERS, label: "Allow all users? (true/false)", secret: false, required: false}
       - {env: MATRIX_HOME_CHANNEL, label: "Home room ID", secret: false, required: false}
       - {env: MATRIX_HOME_CHANNEL_NAME, label: "Home room display name", secret: false, required: false}
-    body: [password]
+    body:
+      - "/_matrix/client/*/login password"
+      - "/_matrix/client/*/keys/device_signing/upload auth.password"
+      - "/_matrix/client/*/delete_devices auth.password"
+      - "/_matrix/client/*/devices/* auth.password"
     url_fields: [MATRIX_HOMESERVER]
   - id: hermes-mattermost
     name: Mattermost
@@ -239,7 +250,8 @@ accounts:
       - {env: MATTERMOST_REQUIRE_MENTION, label: "Require @mention? (true/false)", secret: false, required: false}
       - {env: MATTERMOST_FREE_RESPONSE_CHANNELS, label: "Free-response channel IDs (comma-separated)", secret: false, required: false}
       - {env: MATTERMOST_ALLOWED_CHANNELS, label: "Allowed channel IDs (comma-separated)", secret: false, required: false}
-    body: [token]
+    body:
+      - "wss action=authentication_challenge data.token"
     url_fields: [MATTERMOST_URL]
   - id: hermes-ntfy
     name: ntfy
@@ -300,7 +312,8 @@ accounts:
       - {env: QQ_STT_BASE_URL, label: "QQ STT Base URL", secret: false, required: false}
       - {env: QQ_STT_MODEL, label: "QQ STT Model", secret: false, required: false}
     hosts: [bots.qq.com, api.sgroup.qq.com]
-    body: [clientSecret]
+    body:
+      - "/app/getAppAccessToken clientSecret"
   - id: hermes-raft
     name: Raft
     what: Hermes Agent answers you on Raft through your own account (its messaging gateway).
@@ -369,7 +382,9 @@ accounts:
       - "smba.trafficmanager.net"
       - "graph.microsoft.com"
       - "*.webhook.office.com"
-    body: [client_secret]
+    body:
+      - "/*/oauth2/v2.0/token client_secret"
+      - "/*/oauth2/token client_secret"
   - id: hermes-wecom
     name: WeCom (Enterprise WeChat)
     what: >-
@@ -388,7 +403,8 @@ accounts:
       - {env: WECOM_CALLBACK_ENCODING_AES_KEY, label: "WeCom callback EncodingAESKey", required: false}
     hosts: [openws.work.weixin.qq.com, qyapi.weixin.qq.com]
     query: [corpsecret]
-    body: [secret]
+    body:
+      - "wss cmd=aibot_subscribe body.secret"
   - id: hermes-weixin
     name: Weixin / WeChat
     what: >-

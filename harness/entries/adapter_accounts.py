@@ -19,7 +19,7 @@
 #     outside: true                  no run is ever given it, only the adapter's own sender on this
 #                                    computer (harness.entries.senders)
 #     hosts: [api.crm.example]       where the key is sent, so a run on a machine is given a
-#                                    placeholder there, never the key; and query, body, path,
+#                                    placeholder there, never the key; and query, path, body (["/login password"]),
 #                                    url_fields, conn_fields, ca_field, sign, h2, and wire
 #                                    ({host, speaks, ports, port}): harness.entries.intercept.Service
 #     kept_out: true                 a run on this computer is given a placeholder too, never the key
@@ -77,7 +77,7 @@ def _made(kind, row, where: str):
 # Errors: ValueError saying what is wrong with it.
 def _one(row, where: str) -> tuple:
     from harness.entries.accounts import Account, Field
-    from harness.entries.intercept import Service
+    from harness.entries.intercept import Service, places
     from harness.entries.mcp_oauth import OAuth
 
     if not isinstance(row, dict) or not _ID.match(str(row.get("id") or "")):
@@ -96,6 +96,12 @@ def _one(row, where: str) -> tuple:
         rest["wire"] = [(w["host"], w["speaks"], tuple(w["ports"]), w.get("port") or "")
                         for w in rest["wire"]]
     service = _made(Service, rest, at) if rest else None
+    try:
+        bare = [b for b, p in zip(service.body, places(service.body), strict=True) if p.path is None and not p.ws] if service else []
+    except ValueError as exc:
+        raise ValueError(f"{at}: {exc}") from None
+    if bare:
+        raise ValueError(f"{at}: body says where its service takes the key, as '/login password', not only: {', '.join(bare)}")
     if service is not None and service.kept_out and (
             not (service.hosts or service.url_fields) or any(f.file for f in fields)):
         raise ValueError(f"{at} is kept out of its runs: it names its hosts, and none of its "

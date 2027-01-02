@@ -16,7 +16,8 @@ accounts:
       - "Create an API key in your ModelsLab account and paste it here."
     billed: true
     hosts: [modelslab.com]
-    body: [key]
+    body:
+      - "/api/v6/**/* key"
   - id: serper
     name: Serper
     what: GPT Researcher searches Google through Serper.

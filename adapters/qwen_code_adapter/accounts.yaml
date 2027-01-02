@@ -16,7 +16,11 @@ accounts:
     url: https://open-dev.dingtalk.com
     hosts: [api.dingtalk.com, oapi.dingtalk.com, "*.dingtalk.com"]
     query: [appsecret]
-    body: [appSecret, appsecret, clientSecret]
+    body:
+      - "/v1.0/oauth2/accessToken appSecret"
+      - "/v1.0/oauth2/userAccessToken clientSecret"
+      - "/v1.0/gateway/connections/open clientSecret"
+      - "/gettoken appsecret"
   - id: qwen-feishu
     name: Feishu
     what: Qwen Code answers you on Feishu through your own account.
@@ -26,7 +30,9 @@ accounts:
       - {env: FEISHU_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
     url: https://open.feishu.cn/app
     hosts: [open.feishu.cn, "*.feishu.cn"]
-    body: [app_secret, AppSecret]
+    body:
+      - "/open-apis/auth/v3/**/* app_secret"
+      - "/callback/ws/endpoint AppSecret"
   - id: qwen-wecom
     name: WeCom
     what: Qwen Code answers you on WeCom through your own account.
@@ -36,7 +42,8 @@ accounts:
       - {env: WECOM_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
     url: https://work.weixin.qq.com
     hosts: [openws.work.weixin.qq.com, qyapi.weixin.qq.com]
-    body: [secret]
+    body:
+      - "wss cmd=aibot_subscribe body.secret"
   - id: qwen-qqbot
     name: QQ Bot
     what: Qwen Code answers you on QQ through your own account.
@@ -46,7 +53,8 @@ accounts:
       - {env: QQ_ALLOWED_USERS, label: "Allowed users (comma-separated)", secret: false, allows: true}
     url: https://q.qq.com
     hosts: [bots.qq.com, api.sgroup.qq.com]
-    body: [clientSecret]
+    body:
+      - "/app/getAppAccessToken clientSecret"
   - id: qwen-weixin
     name: WeChat
     what: Qwen Code answers you on WeChat through your own account.
