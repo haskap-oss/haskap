@@ -2763,12 +2763,17 @@ def wrapper_text(h: Hosted) -> str:
                        "  esac; done"]
         else:
             command = []
+        # Its database made by one OpenCode at a time: an orchestrator starts several at once, on
+        # one new data folder.
+        helper = Path(__file__).resolve().parent / "injail" / "opencode_first.py"
+        first = f"  /usr/bin/python3 -I {shlex.quote(str(helper))} {shlex.quote(str(h.binary))}"
         # The folder's own configuration (Haskap's session-start step), over the call's skills
         # (told it is `opencode run`, whose arguments name no folder).
         offer += [*("  " + x.replace('--opencode "$@"', '--opencode run "$@"')
                     for x in content), *command]
         lines += ["unset OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT",
                   'if [ "$1" = run ]; then shift',
+                  first,
                   *("  " + x for x in _drop_overrides("opencode")),
                   *offer,
                   f'  exec {binary} run {flags} "$@"',
@@ -2792,6 +2797,7 @@ def wrapper_text(h: Hosted) -> str:
                       '  [ -d "$a" ] || ok=0',
                       "done",
                       'if [ "$ok" = 1 ]; then',
+                      first,
                       *("  " + x for x in _drop_overrides("opencode")),
                       *("  " + x for x in content),
                       f'  exec {binary} {flags} "$@"',

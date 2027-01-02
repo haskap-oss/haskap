@@ -551,6 +551,10 @@ class _Runner:
                 argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} "
                            "\"$HASKAP_OC_INSTALL\" --opencode-sh) || exit 65; eval \"$given\"; "
                            "unset HASKAP_OC_INSTALL; " + argv[2])
+        if own and not windows:
+            # (Two that are the first of a project at once would both make its kept database.)
+            argv[2] = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'opencode_first.py'))} "
+                       f"{shlex.quote(str(program))}; " + argv[2])
         if terminal:
             # (Its packages' install, if any, before its terminal opens in place of its events.)
             argv = [*argv[:2], argv[2].replace(' > "$HASKAP_STREAM"', ""), "sh",
