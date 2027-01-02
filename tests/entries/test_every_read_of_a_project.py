@@ -39,7 +39,8 @@ KNOWN = {
     "project": {
         NAMES: '''
             _shared/claude_project.py _read_agents
-            _shared/claude_project.py _read_skills 2
+            _shared/claude_project.py _read_skills
+            _shared/claude_project.py _read_skills.each
             _shared/injail/project_config.py copilot_hooks
             _shared/injail/project_config.py opencode_parts
             _shared/injail/project_config.py opencode_parts.markdown

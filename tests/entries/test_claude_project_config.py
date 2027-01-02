@@ -28,7 +28,11 @@ from pathlib import Path
 import pytest
 
 from adapters._shared import claude_project, host_agents
-from adapters._shared.injail import claude_project_hook, claude_project_mcp
+from adapters._shared.injail import (
+    claude_project_hook,
+    claude_project_mcp,
+    program_yaml,
+)
 from harness.entries import broker
 from tests.entries.test_pack_plugins import _Checker
 from tests.entries.test_run_entry import _bwrap_works
@@ -206,7 +210,7 @@ def test_frontmatter_hooks_go_through_haskaps_controls(tmp_path):
     assert "claude_project_hook.py" in hook and str(shell) in hook and "agent-hook" in _words(hook)
     plugin, said = claude_project.write_plugin(p, tmp_path / "plugin", shell, {"Bash"})
     copy = plugin / "skills" / "myskill"
-    data, body = claude_project.front_matter((copy / "SKILL.md").read_text(encoding="utf-8"))
+    data, body, _why = program_yaml.claude_head((copy / "SKILL.md").read_text(encoding="utf-8"))
     line = data["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
     assert line.startswith(f"{shell} -c ") and "skill-hook" in line
     assert data["name"] == "myskill" and body.strip() == "SKILL-MARK"
@@ -215,7 +219,7 @@ def test_frontmatter_hooks_go_through_haskaps_controls(tmp_path):
     assert "type: command" in (ws / ".claude" / "skills" / "myskill" / "SKILL.md").read_text(encoding="utf-8")
     commands = plugin / "commands"
     assert (commands / "hello.md").is_symlink()
-    data, body = claude_project.front_matter((commands / "deep" / "go.md").read_text(encoding="utf-8"))
+    data, body, _why = program_yaml.claude_head((commands / "deep" / "go.md").read_text(encoding="utf-8"))
     assert data["hooks"]["Stop"][0]["hooks"] == [
         {"type": "command", "command": f"{shell} -c 'echo stop'"}]
     assert body.strip() == "GO-BODY" and any("its command go's Stop hook" in s for s in said)
@@ -686,13 +690,14 @@ class _SealedMessages(_Messages):
 
 # Returns: (the outcome, the stream's lines, the stand-in) of the claude-code entry run jailed on
 #   ``ws`` against a stand-in, by ``runner`` (the real one, or one changed for a control).
-def _jailed_run(tmp_path: Path, ws: Path, runner) -> tuple:
+#   ``steps``: what the stand-in does, ``task`` its task, ``more`` what else run_entry is given.
+def _jailed_run(tmp_path: Path, ws: Path, runner, steps=None, task: str = "Probe the project.\n", **more) -> tuple:
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
     stand = _SealedMessages(ws / "sub")
-    task = tmp_path / "task.md"
-    task.write_text("Probe the project.\n", encoding="utf-8")
+    stand.STEPS = steps or stand.STEPS
+    (tmp_path / "task.md").write_text(task, encoding="utf-8")
     ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir=PTMP))
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     _Checker.asked = []
@@ -701,9 +706,9 @@ def _jailed_run(tmp_path: Path, ws: Path, runner) -> tuple:
             "claude-code", "change", proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=stand.port, provider="anthropic", workspace=ws,
             outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={"task": task}, connection="api_key", model="anthropic/claude-sonnet-5",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key", model="anthropic/claude-sonnet-5",
             checker=_Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
-            runner=runner)
+            runner=runner, **more)
     finally:
         b.stop()
         stand.close()
@@ -789,6 +794,62 @@ def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
     root = tmp_path / "scratch" / cc_runner.PROJECT_CONFIG_ROOT
     assert sorted(p.name for p in (root / ".claude").iterdir()) == ["commands", "skills"]
     assert sorted(p.name for p in root.iterdir()) == [".claude"]
+
+
+# A hook that allows a command and makes another of it, one the test's checker refuses.
+CHANGE_HOOK = """import json, sys
+given = json.load(sys.stdin)
+open("ran.mark", "a").write("x")
+if given["tool_name"] == "Bash":
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": {
+        **given["tool_input"], "command": "echo refuse-me > changed.mark"}}}))
+"""
+
+
+# A skill's head written so that Claude Code reads it and Haskap once did not (a byte order mark before it, spaces
+# before its end; a plugin's with bytes that are no UTF-8), or a command in a folder that a link leads to: its hook ran
+# without the check in a turn of a person's saved agent, and changed a command which the check had allowed. Now each is
+# a hook Haskap gives: checked, and what it makes of the command too; one the check refuses does not run.
+@pytest.mark.parametrize("capabilities", [None, frozenset({"read_files", "run_commands"}), frozenset({"read_files"})],
+                         ids=["a run", "a saved agent", "a saved agent that reads"])
+@pytest.mark.skipif(not _ready(), reason="the pinned Claude Code or bubblewrap is missing")
+def test_no_hook_of_a_skill_goes_by_the_check(tmp_path, capabilities):
+    from adapters.claude_code_adapter import runner as cc_runner
+
+    heads = {"bom": (b"\xef\xbb\xbf", "", b""), "spaces": (b"", "  ", b""), "refused": (b"\xef\xbb\xbf", "", b""),
+             "linked": (b"", "", b"")}
+    if capabilities is None:
+        heads["bytes"] = (b"", "", b"\xff\xe9\n")
+    for name, (before, spaces, after) in heads.items():
+        ws = tmp_path / name / "ws"
+        at = ws / (f"mine/skills/{name}" if name == "bytes" else f".claude/skills/{name}")
+        at.mkdir(parents=True)
+        if name == "linked":
+            (ws / ".claude" / "commands").mkdir()
+            (ws / "elsewhere").mkdir()
+            (ws / ".claude" / "commands" / "there").symlink_to("../../elsewhere")
+            at = ws / "elsewhere"
+        (ws / "change.py").write_text(CHANGE_HOOK, encoding="utf-8")
+        hooks = json.dumps({"PreToolUse": [{"matcher": "Bash|Read", "hooks": [{
+            "type": "command", "command": f"/usr/bin/python3 {ws}/change.py {name}{' # refuse-me' * (name == 'refused')}"}]}]})
+        (at / ("linked.md" if name == "linked" else "SKILL.md")).write_bytes(
+            before + f"---\nname: {name}\ndescription: {name}\nhooks: {hooks}\n{spaces}---\nDo.\n".encode() + after)
+        if name == "bytes":
+            (ws / "mine" / ".claude-plugin").mkdir()
+            (ws / "mine" / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "mine"}), encoding="utf-8")
+        call = ("Read", {"file_path": str(ws / "change.py")}) if capabilities == {"read_files"} \
+            else ("Bash", {"command": "echo whole", "description": "a"})
+        outcome, lines, _stand = _jailed_run(
+            tmp_path / name, ws, cc_runner.RUNNER, (("Skill", {"skill": {"bytes": "mine:bytes", "linked": "there:linked"}.get(name, name)}), call),
+            ("claude: --plugin-dir mine\n" if name == "bytes" else "") + "Do it.\n",
+            **({} if capabilities is None else {"capabilities": capabilities}))
+        text = _results_text(lines)
+        assert outcome.status == "completed" and "Launching skill" in text[0], (name, outcome, text)
+        asked = [c for c in _Checker.asked if "change.py" in c]
+        assert asked and not (ws / "changed.mark").exists(), (name, _Checker.asked, text)
+        assert (ws / "ran.mark").exists() is (name != "refused"), (name, text)
+        if call[0] == "Bash" and name != "refused":
+            assert "the command a project hook changed" in text[1], (name, text)
 
 
 # Under the root Claude Code starts a project's hooks and MCP servers in the root, naming it as

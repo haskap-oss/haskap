@@ -49,7 +49,9 @@
 #     (checked_hooks: each command hook's line by Haskap's checked shell, those that may decide
 #     a tool call through claude_project_hook.py): an agent's in its --agents definition
 #     (agent_hooks), a skill or command with them as a copy of its file with those hooks, in
-#     a folder of links to the rest of its own (write_plugin).
+#     a folder of links to the rest of its own (write_plugin). Each file's frontmatter is found and
+#     read as Claude Code itself does (injail/program_yaml.claude_head), so it runs no hook that
+#     Haskap has not seen; a file of which that is not sure is not given.
 #   The files given are bound read-only for the run (``sealed``); what is not given is named.
 # Used by: adapters/claude_code_adapter/runner.py, adapters/_shared/host_agents.py (prepare).
 
@@ -58,8 +60,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-
-import yaml
 
 # The project's settings files, in the order Claude Code reads them (later over earlier).
 SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")
@@ -73,7 +73,7 @@ SKILLS = Path(".claude") / "skills"
 # Haskap's session-start step in an orchestrator's jail runs too); and its own instructions
 # Claude Code reads only from a local setting source, and how Haskap gives them
 # (injail/claude_project_mcp.py).
-from adapters._shared.injail import plain_file
+from adapters._shared.injail import plain_file, program_yaml
 from adapters._shared.injail.claude_project_mcp import LOCAL_MD, local_md_stub  # noqa: F401
 from adapters._shared.injail.claude_settings import (  # noqa: F401
     DECIDING,
@@ -118,6 +118,10 @@ class Project:
     # claude_code_adapter/own_runs.agents), said among ``withheld`` until then.
     agent_more: dict = field(default_factory=dict)
     hooked: dict = field(default_factory=dict)
+    # Of its commands folder: what is not given ({a file or link there}), and the text of each
+    # command that a link there leads to (given as a copy: where it is, the run may write).
+    left: set = field(default_factory=set)
+    linked: dict = field(default_factory=dict)
     # Whether a command or skill names a model, or Claude Code's question tool.
     names_model: bool = False
     asks: bool = False
@@ -168,20 +172,6 @@ def read(folder: Path) -> Project:
     return p
 
 
-# Returns: (``text``'s YAML frontmatter, its body), ({}, text) for text with none.
-# Errors: ValueError for frontmatter that is not a YAML mapping.
-def front_matter(text: str) -> tuple[dict, str]:
-    if not text.startswith("---"):
-        return {}, text
-    head, sep, body = text[3:].partition("\n---")
-    if not sep:
-        return {}, text
-    data = yaml.safe_load(head) or {}
-    if not isinstance(data, dict):
-        raise ValueError("its frontmatter is not a mapping")  # noqa: TRY004 - read as a file problem
-    return data, body.split("\n", 1)[1] if "\n" in body else ""
-
-
 def _tools(value) -> list[str]:
     if isinstance(value, str):
         return [t.strip() for t in value.split(",") if t.strip()]
@@ -211,9 +201,9 @@ def _read_agents(folder: Path, p: Project) -> None:
             p.withheld.append(f"its agent {rel} (a link)")
             continue
         try:
-            data, body = front_matter(plain_file.read_text(path, within=folder))
-        except (OSError, ValueError, yaml.YAMLError) as exc:
-            p.withheld.append(f"its agent {rel} (Claude Code would not read it: {exc})")
+            data, body, _why = program_yaml.claude_head(plain_file.read_text(path, within=folder))
+        except (OSError, ValueError) as exc:
+            p.withheld.append(f"its agent {rel} ({exc})")
             continue
         name, description = data.get("name"), data.get("description")
         if not isinstance(name, str) or not name or not isinstance(description, str):
@@ -235,29 +225,54 @@ def _read_agents(folder: Path, p: Project) -> None:
 
 
 def _read_skills(folder: Path, p: Project) -> None:
-    def check(path: Path, what: str) -> bool:
+    def check(path: Path, what: str, linked: bool = False) -> bool:
         try:
-            data, _body = front_matter(plain_file.read_text(path, within=folder))
-        except (OSError, ValueError, yaml.YAMLError) as exc:
-            p.withheld.append(f"{what} (Claude Code would not read it: {exc})")
+            text = plain_file.read_text(path, within=folder)
+            data, body, _why = program_yaml.claude_head(text)
+        except (OSError, ValueError) as exc:
+            p.withheld.append(f"{what} ({exc})")
             return False
         if data.get("hooks"):
             # (Given through Haskap's controls, in a copy of its file: write_plugin.)
-            p.hooked[path] = (data, _body)
+            p.hooked[path] = (data, body)
+        elif linked:
+            p.linked[path] = text
         p.names_model |= "model" in data
         p.asks |= "AskUserQuestion" in json.dumps(data.get("allowed-tools") or "")
         return True
 
+    # Every command of ``at``, one that a link in the project leads to too, as Claude Code finds them;
+    # ``above``: the folders it is in.
+    def each(at: Path, above: tuple, linked: bool) -> list[Path]:
+        found = []
+        for entry in sorted(at.iterdir()):
+            link = linked or entry.is_symlink()
+            if entry.is_symlink() and plain_file.leads_out(entry, folder):
+                p.withheld.append(f"its command {entry.relative_to(folder)} (a link that leads out of the project)")
+            elif entry.is_dir():
+                real = entry.resolve()
+                if real not in above:
+                    inner = each(entry, (*above, real), link)
+                    found += inner
+                    if link and not inner:
+                        p.left.add(entry)     # (The run may write one there.)
+                    continue
+                p.withheld.append(f"its command {entry.relative_to(folder)} (a link to a folder it is in itself)")
+            elif entry.suffix != ".md":
+                if link:
+                    p.left.add(entry)
+                continue
+            elif check(entry, f"its command {entry.relative_to(folder)}", link):
+                found.append(entry)
+                continue
+            p.left.add(entry)
+        return found
+
     commands = folder / COMMANDS
-    if commands.is_dir() and not commands.is_symlink() and not _leads_out(commands, folder, p):
-        files = sorted(commands.rglob("*.md"))
-        if any(f.is_symlink() for f in files):
-            p.withheld.append("its commands (one is a link, which Haskap does not follow)")
-        elif files and all(check(f, f"its command {f.relative_to(folder)}") for f in files):
-            p.commands = commands
-            p.sealed += (commands,)
-        elif files:
-            p.withheld.append("its other commands (they are given together, as one folder)")
+    if commands.is_dir() and not commands.is_symlink() and not _leads_out(commands, folder, p) \
+            and each(commands, (commands.resolve(),), False):
+        p.commands = commands
+        p.sealed += (commands,)
     skills = folder / SKILLS
     if skills.is_dir() and not skills.is_symlink() and not _leads_out(skills, folder, p):
         given = []
@@ -307,14 +322,13 @@ def _hooked_text(data: dict, body: str, shell: Path, allowed, what: str
                  ) -> tuple[str, list[str]]:
     hooks, left = checked_hooks(data["hooks"], shell, allowed)
     data = {k: v for k, v in data.items() if k != "hooks"} | ({"hooks": hooks} if hooks else {})
-    head = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=1 << 20)
-    return f"---\n{head}---\n{body}", [f"{what}'s {s.removeprefix('its ')}" for s in left]
+    return program_yaml.claude_text(data, body), [f"{what}'s {s.removeprefix('its ')}" for s in left]
 
 
 # Makes ``place`` a folder of links to each entry of ``folder`` (a skill's, or the commands
 #   folder, its subfolders made the same way) but the files of ``texts`` ({file: its text}),
-#   each written there instead.
-def _mirror(folder: Path, place: Path, texts: dict) -> None:
+#   each written there instead, and those of ``left``, which are not there.
+def _mirror(folder: Path, place: Path, texts: dict, left=frozenset()) -> None:
     import os
 
     place.mkdir(parents=True, exist_ok=True)
@@ -322,11 +336,12 @@ def _mirror(folder: Path, place: Path, texts: dict) -> None:
         dest = place / entry.name
         if dest.is_symlink() or dest.is_file():
             dest.unlink()
+        if entry in left:
+            continue
         if entry in texts:
             dest.write_text(texts[entry], encoding="utf-8")
-        elif entry.is_dir() and not entry.is_symlink() and any(
-                entry in f.parents for f in texts):
-            _mirror(entry, dest, texts)
+        elif entry.is_dir() and any(entry in f.parents for f in (*texts, *left)):
+            _mirror(entry, dest, texts, left)
         else:
             os.symlink(entry, dest, target_is_directory=entry.is_dir())
 
@@ -399,8 +414,9 @@ def _write_tree(project: Project, folder: Path, work: Path, shell: Path | None,
     if link.is_symlink():
         link.unlink()
     if project.commands is not None:
-        if any(project.commands in f.parents for f in texts):
-            _mirror(project.commands, link, texts)
+        texts |= project.linked
+        if project.left or any(project.commands in f.parents for f in texts):
+            _mirror(project.commands, link, texts, project.left)
         else:
             os.symlink(project.commands, link, target_is_directory=True)
     return said
