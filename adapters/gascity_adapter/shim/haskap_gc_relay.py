@@ -16,10 +16,12 @@
 #   with the system python and -I. Linux only.
 
 import base64
+import contextlib
 import ctypes
 import json
 import os
 import shlex
+import signal
 import socket
 import struct
 import subprocess
@@ -116,7 +118,8 @@ def answer(conn: socket.socket, shell: str) -> None:
                 raise ValueError(f"{words[0]} is not run in the city for another agent")
             p = subprocess.Popen([shell, "-c", shlex.join(words)], cwd=where,
                                  env={**os.environ, **env}, stdin=subprocess.PIPE,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 start_new_session=True)
         except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             tell(fd=2, data=base64.b64encode(f"{exc}\n".encode()).decode())
             tell(code=64)
@@ -127,19 +130,23 @@ def answer(conn: socket.socket, shell: str) -> None:
                 tell(fd=fd, data=base64.b64encode(chunk).decode())
 
         def give() -> None:
-            for line in iter(lambda: f.readline(MAX_REQUEST), b""):
-                got = json.loads(line)
-                try:
-                    if got.get("end"):
-                        p.stdin.close()
-                    else:
-                        p.stdin.write(base64.b64decode(got["data"]))
-                        p.stdin.flush()
-                except (OSError, ValueError):
-                    pass
-            # (The agent's side is gone: so is its command.)
+            try:
+                for line in iter(lambda: f.readline(MAX_REQUEST), b""):
+                    got = json.loads(line)
+                    try:
+                        if got.get("end"):
+                            p.stdin.close()
+                        else:
+                            p.stdin.write(base64.b64decode(got["data"]))
+                            p.stdin.flush()
+                    except (OSError, ValueError):
+                        pass
+            except (OSError, ValueError):
+                pass        # (It went without reading all it was sent, or in the middle of a line.)
+            # (The agent's side is gone: so is its command, with what the shell started for it.)
             if p.poll() is None:
-                p.terminate()
+                with contextlib.suppress(OSError):
+                    os.killpg(p.pid, signal.SIGTERM)
 
         shows = [threading.Thread(target=show, args=(pipe, fd), daemon=True)
                  for pipe, fd in ((p.stdout, 1), (p.stderr, 2))]

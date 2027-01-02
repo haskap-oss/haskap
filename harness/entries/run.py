@@ -71,6 +71,7 @@ from harness.runtime import (
     person_places,
     proxy_socket,
     request_limit,
+    served,
     socket_path,
     winsock_unix,
 )
@@ -3154,7 +3155,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
         done = threading.Event()
 
         def read() -> None:
-            for line in iter(f.readline, b""):
+            for line in served.lines(f):
                 try:
                     answers.append(json.loads(line))
                 except ValueError:

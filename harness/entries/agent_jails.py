@@ -47,7 +47,7 @@ from pathlib import Path
 
 from adapters._shared.injail import unix_client
 from harness.entries.contract import AgentJail
-from harness.runtime import sock_compat
+from harness.runtime import served, sock_compat
 
 SOCKET_INSIDE = "/run/haskap-agents.sock"
 # The longest request line accepted from inside.
@@ -330,8 +330,6 @@ class Launcher:
     def close(self) -> None:
         self._closed.set()
         # Shut down first: a closed listener does not wake a thread blocked in accept().
-        from harness.runtime import served
-
         served.close(self._srv)
         self.control("stop")
         with contextlib.suppress(OSError):
@@ -442,22 +440,24 @@ class Launcher:
             tell({"event": "started"})
 
             def from_inner() -> None:
-                for line in iter(inner.readline, b""):
-                    try:
-                        msg = json.loads(line)
-                    except ValueError:
-                        continue
-                    if msg.get("op") == "stdin":
-                        op("stdin", data=str(msg.get("data") or ""))
-                    elif msg.get("op") in ("stdin_eof", "stop"):
-                        op(msg["op"])
-                # The orchestrator's side went away: its agent may not keep running.
-                op("stop")
+                try:
+                    for line in served.lines(inner):
+                        try:
+                            msg = json.loads(line)
+                        except ValueError:
+                            continue
+                        if msg.get("op") == "stdin":
+                            op("stdin", data=str(msg.get("data") or ""))
+                        elif msg.get("op") in ("stdin_eof", "stop"):
+                            op(msg["op"])
+                finally:
+                    # The orchestrator's side went away: its agent may not keep running.
+                    op("stop")
 
             threading.Thread(target=from_inner, daemon=True).start()
             code = -1
             try:
-                for line in iter(bf.readline, b""):
+                for line in served.lines(bf):
                     try:
                         msg = json.loads(line)
                     except ValueError:

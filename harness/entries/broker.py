@@ -89,6 +89,7 @@ from harness.runtime import (
     jail,
     jail_scope,
     no_core,
+    served,
     sock_compat,
     winsock_unix,
 )
@@ -953,8 +954,6 @@ class Broker:
         self._closed.set()
         if self._srv is not None:
             # Shut down first: a closed listener does not wake a thread blocked in accept().
-            from harness.runtime import served
-
             served.close(self._srv)
         with self._lock:
             procs = list(self._procs)
@@ -3404,7 +3403,7 @@ class Broker:
                   **({"cache": got.cache_report} if got.cache_report else {})})
 
             def controls() -> None:
-                for line in iter(f.readline, b""):
+                for line in served.lines(f):
                     try:
                         msg = json.loads(line)
                         op = msg.get("op")
@@ -3574,7 +3573,7 @@ class Broker:
             return
 
         def ops():
-            for line in iter(f.readline, b""):
+            for line in served.lines(f):
                 try:
                     msg = json.loads(line)
                     op = msg.get("op")

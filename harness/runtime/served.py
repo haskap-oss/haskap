@@ -1,6 +1,6 @@
 # harness/runtime/served.py
 # Purpose: Ends a socket service completely when it stops: its accept loop and the connections it
-#   is still serving.
+#   is still serving. Also reads what a connection's other side says until it is gone.
 # Used by: harness.entries.agent_jails, harness.entries.ask_person, harness.entries.broker,
 #   harness.entries.intercept, harness.entries.meter_service, harness.entries.remote and 11 other
 #   modules.
@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import socket
 import threading
+from collections.abc import Iterator
 
 
 # Shuts sock down (waking a thread blocked in accept or a read on it), then closes it. Errors
@@ -23,6 +24,13 @@ def close(sock: socket.socket) -> None:
         sock.shutdown(socket.SHUT_RDWR)
     with contextlib.suppress(OSError):
         sock.close()
+
+
+# Yields: Each line of ``f``, a connection's or a pipe's file, until the other side is gone. One that goes without having read all
+#   it was sent, as a process that is killed does, resets the connection: that is its end too, and no error.
+def lines(f) -> Iterator[bytes]:
+    with contextlib.suppress(OSError, ValueError):       # (ValueError: closed here meanwhile.)
+        yield from iter(f.readline, b"")
 
 
 # The connections a service is serving, so its stop ends each one. After end(), a connection
