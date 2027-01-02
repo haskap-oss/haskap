@@ -418,10 +418,13 @@ def test_its_interactive_mode_is_its_terminal_interface_in_a_preview(tmp_path, m
 
 # A stand-in model on OpenAI's Responses API (as Strix's agents call it), recording each
 # request in ``seen``: its warm-up answered "OK"; its agent asked to run a command in its
-# sandbox container (exec_command: ``command``), then to finish its scan (finish_scan).
-def _model_handler(seen: list, command: str = "head -1 /etc/os-release; echo STRIX-SANDBOX-OK"):
+# sandbox container (exec_command: ``command``; each of several at once, asked for in one answer, as
+# models do), then to finish its scan (finish_scan).
+def _model_handler(seen: list, *command: str):
     import json as _json
     from http.server import BaseHTTPRequestHandler
+
+    command = command or ("head -1 /etc/os-release; echo STRIX-SANDBOX-OK",)
 
     def response(body, n):
         items = body.get("input") or []
@@ -430,30 +433,30 @@ def _model_handler(seen: list, command: str = "head -1 /etc/os-release; echo STR
         tools = [t.get("name") for t in body.get("tools") or []]
         outs = [i for i in items
                 if isinstance(i, dict) and i.get("type") == "function_call_output"]
-        call = None
+        calls = []
         if "exec_command" in tools and not outs:
-            call = ("exec_command", {"cmd": command})
+            calls = [("exec_command", {"cmd": c, "yield_time_ms": 60_000}) for c in command]
         elif "finish_scan" in tools and outs and not any(
                 isinstance(i, dict) and i.get("name") == "finish_scan" for i in items):
-            call = ("finish_scan", {"executive_summary": "No issue found.",
-                                    "methodology": "A stand-in check.",
-                                    "technical_analysis": "None.",
-                                    "recommendations": "None."})
-        item = ({"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}",
-                 "name": call[0], "arguments": _json.dumps(call[1]), "status": "completed"}
-                if call else
+            calls = [("finish_scan", {"executive_summary": "No issue found.",
+                                      "methodology": "A stand-in check.",
+                                      "technical_analysis": "None.",
+                                      "recommendations": "None."})]
+        made = [{"type": "function_call", "id": f"fc_{n}_{i}", "call_id": f"call_{n}_{i}",
+                 "name": name, "arguments": _json.dumps(args), "status": "completed"}
+                for i, (name, args) in enumerate(calls)] or [
                 {"type": "message", "id": f"msg_{n}", "role": "assistant", "status": "completed",
                  "content": [{"type": "output_text", "text": "OK",
-                              "annotations": []}]})
+                              "annotations": []}]}]
         usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
                  "input_tokens_details": {"cached_tokens": 0},
                  "output_tokens_details": {"reasoning_tokens": 0}}
         return {"id": f"resp_{n}", "object": "response", "created_at": 1,
-                "model": body.get("model", "m"), "status": "completed", "output": [item],
+                "model": body.get("model", "m"), "status": "completed", "output": made,
                 "usage": usage, "parallel_tool_calls": True, "tool_choice": "auto",
                 "tools": [], "error": None, "incomplete_details": None,
                 "instructions": None, "metadata": {}, "temperature": 1.0, "top_p": 1.0,
-                "text": {"format": {"type": "text"}}}, item
+                "text": {"format": {"type": "text"}}}, made
 
     class H(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -466,12 +469,12 @@ def _model_handler(seen: list, command: str = "head -1 /etc/os-release; echo STR
             size = int(self.headers.get("Content-Length") or 0)
             body = _json.loads(self.rfile.read(size) or b"{}")
             seen.append(("POST", self.path, body))
-            r, item = response(body, len(seen))
+            r, made = response(body, len(seen))
             if body.get("stream"):
                 events = [("response.created", {"response": {**r, "status": "in_progress",
                                                              "output": []}}),
-                          ("response.output_item.added", {"output_index": 0, "item": item}),
-                          ("response.output_item.done", {"output_index": 0, "item": item}),
+                          *((f"response.output_item.{how}", {"output_index": i, "item": item})
+                            for i, item in enumerate(made) for how in ("added", "done")),
                           ("response.completed", {"response": r})]
                 data = b"".join(
                     f"event: {t}\ndata: ".encode() + _json.dumps(
@@ -646,6 +649,39 @@ def test_its_agent_works_on_the_working_copy_live(tmp_path, monkeypatch):
     assert "STRIX-SANDBOX-OK" in outputs and "SECRET_IN_CODE" in outputs, outputs
     assert (ws / "src" / "found.txt").read_text(encoding="utf-8") == "by-its-agent\n"
     assert "target.md" not in outputs, outputs
+
+
+# What one command of several at once does in the container: it adds to and removes files of the image,
+# makes its own, and says what went wrong.
+AT_ONCE = ("n=0; for f in $(find /usr/share -type f -size -9k | sort | sed -n '{a},{b}p'); do n=$((n+1)); "
+           "echo more >>$f || echo NOT-ADDED; [ $((n%2)) = 0 ] || rm $f || echo NOT-REMOVED; "
+           "echo mine >/srv/{k}-$n || echo NOT-MADE; sleep 0.05; done; echo COMMAND-{k}-DID-$n")
+
+
+# Its headless run, live, its agent asking for several commands at once, as models do: each runs to its end
+# in the one container, changes what is the image's in it, and the run's end finds what all of them made.
+@pytest.mark.skipif(not __import__("tests.entries.test_scanner_entries", fromlist=["x"])
+                    ._ready("strix"), reason="Strix is not installed here, or no sandbox")
+def test_its_agent_runs_commands_at_once_live(tmp_path, monkeypatch):
+    import json
+
+    from harness.entries import homes
+    from tests.support import preview_run
+
+    seen: list = []
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    target = tmp_path / "target.md"
+    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n", encoding="utf-8")
+    many = 6
+    commands = [AT_ONCE.format(k=k, a=k * 40 + 1, b=k * 40 + 40) for k in range(many)]
+    with preview_run.serving("strix", "test", tmp_path, "", -1,
+                             inputs={"target": target}, model=_model_handler(seen, *commands)) as page:
+        pass
+    outputs = json.dumps([i.get("output") for _m, _p, b in seen[-1:] for i in (b or {}).get("input") or []
+                          if isinstance(i, dict) and i.get("type") == "function_call_output"])
+    assert all(f"COMMAND-{k}-DID-40" in outputs for k in range(many)), outputs
+    assert not [w for w in ("NOT-ADDED", "NOT-REMOVED", "NOT-MADE", "overlay") if w in outputs], outputs
+    assert page.outcome is not None and page.outcome.status == "completed", page.outcome
 
 
 # A target of the task that is in the working copy is given by its whole path, one that leads out of

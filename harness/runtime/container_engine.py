@@ -17,10 +17,11 @@
 #     before it runs, the same check as every entry's;
 #   * it is held to a memory limit (harness.runtime.memory_limit);
 #   * it is torn down when the run ends, whatever the entry did.
-#   A container here is a persistent writable overlay over its pinned image, not a long-lived
-#   process: each ``docker exec`` runs one checked command in a fresh bubblewrap jail on that
-#   overlay, so writes persist across execs and the entry can exec into a "running" container
-#   as it would a real one.
+#   A container here is a persistent writable overlay over its pinned image, mounted once
+#   (harness.runtime.container_mount), not a long-lived process: each ``docker exec`` runs one
+#   checked command in a fresh bubblewrap jail on that overlay, so writes persist across execs,
+#   commands that run at once see each other's, and the entry can exec into a "running"
+#   container as it would a real one.
 #   On a machine (harness.entries.remote) the same engine runs there, started by the machine's
 #   agent (harness.entries.remote_agent) before the run's jail: its pinned images pulled there
 #   by digest into the entry's own image store (kept between its runs), its containers' way
@@ -55,6 +56,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from harness.runtime import (
     container,
     container_files,
+    container_mount,
     jail,
     jail_tie,
     memory_limit,
@@ -121,6 +123,8 @@ class _Container:
     groups: tuple = ()
     layout: object = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # Its files mounted, from the first time they are needed until it is removed (_mounted_once).
+    mount: container_mount.Mount | None = None
 
 
 # The engine for one entry run. ``images`` maps each allowed image ref to its pinned digest
@@ -208,23 +212,12 @@ class Engine:
         with contextlib.suppress(OSError):
             os.rmdir(self._dir)
 
-    # Removes a container's work tree. An exec's overlay is unmounted as its bwrap's mount
-    # namespace is torn down, which lags the process's exit, so the workdir can be busy for a
-    # moment: this retries briefly.
+    # Removes a container's work tree. Its overlay is unmounted with the last of its commands'
+    # jails, which lags the process's exit, so the workdir can be busy for a moment: this
+    # retries briefly.
     @staticmethod
     def _remove(work: Path) -> None:
         import time
-        # Wait until an exec's overlay workdir is not a live overlay mount any more (its
-        # st_dev is the real filesystem's again), so removing it does not race the unmount.
-        ow = work / "overlay-work" / "work"
-        base = work.stat().st_dev if work.exists() else 0
-        for _ in range(100):
-            try:
-                if not ow.exists() or ow.stat().st_dev == base:
-                    break
-            except OSError:
-                pass
-            time.sleep(0.1)
         for _ in range(20):
             try:
                 container._rmtree(work)
@@ -450,8 +443,6 @@ class Engine:
                            *(("--ro-bind" if ro else "--bind", str(src), tgt)
                              for src, tgt, ro in binds), *self.covers, *asked))
         c.places, c.ways = _places((), c.groups)
-        for i in range(len(c.ways)):
-            (work / f"overlay-work-{i}").mkdir()
         self._hold(c)
         try:
             # What is bound is what was just looked at, whatever a program puts in its place.
@@ -506,28 +497,34 @@ class Engine:
     # ---- the jail of a container --------------------------------------------------
     #
     # A container is not a long-lived process here: it is a persistent writable overlay layer
-    # (c.work/upper over the pinned image, with c.work/overlay-work) kept until the container
-    # is removed. "start" only makes it runnable; each ``docker exec`` runs one bwrap command
-    # on that overlay, so writes persist across execs as they would in a real container, with
-    # no long-lived process to keep alive. Each exec is held to the memory limit in a scope of
-    # its own and reaches only the run's single way out.
+    # (c.work/upper over the pinned image, with c.work/overlay-work), mounted once, when it is
+    # first needed, and kept until the container is removed. "start" only makes it runnable;
+    # each ``docker exec`` runs one bwrap command on that mount, so writes persist across execs
+    # as they would in a real container, with no long-lived process to keep alive. Each exec is
+    # held to the memory limit in a scope of its own and reaches only the run's single way out.
 
     def _start(self, c: _Container) -> None:
         if self.memory_mb and self.scope_argv is None and memory_limit.problem():
             raise EngineError(500, f"a container needs a memory limit: {memory_limit.problem()}")
         if container.problem():
             raise EngineError(500, f"containers cannot run here: {container.problem()}")
+        if container_mount.problem():
+            raise EngineError(500, f"containers cannot run here: {container_mount.problem()}")
         c.running = True
         self.emit({"event": "adapter_control", "control": "container_started", "id": c.cid,
                    "image": c.image_ref, "memory_mb": self.memory_mb})
 
-    # Closes what ``c`` holds of the places bound in it; none of its commands starts after that.
+    # Closes what ``c`` holds of the places bound in it and of its mount, which is gone with the
+    #   last of its commands; none starts after that.
     @staticmethod
     def _let_go(c: _Container) -> None:
         with c.lock:
             if c.layout is not None:
                 jail.release(c.layout)
                 c.layout = None
+            if c.mount is not None:
+                c.mount.close()
+                c.mount = None
 
     def _stop(self, c: _Container) -> None:
         c.running = False
@@ -540,10 +537,52 @@ class Engine:
                     with contextlib.suppress(Exception):
                         p.kill()
 
+    # Returns: ``c``'s files mounted (its pinned image with its own layer over it, its own /tmp in
+    #   it), which is done the first time and never again: the kernel takes one overlay for a
+    #   layer, and a second one on the same layer empties the folder the first works in, whose
+    #   commands can then change no file of the image. ``c.lock`` is held.
+    # Errors: EngineError when it was removed, or they cannot be mounted.
+    @staticmethod
+    def _mounted_once(c: _Container) -> container_mount.Mount:
+        if c.layout is None:
+            raise EngineError(409, f"container {c.cid} was removed")
+        if c.mount is None:
+            try:
+                tmp = container_files.own_tmp(c.work / "upper")
+            except OSError as exc:
+                raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
+                    from exc
+            at = c.work / "mounted"
+            at.mkdir(exist_ok=True)
+            try:
+                c.mount = container_mount.make(
+                    c.rootfs, c.work / "upper", c.work / "overlay-work", at,
+                    ["--bind", str(tmp), str(at / "tmp"), *Engine._through_links(c, at)],
+                    started=c.exec_procs.append)
+            except container_mount.MountError as exc:
+                raise EngineError(500, f"the container's files cannot be mounted: {exc}") from exc
+        return c.mount
+
+    # Returns: The bwrap arguments that keep what the image has in a folder on the way to a mounted
+    #   place where the image has a link for it: ``_hold`` made a real folder of the layer in its
+    #   place, which is given what the link leads to, with what is in that folder over it.
+    @staticmethod
+    def _through_links(c: _Container, at: Path) -> list[str]:
+        out: list[str] = []
+        for i, way in enumerate(c.ways):
+            image = container._resolve(Path(c.rootfs), way.split("/"))
+            if way.startswith("/tmp/") or image == Path(c.rootfs, way.lstrip("/")) or not image.is_dir():
+                continue
+            work = c.work / f"overlay-work-{i}"
+            work.mkdir(exist_ok=True)
+            out += ["--overlay-src", str(image), "--overlay", str(c.work / "upper" / way.lstrip("/")),
+                    str(work), str(at / way.lstrip("/"))]
+        return out
+
     # Makes every place something is mounted at in ``c``, and each folder on the way, a real one
-    #   of its layer before bubblewrap goes there. They stay so while its commands run: each is
+    #   of its layer before the layer is mounted. They stay so while its commands run: each is
     #   mounted over in every command's jail, and what is mounted on cannot be moved or removed
-    #   there.
+    #   there; nor is a copied file ever put in the place of one (container_files.put).
     # Errors: EngineError when something else is there.
     @staticmethod
     def _hold(c: _Container) -> None:
@@ -555,29 +594,19 @@ class Engine:
                                    f"{exc.strerror}") from exc
 
     # Returns: The bwrap arguments mounting each folder of ``c`` on the way to a mounted place
-    #   over itself: those under its /tmp (``tmp``) or the others. One of the image's is its
-    #   folder with the container's layer over it, as the root is.
+    #   over itself: those under its /tmp (``tmp``) or the others; ``at`` is where its files are
+    #   mounted.
     @staticmethod
-    def _over_ways(c: _Container, tmp: bool) -> list[str]:
-        out: list[str] = []
-        for i, way in enumerate(c.ways):
-            if way.startswith("/tmp/") != tmp:
-                continue
-            own = c.work / "upper" / way.lstrip("/")
-            image = container._resolve(Path(c.rootfs), way.split("/"))
-            # (Its /tmp is its layer's alone, whatever the image has there.)
-            if image.is_dir() and not tmp:
-                out += ["--overlay-src", str(image), "--overlay", str(own),
-                        str(c.work / f"overlay-work-{i}"), way]
-            else:
-                out += ["--bind", str(own), way]
-        return out
+    def _over_ways(c: _Container, at: Path, tmp: bool) -> list[str]:
+        return [a for way in c.ways if way.startswith("/tmp/") == tmp
+                for a in ("--bind", str(at / way.lstrip("/")), way)]
 
-    # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its pinned image
-    #   with the container's persistent writable overlay as the root, its binds, and
-    #   its one way out (or no network). It is checked as a jail (confine_check.jailed). The
-    #   process that runs it must be given what ``c`` holds (jail.held_fds).
-    def _exec_argv(self, c: _Container, argv: list[str], cwd: str, env: dict) -> list[str]:
+    # Returns: The bwrap command running ``argv`` in container ``c``'s jail: its files, mounted
+    #   at ``at``, as the root, its binds, and its one way out (or no network). It is checked as
+    #   a jail (confine_check.jailed). It is to be started where they are mounted
+    #   (container_mount.Inside), and given what ``c`` holds (jail.held_fds).
+    def _exec_argv(self, c: _Container, at: Path, argv: list[str], cwd: str,
+                   env: dict) -> list[str]:
         import shutil
 
         from harness.runtime.confine_check import jailed
@@ -585,14 +614,11 @@ class Engine:
         bwrap = shutil.which("bwrap")
         if not bwrap:
             raise EngineError(500, "bubblewrap is not installed")
-        self._hold(c)
         root = container.root_for(c.rootfs, "/usr/bin/python3")
         # Its environment is its image's and the exec's alone (as a Docker container's is),
         # never the environment of the Haskap process that serves the engine.
         base = [bwrap, "--clearenv", "--unshare-user", "--uid", "0", "--gid", "0",
-                "--overlay-src", str(c.rootfs),
-                "--overlay", str(c.work / "upper"), str(c.work / "overlay-work"), "/",
-                *self._over_ways(c, tmp=False),
+                "--bind", str(at), "/", *self._over_ways(c, at, tmp=False),
                 *jail.BASE_FLAGS, *root.after(),
                 *jail.tmpfs(Path(os.path.expanduser("~"))), *jail.setenv("HOME", "/root")]
         for k, v in container.image_env(c.image_env).items():
@@ -602,13 +628,8 @@ class Engine:
         for k, v in env.items():
             base += [*jail.setenv(k, v)]
         # Its /tmp is kept from one exec to the next, as a container's is (Strix puts a program
-        # of its own there, then runs it): the overlay's own, where a copied-in file goes too.
-        try:
-            tmp = container_files.own_tmp(c.work / "upper")
-        except OSError as exc:
-            raise EngineError(500, f"the container's /tmp cannot be used: {exc.strerror}") \
-                from exc
-        base += ["--bind", str(tmp), "/tmp", *self._over_ways(c, tmp=True)]
+        # of its own there, then runs it): the layer's own, where a copied-in file goes too.
+        base += ["--bind", str(at / "tmp"), "/tmp", *self._over_ways(c, at, tmp=True)]
         for group in c.groups:
             base += [*group]
         # The command is the image's own binary, run directly. With a way out, the host's
@@ -686,11 +707,13 @@ class Engine:
             from harness.runtime import jail_scope
 
             scope = jail_scope.prefix()
+        inside = None
         try:
             with c.lock:
-                if c.layout is None:
-                    raise EngineError(409, f"container {c.cid} was removed")
-                p = subprocess.Popen([*scope, *self._exec_argv(c, ex["cmd"], ex["cwd"], ex["env"])],
+                mount = self._mounted_once(c)
+                inside = mount.inside()
+                jailed = self._exec_argv(c, mount.at, ex["cmd"], ex["cwd"], ex["env"])
+                p = subprocess.Popen([*scope, *inside.argv(), *jailed],
                                      # Nothing of this process's environment: the jail's own pid
                                      # 1 keeps what it was started with, where a command in the
                                      # container could read it.
@@ -698,11 +721,11 @@ class Engine:
                                           **memory_limit.bus_env()},
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, pass_fds=jail.held_fds(c.layout))
-        except EngineError as exc:
-            _write_frame(conn, _STDERR, (exc.message + "\n").encode())
-            return 126
-        except OSError as exc:
-            _write_frame(conn, _STDERR, f"the command could not start: {exc}\n".encode())
+        except (EngineError, OSError) as exc:
+            if inside is not None:
+                inside.close()
+            _write_frame(conn, _STDERR, f"{exc.message}\n".encode() if isinstance(exc, EngineError)
+                         else f"the command could not start: {exc}\n".encode())
             return 126
         c.exec_procs.append(p)
 
@@ -717,6 +740,7 @@ class Engine:
         for t in threads:
             t.start()
         code = p.wait()
+        inside.close()
         for t in threads:
             t.join(timeout=5)
         info = watch.ended() if watch is not None else {}
@@ -746,20 +770,27 @@ class Engine:
 
     # ---- archive ------------------------------------------------------------------
 
-    # Both work on the container's own layer while its commands may be changing it
+    # Both work on the container's files while its commands may be changing them
     # (harness.runtime.container_files): no path is used after it was checked, only open
-    # folders are.
+    # folders are. What is copied in goes where the commands see it: into the mount, never
+    # beneath it, where the kernel would go on saying that it is not there. What is copied out
+    # is the container's own, from its layer.
 
     def _put_archive(self, conn, cid: str, q, body: bytes) -> bool:
         c = self._get(cid)
+        with c.lock:
+            root = os.dup(self._mounted_once(c).root)
         try:
-            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body,
+            container_files.put(c.work / "upper", (q.get("path") or ["/"])[0], body, mounted=root,
+                                image=Path(c.rootfs),
                                 held=frozenset(x.strip("/") for x in
                                                (*c.ways, *(p for p, _folder in c.places))))
         except container_files.Refused as exc:
             raise EngineError(400, f"{exc.strerror}: {exc.filename}") from exc
         except (tarfile.TarError, KeyError, OSError) as exc:
             raise EngineError(400, f"the archive could not be unpacked: {exc}") from exc
+        finally:
+            os.close(root)
         return _send_text(conn, 200, "")
 
     def _get_archive(self, conn, cid: str, q) -> bool:

@@ -202,3 +202,45 @@ def test_tmp_must_be_a_folder_of_the_container(places):
         (upper / "tmp").symlink_to(to)
         with pytest.raises(files.Refused):
             files.own_tmp(upper)
+
+
+# Checks that with an image under the layer its links are its own: a file goes through one as in the container (an
+#   absolute one from the layer on), takes the place of one or of a file nobody may write, also as a hard link; the
+#   same link where the image has none, or has another, is the container's and is refused.
+def test_the_images_own_links_lead_where_they_do_in_the_container(places, tmp_path):
+    upper, person = places
+    image = tmp_path / "image"
+    for top in (image, upper):
+        (top / "run").mkdir(parents=True)
+        (top / "var").mkdir()
+        (top / "var" / "run").symlink_to("/run")
+        (top / "python").symlink_to("python3")
+        (top / "python3").write_text("the image's")
+        (top / "sealed").write_text("the image's")
+        (top / "sealed").chmod(0o444)
+    (upper / "out").symlink_to(person)
+    (image / "other").symlink_to("/run")
+    (upper / "other").symlink_to(person)
+    fd = os.open(upper, os.O_RDONLY)
+    try:
+        def put(path, members, **more):
+            files.put(upper, path, _tar(members), mounted=fd, image=image, **more)
+
+        put("/var/run", {"pid": b"1"})
+        assert (upper / "run" / "pid").read_bytes() == b"1"
+        put("/", {"python": b"new", "sealed": b"new", "hard": ("hard", "python3"), "python3": b"new"})
+        put("/", {"hard": ("hard", "python")})
+        assert not (upper / "python").is_symlink()
+        assert [(upper / n).read_bytes() for n in ("python", "sealed", "python3", "hard")] == [b"new"] * 4
+        assert (upper / "hard").stat().st_ino == (upper / "python").stat().st_ino
+        for where in ("/out", "/other", "/out/new"):
+            with pytest.raises(files.Refused):
+                put(where, {"x": b"x"})
+        with pytest.raises(files.Refused):
+            put("/", {"sealed": "x"}, held=frozenset({"sealed"}))
+        (upper / "sealed").chmod(0o444)
+        with pytest.raises(files.Refused):
+            put("/", {"sealed": b"x"}, held=frozenset({"sealed"}))
+    finally:
+        os.close(fd)
+    assert _untouched(person) and (image / "sealed").read_text() == "the image's"

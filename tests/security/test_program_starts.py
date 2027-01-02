@@ -32,7 +32,7 @@ WHY = {
         "harness/platform/windows/windows_jail.py": "popen", "harness/providers/quota_claude.py": "get_usage",
         "harness/runtime/archive_reader.py": "inspect", "harness/runtime/confined_driver.py": "run",
         "harness/runtime/confine_check.py": "jail_probe _probe_one", "harness/runtime/container.py": "problem",
-        "harness/runtime/container_engine.py": "_run_exec", "harness/runtime/display.py": "start",
+        "harness/runtime/container_engine.py": "_run_exec", "harness/runtime/container_mount.py": "make", "harness/runtime/display.py": "start",
         "harness/runtime/browser_relay.py": "start _start_mac _start_windows",
         "harness/runtime/host_git.py": "_run_past_pipes", "harness/runtime/podman_engine.py": "begin",
         "harness/runtime/service_stack.py": "start", "harness/runtime/toolchain_install.py": "run_confined npm_run",
