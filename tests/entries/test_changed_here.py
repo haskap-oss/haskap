@@ -157,6 +157,27 @@ def test_a_file_with_a_key_is_no_change(tmp_path):
     assert (here / "other").read_bytes() == b"changed, key=" + key and (here / "conf").read_bytes() == b"new, key=" + key
 
 
+# One that is gone here has its key nowhere any more: what the run made of it comes back, and that is said.
+@pytest.mark.parametrize("project", [True, False])
+def test_a_file_with_a_key_that_is_gone_here(tmp_path, monkeypatch, project):
+    here, got, spool = tmp_path / "here", tmp_path / "got", tmp_path / "spool"
+    spool.mkdir()
+    monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
+    keys = intercept.KeyPlan(withheld={"a-very-secret-key": "PLACEHOLDER-OF-KEY"})
+    _put(here, {"conf": "key=a-very-secret-key", "other": "other"})
+    noted = remote.note(here, tmp_path / "noted")
+    with remote._without_keys(here, keys, project) as sent:
+        noted = remote.sent_as(noted, here, sent)
+        shutil.copytree(sent, got)
+    _put(got, {"conf": "new, key=PLACEHOLDER-OF-KEY", "other": "new"})
+    _put(here, {"conf": None, "other": None})
+    mine = remote.meanwhile(noted, here, got)
+    remote._unscrub(got, here, keys, project)
+    again, keyless = remote.mirror(got, here, mine=mine)
+    assert (here / "conf").read_text() == "new, key=PLACEHOLDER-OF-KEY" and (here / "other").read_text() == "new"
+    assert again.endswith("as the run left them: other.") and "Put the key in again" in keyless and keyless.endswith(": conf.")
+
+
 # What is written here while the copy without the keys is made, or is on its way, before the run has begun: it stays too.
 @pytest.mark.parametrize("how", ["project", "vm"])
 def test_what_is_written_while_it_is_sent_is_there(tmp_path, monkeypatch, how):

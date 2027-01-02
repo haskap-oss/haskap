@@ -493,6 +493,87 @@ def test_what_may_be_a_database_stays_with_what_was_written_beside_it(home, trip
     assert list(files.values()) == ["the run's\0"] and "may be a log of theirs" in said
 
 
+# What is in the files of a database, as it was sent, as the run left them there, and as they were left here meanwhile.
+PARTED = {
+    "closed here, written there": ({"db": "1", "db-wal": "w"}, {"db-wal": "w, there"}, {"db": "1, here", "db-wal": None}),
+    "closed here and a new log, written there": ({"db": "1", "db-wal": "w"}, {"db-wal": "w, there"}, {"db": "1, here", "db-wal": "new"}),
+    "closed there, in part here": ({"db": "1", "db-wal": "w"}, {"db": "1, w", "db-wal": None}, {"db": "1, half"}),
+    "written on both sides": ({"db": "1", "db-wal": "w"}, {"db": "1, there", "db-wal": "w, there"}, {"db-wal": "w, here"}),
+    "a log there, closed here": ({"db": "1"}, {"db-wal": "w, there"}, {"db": "1, here"}),
+    "a journal there, written here": ({"db": "1"}, {"db": "2", "db-journal": "j, there"}, {"db": "1, here"}),
+    "open there, closed here": ({"db": "1", "db-wal": "w", "db-shm": "s"}, {"db": "1, there", "db-wal": "x", "db-shm": "t"},
+                                {"db": "1, here", "db-wal": None, "db-shm": None}),
+    "closed there, written here": ({"db": "1", "db-wal": "w"}, {"db": "1, w", "db-wal": None}, {"db-wal": "w, here"}),
+}
+
+
+# Of a database that was used on both sides, what is here is never put together with what came back, also where it is encrypted
+# and so does not say what it is: that is kept whole beside it, and both files are named.
+@pytest.mark.parametrize("first", ["SQLite format 3\0", "no first bytes "])
+@pytest.mark.parametrize("case", PARTED)
+def test_a_database_and_its_log_go_together(home, trip, case, first):
+    def put(at: Path, files: dict[str, str | None]) -> dict[str, str]:
+        for name, text in files.items():
+            (at / name).unlink(missing_ok=True)
+            if text is not None:
+                (at / name).write_text(first + text if name == "db" else text)
+        return _files(at)
+
+    sent, there, here = PARTED[case]
+    put(home, sent)
+    t = trip()
+    came, mine = put(t.there, there), put(home, here)
+    said, files = t.back(), _files(home)
+    assert {n: files.pop(n, None) for n in mine} == mine and "db" in said
+    kept = {n.rpartition("/")[2]: text for n, text in files.items()}
+    assert all(n.startswith(f"{brought_home.FROM}/") for n in files) and len(kept) == len(files)
+    if first.startswith("SQLite"):
+        came.pop("db-shm", None)
+    assert kept == came
+    if not first.startswith("SQLite"):
+        assert all(n in said for n in there if n in came), said
+
+
+# Used on one side alone, it is what that side left.
+@pytest.mark.parametrize("who", ["there", "here"])
+@pytest.mark.parametrize("case", PARTED)
+def test_what_may_be_a_database_goes_whole(home, trip, case, who):
+    sent, there, here = PARTED[case]
+    for name, text in sent.items():
+        (home / name).write_text(text)
+    t = trip()
+    at = t.there if who == "there" else home
+    for name, text in (there if who == "there" else here).items():
+        (at / name).unlink(missing_ok=True) if text is None else (at / name).write_text(text)
+    want = _files(at)
+    assert t.back() == "" and _files(home) == want
+
+
+# Two files of their own, of which each side changed the same one or only one side any: no database needs them whole.
+def test_files_called_like_a_log_on_both_sides(home, trip):
+    for name in ("trade", "trade-journal", "b", "b-journal"):
+        (home / name).write_text(f"my {name}")
+    t = trip()
+    (t.there / "trade-journal").write_text("theirs")
+    (home / "b").write_text("mine")
+    assert t.back() == "" and _files(home) == {"trade": "my trade", "trade-journal": "theirs", "b": "mine", "b-journal": "my b-journal"}
+
+
+# The key that was taken out of a file is nowhere any more when the file is gone here.
+def test_a_file_that_is_gone_here_comes_back_without_its_key(home, trip):
+    keys = intercept.KeyPlan(withheld={"SECRET-KEY-1": "placeholder-1"})
+    (home / "conf").write_text("key = SECRET-KEY-1\n")
+    (home / "other").write_text("other")
+    t = trip(without_keys=lambda p: remote._without_keys(p, keys))
+    (t.there / "conf").write_text("key = placeholder-1\nmore\n")
+    (t.there / "other").write_text("new")
+    for name in ("conf", "other"):
+        (home / name).unlink()
+    said = t.back()
+    assert _files(home) == {"conf": "key = placeholder-1\nmore\n", "other": "new"}
+    assert "Put the key in again" in said and ": conf." in said
+
+
 def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
     (home / "d").mkdir()
     (home / "d/x").write_text("x")

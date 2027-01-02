@@ -2384,8 +2384,8 @@ fn put_in(root: &Folder, rel: &[u8], from: &Path) -> PyResult<()> {
 
 // Returns: (the names in place ``here`` of what changed there since it was sent, which stays when copy ``got`` is put back
 //   (put_back's ``mine``); of those that come back all the same, put_back's ``indexes``; what the person should know of it: what
-//   it is, and a name in the place, "kept": changed here, and taken away by the run; "again": the other way round; or as
-//   git_sides.Sides has it). A database changes with all that is beside it. What the run did not change of that is taken out of
+//   it is, and a name in the place, "kept": changed here, and taken away by the run; "again": the other way round, "keyless"
+//   where a key was taken out of it on the way; or as git_sides.Sides has it). A database changes with all that is beside it. What the run did not change of that is taken out of
 //   ``got``; what it changed is left there, and comes back where it is gone here.
 //   ``own`` and ``was``: what was here then, and what was sent (Digests.note); ``git``: note_git's. ``kept``: as put_back.
 // Errors: OSError.
@@ -2475,7 +2475,10 @@ fn meanwhile(
                 if sent && is[0].is_none() && is_thing(now.get(name)) {
                     said.push(("kept", Told(name.to_vec())));
                 } else if had && !now.contains_key(name) && is_thing(is[0].as_ref()) {
-                    said.push(("again", Told(name.to_vec())));
+                    // (A key was taken out of one that was not sent as it was here: nothing here has it any more.)
+                    let is_whole = own.get(name) == was.get(name);
+                    let what = if is_whole { "again" } else { "keyless" };
+                    said.push((what, Told(name.to_vec())));
                 }
             }
             // (What is left here of a database that is gone goes with it, but for what was written in it meanwhile.)
