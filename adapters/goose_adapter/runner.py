@@ -720,6 +720,13 @@ class _Runner:
                           kept_databases=(kept.database(sessions_db(ctx)),),
                           sealed=sealed(ctx), hosts=tuple(dict.fromkeys(hosts)))
 
+    # However it ended: no key of its command line stays in what its runs share, should one have replaced the link there.
+    def ended(self, ctx):
+        if own(ctx):
+            from harness.entries import homes
+
+            kept.forget_keys(homes.home(ctx.entry.id))
+
     # What it left for the person's other projects (harness.entries.run puts it in the outcome).
     def passed_on(self, ctx) -> str:
         return passed_on.said(own_sessions.place(ctx))
@@ -732,13 +739,9 @@ class _Runner:
             said += kept.gave_back(mine, kept.data(mine, data_root(ctx)), ctx.scratch)
         kept.ended(at, own_sessions.own_folder(at), "/".join(_data()))
         if own(ctx):
-            from harness.entries import homes
-
-            home = homes.home(ctx.entry.id)
             mine = data_root(ctx)
             new = kept.noted(mine.parent, kept.data(mine.parent, mine), run_of(ctx.scratch),
                              str(ctx.workspace))
-            kept.forget_keys(home)
             made = [j for j, n in new.items() if n.get("from") == run_of(ctx.scratch) != ""]
             if made and point != "cron":
                 said += (" Its scheduled jobs made here are kept, and Haskap starts them at their "

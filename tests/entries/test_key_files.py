@@ -216,3 +216,8 @@ def test_gooses_keys_are_each_runs_own(tmp_path, monkeypatch):
     copy, _, _ = kept.linked(home, tmp_path / "b", False)   # (A second one meanwhile does not take it away.)
     kept.forget_keys(home)
     assert os.lstat(file).st_ino == inode and _there(copy) == ["goose/config.yaml"]
+    # (Saved over the link, as a new file renamed to it: gone as that run ends, and as the next one begins.)
+    _write(home, "new")
+    os.replace(home / "new", file)
+    kept.forget_keys(home)
+    assert os.readlink(file) == kept.OWN_SECRETS
