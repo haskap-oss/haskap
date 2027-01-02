@@ -331,7 +331,10 @@ class Session:
         if self.keys is None:
             return value
         if isinstance(value, str):
-            return self.keys.scrub(value)
+            shown = self.keys.scrub(value)
+            if whose := self.keys.left(shown.encode("utf-8", "surrogateescape")):
+                raise VmRefused(f"your {whose} key would have gone to the guest in a form Haskap cannot take out, so the run did not")
+            return shown
         if isinstance(value, dict):
             out = {k: self._scrubbed(v, k) for k, v in value.items()}
             if key == "env":
@@ -475,7 +478,7 @@ class Session:
                 continue
             self._sent.add(p)
             # (Each account key in it taken out first: remote._without_keys.)
-            with remote._without_keys(p, self.keys) as sent:
+            with remote._without_keys(p, self.keys, p == self._project) as sent:
                 digest = tree_digest(sent)
                 if self.m._agent("have", digest, self.there(p), ok=(0, 3, 4)).returncode != 0:
                     self.m._ship(sent, digest, self.there(p))
@@ -500,7 +503,7 @@ class Session:
                         from harness.entries import intercept
 
                         self.keys.resigned.extend(intercept.resign_outputs(got, self.keys))
-                    remote._unscrub(got, here, self.keys)
+                    remote._unscrub(got, here, self.keys, here == self._project)
                     try:
                         here.parent.mkdir(parents=True, exist_ok=True)
                         out = remote.inward(got, here, left.get(i, []), [self.there(here)])

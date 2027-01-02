@@ -17,15 +17,17 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 
 from adapters._shared.injail import unix_client
-from harness.entries import adapter_accounts
+from harness.entries import adapter_accounts, key_forms
 from harness.runtime import file_lock, sock_compat, winsock_unix
 
 ROUTES = "routes.json"
@@ -154,7 +156,8 @@ def _leaf(ca_key, ca_name, host: str, *more: str) -> bytes:
             .not_valid_before(now - dt.timedelta(minutes=5))
             .not_valid_after(now + dt.timedelta(days=2))
             .add_extension(x509.SubjectAlternativeName(
-                [x509.DNSName(n) for n in (host, *more)]), critical=False)
+                [x509.IPAddress(ipaddress.ip_address(n)) if _is_address(n) else x509.DNSName(n)
+                 for n in (host, *more)]), critical=False)
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()),
                            critical=False)
@@ -313,6 +316,10 @@ class Service:
     # the person's own network with no certificate): spoken to without TLS there, as the
     # person's own client would.
     plain: tuple[tuple[str, int], ...] = ()
+    # Whether it is a container registry: its account names it as image names do (a host, with its port where it has
+    # one of its own); one on a private address is spoken to without TLS where the client does (they all try that
+    # there); and the host its answer 401 names for its tokens is given the login too, as its clients do.
+    registry: bool = False
 
 
 # The services whose keys a run on a machine is given placeholders for, by account id, each beside
@@ -414,6 +421,22 @@ def _web_address(value: str) -> tuple[str, str, int] | None:
         return None
     port = port or (443 if u.scheme == "https" else 80)
     return None if port == 53 else (u.scheme, "127.0.0.1" if host == "localhost" else host, port)
+
+
+# Returns: Whether ``host`` is an address of the person's own network, or a name of it alone.
+def _private(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        return host.endswith((".local", ".localhost")) or "." not in host
+
+
+# Returns: Whether the client on ``conn`` begins with TLS (a handshake record), once it has sent something.
+def _says_tls(conn) -> bool:
+    try:
+        return conn.recv(1, socket.MSG_PEEK) in (b"\x16", b"")
+    except (OSError, TypeError, AttributeError):
+        return True
 
 
 # Returns: [(scheme, host, port)] of the service endpoints connection string ``conn`` names
@@ -548,6 +571,9 @@ class KeyPlan:
     ca_dir: object = None
     # The records of the presigned URLs signed again in what the run wrote (resign_outputs).
     resigned: list = field(default_factory=list)
+    # {key: the name of its account}.
+    whose: dict[str, str] = field(default_factory=dict)
+    _forms: tuple | None = field(default=None, repr=False, compare=False)
 
     # Returns: {real value: what replaces it} for every key of the plan (its placeholder, its
     #   stand-in of the same shape, or "" for one not given), longest first.
@@ -557,12 +583,24 @@ class KeyPlan:
         out.update({v: r for v, r in self.withheld.items() if v not in out})
         return dict(sorted(out.items(), key=lambda kv: -len(kv[0])))
 
-    # Returns: ``text`` with every key of the plan replaced (``replacing``).
+    # Returns: ``text`` with every key of the plan replaced (``replacing``), in every form (key_forms).
     def scrub(self, text: str) -> str:
         for v, r in self.replacing().items():
             if v and v in text:
                 text = text.replace(v, r)
-        return text
+        return self.forms().without(text.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
+
+    # Returns: The plan's keys in their other forms.
+    def forms(self) -> key_forms.Forms:
+        now = self.replacing()
+        if self._forms is None or self._forms[0] != now:
+            self._forms = (now, key_forms.Forms(now))
+        return self._forms[1]
+
+    # Returns: The name of the account whose key ``data`` still holds in another form, "" when it holds none.
+    def left(self, data: bytes) -> str:
+        key = self.forms().left(data)
+        return self.whose.get(key, "an account") if key else ""
 
 
 # A member of a JSON value that holds a key (DNAnexus's auth_token, a service account's
@@ -727,6 +765,12 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                     ports.append(at[1:])
                     if at[0] == "http":
                         plain.append(at[1:])
+                elif svc.registry and (at := _web_address(re.sub(
+                        r"^(?!https?://)", "https://", str(mine.get(name) or "").strip(), flags=re.IGNORECASE))):
+                    hosts.append(at[1])
+                    ports.append(at[1:])
+                    if at[0] == "http":
+                        plain.append(at[1:])
             # The https endpoints its connection string names (a custom BlobEndpoint).
             for name in (svc.conn_fields if svc else ()):
                 for scheme, h, p in connection_endpoints(mine.get(name, "")):
@@ -755,7 +799,7 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                               path=svc.path if svc else (), sign=svc.sign if svc else "",
                               h2=bool(svc and svc.h2), ports=tuple(dict.fromkeys(ports)),
                               methods=svc.methods if svc else (),
-                              plain=tuple(dict.fromkeys(plain)))
+                              plain=tuple(dict.fromkeys(plain)), registry=bool(svc and svc.registry))
             kept, withheld = [], []
             keys = [(f.env, (f.env, *f.also), mine[f.env], False) for f in a.fields
                     if f.secret and not f.file and f.env in mine]
@@ -768,6 +812,7 @@ def plan(*manifests, here: bool = False, signed_in: bool = False, every: bool = 
                     for name in (f.env, *f.also):
                         out.given.setdefault(m.id, {})[name] = mine[f.env]
             for env, names, value, is_file in keys:
+                out.whose[value] = a.name
                 if service.sign == "nostr":
                     # A Nostr private key: one made for the run, in its encoding.
                     from harness.entries import key_nostr
@@ -866,6 +911,8 @@ class KeyGate:
         self.swaps = list(swaps)
         self.holder, self.reading = holder, reading
         self.records: list[dict] = []
+        # The (host, account) that a container registry named for its tokens (_realm).
+        self._realms: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         self._ca_key, self._ca_name, ca = _authority()
         self.ca_pem = ca.public_bytes(serialization.Encoding.PEM)
@@ -957,7 +1004,7 @@ class KeyGate:
     def _on(self, host: str) -> list[Swap]:
         if host_matches(host, MINTING_HOSTS):
             return []
-        return [s for s in self.swaps if host_matches(host, s.service.hosts)]
+        return [s for s in self.swaps if host_matches(host, s.service.hosts) or (host, s.account) in self._realms]
 
     # Has each of ``swaps`` that is a sign-in's token be the one good now, refreshed when it is near its
     # end. (One that cannot be is left as it is: its service says so to the run.)
@@ -1094,6 +1141,15 @@ class KeyGate:
                     with contextlib.suppress(OSError):
                         s.close()
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        if any(s.service.registry for s in self._on(host)) and _private(host) and not _says_tls(conn):
+            try:
+                return self._exchange(conn, up, host)
+            except (OSError, ValueError):
+                return None
+            finally:
+                for s in (conn, up):
+                    with contextlib.suppress(OSError):
+                        s.close()
         h2 = any(s.service.h2 for s in self._on(host)) and not self.reading
         try:
             # (tls_ready: a Winsock Unix socket on Windows, which ssl cannot wrap as it is.)
@@ -1114,7 +1170,9 @@ class KeyGate:
         client.set_alpn_protocols([spoken])
         try:
             srv = client.wrap_socket(winsock_unix.tls_ready(up), server_hostname=host)
-        except (OSError, ssl.SSLError):
+        except (OSError, ssl.SSLError) as exc:
+            if isinstance(exc, ssl.SSLCertVerificationError):
+                self._untrusted(host)
             up.close()
             return cli.close()
         if spoken == "h2" and srv.selected_alpn_protocol() != "h2":
@@ -1226,7 +1284,7 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method, every)
+            status, keep = _relay_answer(sf, cli, method, every, lambda said: self._realm(every, said))
             if rec is not None:
                 rec["status"] = status
             if status == 101:
@@ -1239,6 +1297,26 @@ class KeyGate:
                 return
             if not keep or low.get("connection", "").lower() == "close":
                 return
+
+    # Records that the login of a container registry on ``host`` was not given to it, its certificate being none
+    #   that this computer trusts.
+    def _untrusted(self, host: str) -> None:
+        names = sorted({s.account for s in self._on(host) if s.service.registry})
+        problem = (f"your login was not given to the registry {host}: its certificate is not one this computer trusts. "
+                   "Add its authority to this computer's own, or run this here")
+        with self._lock:
+            if names and not any(r.get("problem") == problem for r in self.records):
+                self.records.append({"event": "adapter_control", "control": "wire_withheld", "host": host, "method": "TLS",
+                                     "path": "", "status": 0, "accounts": names, "reason": problem, "problem": problem})
+
+    # Remembers the host that a container registry among ``swaps`` names for its tokens in ``said``, the
+    #   WWW-Authenticate of its answer 401 (Bearer realm="https://<host>/..."): its login is asked for there.
+    def _realm(self, swaps: list[Swap], said: str) -> None:
+        got = re.search(r'(?i)\bbearer\b.*?\brealm="(https://[^"]+)"', said)
+        host = _https_host(got.group(1)) if got else ""
+        if host:
+            self._realms.update((host, s.account) for s in swaps if s.service.registry and host_matches(
+                host, s.service.hosts) is False)
 
     # Records on the gate that the keys ``used`` were put in a request to ``host``, as it is sent
     # on: before its answer, so a client that hangs up without it leaves the record all the same.
@@ -1959,7 +2037,7 @@ class _Scrub:
 # it is.
 # Returns: (its status, whether the connection stays open for another request).
 # Errors: ValueError for a body to be read whole that is larger than MAX_BODY.
-def _relay_answer(sf, cli, method: str, swaps=()) -> tuple[int, bool]:
+def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None) -> tuple[int, bool]:
     pairs = _scrub_pairs(swaps)
     while True:
         raw = _read_head(sf)
@@ -1977,6 +2055,8 @@ def _relay_answer(sf, cli, method: str, swaps=()) -> tuple[int, bool]:
         return status, True
     fields = {k.strip().lower(): v.strip() for k, _, v in
               (ln.partition(":") for ln in raw.decode("latin-1").split("\r\n")[1:] if ln)}
+    if status == 401:
+        refused(fields.get("www-authenticate", ""))
     keep = first.startswith("HTTP/1.1") and "close" not in fields.get("connection", "").lower()
     if "content-length" in fields and int(fields["content-length"] or 0) < 0:
         raise ValueError("negative content-length")

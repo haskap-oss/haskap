@@ -1,0 +1,158 @@
+# tests/entries/test_key_forms.py
+# Purpose: An account's key leaves for no machine in any form its programs write it in (harness.entries.key_forms,
+#   harness.entries.remote): JSON's and a URL's escapes, and base64, alone or in a login, and Trivy's own login works
+#   there all the same.
+# Used by: pytest (scripts/run_tests.py collects it). The run on a machine is skipped where Trivy or a sandbox is missing.
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+from types import SimpleNamespace
+from urllib.parse import quote
+
+import pytest
+
+from harness.entries import accounts, homes, intercept, key_forms, registry, remote
+from harness.entries.intercept import KeyPlan
+from tests.entries.test_remote_entries import (  # noqa: F401 - its fixtures
+    _folder,
+    machine,
+    machine_root,
+    on_machine,
+)
+from tests.entries.test_sbom_config_doc_entries import _ready
+from tests.entries.test_trivy_adapter import REGISTRY_PW, private_registry  # noqa: F401 - its fixture
+
+KEY = "s3cret/of+the&registry?1"
+BY = "PLACEHOLDERofTHISlength1"
+assert len(KEY) == len(BY)
+
+
+def _b64(text: str, way=base64.b64encode) -> str:
+    return way(text.encode()).decode()
+
+
+@pytest.mark.parametrize("before", ["", "a", "me:", "me@work.example:", "x-access-token:", "oauth2:", "_json_key:"])
+@pytest.mark.parametrize("after", ["", ":", "@h"])
+@pytest.mark.parametrize("way", [base64.b64encode, base64.urlsafe_b64encode])
+@pytest.mark.parametrize("padded", [True, False])
+def test_a_key_in_base64_is_found_at_every_shift(before, after, way, padded):
+    forms = key_forms.Forms({KEY: BY})
+    text, want = (_b64(before + k + after, way) for k in (KEY, BY))
+    if not padded:
+        text, want = text.rstrip("="), want.rstrip("=")
+    for around in ("{}", "Authorization: Basic {}\r\n", '{{"auth": "{}"}}', "auth={}"):
+        said = around.format(text).encode()
+        assert any(x in said for x in forms.signs)
+        assert forms.without(said) == around.format(want).encode() and not forms.left(forms.without(said))
+
+
+def test_a_key_with_escapes_is_found():
+    forms = key_forms.Forms({KEY: BY, 'a"quoted\\key': "ITSplaceholder"})
+    said = f"https://me:{quote(KEY, safe='')}@h/ https://me:{quote(KEY)}@h/ {json.dumps({'k': 'a\"quoted\\key'})}".encode()
+    assert forms.without(said) == f'https://me:{BY}@h/ https://me:{BY}@h/ {{"k": "ITSplaceholder"}}'.encode()
+    assert forms.left(said) and not forms.left(forms.without(said))
+
+
+# A short password is known only where a login says it; a word it is a part of is left as it is.
+def test_a_short_key_is_taken_out_of_a_login_alone():
+    forms = key_forms.Forms({"pass1": ""})
+    assert forms.without(_b64("me:pass1").encode()) == _b64("me:").encode()
+    for other in (_b64("compass12"), "cGFzc", "pass1"):
+        assert forms.without(other.encode()) == other.encode() and not forms.left(other.encode())
+
+
+def _keys() -> KeyPlan:
+    return KeyPlan(shaped={KEY: BY}, whose={KEY: "Container registry"})
+
+
+# The working copy's own files are the person's: they go and come back as today. Anything else comes back with its key
+#   where the machine left the file, or the login in it, as it was.
+def test_what_comes_back_has_its_login_again(tmp_path):
+    here = tmp_path / "home"
+    here.mkdir()
+    for name in ("same.json", "changed.json"):
+        (here / name).write_text(json.dumps({"auth": _b64(f"me:{KEY}"), "plain": KEY}))
+    (here / "same.json").chmod(0o400)
+    with remote._without_keys(here, _keys()) as sent:
+        got = tmp_path / "got"
+        remote.plain_copy.copy_tree(sent, got)
+        assert (got / "same.json").read_text() == json.dumps({"auth": _b64(f"me:{BY}"), "plain": BY})
+        assert (got / "same.json").stat().st_mode & 0o777 == 0o400
+    (got / "changed.json").write_text(json.dumps({"auth": _b64(f"me:{BY}"), "new": 1}))
+    (tmp_path / "secret").write_text(_b64(f"me:{BY}"))
+    remote._unscrub(got, here, _keys())
+    assert (got / "same.json").read_bytes() == (here / "same.json").read_bytes()
+    assert json.loads((got / "changed.json").read_text()) == {"auth": _b64(f"me:{KEY}"), "new": 1}
+    (here / "same.json").unlink()
+    (here / "changed.json").write_text(_b64(f"me:{KEY}"))
+    with remote._without_keys(here, _keys(), project=True) as sent:
+        assert sent == here
+
+
+# One that cannot be taken out (base64 broken over lines) is not sent: the file and the account are named, not the key.
+def test_a_key_that_stays_is_not_sent(tmp_path):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "odd.txt").write_bytes(base64.encodebytes(("y" * 40 + f":{KEY}" + "z" * 60).encode()))
+    with pytest.raises(remote.RemoteRefused, match=r"odd\.txt holds your Container registry key") as no, \
+            remote._without_keys(tmp_path / "x", _keys()):
+        pass
+    assert KEY not in str(no.value)
+    broken = base64.encodebytes(("y" * 40 + f":{KEY}" + "z" * 60).encode()).decode()
+    with pytest.raises(remote.RemoteRefused, match="Container registry"):
+        remote._env_without_keys({"LOGIN": broken}, _keys())
+
+
+def test_a_command_goes_without_keys():
+    said = {"argv": ["run", f"--token={KEY}", f"--login={_b64('me:' + KEY)}"], "steps": [{"env": {"A": KEY}}], "n": 3}
+    assert remote._said_without_keys(said, _keys()) == {
+        "argv": ["run", f"--token={BY}", f"--login={_b64('me:' + BY)}"], "steps": [{"env": {"A": BY}}], "n": 3}
+    with pytest.raises(remote.RemoteRefused, match="too short"):
+        remote._said_without_keys({"argv": ["--pin=pass1"]}, KeyPlan(withheld={"pass1": ""}))
+
+
+# A registry by its name as image names have it: on its own port too, on a private address without TLS only where the
+#   client speaks so, and at the host it names for its tokens.
+def test_a_registry_is_stood_in_for_where_its_clients_log_in(monkeypatch):
+    saved = {"SYFT_REGISTRY_AUTH_AUTHORITY": "192.168.1.9:5000", "SYFT_REGISTRY_AUTH_USERNAME": "me",
+             "SYFT_REGISTRY_AUTH_PASSWORD": KEY}
+    monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
+    m = registry.get("trivy").manifest
+    [swap] = intercept.plan(m).swaps
+    assert ("192.168.1.9", 5000) in swap.service.ports and swap.service.plain == ()
+    assert "index.docker.io" in swap.service.hosts
+    gate = SimpleNamespace(_realms=set(), swaps=[swap])
+    intercept.KeyGate._realm(gate, [swap], 'Bearer realm="https://tokens.example.com/auth",service="x"')
+    intercept.KeyGate._realm(gate, [swap], 'Bearer realm="http://plain.example.com/auth"')
+    assert gate._realms == {("tokens.example.com", "container-registry")}
+    assert intercept.KeyGate._on(gate, "tokens.example.com") == [swap] and not intercept.KeyGate._on(gate, "other.example.com")
+
+
+# Trivy on a machine pulls with the person's login, which the machine never holds.
+@pytest.mark.skipif(not _ready("trivy"), reason="trivy is not installed here, or no sandbox")
+def test_trivy_pulls_on_a_machine_with_a_login_that_stays_here(machine, tmp_path, monkeypatch, private_registry):  # noqa: F811
+    authority, logins = private_registry
+    host = authority.rsplit(":", 1)[0]
+    monkeypatch.setenv("HASKAP_NETWORK_ALLOW", ",".join(filter(None, (os.environ.get("HASKAP_NETWORK_ALLOW"), host))))
+    saved = {"SYFT_REGISTRY_AUTH_AUTHORITY": authority, "SYFT_REGISTRY_AUTH_USERNAME": "me", "SYFT_REGISTRY_AUTH_PASSWORD": REGISTRY_PW}
+    monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    real, sent = remote.Machine._ship, []
+
+    def ship(self, src, digest, there):
+        real(self, src, digest, there)
+        if "/places/" in there:
+            sent.extend(p.read_bytes() for p in [remote.Path(there), *remote.Path(there).rglob("*")] if p.is_file())
+
+    monkeypatch.setattr(remote.Machine, "_ship", ship)
+    run = tmp_path / "run"
+    run.mkdir()
+    outcome, _out, events = on_machine(machine, "trivy", run, workspace=_folder(run, "ws", {"a.txt": "x\n"}), point="image",
+                                       task=f"image: {authority}/team/app:1\ntrivy: --insecure --scanners secret\n")
+    assert outcome.status == "completed", outcome
+    login = _b64(f"me:{REGISTRY_PW}")
+    assert f"Basic {login}" in logins
+    assert sent and not any(REGISTRY_PW.encode() in x or login.encode() in x for x in sent)
+    assert any(e.get("control") == "account_key" and e["host"] == host for e in events), events

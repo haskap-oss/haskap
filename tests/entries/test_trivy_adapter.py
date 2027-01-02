@@ -45,6 +45,8 @@ from tests.entries.test_sbom_config_doc_entries import (
 )
 from tests.entries.test_scanner_entries import _tree, scan
 
+# The stand-in registry's password.
+REGISTRY_PW = "s3cret-of-the-registry"
 # The hosts its live runs reach: its databases on GitHub's registry, and github.com.
 DB_HOSTS = ("ghcr.io", "pkg-containers.githubusercontent.com")
 
@@ -785,7 +787,7 @@ def private_registry():
         "layers": [{"mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
                     "digest": digest[layer], "size": len(layer)}]}).encode()
     blobs = {digest[layer]: layer, digest[config]: config}
-    want = "Basic " + base64.b64encode(b"me:s3cret").decode()
+    want = "Basic " + base64.b64encode(f"me:{REGISTRY_PW}".encode()).decode()
     logins: list[str] = []
 
     class Registry(http.server.BaseHTTPRequestHandler):
@@ -853,7 +855,7 @@ def test_its_image_scan_pulls_from_a_registry_on_a_private_address(tmp_path, mon
     monkeypatch.setenv("HASKAP_NETWORK_ALLOW",
                        ",".join(filter(None, (os.environ.get("HASKAP_NETWORK_ALLOW"), host))))
     saved = {"SYFT_REGISTRY_AUTH_AUTHORITY": authority, "SYFT_REGISTRY_AUTH_USERNAME": "me",
-             "SYFT_REGISTRY_AUTH_PASSWORD": "s3cret"}
+             "SYFT_REGISTRY_AUTH_PASSWORD": REGISTRY_PW}
     monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
     monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
     m = _entry("trivy").manifest
@@ -877,6 +879,6 @@ def test_its_image_scan_pulls_from_a_registry_on_a_private_address(tmp_path, mon
     rules = {r["ruleId"] for r in json.loads((run / "out" / scanner.FINDINGS).read_text(encoding="utf-8"))
              ["runs"][0]["results"]}
     assert "aws-access-key-id" in rules, rules
-    assert "Basic " + base64.b64encode(b"me:s3cret").decode() in logins
+    assert "Basic " + base64.b64encode(f"me:{REGISTRY_PW}".encode()).decode() in logins
     # Its login was the run's own, not kept past it.
     assert not (run / "scratch" / "docker" / "config.json").exists()

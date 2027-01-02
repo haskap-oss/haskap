@@ -178,8 +178,9 @@ accounts:
     steps:
       - "Create a read-only access token in your registry's settings (Docker Hub: Account settings, Personal access tokens)."
       - "Enter the registry's name, your username and the token here."
-    hosts: [auth.docker.io, registry-1.docker.io]
+    hosts: [auth.docker.io, index.docker.io, registry-1.docker.io]
     url_fields: [SYFT_REGISTRY_AUTH_AUTHORITY]
+    registry: true
   # Codex Security's Linear publication (its own variable: sdk/typescript/src/linear.ts).
   - id: linear
     name: Linear

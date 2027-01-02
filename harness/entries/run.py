@@ -1240,6 +1240,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     g, there(at) if at else "", tuple(there(p) for p in folders))
             request = {
                 "op": "launch", "entry": entry.id,
+                # (The person's own files in it are sent to a machine as they are, but for a key as it is.)
+                "working_copy": str(workspace),
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],

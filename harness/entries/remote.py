@@ -70,6 +70,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -327,6 +328,8 @@ class Launch:
     argv: list[str]
     env: dict[str, str]
     writable: list[Path]
+    # The run's working copy, the person's own files: a key in it is looked for only as it is (_without_keys).
+    project: Path | None = None
     # What its entry keeps between runs, which other runs may write in meanwhile: its home (the first) and the folders
     # beside it, and the home of its skill pack; and what its plan says of the databases in it (contract.KeptDatabase).
     shared: list[Path] = field(default_factory=list)
@@ -1020,7 +1023,7 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
                 old.mkdir()
                 plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
             else:
-                with _without_keys(src, launch.keys) as sent:
+                with _without_keys(src, launch.keys, src == launch.project) as sent:
                     m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
@@ -1066,7 +1069,35 @@ def _env_without_keys(env: dict[str, str], keys) -> dict[str, str]:
         kept = keys.scrub(v)
         if kept or not v:
             out[k] = kept
+            _looked_at(kept, keys, f"its variable {k}")
     return out
+
+
+# Returns: ``value`` (a request to the machine's agent, or part of one) with every account key of ``keys`` (or None)
+#   replaced in its texts. Errors: RemoteRefused when one cannot be.
+def _said_without_keys(value, keys):
+    if isinstance(value, dict):
+        return {k: _said_without_keys(v, keys) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_said_without_keys(v, keys) for v in value)
+    if not isinstance(value, str) or keys is None or not value:
+        return value
+    for v, r in keys.replacing().items():
+        # (A short one could be part of any word: it is known where it stands by itself.)
+        if v and len(v) < _MIN_WITHHELD and v in re.split(r"[\s=]", value):
+            raise RemoteRefused("a command for the machine holds an account's key too short to be taken out of it surely, so it "
+                                "was not sent")
+        if len(v) >= _MIN_WITHHELD:
+            value = value.replace(v, r)
+    value = keys.forms().without(value.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
+    _looked_at(value, keys, "its command")
+    return value
+
+
+# Errors: RemoteRefused, naming the account, when ``text``, what is sent of ``what``, still holds a key of ``keys`` in some form.
+def _looked_at(text: str, keys, what: str) -> None:
+    if whose := keys.left(text.encode("utf-8", "surrogateescape")):
+        raise RemoteRefused(f"{what} holds your {whose} key in a form Haskap cannot take out, so nothing was sent to the machine")
 
 
 # A withheld key shorter than this (bytes) is not taken out of text by substring: it would
@@ -1089,8 +1120,21 @@ def _swaps(keys) -> list[tuple[bytes, bytes]]:
 #   a key goes back only where it already was; a file the machine made, or one under a
 #   place that is no longer a folder here, keeps its placeholders (the machine's jail only
 #   ever saw those, and writing one out must not put the real key in the person's place).
-def _unscrub(got: Path, here: Path, keys) -> None:
+#   ``project``: it is the working copy (_without_keys).
+def _unscrub(got: Path, here: Path, keys, project: bool = False) -> None:
     swaps = _swaps(keys)
+    if swaps and not project:
+        for file in _holding(here, keys):
+            to = got / file.relative_to(here) if file != here else got
+            if to.is_symlink() or not to.is_file() or not to.resolve().is_relative_to(got.resolve()):
+                continue
+            pairs, was, now = [], file.read_bytes(), to.read_bytes()
+            sent = keys.forms().without(_raw(was, swaps), pairs)
+            back = was if now == sent else now
+            for old, new in pairs if back is now else ():
+                back = back.replace(new, old) if new else back
+            if back != now:
+                _written(to, back)
     if swaps:
         _PLACES.put_keys_back(got, here, swaps)
 
@@ -1099,11 +1143,14 @@ def _unscrub(got: Path, here: Path, keys) -> None:
 #   account key of ``keys`` (harness.entries.intercept.KeyPlan, or None), else a copy (in the
 #   spool folder, removed after) in which each key is replaced by its placeholder, or by
 #   nothing when it is not given (a tool's .env its adapter wrote, a config file). Links are
-#   copied as links, never followed.
+#   copied as links, never followed. But in the working copy (``project``), the person's own files, a key
+#   is looked for in its other forms too (harness.entries.key_forms), and once more when they are taken out.
+# Errors: RemoteRefused, naming the file and the account, for a key that cannot be taken out of one.
 @contextlib.contextmanager
-def _without_keys(src: Path, keys):
+def _without_keys(src: Path, keys, project: bool = False):
     swaps = _swaps(keys)
-    if not swaps or not _holds_key(src, swaps):
+    others = bool(swaps) and not project and _PLACES.holds_key(src, keys.forms().signs)
+    if not swaps or not (others or _holds_key(src, swaps)):
         yield src
         return
     short = [v for v, r in swaps if not r and len(v) < _MIN_WITHHELD]
@@ -1119,9 +1166,40 @@ def _without_keys(src: Path, keys):
         else:
             shutil.copy2(src, copy, follow_symlinks=False)
         _PLACES.take_keys_out(copy, swaps)
+        for file in _holding(copy, keys) if others else ():
+            made = keys.forms().without(file.read_bytes())
+            if whose := keys.left(made):
+                at = src / file.relative_to(copy) if file != copy else src
+                raise RemoteRefused(f"{at} holds your {whose} key in a form Haskap cannot take out, so nothing was sent to the "
+                                    "machine")
+            _written(file, made)
         yield copy
     finally:
         file_lock.rmtree(d, ignore_errors=True)
+
+
+# Returns: The files of ``top`` (a folder or a file; no link is followed) that may hold a key of ``keys`` in another form.
+def _holding(top: Path, keys) -> list[Path]:
+    signs = keys.forms().signs
+    if not signs or top.is_symlink() or not _PLACES.holds_key(top, signs):
+        return []
+    files = [top] if top.is_file() else [Path(d) / n for d, _dirs, names in os.walk(top) for n in names]
+    return [f for f in files if f.is_file() and not f.is_symlink() and _PLACES.holds_key(f, signs)]
+
+
+# Returns: ``data`` with each key of ``swaps`` in it replaced, as it is.
+def _raw(data: bytes, swaps) -> bytes:
+    for key, by in swaps:
+        data = data.replace(key, by)
+    return data
+
+
+# Writes ``data`` over ``file``, a copy of Haskap's own, whatever its permissions, which it keeps.
+def _written(file: Path, data: bytes) -> None:
+    mode = file.stat().st_mode & 0o7777
+    file.chmod(mode | 0o200)
+    file.write_bytes(data)
+    file.chmod(mode)
 
 
 # The pinned trees found to hold no key of a set of keys: {(tree digest, keys' digest)}.
@@ -1348,6 +1426,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                "limit": ({"memory_mb": int(launch.memory_mb),
                           "tasks_max": int(launch.tasks_max or 0)}
                          if launch.memory_mb and not m.limits_held_by_instance else None)}
+    request = _said_without_keys(request, launch.keys)
     session = m.t.session(agent_command("run"), plan.forwards)
     if on_start is not None:
         on_start(session)
@@ -1476,7 +1555,7 @@ def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple
         from harness.entries import intercept
 
         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
-    _unscrub(got, here, launch.keys)
+    _unscrub(got, here, launch.keys, here == launch.project)
     if sent is None:
         return mirror(got, here, kept, left, _had_there(launch, here))
     return brought_home.put_back(got, sent, made, gone, launch.entry_name, left)
