@@ -625,7 +625,7 @@ def test_a_body_whose_framing_lies_about_its_size_is_refused(tmp_path):
     intercept._relay_body(io.BytesIO(raw), to, True, 0)
     assert to.out == raw
     # Read unframed for aws-chunked signing: a negative chunk is not read-to-the-end.
-    with pytest.raises(OSError):
+    with pytest.raises(ValueError):
         intercept._Unchunked(io.BytesIO(b"-1\r\nhello")).read1()
     # The jail's relay reads the request whole or not at all.
     def request(head: bytes, body: bytes = b""):
@@ -643,6 +643,63 @@ def test_a_body_whose_framing_lies_about_its_size_is_refused(tmp_path):
     assert body == b"hi" and lines[0].startswith("POST")
     lines, body = request(b"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n", b"hello")
     assert body == b"hello"
+
+# A request that its service could end at another place than the gate is not sent on: what comes after it, with its key put in,
+#   would be a part of an upload to the service, which keeps it and shows it to others.
+@pytest.mark.parametrize("framing", [
+    ["Content-Length: {n}", "Content-Length: 0"], ["Content-Length: {n}", "Transfer-Encoding: xchunked"],
+    ["Content-Length: {n}", "Transfer-Encoding: identity", "Transfer-Encoding: chunked"], ["X-A: 1\rContent-Length: {n}"],
+    [" X: 1", "Content-Length: {n}", "Content-Length: 0"], ["Content-Length: -{n}"], ["Content-Length: +{n}"],
+    ["Content-Length: {n}_0"], ["Transfer-Encoding: chunked, identity"], "GET", "chunked"])
+def test_a_request_with_two_ends_hides_no_other_in_it(tmp_path, make_gate, framing):
+    kept = []
+
+    def answer(method, _path, heads, body):
+        kept.append((method, heads.get("Authorization"), body))
+        return 200, {}, b"ok"
+
+    svc = _Https(tmp_path, ("discord.com",), answer)
+    g = make_gate({"discord": {"DISCORD_BOT_TOKEN": "real-bot-token-0123456789", "DISCORD_ALLOWED_USERS": "1"}}, svc.port, svc.cafile)
+    bot = g.given["DISCORD_BOT_TOKEN"]
+    second = f"GET /me HTTP/1.1\r\nHost: discord.com\r\nAuthorization: Bot {bot}\r\n\r\n"
+    n = str(len(second.replace(bot, "real-bot-token-0123456789")))
+    if framing == "GET":                       # (One whose body the service does not read: what is in it is a request to it.)
+        hidden = "POST /upload HTTP/1.1\r\nContent-Length: 90\r\n\r\n"
+        first = f"GET /unread HTTP/1.1\r\nHost: discord.com\r\nContent-Length: {len(hidden)}\r\n\r\n{hidden}"
+    elif framing == "chunked":
+        first = "POST /upload HTTP/1.1\r\nHost: discord.com\r\nTransfer-Encoding: chunked\r\n\r\n0_0\r\n\r\n"
+    else:
+        first = "\r\n".join(["POST /upload HTTP/1.1", "Host: discord.com", *(ln.replace("{n}", n) for ln in framing), "", ""])
+        first += "0\r\n\r\n" if "chunked" in first else ""
+    t = _connect(g, "discord.com")
+    t.settimeout(3)
+    with contextlib.suppress(OSError):
+        t.sendall((first + second).encode())
+        while t.recv(4096):
+            pass
+    t.close()
+    svc.close()
+    assert not any(b"real-bot-token" in body for _m, _a, body in kept), kept
+    assert not [m for m, _a, _b in kept if m == "POST"], kept
+
+
+# An ordinary client's requests go on as they did: a body of a length or in chunks, several on one connection.
+def test_ordinary_requests_go_on_as_they_did(tmp_path, make_gate):
+    kept = []
+    svc = _Https(tmp_path, ("discord.com",), lambda m, p, h, b: (kept.append((m, p, h.get("Authorization"), b)), (200, {}, b"ok"))[1])
+    g = make_gate({"discord": {"DISCORD_BOT_TOKEN": "real-bot-token-0123456789", "DISCORD_ALLOWED_USERS": "1"}}, svc.port, svc.cafile)
+    t = _connect(g, "discord.com")
+    head = f"Host: discord.com\r\nAuthorization: Bot {g.given['DISCORD_BOT_TOKEN']}\r\n"
+    for ask in (f"GET /\u00c3\u00a9?a=1 HTTP/1.1\r\n{head}\r\n", f"POST /a HTTP/1.1\r\n{head}Content-Length: 2\r\nContent-Length: 2\r\n\r\nhi",
+                f"POST /b HTTP/1.1\r\n{head}Transfer-Encoding: Chunked\r\nContent-Length: 9\r\n\r\n2;x=y\r\nhi\r\n00A \r\n0123456789\r\n0\r\nX-T: 1\r\n\r\n",
+                f"DELETE /c HTTP/1.1\r\n{head}Content-Length: 2\r\n\r\nhi"):
+        t.sendall(ask.encode("latin-1"))
+        assert t.recv(4096).startswith((b"HTTP/1.1 200", b"HTTP/1.1 501")), ask
+    svc.close()
+    assert [(m, p, b) for m, p, _a, b in kept] == [("GET", "/\u00c3\u00a9?a=1", b""), ("POST", "/a", b"hi"), ("POST", "/b", b"hi0123456789")]
+    assert {a for _m, _p, a, _b in kept} == {"Bot real-bot-token-0123456789"}
+    assert intercept._framed(["GET /\u00c3\u00a0 HTTP/1.1", "A : b", "C:"]) == ([("A", "b"), ("C", "")], False, 0)
+
 
 def test_a_websocket_message_takes_the_key_in_its_documented_field(gate):
     ph = gate.given["DISCORD_BOT_TOKEN"]
@@ -752,9 +809,9 @@ class _Https:
             protocol_version = "HTTP/1.1"
 
             def _do(self):
-                n = int(self.headers.get("Content-Length") or 0)
+                n = int(self.headers.get("Content-Length") or 0) if self.path != "/unread" else 0
                 body = self.rfile.read(n) if n else b""
-                if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                if (self.headers.get("Transfer-Encoding") or "").lower() == "chunked":
                     # (A body in HTTP chunks: decoded, as a service reads it.)
                     while size := int(self.rfile.readline().split(b";")[0] or b"0", 16):
                         body += self.rfile.read(size)

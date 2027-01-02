@@ -1246,8 +1246,7 @@ class KeyGate:
                 return
             lines = raw.decode("latin-1").split("\r\n")[:-2]
             method, target, version = (lines[0].split(" ", 2) + ["", "", ""])[:3]
-            headers = [(k.strip(), v.strip()) for k, _, v in
-                       (ln.partition(":") for ln in lines[1:])]
+            headers, chunked, length = _framed(lines)
             low = {k.lower(): v for k, v in headers}
             swaps = [s for s in every if not s.service.methods
                      or method.upper() in s.service.methods]
@@ -1264,6 +1263,10 @@ class KeyGate:
                 cli.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
                 headers = [(k, v) for k, v in headers if k.lower() != "expect"]
             ws = "websocket" in low.get("upgrade", "").lower()
+            if (chunked or length > 0) and method.upper() not in ("POST", "PUT", "PATCH"):
+                # A service may leave the body of such a request unread, and take it for the next one: none comes after it.
+                low["connection"] = "close"
+                headers = [(k, v) for k, v in headers if k.lower() != "connection"] + [("Connection", "close")]
             # (A Nostr key's events are signed again in its websocket messages too.)
             in_body = [s for s in swaps if s.service.body or s.kind == "nostr"]
             # A key its client signs requests with: each request read whole, signed again here.
@@ -1278,13 +1281,6 @@ class KeyGate:
             if ws and in_body:
                 # Its messages are read here to put a key in them: none compressed.
                 headers = [(k, v) for k, v in headers if k.lower() != "sec-websocket-extensions"]
-            chunked = "chunked" in low.get("transfer-encoding", "").lower()
-            length = int(low.get("content-length") or 0) if not chunked else -1
-            if not chunked and length < 0:
-                # A negative length is no framing at all: reading it as no body (or as
-                # read-to-the-end) would leave the body's bytes to be taken for the next
-                # request, so the connection is dropped instead.
-                raise ValueError("negative content-length")
             if signer and not ws and (length > MAX_BODY or (chunked and (
                     _by_hash(low) or low.get("x-amz-content-sha256", "").startswith(
                         key_sign._STREAMING)))):
@@ -1613,6 +1609,37 @@ def _read_head(f) -> bytes | None:
     return head
 
 
+# Returns: (the fields of a request's head ``lines``, whether its body comes in HTTP chunks, else its length).
+# Errors: ValueError for a head that its service could read as another than the one read here. Where the two end a request at
+#   different places, the next one, with its key put in, would be a part of this one's body to the service, which may keep it.
+def _framed(lines: list[str]) -> tuple[list[tuple[str, str]], bool, int]:
+    if not re.fullmatch(r"[^ \t]+ [^ \t]+ HTTP/1\.[01]", lines[0]) or any(
+            re.search(r"[\0\r\n]", ln) or ln[:1] in (" ", "\t") for ln in lines):
+        raise ValueError("no HTTP head")
+    headers = [(k.strip(), v.strip()) for k, _, v in (ln.partition(":") for ln in lines[1:])]
+    sizes = {v for k, v in headers if k.lower() == "content-length"}
+    coded = [v.lower() for k, v in headers if k.lower() == "transfer-encoding"]
+    if coded:
+        if len(coded) > 1 or not re.fullmatch(r"(?:(?:gzip|deflate|compress)\s*,\s*)?chunked", coded[0]) or lines[0][-1] == "0":
+            raise ValueError("unknown transfer-encoding")
+        # (Its length says nothing then, and a service might go by it.)
+        return [(k, v) for k, v in headers if k.lower() != "content-length"], True, -1
+    if len(sizes) > 1 or not all(re.fullmatch(r"[0-9]+", v) for v in sizes):
+        raise ValueError("no content-length")
+    return headers, False, int(sizes.pop()) if sizes else 0
+
+
+# Returns: The size that ``line``, the first of an HTTP chunk, gives it.
+# Errors: OSError when the connection ended before it; ValueError for a line that another could read as another size.
+def _chunk_size(line: bytes) -> int:
+    if not line:
+        raise OSError("closed")
+    m = re.fullmatch(rb"([0-9A-Fa-f]{1,16})[ \t]*(?:;[^\r\n]*)?\r?\n", line)
+    if m is None:
+        raise ValueError("no HTTP chunk")
+    return int(m[1], 16)
+
+
 def _head(method: str, target: str, version: str, headers) -> bytes:
     return ("\r\n".join([f"{method} {target} {version}", *(f"{k}: {v}" for k, v in headers)])
             + "\r\n\r\n").encode("latin-1")
@@ -1734,12 +1761,9 @@ def _read_body(f, chunked: bool, length: int) -> bytes:
         return _exact(f, length)
     body = b""
     while True:
-        line = f.readline(1024)
-        if not line:
-            raise OSError("closed")
-        size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-        if size < 0 or size > MAX_BODY - len(body):
-            raise ValueError("body too large" if size > 0 else "negative chunk size")
+        size = _chunk_size(f.readline(1024))
+        if size > MAX_BODY - len(body):
+            raise ValueError("body too large")
         if size == 0:
             while True:
                 trailer = f.readline(1024)
@@ -1781,14 +1805,9 @@ def _spool_chunked(f, spool) -> tuple[str, object, int]:
     out = tempfile.TemporaryFile(dir=spool)  # noqa: SIM115 - returned, closed once sent
     try:
         while True:
-            line = f.readline(1024)
-            if not line:
-                raise OSError("closed")
-            size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-            if size < 0 or size > SPOOL_MAX - n:
-                # Checked before a byte of the chunk is read: a negative size would
-                # otherwise count the spool down and let it grow past SPOOL_MAX.
-                raise ValueError("body too large" if size > 0 else "negative chunk size")
+            size = _chunk_size(f.readline(1024))
+            if size > SPOOL_MAX - n:
+                raise ValueError("body too large")
             if size == 0:
                 while True:
                     trailer = f.readline(MAX_HEAD)
@@ -1905,18 +1924,14 @@ class _Unchunked:
         if self.left == 0:
             if self.started and self.f.readline(1024) not in (b"\r\n", b"\n"):
                 raise OSError("not HTTP chunks")
-            line = self.f.readline(1024)
-            if not line:
-                raise OSError("closed")
+            self.left = _chunk_size(self.f.readline(1024))
             self.started = True
-            self.left = int(line.split(b";", 1)[0].strip() or b"0", 16)
-            if self.left < 0:
-                # A negative chunk would make read1 ask the file for -1 bytes: all of it.
-                raise OSError("not HTTP chunks")
             if self.left == 0:
                 lines = []
                 while True:
                     t = self.f.readline(MAX_HEAD)
+                    if t and (t[-1:] != b"\n" or b"\r" in t[:-1].removesuffix(b"\r")):
+                        raise ValueError("no HTTP trailer")
                     lines.append(t)
                     if t in (b"\r\n", b"\n", b""):
                         break
@@ -1988,20 +2003,20 @@ def _relay_body(f, to, chunked: bool, length: int) -> None:
             left -= len(data)
         return
     while True:
-        line = f.readline(1024)
-        if not line:
-            raise OSError("closed")
-        size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-        if size < 0:
-            raise ValueError("negative chunk size")
+        size = _chunk_size(line := f.readline(1024))
         to.sendall(line)
         if size == 0:
             while True:
                 t = f.readline(MAX_HEAD)
+                if t and (t[-1:] != b"\n" or b"\r" in t[:-1].removesuffix(b"\r")):
+                    raise ValueError("no HTTP trailer")
                 to.sendall(t)
                 if t in (b"\r\n", b"\n", b""):
                     return
-        _relay_body(f, to, False, size + 2)
+        _relay_body(f, to, False, size)
+        if (end := _exact(f, 2)) != b"\r\n":
+            raise ValueError("no HTTP chunk")
+        to.sendall(end)
 
 
 # Returns: (a form of a key of ``swaps``, the same form of its placeholder) for each form the key
