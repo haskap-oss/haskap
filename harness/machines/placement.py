@@ -46,7 +46,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness.entries import remote
+from harness.entries import brought_home, remote
 from harness.machines import incus, registry, tunnel
 from harness.machines.fit import fit  # placement.fit(step needs, machine)
 from harness.runtime import file_lock, no_core
@@ -456,6 +456,13 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
                 full = Path(d) / n
                 if full.is_file() and not full.is_symlink():
                     seen[full.relative_to(work).as_posix()] = _sha(full)
+        if want != seen:
+            # (The system here may take two names for one: then a file is under that of another, or was left out for it.)
+            names = brought_home.Names(work)
+            twins = {f"{i}/{rel}": f"{brought_home.TWINS}/{brought_home.twin_of(to)}" for i, all_ in left.items()
+                     for rel, to in all_ if brought_home.kind_of(to) == "same"}
+            here = {twins.get(name) or names.of(name) or name: digest for name, digest in want.items()}
+            want = here if len(here) == len(want) else want
         for name in sorted(set(want) | set(seen)):
             if want.get(name) != seen.get(name):
                 raise remote.RemoteRefused(f"{name} of what the step wrote is not the file the "

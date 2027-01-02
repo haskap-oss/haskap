@@ -78,7 +78,6 @@ import sys
 import tarfile
 import tempfile
 import threading
-import unicodedata
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -629,8 +628,9 @@ def _kept(keep, more: str = "") -> str:
 # Unpacks archive ``fh`` of what came back (each path's copy "<index>/...") into folder ``into``: first its folders and files,
 #   so that no link is there yet for one of them to go through, then its links, each where nothing is.
 # Returns: What was left out of each path's copy, by its index: (its name there, what it leads to) of a link that leads out of
-#   it, or to one of the path's ``covered`` places (Machine.fetch), or whose name something else has; ("its name", "") of a
-#   pipe or a device; ("its name", brought_home.SAME) of a file whose name this computer takes for that of another one in it.
+#   it, or to one of the path's ``covered`` places (Machine.fetch); ("its name", "") of a pipe or a device; ("its name",
+#   brought_home.SAME and more) of a file or link whose name this computer takes for that of another one in it (of what is
+#   beside a database, the database's): the file is in brought_home.TWINS.
 # Errors: RemoteRefused, before anything is unpacked, for an archive that Haskap did not pack so (a name outside, a name that is
 #   twice in it, a hard link to no file in it), for a copy that is itself a link, and for a folder on the way to a covered
 #   place that came back as a link; tarfile.TarError, OSError.
@@ -640,9 +640,9 @@ def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, li
     left: dict[int, list[tuple[str, str]]] = {}
 
     def leave(member: tarfile.TarInfo) -> None:
-        index, _, rel = os.path.normpath(member.name).replace(os.sep, "/").partition("/")
+        index, _, rel = _named(member.name)
         if index.isdecimal():
-            left.setdefault(int(index), []).append((rel, member.linkname if member.issym() else ""))
+            left.setdefault(int(index), []).append((rel, f"{brought_home.SAME}/{member.linkname}" if member.issym() else ""))
 
     with tarfile.open(fileobj=fh, mode="r:") as tar:
         members = tar.getmembers()
@@ -653,14 +653,37 @@ def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, li
             left.setdefault(index, []).append((rel, to))
         led = {number for number, *_ in out}
         keep = covered_filter(covered)
-        again = _again(members)
-        tar.extractall(into, [m for m in members if (m.isreg() or m.isdir() or m.islnk()) and m.name not in again], filter=keep)
-        for member in (m for m in members if m.name in again):
-            if os.path.lexists(into / os.path.normpath(member.name)):
-                index, _, rel = os.path.normpath(member.name).replace(os.sep, "/").partition("/")
-                left.setdefault(int(index), []).append((rel, brought_home.SAME))
-            else:
-                tar.extract(member, into, filter=keep)
+        again, skipped = [], set()
+
+        # (What is there under a file's name already is another one, which the system here takes for it. A hard link to such a
+        # file is one of its own.)
+        def new(member, path):
+            if not member.isdir() and (os.path.lexists(os.path.join(path, member.name)) or is_beside_another(member.name)):
+                again.append(member)
+                skipped.add(member.name)
+                return None
+            if member.islnk() and member.linkname in skipped:
+                member = tar.getmember(member.linkname).replace(name=member.name, deep=False)
+            return keep(member, path)
+
+        # (What is a database's own goes where that goes; that of no database that came is not put beside another one.)
+        def is_beside_another(name):
+            db = brought_home.base_of(name)
+            return db in skipped or db != name and db not in names and os.path.isfile(into / db)
+
+        folders, files = [m for m in members if m.isdir()], [m for m in members if m.isreg() or m.islnk()]
+        names = {m.name for m in files}
+        tar.extractall(into, [*folders, *sorted(files, key=lambda m: brought_home.base_of(m.name) != m.name)], filter=new)
+        first = {brought_home.folded(m.name): m.name for m in members if m.name not in skipped} if again else {}
+        numbers: dict[str, int] = {}
+        for member in again:
+            (index, _, rel), db = _named(member.name), brought_home.base_of(member.name)
+            there = [first.get(brought_home.folded(name), name) for name in (db, member.name)]
+            _, _, other = _named(there[0] if there[0] != db and there[0] in names else there[1])
+            number = f"{numbers.setdefault(db, len(numbers))}{brought_home.end_of(member.name)}"
+            of = tar.getmember(member.linkname) if member.islnk() else member
+            tar.extract(of.replace(name=f"{brought_home.TWINS}/{number}", deep=False), into, filter="data")
+            left.setdefault(int(index), []).append((rel, f"{brought_home.SAME}{number}/{other}"))
         for number, member in enumerate(members):
             if member.issym() and number not in led and not _covers(member.name, covered):
                 if not _make_link(tar, member, into, keep):
@@ -670,15 +693,9 @@ def unpack(fh, into: Path, covered: dict[int, list[str]] | None) -> dict[int, li
     return left
 
 
-# Returns: The names of the files among ``members`` that some systems take for that of one before them ("A" for "a", or an
-#   accent written another way).
-def _again(members: list[tarfile.TarInfo]) -> set[str]:
-    seen, again = set(), set()
-    for m in members:
-        if m.isreg() or m.islnk():
-            name = m.name.lower() if m.name.isascii() else unicodedata.normalize("NFD", m.name).casefold()
-            (again if name in seen else seen).add(m.name if name in seen else name)
-    return again
+# Returns: Archived name ``name`` in parts: (the index of its path, "/", its name in that; Machine.fetch).
+def _named(name: str) -> tuple[str, str, str]:
+    return os.path.normpath(name).replace(os.sep, "/").partition("/")
 
 
 # Makes link ``member`` of ``tar`` in ``into``. Returns: Whether that could be: its folder is one, and nothing is there.
@@ -822,17 +839,24 @@ def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tupl
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
-    links = [(rel, to) for rel, to in left if brought_home.kind_of(to) == "link"]
+    links = [(rel, to) for rel, is_ in left if (to := brought_home.leads_to(is_))]
     said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows)
+    taken = {rel for rel, to in left if brought_home.kind_of(to) == "twin"}
+    said = [("twin" if kind == "link" and rel in taken else kind, rel, to) for kind, rel, to in said]
+    if any(brought_home.kind_of(to) == "same" for _, to in left):
+        apart.mkdir(mode=0o700, exist_ok=True)
+        said += brought_home.keep_twins(src, left, apart.parent, apart.name)
     at = named(dst.name) if sent is None else "the project"
-    return [*brought_home.told(at, [*said, *((kind, rel, "") for rel, to in left if (kind := brought_home.kind_of(to)) != "link")], apart),
+    more = ((kind, rel, "") for rel, to in left if (kind := brought_home.kind_of(to)) not in ("link", "twin"))
+    return [*brought_home.told(at, [*said, *more], apart),
             *([] if sent is None else _led_nowhere(dst, own, sent))]
 
 
 # Makes in ``got``, a copy of what came back to ``here``, those of the links that were left out of it (``left``: Machine.fetch) that
 #   lead into the place itself by a whole path, one of ``there`` (where the run had it): as links to the same files from
 #   where they are. One that is here so already, or that was sent so (``sent``), is the person's own, and stays as it is.
-#   ``kept``: what the jail could not change in it.
+#   ``kept``: what the jail could not change in it. Of two files that the system here takes for one, the one that is here has
+#   its place in ``got`` after this (brought_home.mine_first).
 # Returns: What is left out of it still. Errors: OSError.
 def inward(got: Path, here: Path, left: list[tuple[str, str]], there: Iterable[str], kept: tuple[str, ...] = (),
            sent: brought_home.Sent | None = None) -> list[tuple[str, str]]:
@@ -842,6 +866,7 @@ def inward(got: Path, here: Path, left: list[tuple[str, str]], there: Iterable[s
                 return True
         return sent is not None and sent.was.get("/".join(p for p in (sent.at, rel) if p)) == ("link", 0, to)
 
+    left = brought_home.mine_first(got, here, left, sent)
     links, there = [(rel, to) for rel, to in left if brought_home.kind_of(to) == "link"], list(there)
     if not got.is_dir() or not any(to.startswith("/") for _, to in links):
         return left
@@ -1461,6 +1486,8 @@ def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple
 def kept_copy(got: Path) -> str:
     def keep(d: Path) -> Path:
         os.rename(got, d / got.name)
+        with contextlib.suppress(FileNotFoundError):
+            shutil.copytree(got.parent / brought_home.TWINS, d / brought_home.TWINS)
         return d / got.name
     return _kept(keep, ". You can delete it when you do not need it")
 
