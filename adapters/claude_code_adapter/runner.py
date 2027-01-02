@@ -89,7 +89,10 @@
 #   A person's saved agent doing a turn (ctx.capabilities: harness.host.saved_agents) is given
 #   only the built-in tools its capabilities name (narrowed, BY_CAPABILITY), the others refused
 #   by name; its words and skills come as the notes file above, and its last message is kept as
-#   its answer (answer.md in its outputs folder), handed to the next step.
+#   its answer (answer.md in its outputs folder), handed to the next step. One that may run no commands
+#   is given no hooks of the project either (claude_project.without_hooks).
+#   On Linux every shell line it starts is checked as it starts too (own_runs.write_shell), so what
+#   no hook of Haskap's sees, or a hook made of a command after the check, is asked about.
 #   On Windows (sys.platform == "win32") it is the pinned win32-x64 build, in Windows' sandbox:
 #   its shell is its PowerShell tool (which it turns on where there is no Git Bash, and none is
 #   given), checked by the same hook, and its hooks run in PowerShell (search_gate_check
@@ -294,6 +297,9 @@ class _Runner:
         task = ctx.inputs.get("task")
         # Its own runs (own_runs.py): the task's "claude:" lines, kept sessions, its terminal.
         own = own_runs.applies(ctx)
+        # Each shell line it starts is checked as it starts too, whoever made it (own_runs.write_shell): in every run
+        # of its own here, a saved agent's turn as well. (Elsewhere by its hooks alone.)
+        gated = own or (sys.platform.startswith("linux") and not ctx.inputs.get(HOSTED))
         terminal = own and ctx.entry_point.id == own_runs.TERMINAL
         if ctx.entry_point.id == own_runs.TERMINAL and not own:
             raise ValueError("Claude Code's terminal opens on Linux only")
@@ -470,9 +476,11 @@ class _Runner:
                                       "ANTHROPIC_DEFAULT_SONNET_MODEL",
                                       "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
-        if own:
+        if gated:
             prefix, editor = own_runs.write_shell(ctx, shared)
-            env.update({"CLAUDE_CODE_SHELL_PREFIX": str(prefix), **given.env,
+            env["CLAUDE_CODE_SHELL_PREFIX"] = str(prefix)
+        if own:
+            env.update({**given.env,
                         "CLAUDE_CODE_PROJECT_DIR_NAME": own_sessions.place(ctx).name})
             if terminal:
                 # (Its working copy is Haskap's to trust: its own hooks, servers and settings
@@ -552,8 +560,9 @@ class _Runner:
                                           "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         inner, own_project = _project(ctx, inner, env, shared, bare,
                                       config_root=config_root_verified(found), own=own)
-        if own:
+        if gated:
             own_runs.trust(ctx, inner, (ctx.scratch / d / p for d, p in OWN_PROGRAMS))
+        if own:
             hosts, left = _project_hosts(ctx, (), {}, plugins.servers) if plugins.servers \
                 else ((), [])
             said += left
@@ -578,11 +587,11 @@ class _Runner:
         mac_only = (Path(found["binary"]).resolve().parent,) if found.get("native_macos") else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *mac_only, *pack_ro,
-                              *((own_runs.SHELL.parent,) if own else ())), rw=tuple(rw),
+                              *((own_runs.SHELL.parent,) if gated else ())), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()) + own_project["sealed"]
-                                 + (own_runs.sealed(ctx) if own else ())
+                                 + (own_runs.sealed(ctx) if gated else ())
                                  + ((ctx.scratch / TOOL_SHELL_DIR,)
                                     if (ctx.scratch / TOOL_SHELL_DIR).is_dir() else ()),
                           own_folders=own_folders,
@@ -840,6 +849,9 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
         # Hosted for an orchestrator: host_agents gives it, after the orchestrator's own.
         return inner, {"sealed": (), "marked": False, "hosts": ()}
     project = claude_project.read(ctx.workspace)
+    if ctx.capabilities is not None and not {"run_commands", "run_tests"} & set(ctx.capabilities):
+        # A saved agent that may run no command: nor does the project, by a hook.
+        claude_project.without_hooks(project)
     marked = False
     if own:
         # (Its plugins are given: own_runs.from_marketplaces.)

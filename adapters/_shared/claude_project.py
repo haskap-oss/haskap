@@ -76,6 +76,7 @@ SKILLS = Path(".claude") / "skills"
 from adapters._shared.injail import plain_file, program_yaml
 from adapters._shared.injail.claude_project_mcp import LOCAL_MD, local_md_stub  # noqa: F401
 from adapters._shared.injail.claude_settings import (  # noqa: F401
+    CLAUDE_COMMAND_SETTINGS,
     DECIDING,
     HOOK_KEYS,
     MCP_KEYS,
@@ -287,6 +288,17 @@ def _read_skills(folder: Path, p: Project) -> None:
         if given:
             p.skills = tuple(given)
             p.sealed += (skills,)
+
+
+# Takes every command out of ``project`` that Claude Code would start by itself: its hooks, its settings', agents',
+#   commands' and skills', and its command settings; that it had any is said among ``withheld``.
+def without_hooks(project: Project) -> None:
+    had = [k for k in ("hooks", *CLAUDE_COMMAND_SETTINGS) if project.settings.pop(k, None)]
+    if had[:1] == ["hooks"] or project.agent_hooks or project.hooked:
+        project.withheld.append("its hooks (this saved agent may run no commands)")
+    project.withheld += [f"its {k} (this saved agent may run no commands)" for k in had if k != "hooks"]
+    project.agent_hooks = {}
+    project.hooked = {path: ({**data, "hooks": {}}, body) for path, (data, body) in project.hooked.items()}
 
 
 # Returns: (Claude Code's control flags ``flags`` with ``project``'s settings given through
