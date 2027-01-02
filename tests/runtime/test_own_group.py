@@ -25,11 +25,11 @@ sys.path.insert(0, sys.argv[1])
 from harness import cli
 from harness.access import peers
 from harness.host import cli as host_cli
-from harness.runtime import own_group
+from harness.runtime import jail_scope, own_group
 import harness.ui.server
 start, how, sandbox = sys.argv[2], sys.argv[3], sys.argv[4:]
 moved = own_group._moved
-own_group._stays = lambda path: "told so" if how == "stays" else ""
+own_group._stays = lambda path: {"stays": "told so", "login": own_group.LOGOUT, "leaves": ""}[how]
 own_group._moved = lambda path: moved(path, ("MemoryMax", "t", "268435456"))
 py = [sys.executable, "-c"]
 def stands(*argv):
@@ -50,14 +50,14 @@ def work(*_, **__):
     print("moved" if own_group.current() != before else "there", memory_limit.problem() or "limits", flush=True)
     with socket.create_server(("127.0.0.1", 0)) as server:
         port = str(server.getsockname()[1])
-        box = subprocess.Popen([*sandbox, *py, lends, port, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        box = subprocess.Popen(jail_scope.apart([*sandbox, *py, lends, port, name]), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         conn, _ = server.accept(); conn.recv(1); display.stdout.readline(); box.stdout.readline()
         who = peers.of_connection(conn)
         conn.sendall(b"answer"); box.stdin.write(b"\\n"); box.stdin.flush()
         print("boxed" if who.sandboxed else "yours", box.stdout.readline().decode().strip(), flush=True)
         # (The one end of the pair is the message's: no program reads it.)
         a, b = socket.socketpair()
-        subprocess.run([*sandbox, *py, hands, port, str(b.fileno())], pass_fds=(b.fileno(),)); b.close()
+        subprocess.run(jail_scope.apart([*sandbox, *py, hands, port, str(b.fileno())]), pass_fds=(b.fileno(),)); b.close()
         conn, _ = server.accept(); conn.recv(1)
         print("boxed" if peers.of_connection(conn).sandboxed else "yours", "handed on", flush=True)
     raise SystemExit(0)
@@ -141,6 +141,11 @@ def test_where_haskap_stays_what_else_is_there_vouches_for_a_sandbox(monkeypatch
     assert _in_a_terminal(monkeypatch, "ui", "stays") == "there limits\nyours answer\nyours handed on\n"
 
 
+# In the group of a login, which Haskap stays in for its runs, each sandbox leaves instead.
+def test_in_a_login_s_group_a_sandbox_leaves_it(monkeypatch):
+    assert _in_a_terminal(monkeypatch, "ui", "login") == "there limits\nboxed answer\nboxed handed on\n"
+
+
 # A systemd that says no, says nothing, or answers and does nothing holds Haskap up a few seconds at most, and nothing else changes.
 @pytest.mark.skipif(sys.platform == "win32", reason="a shell script stands in for busctl")
 @pytest.mark.parametrize(("does", "why"), [("exit 1", "systemd said no"), ("exec /bin/sleep 30", "was not asked"), ("exit 0", "not done it yet"), (None, "no systemd")])
@@ -166,9 +171,9 @@ def test_it_may_have_as_many_processes_as_before(monkeypatch, tmp_path):
     for around, own, most in (("max", "max", own_group.UNLIMITED), ("900", "max", "900"), ("900", "1000", "900"), ("1000", "900", "900")):
         (tab.parent / "pids.max").write_text(around + "\n")
         (tab / "pids.max").write_text(own + "\n")
-        assert own_group._processes(terminal + "/tab(7).scope") == most
+        assert own_group.processes(terminal + "/tab(7).scope") == most
     (tab.parent.parent / "pids.max").write_text("5\n")      # (the slice's: it goes on holding the new group)
-    assert own_group._processes(terminal) == "1000"
+    assert own_group.processes(terminal) == "1000"
 
 
 # A run does not wait for a systemd that its window asked in vain; the next window asks it again, and so does one in another group.

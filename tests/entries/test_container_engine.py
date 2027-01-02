@@ -8,12 +8,15 @@
 #   * each container is a Haskap sandbox: its pinned image as the root of its own bubblewrap
 #     jail (an overlay thrown away when it stops), no network of its own, a memory limit, and
 #     every command it runs (docker exec) checked by Haskap's risk check first;
+#   * commands that run at once in a container work on one set of files, as in a real one, and none
+#     outlives it, however late it starts;
 #   * a container the entry does not remove is still torn down when the run ends.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed lifecycle is skipped where
 #   bubblewrap, a container overlay root or a memory limit is not available here.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -22,12 +25,19 @@ import struct
 import sys
 import tarfile
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from adapters._shared.injail import unix_client
-from harness.runtime import container, container_engine, memory_limit, winsock_unix
+from harness.runtime import (
+    container,
+    container_engine,
+    container_mount,
+    memory_limit,
+    winsock_unix,
+)
 from tests.entries.test_needs_jailed import _bash_layer
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
 
@@ -454,6 +464,193 @@ def test_no_place_of_a_container_can_be_led_out_of_it(tmp_path, monkeypatch):
         eng.close()
     assert not list(person.iterdir())
     assert not (tmp_path / "work" / f"c-{cid[:12]}").exists()
+
+
+# A container's commands run at once as in a real one: each starts, adds to and removes files of the
+# image while others start beside it, and sees what the others made; a file copied in is there for a
+# command that looked for it before, and takes the place of one of the image's. The image itself
+# never changes, no command is given more rights or handles than one alone, and with the container
+# removed nothing of it stays, no process, mount or open file, also while a command still ran. Held to
+# a memory limit or not.
+@pytest.mark.parametrize("memory_mb", [256, 0])
+def test_a_containers_commands_work_at_once_on_one_set_of_files(tmp_path, monkeypatch, memory_mb):
+    why = container.problem() or memory_limit.problem() or container_mount.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz", ("ln", "mv", "readlink"))
+    if layer is None:
+        pytest.skip("not every program of the test image is here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref = "docker.io/library/haskap-test"
+    digest = _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    rootfs, _cfg = container.installed(container.Pin(ref=ref, digest=digest))
+    many, each, deep = 4, 30, rootfs / "srv" / "deep"
+    deep.mkdir(parents=True)
+    for n in range(many * each):
+        (deep / f"f{n}").write_text("image\n")
+    (deep / "only-read").write_text("image\n")
+    (deep / "only-read").chmod(0o444)
+    (deep / "link").symlink_to("/srv/deep/f0")
+    (rootfs / "way").symlink_to("srv/deep")
+    (given := tmp_path / "given").mkdir()
+    image = sorted((p.name, p.is_symlink() or p.read_text()) for p in deep.iterdir())
+    # (Two of the folders on the way to a mounted place: one the image's, one a link of it.)
+    eng = container_engine.Engine({ref: digest}, tmp_path / "work", risk=_Risk(), memory_mb=memory_mb,
+                                  binds=[(given, "/srv/deep/at", False), (given, "/way/at", False)])
+    c = _Client(eng.path)
+    st, out = c.call("POST", "/containers/create", {"Image": ref})
+    assert st == 201, out
+    cid = out["Id"]
+    assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+
+    def sh(line: str):
+        return c.exec_run(cid, ["bash", "-c", line])
+
+    # Members of an archive: bytes (a file), or the link's target.
+    def put(path: str, **members) -> int:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            for name, what in members.items():
+                info = tarfile.TarInfo(name.replace("_", "-"))
+                if isinstance(what, str):
+                    info.type, info.linkname = tarfile.SYMTYPE, what
+                else:
+                    info.size, info.mode = len(what), 0o644
+                tar.addfile(info, io.BytesIO(what) if isinstance(what, bytes) else None)
+        return c.call("PUT", f"/containers/{cid}/archive?path={path}", raw=buf.getvalue(),
+                      ctype="application/x-tar")[0]
+
+    try:
+        # Each of some adds to a file of the image, moves another and makes one, slowly enough for
+        # all the others to start meanwhile; short ones start all the time.
+        said: list = []
+        long = ("for ((i={0}; i<{1}; i+=2)); do echo more >>/srv/deep/f$i || echo bad; "
+                "mv /srv/deep/f$((i+1)) /srv/deep/m$i || echo bad; echo {0} >/srv/n$i || echo bad; "
+                "read -t 0.02 <> <(:); done; echo done")
+        works = [threading.Thread(target=lambda k=k: said.append(sh(long.format(k * each, k * each + each))))
+                 for k in range(many)]
+        works += [threading.Thread(target=lambda: said.extend(sh("echo done") for _ in range(12)))
+                  for _ in range(2)]
+        for t in works:
+            t.start()
+        for t in works:
+            t.join()
+        assert {(code, out) for code, out, _err in said} == {(0, "done\n")}, said
+        _code, out, err = sh("cd /srv/deep; set -- f*; echo $#; set -- m*; echo $#; set -- ../n*; echo $#; "
+                             "echo $(</way/f0) $(<f0)")
+        half = many * each // 2
+        assert out.split() == [*map(str, (half, half, half)), "image", "image", "more"], (out, err)
+        # A file copied in is there, where a command found none before, and where the image has one
+        # nobody may write or a link; a link to a place that is mounted is still refused.
+        assert sh("[ -e /srv/new -o -e /tmp/new ]")[0] == 1
+        assert put("/srv", new=b"new") == put("/tmp", new=b"new") == 200
+        assert put("/srv/deep", only_read=b"mine", link=b"mine") == 200
+        assert sh("echo $(</srv/new) $(</tmp/new) $(</srv/deep/only-read) $(</srv/deep/link)")[1].split() == \
+            ["new", "new", "mine", "mine"]
+        assert sh("echo $(</srv/deep/f0)")[1].split() == ["image", "more"]
+        assert [put("/", **{n: "x"}) for n in ("srv", "way", "tmp")] == [400] * 3
+        st, got = c.call("GET", f"/containers/{cid}/archive?path=/srv/n0")
+        with tarfile.open(fileobj=io.BytesIO(got)) as tar:
+            assert st == 200 and tar.extractfile("n0").read() == b"0\n"
+        # It has the rights of a jail of its own, and none of Haskap's handles.
+        out = sh("while read -r k v; do case $k in Cap*|NoNew*) echo $v;; esac; done "
+                 "</proc/self/status; for f in /proc/self/fd/*; do readlink $f; done")[1]
+        assert out.split()[:6] == ["0" * 16] * 5 + ["1"], out
+        assert ":[" in out and "user:[" not in out and "mnt:[" not in out and str(tmp_path) not in out, out
+        # Removed while one runs (which nobody can be told the end of any more).
+        def last() -> None:
+            with contextlib.suppress(KeyError):
+                sh("echo on >/srv/on; read -t 60 <> <(:)")
+
+        t = threading.Thread(target=last)
+        t.start()
+        upper = tmp_path / "work" / f"c-{cid[:12]}" / "upper"
+        _until(lambda: (upper / "srv" / "on").exists())
+        assert _still(upper)
+        assert c.call("DELETE", f"/containers/{cid}")[0] == 204
+        t.join(30)
+        assert not t.is_alive() and not upper.exists()
+        _until(lambda: not _still(upper))
+    finally:
+        eng.close()
+    assert sorted((p.name, p.is_symlink() or p.read_text()) for p in deep.iterdir()) == image
+
+
+# A command that starts in the very moment its container is removed, or the engine closes, ends with
+# it. (Here it was asked about before, and starts once the container's commands were looked for.)
+@pytest.mark.parametrize("how", ["removed", "closed"])
+def test_a_command_that_starts_as_its_container_ends_does_not_go_on(tmp_path, monkeypatch, how):
+    why = container.problem() or memory_limit.problem() or container_mount.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz")
+    if layer is None:
+        pytest.skip("bash is not here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref, digest = "docker.io/library/haskap-test", _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    asked, looked = threading.Event(), threading.Event()
+
+    def risk(_command: str, _cwd: str):
+        asked.set()
+        looked.wait(60)
+        return True, ""
+
+    eng = container_engine.Engine({ref: digest}, tmp_path / "work", risk=risk, memory_mb=0)
+    try:
+        c = _Client(eng.path)
+        cid = c.call("POST", "/containers/create", {"Image": ref})[1]["Id"]
+        assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+        upper, stop = tmp_path / "work" / f"c-{cid[:12]}" / "upper", eng._stop
+
+        def sh() -> None:
+            with contextlib.suppress(KeyError, TypeError, OSError, ValueError):
+                c.exec_run(cid, ["bash", "-c", "echo on >/on; read -t 600 <> <(:)"])
+
+        def stopped(box) -> None:
+            stop(box)
+            if not looked.is_set():
+                looked.set()
+                _until((upper / "on").exists)
+
+        monkeypatch.setattr(eng, "_stop", stopped)
+        t = threading.Thread(target=sh, daemon=True)
+        t.start()
+        assert asked.wait(60)
+        if how == "removed":
+            assert c.call("DELETE", f"/containers/{cid}")[0] == 204
+        else:
+            eng.close()
+        t.join(30)
+        assert not t.is_alive()
+        _until(lambda: not _still(upper))
+        assert not upper.exists()
+    finally:
+        looked.set()
+        eng.close()
+
+
+# Waits until ``what`` holds. (The last of a mount is written to disk first, which takes its time on a busy one.)
+def _until(what, most: float = 90.0) -> None:
+    end = time.monotonic() + most
+    while not what():
+        assert time.monotonic() < end, "it never came to that"
+        time.sleep(0.05)
+
+
+# Returns: The processes that have a container's layer ``upper`` mounted.
+def _still(upper: Path) -> list[str]:
+    found = []
+    for p in Path("/proc").glob("[0-9]*/mountinfo"):
+        with contextlib.suppress(OSError):
+            if str(upper) in p.read_text(encoding="utf-8", errors="replace"):
+                found.append(p.parent.name)
+    return found
 
 
 # What an entry asks to have mounted in a container (Strix: the folder it is to test) is there when

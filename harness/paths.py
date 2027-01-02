@@ -254,6 +254,21 @@ def findable_home() -> Path:
     return Path(override).expanduser() if override else Path.home()
 
 
+# Returns: Folder name of the person's in findable_home(), where they find it themselves.
+# Errors: RealDataRefused when it is the person's own and this process is under a test or ad hoc
+#   (_root), or runs on a test root: $HASKAP_HOME does not move this folder, $HASKAP_ROOTS_HOME does.
+def findable(name: str) -> Path:
+    path = findable_home() / name
+    home = (env("HOME") or "").strip()
+    if home and not (env("ROOTS_HOME") or "").strip() and scratch_root_of(Path(home).expanduser()):
+        place = real_root_of(path)
+        if place:
+            raise RealDataRefused(f"refused: {path} is in the person's own Haskap data ({place}), and "
+                                  f"HASKAP_HOME ({home}) is a test's. Set HASKAP_ROOTS_HOME to a folder "
+                                  "of the test's too")
+    return _root(path)
+
+
 # Returns: Where kind lives when nothing names another place: <data
 #   root>/<folder>, or for "archive" $HASKAP_ARCHIVE_ROOT when set.
 # Errors: KeyError for a kind not in DATA_KINDS; RealDataRefused (see _root),
@@ -608,8 +623,9 @@ def _own_checkout() -> Path | None:
 
 # Returns: The person's own Haskap places, links resolved: this checkout's
 #   haskap-data, and in the account's home directory the haskap folders (and
-#   their earlier name's) under each XDG default and the earlier ~/haskap-projects,
-#   ~/haskap-copies and ~/haskap-runs. Worked out once per process.
+#   their earlier name's) under each XDG default, the earlier ~/haskap-projects,
+#   ~/haskap-copies and ~/haskap-runs, and the folders a person opens (findable).
+#   Worked out once per process.
 def real_roots() -> tuple[str, ...]:
     if not _REAL:
         from harness.runtime.legacy_names import LEGACY
@@ -617,7 +633,8 @@ def real_roots() -> tuple[str, ...]:
         home, places = _account_home(), []
         for name in (APP, LEGACY) if home else ():
             places += [os.path.join(home, d, name) for d in (".config", ".local/share", ".local/state", ".cache")]
-            places += [os.path.join(home, f"{name}-{k}") for k in ("projects", "copies", "runs")]
+            places += [os.path.join(home, f"{name}-{k}") for k in ("projects", "copies", "runs", "custom-entries",
+                                                                   "gateway")]
         own = _own_checkout()
         if own is not None:
             places.append(str(own / ROOT_DIR_NAME))
@@ -680,7 +697,7 @@ def reference_only():
 def _refused(path, place: str) -> str:
     return (f"refused under a test: {path} is in the person's own Haskap data ({place}). "
             "Run tests through scripts/run_tests.py (or pytest from the checkout), or give a "
-            "probe scratch HASKAP_HOME and XDG_* folders with HASKAP_LAYOUT=xdg")
+            "probe scratch HASKAP_HOME, HASKAP_ROOTS_HOME and XDG_* folders with HASKAP_LAYOUT=xdg")
 
 
 # Set to 1 so that an ad hoc process (ad_hoc()) may use the person's own places.
@@ -712,7 +729,7 @@ def ad_hoc() -> bool:
 def _ad_hoc_refused(path, place: str) -> str:
     return (f"refused: {path} is in the person's own Haskap data ({place}), and this process is "
             "not a Haskap program (python -c, standard input, the interactive interpreter or a "
-            "script outside the checkout). Give a probe scratch HASKAP_HOME and XDG_* folders "
+            "script outside the checkout). Give a probe scratch HASKAP_HOME, HASKAP_ROOTS_HOME and XDG_* folders "
             f"with HASKAP_LAYOUT=xdg, or set {REAL_DATA_ENV}=1 to use this data on purpose")
 
 

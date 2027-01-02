@@ -32,6 +32,7 @@ import tarfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -587,6 +588,19 @@ def _running(rootfs: Path) -> bool:
         except OSError:
             continue
     return False
+
+
+# Closed while its start is made ready, a stack does not start, and leaves no folder behind.
+def test_a_stack_closed_before_it_starts_is_not_started(tmp_path, monkeypatch):
+    monkeypatch.setattr(container, "problem", lambda: "")
+    work = tmp_path / "stack"
+    stack = service_stack.Stack([], [], work=work, memory_mb=0, socket_dir=tmp_path)
+    ready = stack._spec
+    monkeypatch.setattr(stack, "_spec", lambda: (stack.close(), ready())[1])
+    monkeypatch.setattr(service_stack, "subprocess", SimpleNamespace(Popen=lambda *a, **k: pytest.fail("started")))
+    with pytest.raises(service_stack.StackError, match="stopped before it started"):
+        stack.start()
+    assert not work.exists()
 
 
 # Haskap killed while the stack starts, or at work: the holder ends with it, and every step, at whatever moment of

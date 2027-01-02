@@ -87,6 +87,7 @@ from harness.runtime import (
     execve_guard,
     file_lock,
     jail,
+    jail_scope,
     no_core,
     sock_compat,
     winsock_unix,
@@ -798,8 +799,9 @@ class _Launch:
 
     # Returns: The jail command on this computer (checked by confine_check.jailed); on macOS
     #   the same jail as a Seatbelt policy started by sandbox-exec (harness.platform.macos.macos_jail).
+    #   apart: whether it begins with what gives it a control group of its own where it needs one (jail.JailSpec.apart).
     # Errors: Refused when bwrap is not installed, or (macOS) for what has no macOS form.
-    def cmd(self) -> list[str]:
+    def cmd(self, apart: bool = True) -> list[str]:
         if sys.platform == "darwin":
             from harness.platform.macos import macos_jail
 
@@ -841,7 +843,7 @@ class _Launch:
                 raise Refused(f"{self.entry.manifest.name} cannot run on this Windows PC yet: "
                               f"{exc}") from exc
             return list(self.win.argv)
-        return jail.argv(self.layout, self.argv, missing=Refused(
+        return jail.argv(dataclasses.replace(self.layout, apart=apart), self.argv, missing=Refused(
             "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
             "of its own; not starting it"))
 
@@ -1122,7 +1124,7 @@ class Broker:
             # A requested exec record needs the same process tracking as a launch over
             # the socket. It also handles taskkill for tools stopping their own children.
             if req.get("exec_record"):
-                self._exec_guard(got, req)
+                self._exec_guard(got, req, cmd)
             else:
                 self._windows_needs(got, req)
             got.win.plan["inherit_env"] = True
@@ -2569,7 +2571,8 @@ class Broker:
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
-    # records every exec of any entry whose run names a record (in its writable places).
+    # records every exec of any entry whose run names a record (in its writable places). ``cmd``: the jail's command as it
+    # was built, whose own words are trusted (jail.starters).
     # Returns: The ExecGuard (its trusted launches set), or None when there is none to run.
     # Errors: Refused when it is needed and cannot run, or the record is outside the run's
     #   writable places. On macOS an entry whose commands are each checked at exec is refused
@@ -2582,7 +2585,7 @@ class Broker:
     #   check are checked at exec: a Roo Code project's MCP servers) has a guard that enforces
     #   for them alone, where the kernel can (execve_guard's marked), its risk service their
     #   check; where it cannot, they run confined only, as the plan's adapter says.
-    def _exec_guard(self, got: _Launch, req: dict):
+    def _exec_guard(self, got: _Launch, req: dict, cmd: tuple[str, ...] | list[str] = ()):
         enforce, record = self._guard_wanted(got, req)
         marked = bool((req.get("plan") or {}).get("exec_check_marked")) and got.risk is not None
         if not enforce and record is None and not marked and sys.platform != "win32":
@@ -2626,7 +2629,7 @@ class Broker:
         for started in _starts(got, req):
             guard.trust(started)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
-        for starter in jail.starters(got.layout, got.argv):
+        for starter in jail.starters(got.layout, got.argv, cmd):
             guard.trust(starter)
         return guard
 
@@ -3226,8 +3229,8 @@ class Broker:
                     # (First: the sockets of these are among the places held.)
                     beside()
                     got.hold(self._shared_roots())
-                cmd, asked, tokens = got.cmd(), got.env, got.tokens
-                guard = self._exec_guard(got, req)
+                cmd, asked, tokens = got.cmd(apart=False), got.env, got.tokens
+                guard = self._exec_guard(got, req, cmd)
                 if guard is not None:
                     try:
                         cmd = guard.wrap(cmd)
@@ -3256,6 +3259,7 @@ class Broker:
             watch = None
             # A launch made by Launch has its Windows jail here (None elsewhere).
             win = getattr(got, "win", None)
+            scope = []
             if got.memory_mb and win is None:
                 # Its whole jail in a scope of its own, held to its memory limit; systemd-run
                 # runs it in place, so its pid, signals and descriptors are unchanged.
@@ -3263,10 +3267,13 @@ class Broker:
 
                 unit = memory_limit.unit_name(got.entry.id)
                 scope = memory_limit.argv(got.memory_mb, unit, got.tasks_max or None)
-                # Behind the exec check's helper: the scope holds the jail alone, never the
-                # check's own supervisor (ExecGuard.under).
-                cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
                 watch = memory_limit.Watch(unit, got.memory_mb)
+            elif sys.platform.startswith("linux"):
+                # One without a limit, where its jail would share a group with the person's own programs.
+                scope = jail_scope.prefix()
+            # Behind the exec check's helper: the scope holds the jail alone, never the
+            # check's own supervisor (ExecGuard.under).
+            cmd = guard.under(scope, cmd) if guard is not None else [*scope, *cmd]
             try:
                 bus = {}
                 if watch is not None:

@@ -24,7 +24,7 @@ from harness.runtime.toolchain_install import InstallError
 # Errors: InstallError where this computer has no such sandbox: the step is never run without one.
 def confined(argv, *, cwd: Path, writable, tmp: Path, readable=(), online: bool = False
              ) -> list[str]:
-    from harness.runtime import sandbox
+    from harness.runtime import jail_scope, sandbox
 
     bwrap = shutil.which("bwrap") if sys.platform.startswith("linux") else None
     if not bwrap:
@@ -43,7 +43,7 @@ def confined(argv, *, cwd: Path, writable, tmp: Path, readable=(), online: bool 
     at = out.index("--")
     who = [x for n in ("AUTHOR", "COMMITTER") for x in (
         "--setenv", f"GIT_{n}_NAME", "haskap", "--setenv", f"GIT_{n}_EMAIL", "haskap@localhost")]
-    return [bwrap, *([] if online else ["--unshare-net"]), *out[1:at], *who, *out[at:]]
+    return jail_scope.apart([bwrap, *([] if online else ["--unshare-net"]), *out[1:at], *who, *out[at:]])
 
 
 # Returns: Whether the program downloads as ``sha256`` in one of the catalog's own entries: a Bun

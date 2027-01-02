@@ -439,7 +439,7 @@ def uses_node(path: Path) -> bool:
 # Errors: BuildError when the folder has no package.json and package-lock.json, npm ci fails,
 #   or the command fails.
 def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, private: Path) -> None:
-    from harness.runtime import sandbox
+    from harness.runtime import jail_scope, sandbox
     from harness.runtime.run_env import subprocess_env
     from harness.runtime.toolchain_install import npm_ci
 
@@ -470,8 +470,8 @@ def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, privat
         raise BuildError(str(exc)) from None
     argv[0] = shutil.which("bwrap") or argv[0]
     argv.insert(1, "--unshare-net")
-    proc = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=BUILD_TIMEOUT,
-                          check=False)
+    proc = subprocess.run(jail_scope.apart(argv), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=BUILD_TIMEOUT, check=False)
     if proc.returncode != 0:
         tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
         raise BuildError(f"building {a.filename}'s web client ({' '.join(a.npx)}) failed: "
@@ -496,7 +496,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                readable: tuple[Path, ...] = (),
                install: Path | None = None, build_path: tuple[Path, ...] = (),
                cuda: Path | None = None, confined=None) -> list[Path]:
-    from harness.runtime import sandbox
+    from harness.runtime import jail_scope, sandbox
     from harness.runtime.run_env import subprocess_env
 
     if sys.platform == "darwin" and any(a.is_built for a in archives):
@@ -587,7 +587,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
             argv[0] = shutil.which("bwrap") or argv[0]
             # No network at all, not even the computer's loopback: a fresh one of its own.
             argv.insert(1, "--unshare-net")
-            proc = subprocess.run(argv, env=env, capture_output=True, text=True,
+            proc = subprocess.run(jail_scope.apart(argv), env=env, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace",
                                   timeout=BUILD_TIMEOUT, check=False)
         made = sorted({p.name for p in out.glob("*.whl")} - before)

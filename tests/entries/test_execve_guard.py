@@ -505,14 +505,14 @@ def test_a_verification_past_its_limit_lets_nothing_go_unchecked(tmp_path, monke
 
 
 @pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap cannot start a sandbox here")
-def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
+def test_haskaps_entry_jail_runs_under_the_guard(tmp_path, monkeypatch):
     # The jail an entry runs in (harness.runtime.jail, with the network forwarder), wrapped
     # as the broker wraps it: bwrap, what it starts first (harness.runtime.jail_tie), the
     # forwarder and the entry's command are trusted by their exact argv; what the entry then runs is checked.
     import socket as socket_mod
 
     from harness.entries import broker
-    from harness.runtime import jail
+    from harness.runtime import jail, jail_tie
 
     marker = tmp_path / "pip-ran"
     pip = _fake_pip(tmp_path / "bin", marker)
@@ -524,13 +524,16 @@ def test_haskaps_entry_jail_runs_under_the_guard(tmp_path):
             f"/bin/echo entry-ran https://example.invalid; {pip} install ./x; echo rc=$?"]
     forward = jail.Forward(socket=relay, forwarder=broker.FORWARDER, port=broker.PROXY_PORT,
                            python="/usr/bin/python3", inside=broker.PROXY_INSIDE)
-    layout = jail.JailSpec(chdir=tmp_path, mounts=(jail.rw(tmp_path),), forward=forward)
+    # (What gives it a control group of its own would come before the check: harness.runtime.jail_scope.)
+    layout = jail.JailSpec(chdir=tmp_path, mounts=(jail.rw(tmp_path),), forward=forward, apart=False)
     cmd = jail.argv(layout, argv, missing=RuntimeError("no bwrap"))
+    # A program above Haskap ends before the check is told what Haskap starts itself: what was built counts.
+    monkeypatch.setattr(jail_tie, "_over", lambda: " 7 1 0 ")
     policy = _Policy()
     record = tmp_path / eg.RECORD_NAME
     guard = eg.ExecGuard(decide=policy, record=record, agent="entry")
     guard.trust(argv)
-    for starter in jail.starters(layout, argv):
+    for starter in jail.starters(layout, argv, cmd):
         guard.trust(starter)
     try:
         code, out = _run(guard, cmd)

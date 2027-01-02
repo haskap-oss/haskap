@@ -5,7 +5,7 @@
 # tests/conftest.py points every place the product keeps things at the run's own directories. This
 # checks that it worked, for this process and for every process the tests start:
 # * protect() (at the session's start, before the isolation moves the environment) names the real
-#   places (the data, configuration, state and cache directories, the earlier ~/haskap-* folders,
+#   places (the data, configuration, state and cache directories, the ~/haskap-* folders,
 #   the checkout's haskap-data and an exported HASKAP_HOME) and installs an audit hook that raises
 #   PermissionError, naming the path, for a write-mode open, creation, removal, rename, chmod,
 #   truncate, link or utime under them from this process. Reading is allowed: the pinned
@@ -31,7 +31,8 @@ from pathlib import Path
 from harness.runtime.legacy_names import LEGACY
 
 APP = "haskap"
-EARLIER_HOME = ("haskap-projects", "haskap-copies", "haskap-runs")
+# (In the home directory itself: the earlier folders, and those a person opens.)
+EARLIER_HOME = ("haskap-projects", "haskap-copies", "haskap-runs", "haskap-custom-entries", "haskap-gateway")
 
 _protected: tuple[str, ...] = ()
 _before: dict[str, frozenset[str]] = {}

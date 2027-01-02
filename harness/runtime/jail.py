@@ -282,6 +282,9 @@ class JailSpec:
     # Linux only: whether it is this process that starts it (harness.runtime.jail_tie); False for a jail of
     # another computer, whose own agent sees to that.
     here: bool = True
+    # Linux only: where a sandbox needs a control group of its own, its command begins with what gives it one
+    # (harness.runtime.jail_scope). False for who puts that before the command itself.
+    apart: bool = True
 
 
 # The options that put something at a place in the jail, named last.
@@ -421,9 +424,15 @@ def _stages(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
     return stages
 
 
-# Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn.
-def starters(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
+# Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn, with the words it has in
+#   ``built``, the command made of them (argv): the processes above Haskap, which the first names, may be others by now.
+def starters(layout: JailSpec, inner: Sequence[str], built: Sequence[str] = ()) -> list[list[str]]:
+    from harness.runtime import jail_tie
+
     all_of = _stages(layout, inner)
+    first = list(built[-len(all_of[0]):])
+    if jail_tie.SCRIPT in first:
+        all_of[0] = first
     return [c for i, c in enumerate(all_of) if c != list(inner) and c not in all_of[:i]]
 
 
@@ -514,7 +523,12 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
 
     full = jailed(launched(cmd))
     # (What was checked names each place; what is run binds the places held.)
-    return launched(by_fd(layout, cmd)) if pinned else full
+    full = launched(by_fd(layout, cmd)) if pinned else full
+    if not layout.here or not layout.apart:
+        return full
+    from harness.runtime import jail_scope
+
+    return jail_scope.apart(full)
 
 
 # Returns: bubblewrap's options ``cmd`` (its command not among them) with each place of ``layout`` held

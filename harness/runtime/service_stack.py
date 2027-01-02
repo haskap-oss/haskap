@@ -221,15 +221,26 @@ class Stack:
         if not python:
             raise StackError("no system python3 to hold the stack's network")
         scope: list[str] = []
+        if not self.memory_mb and self.scope_argv is None:
+            # (Not on another machine, whose kit has no such file.)
+            from harness.runtime import jail_scope
+
+            scope = jail_scope.prefix()
         if self.memory_mb:
             unit = memory_limit.unit_name(self.name)
             self._watch = memory_limit.Watch(unit, self.memory_mb)
             scope = (self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
         cmd = [*scope, python, "-I", str(HOLDER), str(spec)]
-        self._proc = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            env={**subprocess_env(harness_tools=False), **memory_limit.bus_env()},
-            start_new_session=True)
+        with self._lock:
+            if not self._closed:
+                self._proc = subprocess.Popen(
+                    cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    env={**subprocess_env(harness_tools=False), **memory_limit.bus_env()},
+                    start_new_session=True)
+        if self._proc is None:
+            # (Closed while this was made ready: what was made for it since goes too.)
+            container._rmtree(self.work)
+            raise StackError("it was stopped before it started")
         threading.Thread(target=self._read, daemon=True, name="service-stack").start()
         budget = sum(s.timeout_s for s in self.steps) + 30
         deadline = time.monotonic() + budget

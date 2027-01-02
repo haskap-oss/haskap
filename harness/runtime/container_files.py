@@ -1,16 +1,20 @@
 # harness/runtime/container_files.py
-# Purpose: Copies files into and out of a container's own writable layer (docker cp) while the
-#   container's programs may be changing it, never reaching anything outside that layer.
+# Purpose: Copies files into a container and out of its own writable layer (docker cp) while the
+#   container's programs may be changing it, never reaching anything outside it.
 # Used by: harness.runtime.container_engine (its archive calls and its containers' /tmp);
 #   tests/runtime/test_container_files.py. Linux only, standard library only: it goes to a
 #   machine with the engine (harness.entries.remote's kit).
 #
+# What is copied in goes through the container's mounted files, its image with the layer over it
+# (harness.runtime.container_mount); everything else works on the layer alone. Both are called
+# the layer below.
 # The layer is a folder of this computer that code nobody trusts writes to: a name looked at and
 # then used by its path can be a link to the person's own files by the time it is used. So
 # everything here starts from an open handle of the layer and goes down one name at a time from
 # the handle before it, no link ever followed by the system. A link is read and walked here
 # instead: a relative one that stays in the layer is gone through, as it is inside the
-# container; an absolute one, or one that climbs out, is refused.
+# container; an absolute one, or one that climbs out, is refused. One the image itself has there
+# is its own, not the container's: it is gone through as in the container, from the layer on.
 
 from __future__ import annotations
 
@@ -39,13 +43,25 @@ class Refused(OSError):
     pass
 
 
-# A place in the layer: the open handle of every folder from the layer down to it, and their
-# names. Use it as a context manager, which closes them.
+# A place in the layer, which is a path or open as a number: the open handle of every folder from
+# the layer down to it, and their names. ``image``: where the image is unpacked, of whose links the
+# layer's are told. Use it as a context manager, which closes them.
 class _Place:
 
-    def __init__(self, root: Path) -> None:
-        self.names = [Path(root).name]
-        self.fds = [os.open(root, _FOLDER)]
+    def __init__(self, root: Path | int, image: Path | None = None) -> None:
+        self.image = image
+        if isinstance(root, int):
+            self.names, self.fds = [""], [os.open(".", _FOLDER, dir_fd=root)]
+        else:
+            self.names, self.fds = [Path(root).name], [os.open(root, _FOLDER)]
+
+    # Returns: Whether the image has the link ``name`` to ``to`` in the folder held.
+    def _images(self, name: str, to: str) -> bool:
+        if self.image is None:
+            return False
+        with contextlib.suppress(OSError):
+            return os.readlink(Path(self.image, *self.names[1:], name)) == to
+        return False
 
     def __enter__(self):
         return self
@@ -61,12 +77,13 @@ class _Place:
 
     # Goes down ``path`` from here, making the folders that are missing with ``create``.
     # Returns: With ``last``, the last name, which is not gone into: it may be missing, and it
-    #   was no link when it was looked at (None when the path ends at the folder now held).
+    #   was no link when it was looked at, but for one of the image's own with ``over`` (None when
+    #   the path ends at the folder now held).
     #   Else None, every name a folder gone into.
     # Errors: Refused for a path that leaves the layer or goes deeper than _DEEPEST, or a name
     #   that is no folder;
     #   FileNotFoundError for a missing one; other OSError.
-    def go(self, path: str, *, create: bool = False, last: bool = False) -> str | None:
+    def go(self, path: str, *, create: bool = False, last: bool = False, over: bool = False) -> str | None:
         todo = [*reversed(path.split("/"))]
         links = 0
         while todo:
@@ -88,8 +105,15 @@ class _Place:
                 if links > _LINKS:
                     raise Refused(errno.ELOOP, "too many links", path)
                 to = os.readlink(name, dir_fd=self.fd)
+                images = self._images(name, to)
+                if images and over and not any(x not in ("", ".") for x in todo):
+                    return name
                 if to.startswith("/"):
-                    raise Refused(errno.EXDEV, "path outside the container", path)
+                    if not images:
+                        raise Refused(errno.EXDEV, "path outside the container", path)
+                    while len(self.fds) > 1:
+                        os.close(self.fds.pop())
+                        self.names.pop()
                 todo += reversed(to.split("/"))
                 continue
             if last and not any(x not in ("", ".") for x in todo):
@@ -191,12 +215,16 @@ def hold(upper: Path, rootfs: Path, path: str, *, folder: bool = True) -> None:
 # Unpacks the tar ``body`` (compressed or not) at ``path`` of the layer ``upper``, making the
 #   folders that are missing. What a member may be, its mode and its links are tarfile's "data"
 #   rules; one with an absolute name or a ".." is left out. ``held``: the paths in the layer
-#   where something is mounted, or on the way there (hold), which no link may replace.
+#   where something is mounted, or on the way there (hold), which nothing may replace.
+#   ``mounted``: the container's files, open as a folder, its ``image`` with the layer over it: it
+#   is written there, and a file or link of the image's is replaced in the container as tar does.
 # Errors: tarfile.TarError, KeyError or OSError (Refused among them) at the first member that
 #   cannot be unpacked; those before it stay.
-def put(upper: Path, path: str, body: bytes, held=frozenset()) -> None:
+def put(upper: Path, path: str, body: bytes, held=frozenset(), mounted: int | None = None,
+        image: Path | None = None) -> None:
     inside = _inside(path)
-    with _Place(upper) as at:
+    root = upper if mounted is None else mounted
+    with _Place(root, image) as at:
         at.go(inside, create=True)
     with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tar:
         for member in tar:
@@ -206,13 +234,22 @@ def put(upper: Path, path: str, body: bytes, held=frozenset()) -> None:
             # below, whatever this found by path.)
             ruled = tarfile.data_filter(member, str(Path(upper) / inside))
             if ruled is not None:
-                _put_one(upper, inside, tar, member, ruled, held)
+                _put_one(root, image, inside, tar, member, ruled, held)
 
 
-# Writes one member (``ruled``: as the rules leave it) below ``inside`` of the layer.
-def _put_one(upper: Path, inside: str, tar, member, ruled, held) -> None:
+# Removes ``own``, a file or a link, from the folder ``at`` holds, so that another can be there.
+# Errors: Refused where something is mounted or on the way there (``held``).
+def _clear(at: _Place, own: str, held, said: str) -> None:
+    if "/".join([*at.names[1:], own]) in held:
+        raise Refused(errno.EBUSY, "something is mounted there", said)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(own, dir_fd=at.fd)
+
+
+# Writes one member (``ruled``: as the rules leave it) below ``inside`` of the layer ``root``.
+def _put_one(root: Path | int, image: Path | None, inside: str, tar, member, ruled, held) -> None:
     name = ruled.name.rstrip("/")
-    with _Place(upper) as at:
+    with _Place(root, image) as at:
         at.go(inside)
         if ruled.isdir():
             at.go(name, create=True)
@@ -222,19 +259,27 @@ def _put_one(upper: Path, inside: str, tar, member, ruled, held) -> None:
             # The link itself, so its own folder is gone to and its name taken as it is.
             folder, _, own = name.rpartition("/")
             at.go(folder, create=True)
-            if "/".join([*at.names[1:], own]) in held:
-                raise Refused(errno.EBUSY, "something is mounted there", member.name)
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(own, dir_fd=at.fd)
+            _clear(at, own, held, member.name)
             os.symlink(ruled.linkname, own, dir_fd=at.fd)
             return
-        own = at.go(name, create=True, last=True)
+        own = at.go(name, create=True, last=True, over=True)
         if own is None:
             raise Refused(errno.EISDIR, "a folder is there", member.name)
-        linked = ruled.islnk() and _linked(upper, inside, ruled.linkname, at.fd, own)
+        with contextlib.suppress(FileNotFoundError):
+            kind = os.stat(own, dir_fd=at.fd, follow_symlinks=False).st_mode
+            if image is not None and (stat.S_ISLNK(kind) or (stat.S_ISREG(kind) and ruled.islnk())):
+                _clear(at, own, held, member.name)
+        linked = ruled.islnk() and _linked(root, image, inside, ruled.linkname, at.fd, own)
         # Not O_TRUNC: what is there may be no file, which is refused before it is changed.
-        fd = os.open(own, (os.O_RDONLY if linked else os.O_WRONLY | os.O_CREAT) | _FILE, 0o666,
-                     dir_fd=at.fd)
+        how = (os.O_RDONLY if linked else os.O_WRONLY | os.O_CREAT) | _FILE
+        try:
+            fd = os.open(own, how, 0o666, dir_fd=at.fd)
+        except PermissionError:
+            if image is None or linked:
+                raise
+            # (One nobody may write, as images have them.)
+            _clear(at, own, held, member.name)
+            fd = os.open(own, how, 0o666, dir_fd=at.fd)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise Refused(errno.EINVAL, "not a file", member.name)
@@ -252,9 +297,10 @@ def _put_one(upper: Path, inside: str, tar, member, ruled, held) -> None:
 
 
 # Makes ``own`` in the folder ``fd`` a hard link to ``to``, a path below ``inside``.
-# Returns: Whether it did: False when ``to`` is not there (never a link itself: gone through).
-def _linked(upper: Path, inside: str, to: str, fd: int, own: str) -> bool:
-    with _Place(upper) as src:
+# Returns: Whether it did: False when ``to`` is not there (never a link itself: gone through), or
+#   where it cannot be one file with it (the container's /tmp is mounted in it on its own).
+def _linked(root: Path | int, image: Path | None, inside: str, to: str, fd: int, own: str) -> bool:
+    with _Place(root, image) as src:
         try:
             src.go(inside)
             name = src.go(to, last=True)
@@ -262,6 +308,10 @@ def _linked(upper: Path, inside: str, to: str, fd: int, own: str) -> bool:
                 raise Refused(errno.EISDIR, "a folder is there", to)
             os.link(name, own, src_dir_fd=src.fd, dst_dir_fd=fd, follow_symlinks=False)
         except FileNotFoundError:
+            return False
+        except OSError as exc:
+            if exc.errno != errno.EXDEV or isinstance(exc, Refused):
+                raise
             return False
     return True
 

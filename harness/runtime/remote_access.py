@@ -374,11 +374,11 @@ def _checksum(text: str) -> str:
 
 
 # Returns the folder the gateway's Caddyfile is saved in: haskap-gateway in the home
-# directory (paths.findable_home, so an isolated instance uses its own).
+# directory (paths.findable, so an isolated instance uses its own).
 def gateway_dir() -> Path:
-    from harness.paths import findable_home
+    from harness.paths import findable
 
-    return findable_home() / "haskap-gateway"
+    return findable("haskap-gateway")
 
 
 # Returns what is saved as the gateway's Caddyfile, compared with caddyfile(origin,
