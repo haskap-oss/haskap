@@ -149,7 +149,7 @@ def test_a_key_as_other_programs_write_it(key):
     go = json.dumps(key, ensure_ascii=False).replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     texts = [said, go, json.dumps(json.dumps({"p": key})), said.replace("/", "\\/"), shlex.quote(key), html.escape(key), yaml.safe_dump({"p": key}),
              "p = " + key.replace("%", "%%"), *(quote(key, safe=x) for x in ("", "/", "-_.!~*'()", "-_.~$&+,;=")), quote_plus(key),
-             re.sub("%..", lambda m: m[0].lower(), quote(key, safe=""))]
+             re.sub("%..", lambda m: m[0].lower(), quote(key, safe="").replace("~", "%7E"))]
     texts = [x for x in texts if key not in x]
     texts += [_b64(x) for x in (f"me:{key}", go, f"https://me:{quote(key, safe='')}@h/", json.dumps({"auth": _b64(f"me:{key}")}))]
     for text in texts:

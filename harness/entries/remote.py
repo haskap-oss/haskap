@@ -1313,7 +1313,7 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
 
 # Returns: The sentence on a run whose folder on the machine, ``run_dir``, stays there, as what it changed is nowhere else.
 def _stays(run_dir: str) -> str:
-    return (f"What this run changed is still on the machine, in {run_dir} there. Haskap leaves that folder there: delete it when "
+    return (f"What this run may have changed is still on the machine, in {run_dir} there. Haskap leaves that folder there: delete it when "
             "you do not need it.")
 
 

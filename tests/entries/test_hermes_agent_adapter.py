@@ -902,9 +902,8 @@ def failures(run_dir: Path, outcome, seen: list[dict], searched: list[dict],
             run_dir / "kept" / "memories" / "MEMORY.md") and (run_dir / "kept" / "skills").is_dir(),
         "its settings were not changed": "fail_closed: true" in _read(
             run_dir / "scratch" / "hermes-home" / "config.yaml"),
-        "its connected account was in its sealed .env only for the run (emptied after)":
-            (run_dir / "scratch" / "hermes-home" / ".env").is_file() and _read(
-                run_dir / "scratch" / "hermes-home" / ".env") == "",
+        "its connected account was in its sealed .env only for the run (removed after)":
+            not os.path.lexists(run_dir / "scratch" / "hermes-home" / ".env"),
         "its scheduled jobs, session history and packages are kept in its home": all(
             (run_dir / d).is_dir() for d in ("kept/cron", "kept/sessions", "kept.programs/packages")) and (
             run_dir / "kept" / "state.db").is_file(),

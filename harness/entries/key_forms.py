@@ -49,6 +49,7 @@ def _json(text: str) -> list[str]:
 # Returns: ``text`` as writers of URLs put it there.
 def _url(text: str) -> list[str]:
     made = [*(quote(text, safe=x) for x in _LEFT), quote_plus(text)]
+    made += [x.replace("~", "%7E") for x in made]
     made += [re.sub("%[0-9A-F]{2}", lambda m: m[0].lower(), x) for x in made]
     return [*made, *(quote(x, safe="") for x in made[:1])]
 

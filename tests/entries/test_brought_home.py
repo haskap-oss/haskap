@@ -22,7 +22,15 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from harness.entries import broker, brought_home, homes, pack_kept, remote, remote_agent
+from harness.entries import (
+    broker,
+    brought_home,
+    homes,
+    intercept,
+    pack_kept,
+    remote,
+    remote_agent,
+)
 from harness.entries import run as entry_run
 from harness.entries.contract import KeptDatabase
 from harness.platform import native
@@ -715,7 +723,7 @@ def test_two_runs_on_two_machines_at_once_both_keep_theirs(home, trip):
 def test_an_account_key_taken_out_on_the_way_is_no_change(home, trip):
     (home / "c.json").write_text('{"key": "SECRET-KEY-1"}')
     (home / "s.jsonl").write_text("SECRET-KEY-1\n")
-    keys = SimpleNamespace(replacing=lambda: {"SECRET-KEY-1": "placeholder-1"})
+    keys = intercept.KeyPlan(withheld={"SECRET-KEY-1": "placeholder-1"})
     t = trip(without_keys=lambda p: remote._without_keys(p, keys))
     assert "SECRET" not in "".join(_files(t.there).values())
     (t.there / "other").write_text("x")
