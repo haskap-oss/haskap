@@ -481,6 +481,8 @@ def cloud_findings_plan(ctx) -> LaunchPlan:
 
 
 class _Runner:
+    # Its account keys, should its shell not have removed them.
+    key_files = (SEALED,)
 
     def prepare(self, ctx):
         try:
@@ -492,7 +494,11 @@ class _Runner:
     # Prepared but never launched, or launched and ended (harness.entries.run): its Cloud's
     # sign-in file and lock, should interpret not have run.
     def ended(self, ctx):
-        forget_cloud_signin(ctx)
+        # (Its Cloud sign-in file, which held the run's grant, and the run's copy of the SonarQube CLI, a large program.)
+        try:
+            forget_cloud_signin(ctx)
+        finally:
+            file_lock.rmtree(ctx.scratch / SONAR_COPY, ignore_errors=True)
 
     def _prepare(self, ctx):
         if ctx.entry_point.id == "cloud-findings":
@@ -625,12 +631,6 @@ class _Runner:
                           hosts=hosts)
 
     def interpret(self, ctx, returncode, outputs, problems):
-        # (Its account keys' file, should its shell not have removed it, and the run's copy
-        # of the SonarQube CLI.)
-        (ctx.scratch / SEALED).unlink(missing_ok=True)
-        file_lock.rmtree(ctx.scratch / SONAR_COPY, ignore_errors=True)
-        # (Its Cloud sign-in file, which held the run's grant.)
-        forget_cloud_signin(ctx)
         if ctx.entry_point.id == "cloud-findings":
             from adapters.codex_adapter import runner as codex
 

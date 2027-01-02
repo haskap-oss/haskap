@@ -462,6 +462,8 @@ def reports(ctx, point: str, options: list[str], text: str) -> tuple[list[str], 
 
 
 class _Runner:
+    # Its registry login, the run's own.
+    key_files = ("docker/config.json",)
 
     # Returns: The scan's command written to ``out`` (its SARIF findings): itself with
     #   --format sarif when no report, table option or compliance report is asked for; else the
@@ -656,10 +658,6 @@ class _Runner:
         return dataclasses.replace(plan, rw=(*plan.rw, cache, home), accounts=False)
 
     def interpret(self, ctx, returncode, outputs, problems):
-        # The run's own registry login is not kept past it.
-        # (Never through a link its jail left in the place of the folder, to the person's own.)
-        with contextlib.suppress(anchored.UnsafePath):
-            anchored.unlink(ctx.scratch, "docker/config.json")
         point = getattr(getattr(ctx, "entry_point", None), "id", "scan")
         if point == "plugin":
             return Outcome(status="completed" if returncode == 0 else "failed", outputs=outputs,

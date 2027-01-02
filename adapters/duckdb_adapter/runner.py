@@ -324,6 +324,9 @@ KEEP_OPEN = ("import subprocess, sys; "
 
 
 class _Runner:
+    # Its data sources, where a password may stand in the options given.
+    key_files = (f"{ODBC}/odbc.ini",)
+
     # Its command line's own options before the rest: plain output, its agent mode off (a
     # DuckDB 2 option; MotherDuck's DuckDB 1.5.6 has no agent mode).
     FLAGS: tuple[str, ...] = ("-no-agent",)

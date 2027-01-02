@@ -412,6 +412,10 @@ class Runner(Protocol):
     #   (_made_ready) then runs first; "" for nothing. No agent works in that one, so its programs may
     #   be written there and by nothing else.
 
+    # Optional: key_files, the files of the run's own folder (ctx.scratch) in which its adapter or its program keeps one
+    #   of the person's keys or sign-ins: paths there, "*" for any one name. Haskap removes them once the run is over,
+    #   however it ended, and those of a run that could not end when the next one begins (harness.entries.key_files).
+
     # Optional (a runner may leave it out): clean-up that must happen however the run ended
     #   (finished, stopped, refused, out of memory or failed), e.g. emptying a file of secrets
     #   it wrote for the run. harness.entries.run calls ended(ctx) once, after the run, on every

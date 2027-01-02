@@ -268,6 +268,8 @@ def tui_home(ctx) -> Path:
 
 
 class _Runner:
+    # The run's copy of the person's own --config file.
+    key_files = ("strix-config/*",)
 
     def prepare(self, ctx):
         if getattr(getattr(ctx, "entry_point", None), "id", "") == VIEW:

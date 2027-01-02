@@ -489,6 +489,8 @@ def kept_of(ctx) -> Path:
 
 
 class _Runner:
+    # Should its program not have removed it.
+    key_files = (ACCOUNTS_FILE,)
 
     # Returns: The launch of the ask program for the task's question over its papers.
     # Errors: ValueError without a task, or without papers to read.

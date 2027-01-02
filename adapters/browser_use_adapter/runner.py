@@ -600,6 +600,8 @@ def _doctor(ctx) -> bool:
 
 
 class _Runner:
+    # The key its sign-in stored in the run's own configuration.
+    key_files = ("config/browser-harness/auth.json*",)
 
     # Returns: The launch of the shim over the task (its CLI's for entry point ``cli``).
     # Errors: ValueError without a task.
@@ -730,13 +732,6 @@ class _Runner:
     #   Its CLI: completed when it exited 0, else failed with the last of what it printed.
     def interpret(self, ctx, returncode, outputs, problems):
         if ctx.entry_point.id == "cli":
-            # The key its sign-in stored in the run's own configuration (browser-harness's
-            # auth.json), never kept. (Its jail could put a link to a folder of the person's in
-            # the place of config: nothing is looked for or removed there.)
-            config = ctx.scratch / "config"
-            for stored in config.rglob("auth.json") \
-                    if config.is_dir() and not config.is_symlink() else ():
-                stored.unlink(missing_ok=True)
             try:
                 asked = json.loads((ctx.outputs_dir / "feedback.json").read_text(
                     encoding="utf-8"))

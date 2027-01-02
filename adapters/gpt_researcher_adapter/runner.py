@@ -594,6 +594,8 @@ def _retrievers(ctx, asked: tuple[str, ...]) -> list[str]:
 
 
 class _Runner:
+    # Should its shim not have removed it.
+    key_files = (ACCOUNTS_FILE,)
 
     # Returns: The launch of cli.py for the task's question: over the web through Haskap's
     #   search service when the run has a search grant (with its documents too when given),

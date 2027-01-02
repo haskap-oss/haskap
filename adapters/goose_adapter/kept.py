@@ -44,6 +44,9 @@ from harness.runtime import anchored, file_lock, run_database_change
 CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
 SCHEDULE, SECRETS = "schedule.json", "secrets.yaml"
+# Where the second leads in the configuration its runs share: each run's own /tmp, which only its jail sees and which goes
+# with it. So a key typed in one is in no other's sight, nor kept. (goose writes its keys to where a link leads.)
+OWN_SECRETS = "/tmp/haskap-goose-secrets.yaml"
 # Haskap's notes on its schedules: {job: {"from" (the Haskap run it was made in), "workspace"
 # (that run's working copy), "was" (the one its folder was in before), "since" (when Haskap first saw it), "tried"
 # (its last start), "does" (a digest of what it does), "parts" (what that is of: recipes.Look), "off" (whether it was
@@ -213,10 +216,18 @@ def linked(home: Path, scratch: Path, writes: bool
     return copy, (agents,), ()
 
 
-# Takes the keys goose wrote in its kept configuration away.
+# Takes the keys goose wrote in its kept configuration away, and has those of each run from now on kept by itself.
 def forget_keys(home: Path) -> None:
     _folder(home, Path(home) / CONFIG / "goose")
-    anchored.remove(home, f"{CONFIG}/goose/{SECRETS}")
+    with anchored.parent_of(home, f"{CONFIG}/goose/{SECRETS}", create=True) as (at, name):
+        # (One that is right stays: another goose may be at work with it.)
+        with contextlib.suppress(OSError):
+            if os.readlink(name, dir_fd=at) == OWN_SECRETS:
+                return
+        with contextlib.suppress(FileNotFoundError):
+            anchored.remove_at(at, name)
+        with contextlib.suppress(FileExistsError):
+            anchored.symlink_at(at, name, OWN_SECRETS)
 
 
 # Remembers ``urls``, the remote MCP servers a task of the person's named.

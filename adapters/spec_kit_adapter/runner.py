@@ -425,6 +425,8 @@ def _python(ctx) -> Path:
 
 
 class _Runner:
+    # The accounts its catalogs are read with.
+    key_files = ("home/.specify/auth.json",)
 
     # Returns: The launch of the entry point ``ctx`` runs (init, or its workflow engine).
     def prepare(self, ctx):

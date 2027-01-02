@@ -638,6 +638,8 @@ def ffmpeg_program(folder: Path, name: str) -> Path:
 
 
 class _Runner:
+    # The run's copy of the cookies given, and its configuration, which holds the keys of its services.
+    key_files = ("cookies.txt", "videolingo/config.yaml",)
 
     # Returns: The launch of the shim, which serves Kokoro and the pass-through and runs its
     #   pipeline on the media given (subtitle-video), or serves its own page (app).

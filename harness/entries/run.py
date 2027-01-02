@@ -49,6 +49,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    key_files,
     pack_kept,
     project_homes,
     project_names,
@@ -766,6 +767,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (Read here, before anything of the entry starts: harness.entries.project_names.)
             project=project, project_before=project_names.before(project)
             if project and entry.manifest.sandbox.home else ())
+        # (Before its adapter writes one of the person's keys anywhere.)
+        with contextlib.suppress(OSError):
+            key_files.begin(entry.id, runner, scratch)
         if point.terminal:
             # Only the person's own page may type in its terminal.
             from adapters._shared import terminal as _terminal
@@ -2018,13 +2022,15 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 #   the run is over however it ended. A clean-up that fails never changes how the run ended.
 # Returns: What is said of one that failed, as what the run left may then not be kept; "" otherwise.
 def _runner_ended(runner, ctx) -> str:
-    ended = getattr(runner, "ended", None)
+    ended, said = getattr(runner, "ended", None), ""
     if callable(ended):
         try:
             ended(ctx)
         except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
-            return f"what this run left for the next one may not be kept: {exc}"
-    return ""
+            said = f"what this run left for the next one may not be kept: {exc}"
+    with contextlib.suppress(Exception):
+        key_files.over(runner, ctx.scratch)
+    return said
 
 
 # Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
@@ -2242,6 +2248,8 @@ def _write_account_files(m, plan, scratch: Path) -> dict[str, Path]:
         return {}
     folder = Path(scratch).resolve() / "account-files"
     file_lock.mkdir_private(folder, parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        key_files.also(scratch, "account-files/*")
     out: dict[str, Path] = {}
     for name, content in files.items():
         # (A certificate and its key, PEM, as .pem; a service account's JSON as .json.)
@@ -2270,6 +2278,8 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
     if any("\n" in v or "\r" in v for v in keys.values()):
         raise EntryRefused("a saved key of {name}'s accounts is not one line; connect it "
                            "again on its page", name=m.name)
+    with contextlib.suppress(OSError):
+        key_files.also(scratch, target.relative_to(Path(scratch).resolve()).as_posix())
     file_lock.mkdir_private(target.parent, parents=True, exist_ok=True)
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
