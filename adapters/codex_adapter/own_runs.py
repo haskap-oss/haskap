@@ -397,8 +397,8 @@ SESSION = "codex-session.json"
 # Returns: What the outcome says of the run's session, kept in its home; "" for one that is not.
 def session_said(scratch: Path) -> str:
     try:
-        got = json.loads((Path(scratch) / SESSION).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        got = json.loads(own_sessions.text(Path(scratch), SESSION, 4096))
+    except ValueError:
         return ""
     sid = str(got.get("id") or "") if isinstance(got, dict) else ""
     return f" Its session is kept: a `codex: --resume {sid}` line goes on with it." \

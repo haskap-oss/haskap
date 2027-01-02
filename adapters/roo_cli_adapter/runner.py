@@ -827,8 +827,8 @@ class _Runner:
             return ""
         record = ctx.scratch / own_runs.RECORD
         try:
-            sid = str(json.loads(record.read_text(encoding="utf-8")).get("id") or "")
-        except (OSError, ValueError):
+            sid = str(json.loads(own_sessions.text(record.parent, record.name, 4096)).get("id") or "")
+        except (ValueError, AttributeError):
             return ""
         if ctx.entry_point.id == own_runs.TERMINAL:
             sid = own_runs.newest_task(own_sessions.place(ctx), record.stat().st_mtime) or sid

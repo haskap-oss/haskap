@@ -241,6 +241,20 @@ def test_work_that_was_not_fetched_comes_with_the_next_run(machine, tmp_path, mo
     shutil.rmtree(here.parent)
 
 
+# Of a run that had accounts, whose keys never went there, it says what is where a file held one.
+def test_what_is_said_of_keys_in_that_work(machine, tmp_path):  # noqa: F811
+    def noted(keys):
+        launch = SimpleNamespace(machine="m", entry_name="X", project=None, results=None, keys=keys,
+                                 spec=SimpleNamespace(mounts=[]))
+        one = remote._noted(launch, "/r", "/r/runs/0")
+        one.done()
+        return {**one.what, "work": {"0": "/p"}}
+
+    some = SimpleNamespace(replacing=lambda: {"a-key-of-theirs": "PLACEHOLDER"})
+    assert "a placeholder or nothing is in its place" in remote._work_left(noted(some))
+    assert "in its place" not in remote._work_left(noted(None))
+
+
 # One that cannot be brought yet is told of once, and tried again; one the person removed there is not told of.
 @pytest.mark.skipif(not _ready("spec-kit"), reason="spec-kit is not installed here, or no sandbox")
 def test_work_that_cannot_be_brought_yet(machine, tmp_path, monkeypatch):  # noqa: F811

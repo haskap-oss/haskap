@@ -7,7 +7,11 @@
 
 from __future__ import annotations
 
+import dataclasses
+import importlib
 import json
+import os
+import shlex
 import shutil
 import tempfile
 import threading
@@ -19,6 +23,8 @@ from types import SimpleNamespace
 import pytest
 
 from adapters._shared import own_sessions
+from adapters.pi_adapter import own_runs as pi_runs
+from adapters.roo_cli_adapter import own_runs as roo_runs
 from harness.entries import broker, install, registry, remote
 from harness.entries import run as entry_run
 from harness.entries.run import EntryRefused
@@ -239,6 +245,78 @@ def test_it_is_kept_where_haskap_fails(tmp_path, monkeypatch, when):
         agent_runs.run("pi", "change", tmp_path / "a", "Go\n", _Stand(), on_event=told.append)
     assert seen == ["keep", "ended"]
     assert [e["detail"] for e in told if e["event"] == "adapter_finished"] == ["KEPTFalse"]
+
+
+# A run can put a link in the place of the folder its chats are in, and a pipe in that of Haskap's note of it: no name is
+#   taken from where the link leads, and the pipe holds nothing up.
+@pytest.mark.parametrize("entry", ["pi", "roo-cli"])
+def test_no_link_is_followed_to_what_is_made_whole(tmp_path, monkeypatch, entry):
+    sid, looked = "0199f0aa-1111-7222-8333-444444444444", []
+    own, where, name = (pi_runs, "sessions", f"2026-01-01T00-00-00-000Z_{sid}.jsonl") if entry == "pi" else (roo_runs, "tasks", roo_runs.ITEM)
+    at = own_sessions.Place(entry, tmp_path / "ws", "one")
+    at.workspace.mkdir()
+    folder = getattr(own, where)(at) if entry == "pi" else getattr(own, where)(at) / sid
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text("{}")
+    monkeypatch.setattr(own_sessions, "unbroken", lambda _at, _folder, rel: looked.append(rel))
+    assert own.ended(at, sid) and looked == [name]
+    looked.clear()
+    os.rename(folder, tmp_path / "theirs")
+    folder.symlink_to(tmp_path / "theirs")
+    monkeypatch.setattr(own, where, lambda _at: folder if entry == "pi" else folder.parent)
+    own.ended(at, sid)
+    assert looked == []
+
+
+@pytest.mark.parametrize("entry", ["aider", "codex", "copilot-cli", "gemini-cli", "kimi-cli", "qwen-code", "roo-cli"])
+def test_a_pipe_in_the_place_of_its_note_holds_nothing_up(tmp_path, entry):
+    one, runner = registry.get(entry), entry_run.load_runner(registry.get(entry))
+    own = importlib.import_module(f"adapters.{entry.replace('-', '_')}_adapter.own_runs")
+    ctx = SimpleNamespace(entry=one, entry_point=SimpleNamespace(id="change"), workspace=tmp_path / "ws", scratch=tmp_path / "s",
+                          outputs_dir=tmp_path / "out", project="one", project_before=(), pack="", compute="local",
+                          inputs={}, skills=(), capabilities=None)
+    for folder in (ctx.workspace, ctx.scratch, ctx.outputs_dir):
+        folder.mkdir()
+    os.mkfifo(ctx.scratch / (own.SESSION if entry == "codex" else own.RECORD))
+    said: list = []
+    at_work = threading.Thread(target=lambda: said.append(runner.keep(ctx)), daemon=True)
+    at_work.start()
+    at_work.join(20)
+    assert said == [""]
+
+
+# And where it fails while the program is at work: that one is ended first, and writes nothing more once it is kept.
+@pytest.mark.parametrize("when", ["as it starts", "meanwhile"])
+def test_its_program_is_over_before_it_is_kept(tmp_path, monkeypatch, when):
+    pi, seen = entry_run.load_runner(registry.get("pi")), []
+    prepare, file = pi.prepare, agent_runs.scratch_in(tmp_path / "a") / "count"
+
+    def counts(ctx):
+        plan = prepare(ctx)
+        loop = f"trap '' TERM; i=0; while :; do i=$((i+1)); echo $i > {shlex.quote(str(file))}; done"
+        return dataclasses.replace(plan, argv=("/bin/sh", "-c", loop))
+
+    def keep(_ctx):
+        now = file.read_text() if file.exists() else ""
+        time.sleep(0.5)
+        seen.append(now == (file.read_text() if file.exists() else ""))
+
+    def fails(event):
+        if event.get("control") == "grant_isolation" and when == "as it starts":
+            raise RuntimeError("Haskap failed")
+
+    def over(*_a):
+        if when == "meanwhile" and file.exists():
+            raise RuntimeError("Haskap failed")
+        return ""
+
+    monkeypatch.setattr(pi, "prepare", counts)
+    monkeypatch.setattr(pi, "keep", keep, raising=False)
+    monkeypatch.setattr(entry_run, "load_runner", lambda _e: pi)
+    monkeypatch.setattr(entry_run, "_meter_over", over)
+    with pytest.raises(RuntimeError, match="Haskap failed"):
+        agent_runs.run("pi", "change", tmp_path / "a", "Go\n", _Stand(), on_event=fails)
+    assert seen == [True]
 
 
 def test_nothing_is_kept_of_a_run_that_never_began(tmp_path, monkeypatch):

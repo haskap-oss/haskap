@@ -3168,12 +3168,31 @@ def _while_it_waits(first: dict, s, f, proxy_state, grant_id: str, controls: Con
     return first
 
 
+# While a run is launched and waited for over ``s``: should Haskap itself fail meanwhile, the program is stopped and its end
+#   waited for, as what it leaves is put away next and it would still be writing it.
+# Yields: (what the broker says there, a list for the event that is set once another thread has read all of that).
+@contextlib.contextmanager
+def _to_its_end(s):
+    f, read = s.makefile("rb"), []
+    try:
+        yield f, read
+    except BaseException:
+        with contextlib.suppress(OSError, ValueError):
+            s.sendall(json.dumps({"op": "stop"}).encode() + b"\n")
+            if read:
+                read[0].wait()
+            else:
+                for line in served.lines(f):
+                    if json.loads(line).get("event") in ("exited", "refused"):
+                        break
+        raise
+
+
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
-    with winsock_unix.unix_connect(broker_path) as s:
-        f = s.makefile("rb")
+    with winsock_unix.unix_connect(broker_path) as s, _to_its_end(s) as (f, being_read):
         s.sendall(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
         if first.get("event") == "waits":
@@ -3239,6 +3258,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
             done.set()
 
         threading.Thread(target=read, daemon=True).start()
+        being_read.append(done)
         taken = 0
         deadline = time.monotonic() + timeout_s
         beat = time.monotonic()
