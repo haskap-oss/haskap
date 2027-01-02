@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shlex
@@ -159,6 +160,19 @@ def test_nothing_goes_under_a_run_that_goes_on(tmp_path, capsys, monkeypatch):
     assert remote_agent.main(["clean", str(tmp_path)]) == 0 and not tmp_path.exists()
 
 
+# A disk that knows no locks: runs go on there as before, a run's own end clears up, and what a cut-off one left stays.
+@pytest.mark.parametrize("number", [errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOLCK])
+def test_a_disk_without_locks(tmp_path, capsys, monkeypatch, number):
+    import fcntl
+
+    monkeypatch.setattr(fcntl, "flock", lambda *_a: (_ for _ in ()).throw(OSError(number, "no locks")))
+    (tmp_path / "r" / "places" / "0").mkdir(parents=True)
+    assert remote_agent._alive(str(tmp_path / "r"), make=True) == remote_agent.NO_LOCKS
+    assert remote_agent.strip(str(tmp_path / "r"), ["0"]) == 0 and json.loads(capsys.readouterr().out) == {"goes_on": True}
+    assert (tmp_path / "r" / "places" / "0").is_dir()
+    assert remote_agent.main(["clean", str(tmp_path / "r")]) == 0 and not (tmp_path / "r").exists()
+
+
 # A machine that cannot be reached as the run ends (``away``: how the next word to it fares), until ``away`` is emptied.
 class _Gone(remote.LocalTransport):
     away: str = ""
@@ -206,7 +220,7 @@ def test_work_that_was_not_fetched_stays_on_the_machine(machine, tmp_path, monke
         assert p.returncode == -signal.SIGKILL, p
     else:
         first = _spec_kit(machine, tmp_path / "one", "lost")
-        assert "What this run changed is still on the machine" in str(first.problems), first
+        assert "is still on the machine" in str(first.problems), first
     (left,) = (machine / "runs").iterdir()
     assert len(list((left / "places").iterdir())) > 2
     # (The next one is refused, so it tells nothing.)
@@ -223,6 +237,17 @@ def test_work_that_was_not_fetched_stays_on_the_machine(machine, tmp_path, monke
     assert any((left / "places" / n / ".specify").is_dir() for n in kept) and 1 <= len(kept) <= 2
     third = _spec_kit(machine, tmp_path / "three")
     assert not [x for x in third.problems if "cut off" in x] and left.is_dir(), third
+
+
+# Fetching failed, the machine then answers, and the run had changed nothing: its folder goes, and nobody is sent there.
+@pytest.mark.skipif(not _ready("spec-kit"), reason="spec-kit is not installed here, or no sandbox")
+def test_a_run_that_changed_nothing_sends_nobody_there(machine, tmp_path, monkeypatch):  # noqa: F811
+    for old in (machine / "runs").glob("*"):
+        shutil.rmtree(old)
+    monkeypatch.setattr(remote, "_work", lambda _launch: {})
+    monkeypatch.setattr(remote.Machine, "fetch", lambda *_a: (_ for _ in ()).throw(remote.NotFetched("no route to host")))
+    out = _spec_kit(machine, tmp_path / "one")
+    assert out.status == "failed" and str(machine) not in str(out.problems) and not list((machine / "runs").iterdir()), out
 
 
 def test_old_logins_go_and_nothing_else(tmp_path, monkeypatch):

@@ -48,8 +48,8 @@
 #                           its name in the tar (the fingerprints home checks after the pull)
 #   clean PATH              removes a run's folder; exit 3, and all stays, while the run goes on there
 #   strip PATH N...         removes a run's folder whose run is over but was not fetched, all but those of its places N that
-#                           are not as they were when it began; one JSON object: "stay", these places, or "goes_on" and
-#                           nothing is removed
+#                           are not as they were when it began; one JSON object: "stay", these places, or "goes_on" (or
+#                           nobody can tell) and nothing is removed
 #   old-logins ROOT         removes the registry logins versions before kept in folders of runs that never ended well
 
 import contextlib
@@ -1356,8 +1356,13 @@ ALIVE, BEGAN = "alive", "began"
 ENDS, LONG_OVER = 10, 1
 
 
+# What _alive gives where the disk knows no locks (some clusters' homes): nobody can tell whether a run goes on there.
+NO_LOCKS = -2
+
+
 # Returns: The descriptor of run folder ``run_dir``'s lock, held now; -1 when it has none and is not to be given one
-#   (``make``: no agent ever began there); None when another process, its agent, still holds it after ``wait`` seconds.
+#   (``make``: no agent ever began there); None when another process, its agent, still holds it after ``wait`` seconds;
+#   NO_LOCKS.
 def _alive(run_dir: str, wait: float = 0, make: bool = False):
     import fcntl
 
@@ -1377,6 +1382,9 @@ def _alive(run_dir: str, wait: float = 0, make: bool = False):
                 os.close(fd)
                 return None
             time.sleep(0.2)
+        except OSError:
+            os.close(fd)
+            return NO_LOCKS
 
 
 # Returns: What ``place`` and all in it are now, in one digest: another one once anything there changed, came or went, whatever
@@ -1423,7 +1431,7 @@ def _marks(run_dir: str):
 def strip(run_dir: str, numbers: list) -> int:
     places, stay = os.path.join(run_dir, "places"), []
     alive = _alive(run_dir, LONG_OVER)
-    if alive is None:
+    if alive is None or alive == NO_LOCKS:
         print(json.dumps({"goes_on": True}))
         return 0
     marks = _marks(run_dir)

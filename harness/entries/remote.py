@@ -1320,12 +1320,12 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
             _clean(m, run_dir, here)
         elif here is not None:
             here.kept()
-    told = []
+    told, gone = [], set()
     if not fetched and here is not None:
         # (What holds no work of the person's goes now, if the machine answers again; else at the next run there.)
-        _cleared(m, machine, root)
+        gone = _cleared(m, machine, root)
     left = _untold(machine, root) if machine else []
-    if not fetched and not any(one.what.get("run") == run_dir for one in left):
+    if not fetched and run_dir not in gone and not any(one.what.get("run") == run_dir for one in left):
         told.append(_stays(run_dir))
     told += [_work_left(one.what) for one in left]
     if told:
@@ -1367,8 +1367,8 @@ def _changed(one: left_over.Note, what: dict) -> None:
 
 # Returns: The sentence on a run whose folder on the machine, ``run_dir``, stays there, as what it changed is nowhere else.
 def _stays(run_dir: str) -> str:
-    return (f"What this run may have changed is still on the machine, in {run_dir} there. Haskap leaves that folder there: delete it when "
-            "you do not need it.")
+    return (f"What this run may have changed is still on the machine, in {run_dir} there. Haskap leaves it there, and removes the "
+            "rest of that folder at the next run on that machine: delete it when you do not need it.")
 
 
 # The notes of the runs' folders on machines (left_over), of the work of theirs that stays there, and the machines whose older
@@ -1400,7 +1400,9 @@ def _work(launch: Launch) -> dict[str, str]:
 #   without (Haskap was killed, or the machine could not be reached), but for the work in them that nobody has fetched,
 #   which is noted (WORK), and once the logins that versions before kept in older ones (remote_agent.old_logins). One whose
 #   run goes on there is left alone. What cannot be cleared now stays for the next run.
-def _cleared(m: Machine, machine: str, root: str) -> None:
+# Returns: The folders that are gone, as their runs had changed nothing of the person's.
+def _cleared(m: Machine, machine: str, root: str) -> set[str]:
+    gone = set()
     for one in left_over.gone(LEFT) if machine else ():
         run_dir = str(one.what.get("run") or "")
         if one.what.get("machine") != machine or one.what.get("root") != root \
@@ -1415,11 +1417,14 @@ def _cleared(m: Machine, machine: str, root: str) -> None:
             stay = {n: work[n] for n in got["stay"] if n in work}
             if stay:
                 left_over.note(WORK, {**one.what, "work": stay, "told": False}).kept()
+            else:
+                gone.add(run_dir)
             one.done()
     if (machine, root) not in _LOOKED:
         with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
             m._agent("old-logins", root)
             _LOOKED.add((machine, root))
+    return gone
 
 
 # Returns: The notes of the work that stays on machine ``machine``, in ``root``, and that the person was not told of yet, each
