@@ -122,19 +122,10 @@ struct Facts {
     has_worked: bool,
 }
 
-// Where the folders are that the logs of one list name, as harness.runtime.own_data.followed says: it looks at every
-// folder above one, and the runs of a project all name the same.
-type Followed = HashMap<Vec<u8>, Text>;
-
 impl Facts {
-    // Takes in event ``e`` of the log. Errors: Python's own.
-    fn take(
-        &mut self,
-        py: Python<'_>,
-        e: &Val,
-        schema: i64,
-        followed: &mut Followed,
-    ) -> PyResult<()> {
+    // Takes in event ``e`` of the log, but for where its working copy is from: that is added to ``named`` as the log has
+    // it, and followed with those of the other logs (facts_of). Errors: Python's own.
+    fn take(&mut self, py: Python<'_>, e: &Val, schema: i64, named: &mut Vec<Val>) -> PyResult<()> {
         let said = |key| word(e.get(key));
         let event = e.get("event").and_then(Val::text).unwrap_or(b"");
         match event {
@@ -148,19 +139,7 @@ impl Facts {
                 self.started = said("ts")?;
             }
             b"working_copy" if !self.copied => {
-                let given = e.get("origin").unwrap_or(&Val::None);
-                self.origin = match given.text().and_then(|path| followed.get(path)) {
-                    Some(now) => now.clone(),
-                    None => {
-                        let own = "harness.runtime.own_data";
-                        let now: Text = call(py, own, "followed", (given,))?.extract()?;
-                        if let Some(path) = given.text() {
-                            followed.insert(path.to_vec(), now.clone());
-                        }
-                        now
-                    }
-                };
-                self.copied = true;
+                named.push(e.get("origin").cloned().unwrap_or(Val::None));
             }
             b"revision_started" if self.revision_of.is("") => {
                 self.revision_of = said("parent_run_id")?;
@@ -294,15 +273,19 @@ fn new_of(run: &Path) -> Option<New> {
     })
 }
 
-// Returns: What a run is by ``new``, what is new in its log. Errors: Python's own.
-fn run_facts(
-    py: Python<'_>,
-    new: New,
-    schema: i64,
-    followed: &mut Followed,
-) -> PyResult<Arc<Facts>> {
+// What a run is by what is new in its log, the folders its working copy is from (``named``) not followed yet.
+struct Taken {
+    facts: Facts,
+    named: Vec<Val>,
+    log: PathBuf,
+    at: u64,
+    anew: bool,
+}
+
+// Returns: What the log says with what is ``new`` in it. Errors: What is no Exception (the program is to end).
+fn read(py: Python<'_>, new: New, schema: i64) -> PyResult<Result<Arc<Facts>, Taken>> {
     let (log, lines, at, had, anew) = match new {
-        New::Known(facts) => return Ok(facts),
+        New::Known(facts) => return Ok(Ok(facts)),
         New::Lines {
             log,
             lines,
@@ -311,58 +294,133 @@ fn run_facts(
             anew,
         } => (log, lines, at, had, anew),
     };
-    let mut facts = (*had).clone();
+    let (mut facts, mut named) = ((*had).clone(), Vec::new());
     for line in lines {
         let e = sound(py, loaded(String::from_utf8_lossy(&line).as_bytes()))?.flatten();
         if let Some(e) = e.filter(|e| e.dict().is_some()) {
-            sound(py, facts.take(py, &e, schema, followed))?;
+            sound(py, facts.take(py, &e, schema, &mut named))?;
         }
     }
-    let (facts, bytes) = (Arc::new(facts.clone()), facts.bytes());
-    if anew || Held::get(&LOGS, &log).is_none_or(|(held, _)| held < at) {
-        Held::keep(&LOGS, log, (at, facts.clone()), bytes);
+    Ok(Err(Taken {
+        facts,
+        named,
+        log,
+        at,
+        anew,
+    }))
+}
+
+// Returns: What each run is by ``new``, what is new in its log. Where their working copies are from is asked of
+//   harness.runtime.own_data once for all: it looks at every folder above one. Errors: Python's own.
+fn facts_of(py: Python<'_>, new: Vec<New>, schema: i64) -> PyResult<Vec<Arc<Facts>>> {
+    let mut all = Vec::with_capacity(new.len());
+    for new in new {
+        all.push(read(py, new, schema)?);
     }
-    Ok(facts)
+    let named = PyList::empty(py);
+    for one in all.iter().filter_map(|read| read.as_ref().err()) {
+        for origin in &one.named {
+            named.append(origin)?;
+        }
+    }
+    let led: Vec<Option<Text>> = if named.is_empty() {
+        Vec::new()
+    } else {
+        let led = call(py, "harness.runtime.own_data", "followed", (named,));
+        sound(py, led.and_then(|led| led.extract()))?.unwrap_or_default()
+    };
+    let mut led = led.into_iter();
+    let done = all.into_iter().map(|read| {
+        let Taken {
+            mut facts,
+            named,
+            log,
+            at,
+            anew,
+        } = match read {
+            Ok(known) => return known,
+            Err(read) => read,
+        };
+        // (The first that can be followed.)
+        let of_this = led.by_ref().take(named.len()).collect::<Vec<_>>();
+        if let Some(origin) = of_this.into_iter().flatten().next() {
+            (facts.origin, facts.copied) = (origin, true);
+        }
+        let (bytes, facts) = (facts.bytes(), Arc::new(facts));
+        if anew || Held::get(&LOGS, &log).is_none_or(|(held, _)| held < at) {
+            Held::keep(&LOGS, log, (at, facts.clone()), bytes);
+        }
+        facts
+    });
+    Ok(done.collect())
 }
 
 static HEADLINES: Mutex<Option<Held<(Look, Text)>>> = Mutex::new(None);
 
-// Returns: The title that the headline (the H1) of the ticket a record names at ``path`` gives a run, "" where it cannot be
-//   read or has none, or no file can be called so.
-fn headline(py: Python<'_>, path: &Text) -> PyResult<Text> {
-    Ok(sound(py, headline_of(py, path))?.unwrap_or_default())
+// What the headline of a ticket is made of.
+enum Head {
+    Known(Text),
+    // (How the ticket's file looked, None where it changed while it was read, and how it begins.)
+    Read(PathBuf, Option<Look>, Vec<u8>),
 }
 
-// Returns: headline's. Errors: harness.paths.recorded_file's.
-fn headline_of(py: Python<'_>, path: &Text) -> PyResult<Text> {
-    if path.is("") {
-        return Ok(Text::default());
-    }
-    let now: PathBuf = call(py, "harness.paths", "recorded_file", (path,))?.extract()?;
-    let look = py.detach(|| Look::at(&now));
+// Returns: The beginning of the ticket at ``now``, None where it cannot be read.
+fn head_of(now: PathBuf) -> Option<Head> {
+    let look = Look::at(&now);
     if let (Some(look), Some((was, had))) = (&look, Held::get(&HEADLINES, &now))
         && *look == was
     {
-        return Ok(had);
+        return Some(Head::Known(had));
     }
-    let Ok(data) = py.detach(|| piece(&now, 0, 4 * HEADLINE as u64)) else {
-        return Ok(Text::default());
+    let data = piece(&now, 0, 4 * HEADLINE as u64).ok()?;
+    let look = look.filter(|look| Look::at(&now).as_ref() == Some(look));
+    Some(Head::Read(now, look, data))
+}
+
+// Returns: The titles that the headlines (the H1) of the tickets records name at ``paths`` give their runs, "" where one
+//   cannot be read or has none, or no file can be called so. All are looked for, then read, together.
+// Errors: What is no Exception (the program is to end).
+fn headlines(py: Python<'_>, paths: &[&Text]) -> PyResult<Vec<Text>> {
+    if paths.iter().all(|path| path.is("")) {
+        return Ok(vec![Text::default(); paths.len()]);
+    }
+    let asked = call(py, "harness.paths", "recorded_files", (paths.to_vec(),));
+    let now: Vec<Any> = sound(py, asked.and_then(|now| now.extract()))?.unwrap_or_default();
+    let now: Vec<Option<PathBuf>> = now.iter().map(|now| now.extract().ok()).collect();
+    let read = |now: Option<PathBuf>| {
+        now.filter(|now| !now.as_os_str().is_empty())
+            .and_then(head_of)
     };
-    let data = String::from_utf8_lossy(&data);
+    let heads: Vec<_> = py.detach(|| now.into_iter().map(read).collect());
+    let mut out = Vec::with_capacity(paths.len());
+    for head in heads {
+        out.push(match head {
+            None => Text::default(),
+            Some(Head::Known(had)) => had,
+            Some(Head::Read(now, look, data)) => {
+                let head = sound(py, title_in(&data))?;
+                if let (Some(look), Some(head)) = (look, &head) {
+                    let bytes = head.as_ref().len();
+                    Held::keep(&HEADLINES, now, (look, head.clone()), bytes);
+                }
+                head.unwrap_or_default()
+            }
+        });
+    }
+    out.resize(paths.len(), Text::default());
+    Ok(out)
+}
+
+// Returns: The title in ``data``, how a ticket begins.
+fn title_in(data: &[u8]) -> PyResult<Text> {
+    let data = String::from_utf8_lossy(data);
     let first = chars::cut(data.as_bytes(), HEADLINE);
     let first = first.split(|b| matches!(b, b'\n' | b'\r')).next();
     let head = match first.unwrap_or(b"") {
         line @ [b'#', ..] => Text::part(&chars::flat(chars::lstrip(line, chars::one_of("#")))),
         _ => Text::default(),
     };
-    let head = request_title(head.as_ref())?;
-    if let Some(look) = look
-        && py.detach(|| Look::at(&now)).as_ref() == Some(&look)
-    {
-        let bytes = head.as_ref().len();
-        Held::keep(&HEADLINES, now, (look, head.clone()), bytes);
-    }
-    Ok(head)
+    request_title(head.as_ref())
 }
 
 // ------------------------------------------------------------------ where each worked
@@ -584,7 +642,7 @@ pub mod part {
     #[pyfunction]
     fn run_facts(py: Python<'_>, run: PathBuf, schema: i64) -> PyResult<Dict<'_>> {
         match py.detach(|| new_of(&run)) {
-            Some(new) => super::run_facts(py, new, schema, &mut Followed::new())?.python(py),
+            Some(new) => facts_of(py, vec![new], schema)?[0].python(py),
             None => Ok(PyDict::new(py)),
         }
     }
@@ -593,7 +651,7 @@ pub mod part {
     #[pyfunction]
     fn task_title(py: Python<'_>, title: Text, ticket: Text) -> PyResult<Text> {
         if title.is("") {
-            headline(py, &ticket)
+            Ok(headlines(py, &[&ticket])?.remove(0))
         } else {
             Ok(title)
         }
@@ -637,14 +695,11 @@ pub mod part {
         untitled: Text,
     ) -> PyResult<Dict<'py>> {
         let mut runs: IndexMap<Text, Arc<Facts>> = IndexMap::new();
-        let found = py.detach(|| {
+        let (new, found): (Vec<_>, Vec<_>) = py.detach(|| {
             let logged = |(_, run): (Text, PathBuf)| Some((new_of(&run)?, run));
-            let all = run_dirs::all(roots).into_iter();
-            all.filter_map(logged).collect::<Vec<_>>()
+            run_dirs::all(roots).into_iter().filter_map(logged).unzip()
         });
-        let mut followed = Followed::new();
-        for (new, run) in found {
-            let facts = super::run_facts(py, new, schema, &mut followed)?;
+        for (facts, run) in facts_of(py, new, schema)?.into_iter().zip(found) {
             if facts.start {
                 runs.insert(files::named(run.file_name().unwrap_or_default()), facts);
             }
@@ -702,15 +757,15 @@ pub mod part {
             _ => (),
         }
 
-        let mut titles = HashMap::new();
-        for (id, facts) in &runs {
-            let title = if facts.title.is("") {
-                headline(py, &facts.ticket)?
-            } else {
-                facts.title.clone()
-            };
-            titles.insert(id.clone(), title);
-        }
+        let (untitled_runs, tickets): (Vec<_>, Vec<_>) = runs
+            .iter()
+            .filter(|(_, facts)| facts.title.is(""))
+            .map(|(id, facts)| (id, &facts.ticket))
+            .unzip();
+        let named = runs.iter().map(|(id, facts)| (id, facts.title.clone()));
+        let read = untitled_runs.into_iter().zip(headlines(py, &tickets)?);
+        let titles = named.chain(read);
+        let titles = titles.map(|(id, title)| (id.clone(), title)).collect();
         let (store, problem) = store::read(py, &at)?;
         let mut rows = Rows {
             py,

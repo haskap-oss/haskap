@@ -1626,8 +1626,11 @@ class UIState:
     # from: its GitHub repository (None without a GitHub origin), branch, folder name and
     # whether it has an origin remote (its URL is never shown). Asked of git once per
     # checkout and cached.
+    # (The first list of conversations after a start asks here for each project in turn, two
+    # programs each: 60 projects take 0.2 s, and some seconds while something else calculates.
+    # Where that is noticed, all a list names can be asked ahead, several at a time.)
     def _origin(self, origin: str) -> dict:
-        from harness.github.remote import GITHUB_WEB, origin_url, repo_of
+        from harness.github.remote import GITHUB_WEB, origin_url, repo_at
         from harness.runtime import host_git
 
         if not origin or not Path(origin).is_dir():
@@ -1638,9 +1641,9 @@ class UIState:
             try:
                 out = host_git.run(Path(origin), "symbolic-ref", "--short", "HEAD", timeout=30)
                 branch = out.stdout.strip() if out.returncode == 0 else ""
-                cached = {"repo": repo_of(Path(origin), base=self.github_git or GITHUB_WEB),
-                          "branch": branch, "folder": Path(origin).name,
-                          "remote": bool(origin_url(Path(origin)))}
+                url = origin_url(Path(origin))
+                cached = {"repo": repo_at(url, base=self.github_git or GITHUB_WEB),
+                          "branch": branch, "folder": Path(origin).name, "remote": bool(url)}
             except Exception:  # noqa: BLE001 - a label, not a dependency
                 cached = {"repo": None, "branch": "", "folder": Path(origin).name, "remote": None}
             with self._lock:

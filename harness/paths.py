@@ -57,6 +57,7 @@ import contextvars
 import functools
 import os
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 from harness.runtime import file_lock
@@ -346,27 +347,54 @@ def current_path(recorded: str | Path) -> Path:
     return storage.current_path(recorded)
 
 
-# Finds a file a record names (a run's ticket) where it is now.
+# Finds the files records name (runs' tickets) where they are now, all looked at together.
 # Inputs: A relative path is tried against the working directory, then the
 #   checkout.
-# Returns: The current path of the first candidate that exists and is not in
+# Returns: For each the current path of the first candidate that exists and is not in
 #   another Haskap installation's data (harness.runtime.own_data); "" for an
-#   empty value or one in another installation; otherwise the text as recorded.
-def recorded_file(recorded: str | Path | None) -> str:
-    from harness.runtime import own_data
+#   empty value, one in another installation or one that cannot be looked at; otherwise the
+#   text as recorded.
+def recorded_files(recorded: Iterable[str | Path | None]) -> list[str]:
+    from harness.platform import native
+    from harness.runtime import own_data, storage
 
-    text = str(recorded or "")
-    if not text:
-        return ""
-    p = Path(text)
-    tries = [p] if p.is_absolute() else [Path.cwd() / p, harness_root() / p]
-    for candidate in tries:
-        now = current_path(candidate)
-        if own_data.other_installation(now):
+    texts = [str(path or "") for path in recorded]
+    found = dict.fromkeys(texts, "")
+    each = [text for text in found if text]
+    bases: list[Path] = []
+    tries: list[tuple[str, Path]] = []
+    for text in each:
+        p = Path(text)
+        if not p.is_absolute() and not bases:
+            try:
+                bases = [Path.cwd(), harness_root()]
+            except OSError:         # (The working directory is gone.)
+                continue
+        tries += [(text, p)] if p.is_absolute() else [(text, base / p) for base in bases]
+    now = storage.current_paths([path for _, path in tries])
+    other = own_data.other_installations([*now, *each])
+    as_recorded = dict(zip(each, other[len(now):], strict=True))
+    open_ = [i for i in range(len(now)) if other[i] == ""]
+    there = dict(zip(open_, native.part("own_data").there([now[i] for i in open_], True) if open_ else (),
+                     strict=True))
+    settled = set()
+    for i, (text, _) in enumerate(tries):
+        if text in settled or other[i]:
             continue
-        if now.exists():
-            return str(now)
-    return "" if own_data.other_installation(text) else text
+        # (None: it cannot be told of this one, so no other is taken in its place.)
+        is_there = there.get(i)
+        if is_there is not False:
+            settled.add(text)
+            found[text] = str(now[i]) if is_there else ""
+    for text, _ in tries:
+        if text not in settled and as_recorded[text] == "":
+            found[text] = text
+    return [found[text] for text in texts]
+
+
+# recorded_files for one path.
+def recorded_file(recorded: str | Path | None) -> str:
+    return recorded_files([recorded])[0]
 
 
 # Returns: The cache folder: <root>/cache, or $XDG_CACHE_HOME/haskap under the

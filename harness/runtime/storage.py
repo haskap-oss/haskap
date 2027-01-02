@@ -1,6 +1,6 @@
 # harness/runtime/storage.py
 # Purpose: Maps a path named in a run's records to where it is now, after Haskap's folder moved.
-# Used by: harness.cli, harness.paths, harness.runtime.root_move.
+# Used by: harness.cli, harness.paths, harness.runtime.own_data, harness.runtime.root_move.
 # Records are evidence and are never rewritten: a run, its archive and its sessions name
 # places by the absolute path they had when the record was written. When Haskap's folder
 # was moved since (the checkout moved, harness.runtime.root_move.relocation_pairs pairs each
@@ -11,9 +11,9 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 
 # Set by the supervisor of a sandboxed command, which can read the root marker:
@@ -61,14 +61,24 @@ def _handed(which: str) -> list[tuple[str, str]] | None:
 #   (checked with lexists); else the path as recorded. An empty value is returned as
 #   Path(recorded).
 def current_path(recorded: str | Path) -> Path:
+    return current_paths([recorded])[0]
+
+
+# current_path for each of recorded: where Haskap's folder was moved, all are looked at together.
+def current_paths(recorded: Iterable[str | Path]) -> list[Path]:
     from harness.runtime import root_move
 
-    text = str(recorded)
-    if not text:
-        return Path(recorded)
-    mapped = map_path(text, root_move.relocation_pairs())
-    if mapped != text:
-        with contextlib.suppress(OSError):
-            if os.path.lexists(mapped):
-                return Path(mapped)
-    return Path(recorded)
+    given = list(recorded)
+    texts = [str(path) for path in given]
+    pairs = root_move.relocation_pairs() if any(texts) else []
+    mapped = [map_path(text, pairs) if text else text for text in texts]
+    moved = [(i, now) for i, now in enumerate(mapped) if now != texts[i]]
+    out = [Path(path) for path in given]
+    if moved:
+        from harness.platform import native
+
+        there = native.part("own_data").there([now for _, now in moved], False)
+        for (i, now), is_there in zip(moved, there, strict=True):
+            if is_there:
+                out[i] = Path(now)
+    return out

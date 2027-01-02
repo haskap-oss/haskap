@@ -70,11 +70,11 @@ def _planner(state, cid: str, objective: str, repo: Path | str) -> str:
 # Writes run run_id's audit log with the records the list reads: its start, its working copy's
 # origin and, for a revision, the run it revises.
 def _run(state, run_id: str, objective: str = "", origin: Path | str = "", *,
-         resumed_from: str = "", revision_of: str = "") -> str:
+         resumed_from: str = "", revision_of: str = "", ticket: str = "") -> str:
     d = Path(state.runs_root) / run_id
     d.mkdir(parents=True, exist_ok=True)
     rows = [{"event": "run_start", "ts": "2026-10-19T08:00:00+00:00", "objective": objective,
-             "ticket_path": "", "resumed_from": resumed_from or revision_of}]
+             "ticket_path": ticket, "resumed_from": resumed_from or revision_of}]
     if revision_of:
         rows.append({"event": "revision_started", "parent_run_id": revision_of, "revision": 2})
     if origin:
@@ -685,7 +685,10 @@ def test_the_lists_do_not_wait_for_their_turn_at_every_run(state, tmp_path):
 
     def waits(total: int) -> int:
         for i in range(total):
-            _run(state, f"run-{i}", f"Request {i}", repo)
+            # (Every other one is named by its ticket alone.)
+            ticket = tmp_path / f"{i}.md"
+            ticket.write_text(f"# Ticket {i}\n", encoding="utf-8")
+            _run(state, f"run-{i}", f"Request {i}" if i % 2 else "", repo, ticket="" if i % 2 else str(ticket))
         # (Nothing is known of them, as after a start.)
         return turns.waited(lambda: conversation_list.listing(state), conversation_list._LIST.forget)
 
