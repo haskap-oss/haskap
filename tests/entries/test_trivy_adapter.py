@@ -210,6 +210,7 @@ def test_an_image_line_pulls_from_its_registry_on_the_persons_login_for_it_alone
     assert base64.b64decode(login["registry.example.com"]["auth"]) == b"me:s3cret"
     # Its login is not kept past the run.
     trivy.RUNNER.interpret(ctx, 0, (), ())
+    entry_run._runner_ended(trivy.RUNNER, ctx)
     assert not config.exists()
     # Another registry's image is not given it.
     (tmp_path / "task.md").write_text("image: alpine:3.19\n", encoding="utf-8")

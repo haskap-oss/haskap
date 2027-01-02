@@ -1151,7 +1151,8 @@ def _unscrub(got: Path, here: Path, keys, project: bool = False) -> None:
 
 # Returns: Whether ``path`` is the run's working copy, by whatever name.
 def _is_project(launch: Launch, path: Path) -> bool:
-    return launch.project is not None and os.path.realpath(path) == os.path.realpath(launch.project)
+    project = getattr(launch, "project", None)
+    return project is not None and os.path.realpath(path) == os.path.realpath(project)
 
 
 # Yields: ``src`` (a run's place here) as it is shipped: itself when no file in it holds an

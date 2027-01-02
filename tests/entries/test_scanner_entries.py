@@ -110,8 +110,10 @@ def scan(entry_id: str, workspace: Path, run_dir: Path, *, make_gate=None,
         shutil.rmtree(ptmp, ignore_errors=True)
     assert exited.get("event") == "exited", exited
     found, problems = collect_outputs.collect(ctx)
-    outcome = entry_run.load_runner(entry).interpret(ctx, int(exited["returncode"]), found,
-                                                     problems)
+    runner = entry_run.load_runner(entry)
+    outcome = runner.interpret(ctx, int(exited["returncode"]), found, problems)
+    # (As a run of Haskap's does, however it ended.)
+    assert not entry_run._runner_ended(runner, ctx)
     if outcome.status != "completed":
         outcome = type(outcome)(**{**outcome.__dict__,
                                    "detail": outcome.detail + "\n" + str(exited.get("output"))})

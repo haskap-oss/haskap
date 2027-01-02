@@ -933,10 +933,13 @@ def test_its_sonar_import_uses_the_persons_sonarqube_cloud_account(tmp_path, mon
     with pytest.raises(ValueError, match="SonarQube Cloud account"):
         plan("command: import sonar --sonar-project person-org_app --dry-run")
     assert plan("command: import sonar saved.json --yes").hosts == ()
-    # The run's copy is removed when it ends.
+    # The run's copy and its accounts' file are removed when it ends.
+    from harness.entries import run as entry_run
+
     saved.update(SONARQUBE_CLI_TOKEN="squ-person", SONARQUBE_CLI_ORG="person-org")
     plan("command: import sonar --dry-run")
     runner.RUNNER.interpret(ctx, 0, [], [])
+    entry_run._runner_ended(runner.RUNNER, ctx)
     assert not (tmp_path / "s" / runner.SONAR_COPY).exists() and not sealed.exists()
 
 
@@ -1340,6 +1343,7 @@ def test_its_cloud_publication_is_signed_in_by_the_runs_grant_alone(tmp_path, mo
     # The file is the run's alone: gone when it ends, and at the next run's start should the
     # run that wrote it not have ended (its process gone, its lock with it).
     runner.RUNNER.interpret(ctx, 0, [], [])
+    runner.RUNNER.ended(ctx)
     assert not auth.exists()
     plan("command: publish scan --to cloud --csv findings.csv")
     os.close(runner._CLOUD_HELD.pop(ctx.proxy_token))
