@@ -1,0 +1,144 @@
+# tests/entries/test_kept_later.py
+# Purpose: What a run of an agent left when Haskap itself was killed is kept as the entry's next run begins
+#   (harness.entries.kept_later): that one goes on with its chat, and the person is told; once, and for the entry's own
+#   runs alone.
+# Used by: pytest (scripts/run_tests.py collects it). pi's own program answers from a stand-in model.
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import install, kept_later, left_over, registry
+from harness.entries.contract import RunContext
+from tests.entries import test_kept_at_stop as agents
+from tests.support import agent_runs
+
+# A run of pi in a process of its own, which is killed as the model is asked the second time.
+KILLED = """
+import os, shutil, signal, sys, tempfile
+from pathlib import Path
+import pytest
+from harness.entries import homes
+from tests.entries import test_kept_at_stop as t
+from tests.support import agent_runs
+made, real = [], tempfile.mkdtemp
+tempfile.mkdtemp = lambda *a, **k: (made.append(real(*a, **k)), made[-1])[1]
+agent_runs.homes_in(Path(sys.argv[1]), pytest.MonkeyPatch())
+class Stand(t._Stand):
+    def step(self, body):
+        if self.n == 1:
+            for d in made:
+                shutil.rmtree(d, ignore_errors=True)
+            os.kill(os.getpid(), signal.SIGKILL)
+        return super().step(body)
+via, _last, _named, _plain, step = t.AGENTS["pi"]
+t._run("pi", Path(sys.argv[2]), "WORDS-B\\n", Stand([step("B")]), via)
+"""
+
+
+@pytest.fixture(autouse=True)
+def _home(tmp_path, monkeypatch):
+    agent_runs.homes_in(tmp_path / "homes", monkeypatch)
+    for one in left_over.gone(kept_later.KIND):
+        one.done()
+
+
+def _notes() -> list[dict]:
+    return [n.what for n in left_over.gone(kept_later.KIND)]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="it is killed by a signal")
+def test_the_next_run_goes_on_with_one_whose_haskap_was_killed(tmp_path):
+    if install.installed(registry.get("pi")) is None:
+        pytest.skip("pi is not installed here")
+    via, last, named, _plain, step = agents.AGENTS["pi"]
+    agents._run("pi", tmp_path / "a", "WORDS-A\n", agents._Stand([step("A")]), via)
+    assert _notes() == []
+    top = Path(__file__).parents[2]
+    p = subprocess.run([sys.executable, "-c", KILLED, str(tmp_path / "homes"), str(tmp_path / "b")], cwd=top, check=False,
+                       env={**os.environ, "PYTHONPATH": str(top)}, capture_output=True, text=True, timeout=100)
+    assert p.returncode == -signal.SIGKILL, p
+    (what,) = _notes()
+    assert what["entry"] == "pi" and "token" not in json.dumps(what)
+    third = agents._Stand()
+    out = agents._run("pi", tmp_path / "c", f"{last}\nWORDS-C\n", third, via)
+    said = json.dumps(third.seen)
+    assert "WORDS-B" in said and "ANSWER-B" in said and "WORDS-A" not in said, out
+    assert "was cut off when Haskap ended" in out.detail and out.detail.count(f"`{named}") == 2, out.detail
+    assert _notes() == []
+
+
+# Returns: (a run of ``entry``, as its adapter is told of it, in ``tmp``).
+def _ctx(entry, tmp: Path, **more) -> RunContext:
+    for name in ("scratch", "ws", "out"):
+        (tmp / name).mkdir(parents=True, exist_ok=True)
+    return RunContext(entry=entry, entry_point=entry.manifest.entry_points[0], install_dir=tmp, workspace=tmp / "ws",
+                      outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs={"task": tmp / "task.md"}, connection="api_key",
+                      model="openai/x", proxy_port=1, proxy_token="SECRET-GRANT", project="one", project_before=("zero",),
+                      capabilities=frozenset({"read"}), **more)
+
+
+def test_each_is_kept_once_with_what_its_adapter_was_told(tmp_path):
+    from dataclasses import fields
+
+    entry, seen = registry.get("pi"), []
+    runner = SimpleNamespace(keep=lambda _ctx: "")
+    ctx = _ctx(entry, tmp_path / "a")
+    kept_later.begins(ctx, runner)
+
+    def keep(_runner, got):
+        seen.append(got)
+        return "It is KEPT.", False
+
+    def over(_runner, got, wait):
+        seen.append((got.scratch, wait))
+
+    # (Its own process goes on: nothing is done about it.)
+    assert kept_later.before(entry, runner, keep, over) == [] == seen
+    kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()
+    assert "SECRET-GRANT" not in "".join(p.read_text() for p in left_over.folder(kept_later.KIND).iterdir())
+    assert kept_later.before(registry.get("aider"), runner, keep, over) == []
+    assert kept_later.before(entry, SimpleNamespace(), keep, over) == []
+    (told,) = kept_later.before(entry, runner, keep, over)
+    assert told.startswith("A run of ") and told.endswith("was cut off when Haskap ended. It is KEPT.")
+    assert seen[1] == (ctx.scratch, True)
+    for f in fields(RunContext):
+        want = {"proxy_port": 0, "proxy_token": ""}.get(f.name, getattr(ctx, f.name))
+        assert getattr(seen[0], f.name) == want, f.name
+    assert kept_later.before(entry, runner, keep, over) == [] and _notes() == []
+
+
+# One whose folder is gone, or of an entry point that is no more, or that cannot be kept, is not asked about again.
+def test_what_cannot_be_kept_is_told_or_dropped(tmp_path):
+    entry, runner = registry.get("pi"), SimpleNamespace(keep=lambda _ctx: "")
+    ctx = _ctx(entry, tmp_path / "a")
+    for change in ({"scratch": str(tmp_path / "gone")}, {"point": "none"}, {"inputs": 3}):
+        kept_later.begins(ctx, runner)
+        one = kept_later._HELD.pop(os.path.realpath(ctx.scratch))
+        one.done()
+        left_over.note(kept_later.KIND, {**one.what, **change}).kept()
+        assert kept_later.before(entry, runner, None, None) == [] and _notes() == []
+
+    def no_room(_runner, _ctx):
+        raise OSError("no room")
+
+    kept_later.begins(ctx, runner)
+    kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()
+    (told,) = kept_later.before(entry, runner, no_room, lambda *_a, **_k: None)
+    assert "may not be kept: no room" in told and _notes() == []
+
+
+# A run on a machine has nothing of its own here to keep, and an adapter that keeps nothing notes nothing.
+def test_which_runs_are_noted(tmp_path):
+    entry = registry.get("pi")
+    kept_later.begins(_ctx(entry, tmp_path / "a", compute="machine"), SimpleNamespace(keep=lambda _ctx: ""))
+    kept_later.begins(_ctx(entry, tmp_path / "b"), SimpleNamespace())
+    assert not kept_later._HELD and _notes() == []

@@ -50,6 +50,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import (
     broker,
+    kept_later,
     key_files,
     pack_kept,
     project_homes,
@@ -771,6 +772,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # (Before its adapter writes one of the person's keys anywhere.)
         with contextlib.suppress(OSError):
             key_files.begin(entry.id, runner, scratch)
+        from_before = kept_later.before(entry, runner, _kept_for_next, _runner_ended) if _vm is None else []
         if point.terminal:
             # Only the person's own page may type in its terminal.
             from adapters._shared import terminal as _terminal
@@ -1360,6 +1362,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 stack.enter_context(inbound.serve_exposed(
                     exposed_at, exposed, scratch / PREVIEW_DIR, emit,
                     f"{m.name}'s {point.id}", machine=bool(machine) or _vm is not None))
+            kept_later.begins(ctx, runner)
             emit({"event": "adapter_started", "entry_id": (pack or entry).id,
                   "entry_point": point.id, "commit": (pack or entry).manifest.pin,
                   "connection": connection, "model": model, "grant_id": grant_id,
@@ -1601,7 +1604,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_slots.release(places)
     outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx, wait=not kept_late)})
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-    outcome = _also_said(outcome, kept_words or str((kept_there or {}).get("keeps") or ""), *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
+    outcome = _also_said(outcome, *from_before, kept_words or str((kept_there or {}).get("keeps") or ""), *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -2050,6 +2053,7 @@ def _runner_ended(runner, ctx, wait: bool = True) -> str:
             said = f"{NOT_KEPT}: {exc}"
     with contextlib.suppress(Exception):
         key_files.over(runner, ctx.scratch)
+    kept_later.over(ctx.scratch)
     return said
 
 
