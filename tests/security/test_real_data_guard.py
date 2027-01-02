@@ -351,6 +351,58 @@ def test_a_probe_outside_a_test_is_refused_the_checkouts_data_unless_it_says_so(
     assert _snapshot(data) == before
 
 
+# Checks that the folders a person opens in their home directory are guarded like the rest: with a test's
+#   HASKAP_HOME but no HASKAP_ROOTS_HOME, which is what moves them, the tests' helper, a direct write and the
+#   product's own lookup are refused and nothing is made there; with it, the helper writes in the test's.
+def test_the_custom_entries_in_the_persons_home_are_out_of_a_tests_reach(fake_real, monkeypatch, tmp_path):
+    from harness.custom_entries import folder
+    from harness.runtime import remote_access
+    from tests.support import custom_entries_world as world
+
+    there = fake_real / folder.NAME
+    monkeypatch.setenv("HOME", str(fake_real))
+    monkeypatch.setenv("USERPROFILE", str(fake_real))
+    monkeypatch.setenv("HASKAP_HOME", str(tmp_path / "haskap"))
+    monkeypatch.delenv("HASKAP_ROOTS_HOME")
+    monkeypatch.setattr(paths, "_account_home", lambda: str(fake_real))
+    monkeypatch.setattr(paths, "_REAL", [])
+    for made in (False, True):
+        if made:
+            with monkeypatch.context() as m:
+                m.setattr(paths, "_REAL", [()])
+                there.mkdir()
+        for write in (world.put, lambda: world.write("tool"), folder.root, remote_access.gateway_dir,
+                      lambda: shutil.copytree(world.EXAMPLE, there / "word-count")):
+            with pytest.raises(RealDataRefused):
+                write()
+        assert not list(there.rglob("*")) and there.exists() == made
+    monkeypatch.setenv("HASKAP_ROOTS_HOME", str(tmp_path / "home"))
+    assert world.put() == tmp_path / "home" / folder.NAME / "word-count"
+    assert (tmp_path / "home" / folder.NAME / "word-count" / "README.md").is_file()
+    monkeypatch.setattr(paths, "_REAL", [()])     # so that the fixture may remove its own
+
+
+# Checks that a program of Haskap's own on a test root, no test itself, is refused them too.
+def test_a_program_on_a_test_root_is_refused_the_custom_entries_of_the_person(fake_co, tmp_path):
+    probe = ROOTS.replace('("home", paths.haskap_home)', '("home", paths.haskap_home), '
+                          '("entries", lambda: paths.findable("haskap-custom-entries"))')
+    assert probe != ROOTS
+    (fake_co / "scripts").mkdir(exist_ok=True)
+    (fake_co / "scripts" / "probe.py").write_text(probe, encoding="utf-8")
+    home = paths.mark_scratch_root(tmp_path / "scratch")
+    try:
+        for extra, refused in (({"HASKAP_HOME": str(home)}, True), ({}, False), (
+                {"HASKAP_HOME": str(home), "HASKAP_ROOTS_HOME": str(tmp_path)}, False)):
+            out = subprocess.run([sys.executable, "-I", "-B", str(fake_co / "scripts" / "probe.py"), str(fake_co)],
+                                 env=_bare_env(extra), capture_output=True, text=True, timeout=120, check=False)
+            assert out.returncode == 0, out.stderr[-3000:]
+            got = json.loads(out.stdout.strip().splitlines()[-1])
+            assert got["test_mode"] is False and got["entries"].startswith("refused: ") == refused, got
+            assert not refused or "HASKAP_ROOTS_HOME" in got["entries"], got
+    finally:
+        shutil.rmtree(fake_co / "scripts", ignore_errors=True)
+
+
 # Checks that links cannot redirect a write: settings folder of a test root that is a link into
 #   the fake real root, and a token file that is a link into it, are refused, as is a direct
 #   write through such a link once that root is a default one.

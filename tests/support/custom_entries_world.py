@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from harness import paths
 from harness.custom_entries import folder, store
 from harness.entries import install
 from tests.entries.test_run_entry import _bwrap_works, _exec_check_works
@@ -26,6 +27,7 @@ needs_sandbox = pytest.mark.skipif(not (_bwrap_works() and _exec_check_works()),
 # Puts the worked example into the person's folder as ``slug``. Returns: its folder.
 def put(slug: str = "word-count", **changed: str) -> Path:
     where = folder.root() / slug
+    paths.guard_write(where)
     shutil.copytree(EXAMPLE, where)
     for rel, text in changed.items():
         (where / rel).write_text(text, encoding="utf-8")
@@ -156,6 +158,7 @@ def write(slug: str, manifest: dict | None = None, argv: str = "", files: dict |
     import yaml
 
     where = folder.root() / slug
+    paths.guard_write(where)
     doc = {"schema": 1, "name": slug.replace("-", " ").capitalize(),
            "summary": "Does one thing for a test and writes what it saw.",
            "outcome": "See what a tool can do",

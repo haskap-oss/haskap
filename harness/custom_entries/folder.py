@@ -43,8 +43,9 @@ class Item:
 
 
 # Returns: The folder that holds every custom entry's folder (not created).
+# Errors: RealDataRefused for the person's own, in a test or a probe (paths.findable).
 def root() -> Path:
-    return paths.findable_home() / NAME
+    return paths.findable(NAME)
 
 
 # Returns: Entry ``slug``'s folder (which may not exist).
