@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import remote, remote_agent
+from harness.entries import brought_home, remote, remote_agent
 from harness.machines import placement, vm_session
 from tests.entries import test_remote_entry as entry
 from tests.entries.test_remote_entry import _archive, _Packs
@@ -214,7 +214,7 @@ def test_nothing_is_unpacked_through_a_link(here, tmp_path, to):
     into.mkdir()
     left = remote.Machine(_Packs(archive), root="/nowhere").fetch(["/a", "/b"], into)
     assert (into / "0" / "l" / "planted").read_text() == "x" and not (into / "0" / "l").is_symlink()
-    assert sorted(left[0]) == [("deep/p", ""), ("l", to)]
+    assert sorted((rel, brought_home.leads_to(is_)) for rel, is_ in left[0]) == [("deep/p", ""), ("l", to)]
     assert list((into / "1").iterdir()) == [] and list((into / "0" / "deep").iterdir()) == []
     assert _tree(tmp_path / "disk") == {"sub": "/", "big.csv": "mine"}
 
@@ -298,7 +298,7 @@ def test_the_vm_has_what_is_here_before_the_second_run(here, tmp_path):
 INSENSITIVE = '''
 import json, os, subprocess, sys
 from pathlib import Path
-from harness.entries import remote
+from harness.entries import brought_home, remote
 at = Path(sys.argv[1])
 subprocess.run(["mount", "-t", "tmpfs", "-o", "casefold", "none", str(at)], check=True)
 (at / "x").mkdir()
@@ -461,7 +461,7 @@ FULL = '''
 import json, os, shutil, subprocess, sys
 from pathlib import Path
 from types import SimpleNamespace
-from harness.entries import remote
+from harness.entries import brought_home, remote
 from tests.entries.test_remote_entry import _archive, _Packs
 at = Path(sys.argv[1])
 subprocess.run(["mount", "-t", "tmpfs", "-o", "size=3m", "none", str(at)], check=True)

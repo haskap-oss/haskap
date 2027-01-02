@@ -459,7 +459,7 @@ def check_pulled(tar_path: Path, prints: dict, into: Path,
         if want != seen:
             # (The system here may take two names for one: then a file is under that of another, or was left out for it.)
             names = brought_home.Names(work)
-            twins = {f"{i}/{rel}": f"{brought_home.TWINS}/{brought_home.number_of(to)}" for i, all_ in left.items()
+            twins = {f"{i}/{rel}": f"{brought_home.TWINS}/{brought_home.twin_of(to)}" for i, all_ in left.items()
                      for rel, to in all_ if brought_home.kind_of(to) == "same"}
             here = {twins.get(name) or names.of(name) or name: digest for name, digest in want.items()}
             want = here if len(here) == len(want) else want

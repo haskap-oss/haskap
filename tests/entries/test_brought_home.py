@@ -197,6 +197,27 @@ def test_a_file_in_a_folders_place_and_a_folder_in_a_files(home, trip):
     assert _files(home) == {"d": "a file now", "f/y": "y"}
 
 
+# A file beside a folder is no database's log, whatever it is called: it neither goes with the folder nor is it left out with it.
+def test_a_file_beside_a_folder_is_no_log_of_it(home, trip):
+    (home / "d").mkdir()
+    (home / "d-wal").write_text("mine")
+    t = trip()
+    (t.there / "d").rmdir()
+    (t.there / "n").mkdir()
+    (t.there / "n-journal").write_text("new")
+    assert t.back() == "" and not (home / "d").exists()
+    assert _files(home) == {"d-wal": "mine", "n-journal": "new"}
+
+
+# What a run leaves of a log whose database it took away is not lost without a word.
+def test_a_log_that_is_left_of_a_database_is_there(home, trip):
+    (home / "d.db").write_text("mine")
+    t = trip()
+    (t.there / "d.db").unlink()
+    (t.there / "d.db-wal").write_text("its log")
+    assert t.back() == "" and _files(home) == {"d.db-wal": "its log"}
+
+
 def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
     (home / "d").mkdir()
     (home / "d/x").write_text("x")

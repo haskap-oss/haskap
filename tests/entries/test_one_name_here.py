@@ -91,6 +91,20 @@ for up, a, b in (("", "bk", "BK"), ("up/to/", "\\u00e9k", "\\u00c9K"), ("up/to/"
     tried(f"inside {which}", {f"{up}{a}/l": "-> ../up"}, lambda t: put(t, {f"{up}{b}/l": "other"}))
     tried(f"above {which}", {f"{up}{a}/c/l": "-> ../../up"}, lambda t: put(t, {f"{up}{b}/c": "other"}))
 tried("linked", {"bk": "mine"}, lambda t: twice(t, "BK"))
+# A database, and the log that SQLite keeps beside it.
+IS = "SQLite format 3\\0"
+db, log = {"k.db": IS + "mine"}, {"k.db": IS + "mine", "k.db-wal": "my log"}
+tried("dbnew", db, lambda t: put(t, {"K.db": IS + "other", "K.db-wal": "its log"}))
+tried("dbin", {"a/k.db": IS + "mine"}, lambda t: put(t, {"A/k.db": IS + "other", "A/k.db-wal": "its log"}))
+tried("dblone", db, lambda t: put(t, {"K.db-wal": "its log"}))
+tried("dbold", log, lambda t: [removed(t, "k.db-wal"), put(t, {"k.db": IS + "changed", "K.db-wal": "its log"})])
+tried("dbmine", log, lambda t: put(t, {"K.db": IS + "other"}))
+tried("dbordinary", {"K.db-wal": "mine"}, lambda t: put(t, {"k.db": IS + "other", "k.db-wal": "its log"}))
+tried("dbboth", {"k.db": IS + "mine", "K.db-wal": "my log"}, lambda t: put(t, {"new": "new"}))
+tried("dbtwo", {}, lambda t: put(t, {"K.db": IS + "1", "k.db": IS + "2", "k.db-wal": "its log"}))
+tried("dbfolder", log, lambda t: put(t, {"K.db/new": "new"}))
+tried("dbfolders", db, lambda t: put(t, {"K.db/new": "new", "K.db-wal": "its log"}))
+tried("linknew", {}, lambda t: put(t, {"BK": "new", "bk": "-> d"}))
 print(json.dumps(out))
 '''
 
@@ -105,7 +119,7 @@ def came(tmp_path_factory):
     p = subprocess.run(["unshare", "-rm", sys.executable, "-c", CASES, str(at)], check=False, capture_output=True, text=True,
                        cwd=Path(remote.__file__).parents[2])
     assert p.returncode == 0, p.stderr
-    return json.loads(p.stdout)
+    return json.loads(p.stdout.replace("SQLite format 3\\u0000", ""))
 
 
 # What each case leaves here: what is at the name as it was here (None: nothing needs to be), and what is kept beside.
@@ -167,3 +181,28 @@ def test_a_file_made_here_in_that_very_moment_stays_and_the_runs_is_kept(tmp_pat
     kept, = (tmp_path / "spool").glob("hx-kept-*/last")
     assert kept.read_text() == "the run's" and str(kept.parent) in said
     assert "Another program here" in said and said.count(": last.") == 1 and "takes their names" not in said
+
+
+# A database's log is never beside another database, whose system would take it for that one's own, and is kept with its own.
+@pytest.mark.parametrize(("case", "here", "beside"), [
+    ("dbnew", {"k.db": "mine"}, ["its log", "other"]),
+    ("dbin", {"a/k.db": "mine"}, ["its log", "other"]),
+    ("dblone", {"k.db": "mine"}, ["its log"]),
+    ("dbold", {"k.db": "changed"}, ["its log"]),
+    ("dbmine", {"k.db": "mine", "k.db-wal": "my log"}, ["other"]),
+    ("dbordinary", {"K.db-wal": "mine"}, ["its log", "other"]),
+    ("dbboth", {"k.db": "mine", "K.db-wal": "my log", "new": "new"}, []),
+    ("dbtwo", {"K.db": "1"}, ["2", "its log"]),
+    ("dbfolder", {"k.db": "mine", "k.db-wal": "my log"}, ["new"]),
+    ("dbfolders", {"k.db": "mine"}, ["its log", "new"])])
+def test_a_log_goes_where_its_database_goes(came, case, here, beside):
+    cases = {k: v for k, v in came.items() if k.startswith(f"{case} ")}
+    assert len(cases) == 6
+    wrong = {k: v for k, v in cases.items() if ({n: is_ for n, is_ in v[0].items() if is_ != "/"}, sorted(v[1])) != (here, beside)}
+    assert not wrong, json.dumps(wrong, indent=1)
+
+
+def test_a_new_link_whose_name_is_taken_is_said_to_be_that(came):
+    for which in (k for k in came if k.startswith("linknew")):
+        own, _beside, said = came[which]
+        assert own["BK"] == "new" and "computer takes" in said and "lead out" not in said, came[which]

@@ -61,6 +61,8 @@ MAX_JSON = 8 << 20
 MAX_MORE = 64 << 20
 # What SQLite keeps beside a database: what was not yet written in it, and its memory of that (never sent for a change).
 LOGS, SHARED = ("-wal", "-journal"), "-shm"
+# The ends of the names of a database and of all that is its own beside it: it goes nowhere without these, nor they without it.
+WHOLE = ("", *LOGS, SHARED)
 # One thing of a home: what it is ("folder", "link", "file", "program": a file that may be run), how long, and its digest
 # (of a link, what it leads to).
 Thing = tuple[str, int, str]
@@ -68,7 +70,8 @@ Thing = tuple[str, int, str]
 OTHER: Thing = ("other", 0, "")
 # How what a file leads to begins that was left out of what came back since this computer takes its name for that of another
 # one in it (harness.entries.remote.unpack): nothing that a link can lead to. After it: a number, by which it is in TWINS, a
-# folder beside the copies, until it is where the person finds it; "/"; and that other one's name.
+# folder beside the copies, until it is where the person finds it (a database and what is beside it have one: "3", "3-wal");
+# "/"; and that other one's name, of a database's log the database's. Of a link: no number, and what it leads to.
 SAME, TWINS = "\0", "twins"
 
 
@@ -90,6 +93,11 @@ class Sent:
     old: Path
 
 
+# Returns: Whether ``thing`` is a file.
+def is_file(thing: Thing | None) -> bool:
+    return thing is not None and thing[0] in ("file", "program")
+
+
 # Returns: The home of ``homes`` that ``place`` is in, None for none.
 def home_of(place: Path, homes: Iterable[Path]) -> Path | None:
     return next((h for h in homes if place == h or h in place.parents), None)
@@ -100,7 +108,7 @@ def _joined(at: str, rel: str) -> str:
 
 
 # Returns: The database that file ``rel`` is, or is kept beside.
-def _base(rel: str) -> str:
+def base_of(rel: str) -> str:
     return next((rel.removesuffix(end) for end in (*LOGS, SHARED) if rel.endswith(end)), rel)
 
 
@@ -158,7 +166,7 @@ def _copied(place: Path, to: Path) -> list[str]:
     plain_copy.copy_tree(place, to, leave_out=[os.fsdecode(n) for n in SKIP])
     out = []
     for log in sorted(p for p in to.rglob("*-wal") if p.is_file() and not p.is_symlink()):
-        db = log.with_name(_base(log.name))
+        db = log.with_name(base_of(log.name))
         rel = db.relative_to(to).as_posix()
         # (One that is no sound database goes as its files are. One that never rests for a moment is not sent torn.)
         with contextlib.suppress(run_database.Damaged, FileNotFoundError):
@@ -177,7 +185,7 @@ def _put_by(fh: IO[bytes], sent: Sent) -> None:
         for m in tar:
             name = _joined(sent.at, m.name.partition("/")[2])
             is_json = name.endswith(".json") and m.size <= MAX_JSON and sent.was.get(name) == sent.own.get(name)
-            if m.isreg() and (is_json or _base(name) in sent.databases):
+            if m.isreg() and (is_json or base_of(name) in sent.databases):
                 to = sent.old / name
                 to.parent.mkdir(parents=True, exist_ok=True)
                 with tar.extractfile(m) or contextlib.nullcontext() as src, open(to, "wb") as out:
@@ -212,10 +220,17 @@ def _called_as_here(got: Path, sent: Sent, gone: list[str], home: Names) -> bool
     came, start, any_ = Names(got), f"{sent.at}/" if sent.at else "", False
     for r in sorted(r for r in gone if r != sent.at):
         rel = r.removeprefix(start)
+        if (db := base_of(rel)) != rel and is_file(sent.was[r]) and (
+                is_file(sent.was.get(start + db)) or came.of(db) == db and is_file(_thing(got, db))):
+            # (A database's log is called so with it, never by itself.)
+            continue
         other = came.of(rel) or next((n for n in came.alike(rel) if home.of(start + n) == r), None)
         if other is not None and other != rel and start + other not in sent.was:
             came.rename(other, rel)
             any_ = True
+            for end in WHOLE[1:]:
+                if came.of(other + end) == other + end and start + other + end not in sent.was and came.of(rel + end) is None:
+                    came.rename(other + end, rel + end)
     return any_
 
 
@@ -310,6 +325,10 @@ def mine_first(got: Path, here: Path, left: list[tuple[str, str]], sent: Sent | 
     def is_here(rel: str) -> bool:
         return names.of(rel) == rel if sent is None else _joined(sent.at, rel) in sent.was
 
+    same: dict[str, list[tuple[str, str, str]]] = {}
+    def was_file(rel: str) -> bool:
+        return is_here(rel) and is_file(_thing(here, rel) if sent is None else sent.was[_joined(sent.at, rel)])
+
     for theirs, to in left:
         rel = theirs
         for n in range(1, rel.count("/") + 1):
@@ -319,16 +338,60 @@ def mine_first(got: Path, here: Path, left: list[tuple[str, str]], sent: Sent | 
                 if (other := came.of(folder)) not in (None, folder):
                     came.rename(other, folder)
         if kind_of(to) == "same":
-            number, other = number_of(to), to.partition("/")[2]
-            if is_here(theirs) and not is_here(other) and (at := came.of(rel)) is not None:
-                twin, spare = got.parent / TWINS / number, got.parent / TWINS / f"{number}-"
-                os.rename(got / at, spare)
-                os.rename(twin, got / os.path.dirname(at) / os.path.basename(rel))
-                os.rename(spare, twin)
-                out.append((other, f"{SAME}{number}/{rel}"))
-                continue
-        out.append((rel, to))
+            same.setdefault(number_of(to), []).append((theirs, rel, to))
+        else:
+            out.append((rel, to))
+    for number, its in same.items():
+        out += _mine(got, came, is_here, was_file, number, its)
     return out
+
+
+# Has what was left out of copy ``got`` by ``number`` (``its``: its names, what it is called here, what it leads to), a file or
+#   a database and what is beside it, change places with what has its name there, where it ``is_here`` (``was_file``: as a file)
+#   and the other is not.
+# Returns: What is left out now. Errors: OSError.
+def _mine(got: Path, came: Names, is_here: Callable[[str], bool], was_file: Callable[[str], bool], number: str,
+          its: list[tuple[str, str, str]]) -> list[tuple[str, str]]:
+    twins, all_ = got.parent / TWINS, [(rel, to) for _, rel, to in its]
+    others = [to.partition("/")[2] for _, _, to in its]
+    if not any(is_here(theirs) for theirs, _, _ in its):
+        return all_
+
+    def stays(theirs: str, other: str) -> bool:
+        return other != theirs and (was_file if end_of(other) != end_of(theirs) else is_here)(other)
+
+    if any(stays(theirs, other) for (theirs, _, _), other in zip(its, others, strict=True)):
+        out = []
+        for (theirs, rel, to), other in zip(its, others, strict=True):
+            # (A log under another name than its database's: where both are here, a system that takes the two for one made it so.)
+            if end_of(theirs) and not end_of(other) and was_file(theirs) and was_file(other) and not os.path.lexists(got / rel):
+                os.rename(twins / f"{number}{end_of(rel)}", got / rel)
+            else:
+                out.append((rel, to))
+        return out
+
+    def called(theirs: str, rel: str) -> str:
+        return _joined(os.path.dirname(theirs), os.path.basename(came.of(rel) or ""))
+
+    left, above = {}, os.path.dirname(its[0][1])
+    for (theirs, rel, _), other in zip(its, others, strict=True):
+        # (What has the name of its database, what has its own, and what would be beside it then but was not.)
+        logs = [] if end_of(rel) else [n for n in (rel + end for end in WHOLE[1:])
+                                       if is_file(_thing(got, n)) and not was_file(called(theirs, n))]
+        for name, one in ((base_of(rel), other), *((n, called(theirs, n)) for n in (rel, *logs))):
+            at = came.of(name)
+            if at is None or end_of(one) != end_of(name):
+                continue
+            above = os.path.dirname(at)
+            for end in [""] if end_of(at) or not is_file(_thing(got, at)) else WHOLE:
+                if os.path.lexists(got / (at + end)) and (not end or is_file(_thing(got, at + end))):
+                    os.rename(got / (at + end), twins / f"{number}x{end_of(one + end)}")
+                    left[one + end] = f"{SAME}{number}x{end_of(one + end)}/{base_of(rel)}"
+    if not left:
+        return all_
+    for _, rel, _ in its:
+        os.rename(twins / f"{number}{end_of(rel)}", got / above / os.path.basename(rel))
+    return list(left.items())
 
 
 # Puts what the run there ``made`` and took away (``gone``; changed) of ``sent`` in its home, ``got`` as it came back but for
@@ -339,7 +402,7 @@ def mine_first(got: Path, here: Path, left: list[tuple[str, str]], sent: Sent | 
 def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str, left: Iterable[tuple[str, str]] = ()
              ) -> list[str]:
     said = [(kind_of(to), _joined(sent.at, rel), to) for rel, to in left
-            if sent.was.get(_joined(sent.at, rel)) != ("link", 0, to)]
+            if sent.was.get(_joined(sent.at, rel)) != ("link", 0, leads_to(to))]
     back = _Back(got, sent, f"{FROM}/{time.strftime('%Y-%m-%d-%H%M%S')}-{os.urandom(3).hex()}")
     if made or gone:
         own = _own_links(sent)
@@ -355,10 +418,13 @@ def put_back(got: Path, sent: Sent, made: list[str], gone: list[str], name: str,
             kept = {r: _is_in(r, own) for r in (*made, *gone)}
             # (What is new, and here under the name of another, or has that of a link left out for it: that stays, and this is
             # kept beside.)
-            names, links_ = Names(sent.home), [_joined(sent.at, rel) for rel, to in left if kind_of(to) == "link"]
+            names, links_ = Names(sent.home), [_joined(sent.at, rel) for rel, to in left if leads_to(to)]
             twins = {r for r in made if not kept[r] and (r not in sent.was and names.is_taken(r) or _is_in(r, links_))}
+            # (What is beside a database that came goes with it.)
+            twins = {r for r in twins if not (end_of(r) and is_file(_thing(*back._there(base_of(r)))))}
             for rel in sorted(twins):
                 back.twin(rel)
+            twins |= {rel + end for rel in twins if is_file(_thing(*back._there(rel))) for end in WHOLE[1:]}
             made = [r for r in made if r not in twins]
             try:
                 back.all([r for r in made if not kept[r]], [r for r in gone if not kept[r]])
@@ -444,11 +510,17 @@ def some(names: Iterable[str]) -> str:
 
 # Returns: What told calls what was left out of a copy, by what it leads to (harness.entries.remote.unpack).
 def kind_of(to: str) -> str:
-    return "same" if to.startswith(SAME) else "link" if to else "other"
+    return "twin" if to.startswith(f"{SAME}/") else "same" if to.startswith(SAME) else "link" if to else "other"
+
+
+# Returns: What a link that was left out of a copy leads to, of what it is there; "" for what is no link.
+def leads_to(to: str) -> str:
+    return to.removeprefix(f"{SAME}/") if kind_of(to) in ("twin", "link") else ""
 
 
 # Returns: Where ``rel`` can be put in folder ``at`` of ``root``, as a name in ``root``: by its name there, or in a folder "2",
-#   "3" ... of it where that or a folder on the way to it is taken, also by one that the system takes for it.
+#   "3" ... of it where that or a folder on the way to it is taken, also by one that the system takes for it, or where it
+#   would be beside a database, or the log of one, that is not its own.
 def free_in(root: Path, at: str, rel: str) -> str:
     def is_folder(way: str) -> bool:
         return not os.path.lexists(root / way) or stat.S_ISDIR(os.lstat(root / way).st_mode)
@@ -456,27 +528,41 @@ def free_in(root: Path, at: str, rel: str) -> str:
     for n in itertools.count(1):
         name = f"{at}/{rel}" if n == 1 else f"{at}/{n}/{rel}"
         ways = [p.as_posix() for p in PurePosixPath(name).parents if p.is_relative_to(at)]
-        if not os.path.lexists(root / name) and all(map(is_folder, ways)):
+        its = (os.path.lexists(root / f"{one}{end}") for one in {name, base_of(name)} for end in WHOLE)
+        if all(map(is_folder, ways)) and not any(its):
             return name
     raise AssertionError("one of them is free")
 
 
-# Returns: The number of a file left out for its name (SAME), of what it leads to.
-def number_of(to: str) -> str:
+# Returns: What a file left out for its name (SAME) is called in TWINS, of what it leads to.
+def twin_of(to: str) -> str:
     return to.removeprefix(SAME).partition("/")[0]
+
+
+# Returns: Its number, which a database and what is beside it have in common.
+def number_of(to: str) -> str:
+    return twin_of(to).partition("-")[0]
+
+
+# Returns: What the name of what is beside a database has after that one's; "" of any other file.
+def end_of(rel: str) -> str:
+    return rel[len(base_of(rel)):]
 
 
 # Puts the files left out of copy ``got`` for their names (SAME), of those ``left`` out of it, in folder ``at`` of ``root``,
 #   each by its name (free_in).
 # Returns: What told says of the links in one that is a folder (mine_first): they are left out. Errors: OSError.
 def keep_twins(got: Path, left: Iterable[tuple[str, str]], root: Path, at: str) -> list[tuple[str, str, str]]:
-    said = []
+    said, places = [], {}
     for rel, to in left:
         if kind_of(to) != "same":
             continue
-        number = number_of(to)
+        number = twin_of(to)
         twin = got.parent / TWINS / number
-        name = free_in(root, at, rel)
+        # (A database and what is beside it go to one folder.)
+        if (its := number_of(to)) not in places:
+            places[its] = base_of(free_in(root, at, rel))
+        name = places[its] + number.removeprefix(its)
         if not twin.is_dir():
             anchored.put_file(twin.parent, number, root, name)
             continue
@@ -632,6 +718,14 @@ class _Back:
             self._names = Names(self.home)
         return self._names.of(rel)
 
+    # Returns: Whether ``rel`` was no file when it was sent.
+    def _is_new(self, rel: str) -> bool:
+        return not is_file(self.sent.was.get(rel))
+
+    # Returns: Whether another thing has the name of ``rel`` here.
+    def _is_another(self, rel: str) -> bool:
+        return self._called(rel) not in (None, rel)
+
     # Keeps ``rel``, whose name another one has here, in the folder for that; of a folder, what is in it is looked at by itself.
     def twin(self, rel: str) -> None:
         if (is_ := _thing(*self._there(rel))) is None or is_[0] == "folder":
@@ -652,10 +746,10 @@ class _Back:
         for db in sorted(dbs):
             if any(db + end in names for end in ("", *LOGS) for names in (made, gone)):
                 self._tried(db, self._database)
-        rest = [r for r in made if _base(r) not in dbs]
+        rest = [r for r in made if base_of(r) not in dbs]
         # (A file where a folder was: once what was in that is gone.)
         late = [r for r in sorted(rest) if not self._tried(r, self._file)]
-        for rel in sorted((r for r in gone if _base(r) not in dbs), reverse=True):
+        for rel in sorted((r for r in gone if base_of(r) not in dbs), reverse=True):
             with contextlib.suppress(FileNotFoundError, anchored.UnsafePath):
                 self._gone(rel)
         for rel in late:
@@ -665,14 +759,15 @@ class _Back:
     def _databases(self, made: list[str], gone: list[str]) -> set[str]:
         out, there = set(), {*made, *self.sent.was}
         for rel in (*made, *gone):
-            db = _base(rel)
-            if db in self.sent.databases or db != rel and db in there:
+            db = base_of(rel)
+            if db in self.sent.databases or db != rel and db in there and (
+                    is_file(self.sent.was.get(db)) or is_file(_thing(*self._there(db)))):
                 out.add(db)
             elif rel in made and _thing(*self._there(rel)) not in (None, OTHER):
                 with contextlib.suppress(OSError), anchored.opened(*self._there(rel)) as fh:
                     if fh.read(16) == b"SQLite format 3\0":
                         out.add(rel)
-            elif any(rel + end in self.sent.was for end in (*LOGS, SHARED)):
+            elif is_file(self.sent.was.get(rel)) and any(rel + end in self.sent.was for end in WHOLE[1:]):
                 out.add(rel)
         return out
 
@@ -711,7 +806,9 @@ class _Back:
         new, here, had = _thing(root, at), _thing(self.home, rel), self.sent.own.get(rel)
         if new is None or here == new:
             return True
-        if here is not None and self._called(rel) not in (None, rel):
+        # (Also what is of no database that came, but would be beside one here.)
+        if here is not None and self._is_another(rel) or end_of(rel) and self._is_new(rel) and not is_file(
+                _thing(*self._there(base_of(rel)))) and is_file(_thing(self.home, base_of(rel))):
             self.twin(rel)
             return True
         free = here is None or here == had
@@ -816,8 +913,16 @@ class _Back:
                     if held and self._logs(db) == here[1:]:
                         self._alone(db)
                         anchored.unlink(self.home, db)
+            # (What the run there left of it is like any other file where it is gone, and else kept beside.)
+            is_gone = _thing(self.home, db) is None
+            for end, it in zip(LOGS, new[1:], strict=True):
+                if it is not None and it != self.sent.was.get(db + end):
+                    self._file(db + end) if is_gone else self._apart(db + end)
             return True
         if here == new:
+            return True
+        if self._is_new(db) and any(self._is_another(db + end) for end in WHOLE):
+            self.twin(db)
             return True
         # (One that somebody has open here is not replaced: what they write then would be in a file without a name.)
         if (here[0] is None or free) and self._replaced(root, at, any(new[1:]), db, here):
