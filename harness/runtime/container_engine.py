@@ -203,8 +203,7 @@ class Engine:
             cons = list(self._containers.values())
             self._containers.clear()
         for c in cons:
-            self._stop(c)
-            self._let_go(c)
+            self._end(c)
             # Its overlay (written as fake-root) is removed the way an image is removed.
             self._remove(c.work)
         with contextlib.suppress(OSError):
@@ -486,10 +485,9 @@ class Engine:
 
     def _container_delete(self, conn, cid: str) -> bool:
         c = self._get(cid)
-        self._stop(c)
         with self._lock:
             self._containers.pop(cid, None)
-        self._let_go(c)
+        self._end(c)
         self._remove(c.work)
         self.emit({"event": "adapter_control", "control": "container_removed", "id": cid})
         return _send_text(conn, 204, "")
@@ -525,6 +523,13 @@ class Engine:
             if c.mount is not None:
                 c.mount.close()
                 c.mount = None
+
+    # Ends ``c`` for good. (Its commands are stopped twice: one may be starting at this very moment,
+    #   and none can start once it is let go.)
+    def _end(self, c: _Container) -> None:
+        self._stop(c)
+        self._let_go(c)
+        self._stop(c)
 
     def _stop(self, c: _Container) -> None:
         c.running = False
@@ -721,13 +726,14 @@ class Engine:
                                           **memory_limit.bus_env()},
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, pass_fds=jail.held_fds(c.layout))
+                # (Before the lock is let go: whoever ends the container next finds it.)
+                c.exec_procs.append(p)
         except (EngineError, OSError) as exc:
             if inside is not None:
                 inside.close()
             _write_frame(conn, _STDERR, f"{exc.message}\n".encode() if isinstance(exc, EngineError)
                          else f"the command could not start: {exc}\n".encode())
             return 126
-        c.exec_procs.append(p)
 
         def pump(pipe, stream: int) -> None:
             # (What is there now, at most 32 KiB, so an interactive program's output is sent on

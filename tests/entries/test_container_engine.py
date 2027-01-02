@@ -8,7 +8,8 @@
 #   * each container is a Haskap sandbox: its pinned image as the root of its own bubblewrap
 #     jail (an overlay thrown away when it stops), no network of its own, a memory limit, and
 #     every command it runs (docker exec) checked by Haskap's risk check first;
-#   * commands that run at once in a container work on one set of files, as in a real one;
+#   * commands that run at once in a container work on one set of files, as in a real one, and none
+#     outlives it, however late it starts;
 #   * a container the entry does not remove is still torn down when the run ends.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed lifecycle is skipped where
 #   bubblewrap, a container overlay root or a memory limit is not available here.
@@ -576,6 +577,62 @@ def test_a_containers_commands_work_at_once_on_one_set_of_files(tmp_path, monkey
     finally:
         eng.close()
     assert sorted((p.name, p.is_symlink() or p.read_text()) for p in deep.iterdir()) == image
+
+
+# A command that starts in the very moment its container is removed, or the engine closes, ends with
+# it. (Here it was asked about before, and starts once the container's commands were looked for.)
+@pytest.mark.parametrize("how", ["removed", "closed"])
+def test_a_command_that_starts_as_its_container_ends_does_not_go_on(tmp_path, monkeypatch, how):
+    why = container.problem() or memory_limit.problem() or container_mount.problem()
+    if why:
+        pytest.skip(why)
+    layer = _bash_layer(tmp_path / "layer.tar.gz")
+    if layer is None:
+        pytest.skip("bash is not here")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "images")
+    ref, digest = "docker.io/library/haskap-test", _digest(reg.index)
+    container.pull(container.Pin(ref=ref, digest=digest), fetch=reg)
+    asked, looked = threading.Event(), threading.Event()
+
+    def risk(_command: str, _cwd: str):
+        asked.set()
+        looked.wait(60)
+        return True, ""
+
+    eng = container_engine.Engine({ref: digest}, tmp_path / "work", risk=risk, memory_mb=0)
+    try:
+        c = _Client(eng.path)
+        cid = c.call("POST", "/containers/create", {"Image": ref})[1]["Id"]
+        assert c.call("POST", f"/containers/{cid}/start")[0] == 204
+        upper, stop = tmp_path / "work" / f"c-{cid[:12]}" / "upper", eng._stop
+
+        def sh() -> None:
+            with contextlib.suppress(KeyError, TypeError, OSError, ValueError):
+                c.exec_run(cid, ["bash", "-c", "echo on >/on; read -t 600 <> <(:)"])
+
+        def stopped(box) -> None:
+            stop(box)
+            if not looked.is_set():
+                looked.set()
+                _until((upper / "on").exists)
+
+        monkeypatch.setattr(eng, "_stop", stopped)
+        t = threading.Thread(target=sh, daemon=True)
+        t.start()
+        assert asked.wait(60)
+        if how == "removed":
+            assert c.call("DELETE", f"/containers/{cid}")[0] == 204
+        else:
+            eng.close()
+        t.join(30)
+        assert not t.is_alive()
+        _until(lambda: not _still(upper))
+        assert not upper.exists()
+    finally:
+        looked.set()
+        eng.close()
 
 
 # Waits until ``what`` holds. (The last of a mount is written to disk first, which takes its time on a busy one.)
