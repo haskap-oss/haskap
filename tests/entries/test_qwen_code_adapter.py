@@ -95,7 +95,7 @@ def test_its_manifest_pins_its_release_and_opens_every_connection(monkeypatch):
 
 @pytest.mark.skipif(_installed() is None, reason="Qwen Code is not installed here")
 def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
-    from adapters.qwen_code_adapter import runner
+    from adapters.qwen_code_adapter import runner, surfaces
 
     ctx = _ctx(tmp_path)
     plan = runner.RUNNER.prepare(ctx)
@@ -116,7 +116,10 @@ def test_its_settings_are_haskaps_and_nothing_of_the_persons(tmp_path):
     assert "pretooluse_hook.py" in check["hooks"][0]["command"]
     env = plan.env
     assert env["QWEN_CODE_SYSTEM_SETTINGS_PATH"] == str(settings_file)
-    assert env["OPENAI_API_KEY"] == "hx-grant-token" and env["HASKAP_CLIENT_ONLY"] == "OPENAI_API_KEY"
+    assert env["OPENAI_API_KEY"] == "hx-grant-token"
+    # Haskap's code in its own process (its chats whole also on a slow disk), kept from its commands.
+    assert env["NODE_OPTIONS"] == f"--import={surfaces.CHATS.as_uri()}"
+    assert env["HASKAP_CLIENT_ONLY"] == "OPENAI_API_KEY,NODE_OPTIONS"
     assert json.loads(env["HASKAP_SHELL_TOOLS"]) == ["run_shell_command", "monitor"]
     assert env["OPENAI_BASE_URL"].startswith("http://127.0.0.1:")
     assert env["OPENAI_MODEL"] == "gpt-4.1-mini" and env["QWEN_TELEMETRY_ENABLED"] == "false"

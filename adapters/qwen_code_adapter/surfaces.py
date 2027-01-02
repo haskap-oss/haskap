@@ -6,8 +6,9 @@
 #   * ``channel`` (CHANNEL): `qwen channel start`, its messaging channels, each on an account the person
 #     connected (CHANNELS) and answering only who they named; off with every other control from a phone
 #     until that is tested (harness.runtime.remote_access).
-#   And how every program they start goes through Haskap's (programs: preload/haskap_programs.mjs).
-# Used by: adapters/qwen_code_adapter/runner.py; tests/entries/test_qwen_commands.py.
+#   And how every program they start goes through Haskap's (programs: preload/haskap_programs.mjs),
+#   and a chat is whole in its file also on a slow disk (chats: preload/haskap_chats.mjs).
+# Used by: adapters/qwen_code_adapter/runner.py; tests/entries/test_qwen_commands.py, test_qwen_chats.py.
 
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COMMANDS, CHANNEL = "commands", "channel"
 SCRIPT, PRELOAD = HERE / "commands.py", HERE / "preload" / "haskap_programs.mjs"
+# What has a chat whole in its file also on a slow disk, and the versions of Qwen Code that write a chat as it
+# expects (chats): look at writeLine in packages/core/src/utils/jsonl-utils.ts before another is named here.
+CHATS, CHATS_OF = HERE / "preload" / "haskap_chats.mjs", ("0.27.2",)
 # Its commands (packages/cli/src/config/config.ts).
 NAMES = ("mcp", "memory", "extensions", "auth", "hooks", "channel", "board", "serve", "daemon", "attach",
          "sessions", "agents", "batch", "update", "sandbox", "review", "autofix-pr")
@@ -113,6 +117,20 @@ def programs(package: Path, shell: Path, server: Path, own, written=(), entries=
             "entries": [str(p) for p in entries], "refused": list(OPTIONS)}
     return {"NODE_OPTIONS": " ".join([*more, f"--import={PRELOAD.as_uri()}"]),
             "HASKAP_QWEN_PROGRAMS": json.dumps(spec)}
+
+
+# Has every Node process of Qwen Code's (``package`` its own folder) started in ``env`` write its chats as
+#   preload/haskap_chats.mjs says. A version Haskap has not looked at writes them its own way.
+def chats(package: Path, env: dict) -> None:
+    try:
+        version = json.loads((Path(package) / "package.json").read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return
+    if version not in CHATS_OF:
+        return
+    env["NODE_OPTIONS"] = f"{env.get('NODE_OPTIONS', '')} --import={CHATS.as_uri()}".strip()
+    if "NODE_OPTIONS" not in env["HASKAP_CLIENT_ONLY"].split(","):
+        env["HASKAP_CLIENT_ONLY"] += ",NODE_OPTIONS"
 
 
 # Returns: ({its channel: its settings}, what the person's own settings of a channel would change that is

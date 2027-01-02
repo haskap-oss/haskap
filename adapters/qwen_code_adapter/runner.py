@@ -342,6 +342,7 @@ class _Runner:
         if theirs.programs:
             own_options = [o for o in node_options if o.startswith("--import=")]
             self._programs(ctx, env, shell, checked, (session,) if web else (), own_options)
+        surfaces.chats((ctx.install_dir / CLI).parent, env)
         if theirs.hosts:
             way = f"http://127.0.0.1:{ctx.proxy_port}"
             env.update(HTTPS_PROXY=way, https_proxy=way, NO_PROXY="127.0.0.1,localhost",
@@ -359,7 +360,7 @@ class _Runner:
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro, *theirs.reads,
                               *((github.SHIM.parent,) if own else ()),
-                              *((surfaces.PRELOAD.parent,) if theirs.programs else ()),
+                              surfaces.PRELOAD.parent,
                               *((Path(library),) if own and library is not None else ()),
                               *((Path(notes),) if notes is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, *rw),
@@ -530,6 +531,7 @@ class _Runner:
                own_runs.KEY_ENV: secrets.token_urlsafe(32)}
         env["HASKAP_CLIENT_ONLY"] += "," + ",".join([own_runs.KEY_ENV, *extra])
         self._programs(ctx, env, shell, server)
+        surfaces.chats((ctx.install_dir / CLI).parent, env)
         if channel:
             way = f"http://127.0.0.1:{ctx.proxy_port}"
             env.update(HTTPS_PROXY=way, https_proxy=way, NO_PROXY="127.0.0.1,localhost",
