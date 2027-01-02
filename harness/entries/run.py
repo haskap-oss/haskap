@@ -1245,7 +1245,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             request = {
                 "op": "launch", "entry": entry.id,
                 # (The person's own files in it are sent to a machine as they are, but for a key as it is.)
-                "working_copy": str(workspace),
+                "working_copy": str(workspace), "results": str(outputs_dir),
                 "plan": {"argv": list(plan.argv), "env": dict(plan.env),
                          "chdir": str(plan.chdir), "ro": [str(p) for p in plan.ro],
                          "rw": [str(p) for p in plan.rw],

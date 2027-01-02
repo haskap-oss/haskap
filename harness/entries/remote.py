@@ -79,13 +79,14 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from adapters._shared.injail import unix_client
-from harness.entries import brought_home
+from harness.entries import brought_home, left_over
 from harness.entries.remote_agent import SKIP
 from harness.platform import native
 from harness.runtime import anchored, file_lock, no_core, plain_copy, sock_compat
@@ -333,8 +334,12 @@ class Launch:
     argv: list[str]
     env: dict[str, str]
     writable: list[Path]
+    # The machine's id ("" for none known), which a later run there clears up by what this one could not (_cleared).
+    machine: str = ""
     # The run's working copy, the person's own files: a key in it is looked for only as it is (_without_keys).
     project: Path | None = None
+    # Its outputs folder.
+    results: Path | None = None
     # What its entry keeps between runs, which other runs may write in meanwhile: its home (the first) and the folders
     # beside it, and the home of its skill pack; and what its plan says of the databases in it (contract.KeptDatabase).
     shared: list[Path] = field(default_factory=list)
@@ -1275,7 +1280,16 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
     run_dir = f"{root}/runs/{uuid.uuid4().hex[:12]}"
     # Haskap's folder there and each run's are the user's alone.
     m.sh(f"mkdir -p -m 700 -- {shlex.quote(root)} && chmod 700 -- {shlex.quote(root)} && "
-         f"mkdir -p -m 700 -- {shlex.quote(root + '/runs')} {shlex.quote(run_dir)}")
+         f"mkdir -p -m 700 -- {shlex.quote(root + '/runs')}")
+    machine = getattr(launch, "machine", "")
+    _cleared(m, machine, root)
+    here = _noted(launch, root, run_dir)
+    try:
+        m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir)}")
+    except BaseException:
+        if here is not None:
+            here.kept()
+        raise
     # Its pinned images' one way out there (a container engine's or a service stack's).
     pins = {**((launch.engine or {}).get("images") or {}),
             **((launch.stack or {}).get("images") or {})}
@@ -1292,8 +1306,6 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
     try:
         exited = _run(m, launch, run_dir, send, ops, starts, jail, FORWARDER, pull)
         fetched = not exited.pop("not_back", False)
-        if not fetched:
-            exited = {**exited, "problems": [*(exited.get("problems") or ()), _stays(run_dir)]}
     except RemoteRefused as exc:
         fetched = not isinstance(exc, NotFetched)
         raise
@@ -1305,16 +1317,132 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
             pull.close()
         # (What is there alone is never taken away. Of the accounts it holds placeholders, no key.)
         if fetched:
-            with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
-                m._agent("clean", run_dir)
+            _clean(m, run_dir, here)
+        elif here is not None:
+            here.kept()
+    told = []
+    if not fetched and here is not None:
+        # (What holds no work of the person's goes now, if the machine answers again; else at the next run there.)
+        _cleared(m, machine, root)
+    left = _untold(machine, root) if machine else []
+    if not fetched and not any(one.what.get("run") == run_dir for one in left):
+        told.append(_stays(run_dir))
+    told += [_work_left(one.what) for one in left]
+    if told:
+        exited = {**exited, "problems": [*(exited.get("problems") or ()), *told]}
     # Sent once the run's folder there is gone and what it wrote is back here.
-    send(exited)
+    try:
+        send(exited)
+    except BaseException:
+        for one in left:
+            one.kept()
+        raise
+    for one in left:
+        _changed(one, {**one.what, "told": True})
+
+
+# Removes run folder ``run_dir`` on ``m``, of which all is here. ``here`` (its note, or None) stays for a later run when it
+#   cannot be: as it is while its run goes on there all the same, which may write more, else without any work.
+def _clean(m: Machine, run_dir: str, here) -> None:
+    try:
+        if m._agent("clean", run_dir, ok=(0, 3)).returncode == 3:
+            if here is not None:
+                here.kept()
+        elif here is not None:
+            here.done()
+    except (RemoteRefused, OSError, subprocess.TimeoutExpired):
+        if here is not None:
+            _changed(here, {**here.what, "work": {}})
+
+
+# Has ``what`` noted in place of ``one``, for a later run. Where that cannot be written, ``one`` stays as it is.
+def _changed(one: left_over.Note, what: dict) -> None:
+    try:
+        left_over.note(one.path.parent.name, what).kept()
+    except OSError:
+        one.kept()
+    else:
+        one.done()
 
 
 # Returns: The sentence on a run whose folder on the machine, ``run_dir``, stays there, as what it changed is nowhere else.
 def _stays(run_dir: str) -> str:
     return (f"What this run may have changed is still on the machine, in {run_dir} there. Haskap leaves that folder there: delete it when "
             "you do not need it.")
+
+
+# The notes of the runs' folders on machines (left_over), of the work of theirs that stays there, and the machines whose older
+#   folders were looked through already.
+LEFT, WORK = "machine-runs", "machine-work"
+_LOOKED: set[tuple[str, str]] = set()
+
+
+# Returns: The note of ``launch``'s run in ``run_dir`` on its machine, for a later run to clear up by; None where there is none.
+def _noted(launch: Launch, root: str, run_dir: str):
+    if not getattr(launch, "machine", ""):
+        return None
+    try:
+        return left_over.note(LEFT, {"machine": launch.machine, "root": root, "run": run_dir, "of": launch.entry_name,
+                                     "at": time.time(), "work": _work(launch)})
+    except OSError:
+        return None
+
+
+# Returns: {the number of a place of the run's: where it is here} of those that hold the person's work: the working copy
+#   and the outputs, as far as the run may write there.
+def _work(launch: Launch) -> dict[str, str]:
+    of = [os.path.realpath(p) for p in (getattr(launch, "project", None), getattr(launch, "results", None)) if p is not None]
+    return {str(i): g[1] for i, g in enumerate(launch.spec.mounts) if g[0] == "--bind" and len(g) == 3
+            and any(os.path.realpath(g[1]) == p or os.path.realpath(g[1]).startswith(p + os.sep) for p in of)}
+
+
+# Clears away, on machine ``machine`` whose folder for Haskap is ``root``, the folders of runs from here that ended
+#   without (Haskap was killed, or the machine could not be reached), but for the work in them that nobody has fetched,
+#   which is noted (WORK), and once the logins that versions before kept in older ones (remote_agent.old_logins). One whose
+#   run goes on there is left alone. What cannot be cleared now stays for the next run.
+def _cleared(m: Machine, machine: str, root: str) -> None:
+    for one in left_over.gone(LEFT) if machine else ():
+        run_dir = str(one.what.get("run") or "")
+        if one.what.get("machine") != machine or one.what.get("root") != root \
+                or not re.fullmatch(re.escape(root) + r"/runs/[0-9a-f]{12}", run_dir):
+            continue
+        work = one.what.get("work")
+        work = {n: p for n, p in work.items() if n.isdigit() and isinstance(p, str)} if isinstance(work, dict) else {}
+        with contextlib.suppress(RemoteRefused, OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+            got = json.loads(m._agent("strip", run_dir, *work).stdout)
+            if got.get("goes_on"):
+                continue
+            stay = {n: work[n] for n in got["stay"] if n in work}
+            if stay:
+                left_over.note(WORK, {**one.what, "work": stay, "told": False}).kept()
+            one.done()
+    if (machine, root) not in _LOOKED:
+        with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
+            m._agent("old-logins", root)
+            _LOOKED.add((machine, root))
+
+
+# Returns: The notes of the work that stays on machine ``machine``, in ``root``, and that the person was not told of yet, each
+#   locked until it is ``kept``, or ``_changed`` to one that was told.
+def _untold(machine: str, root: str) -> list[left_over.Note]:
+    out = []
+    for one in left_over.gone(WORK):
+        if one.what.get("machine") == machine and one.what.get("root") == root and one.what.get("told") is False \
+                and isinstance(one.what.get("work"), dict):
+            out.append(one.held())
+    return out
+
+
+# Returns: The sentence on the work that stays on a machine, as its note ``what`` has it.
+def _work_left(what: dict) -> str:
+    try:
+        at = time.strftime(" of %Y-%m-%d %H:%M", time.localtime(float(what["at"])))
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        at = ""
+    of = ", ".join(f"{what.get('run')}/places/{n} (of {here})" for n, here in what["work"].items())
+    return (f"A run of {what.get('of') or 'an entry'}{at} was cut off, and what it changed on this machine was not brought back "
+            f"here. Haskap keeps it on the machine: {of}. Delete it there when you do not need it. What the run kept for "
+            "itself there, such as its chat and its memory, is not kept.")
 
 
 # Returns: The own programs part of a run's request: {"programs": launch.own_programs,
@@ -1443,7 +1571,7 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     # Bubblewrap there starts with START_ENV; the program's environment is written to ENV_FD.
     request = {"kit": kit, "argv": sent, "view_at": view_at, "env": dict(START_ENV),
                "program_env": {**_env_without_keys(launch.env, launch.keys), **appliance_env},
-               "env_fd": ENV_FD,
+               "env_fd": ENV_FD, "run_dir": run_dir, "work": list(_work(launch)),
                # Its login shell, named in a passwd the machine writes for its own user.
                "login": ({"shell": launch.login_shell, "prefix": f"{run_dir}/login",
                           "kind": "confined" if CONFINED_SHELL_MARK in Path(

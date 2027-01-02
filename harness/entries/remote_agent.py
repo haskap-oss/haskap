@@ -46,7 +46,11 @@
 #   packto DEST PATH...     the same tar written to the file DEST (for Incus's file pull),
 #                           and one JSON line: its sha256 and each regular file's sha256 by
 #                           its name in the tar (the fingerprints home checks after the pull)
-#   clean PATH              removes a run's folder
+#   clean PATH              removes a run's folder; exit 3, and all stays, while the run goes on there
+#   strip PATH N...         removes a run's folder whose run is over but was not fetched, all but those of its places N that
+#                           are not as they were when it began; one JSON object: "stay", these places, or "goes_on" and
+#                           nothing is removed
+#   old-logins ROOT         removes the registry logins versions before kept in folders of runs that never ended well
 
 import contextlib
 import hashlib
@@ -1165,6 +1169,11 @@ def run() -> int:
     line = sys.stdin.buffer.readline()
     try:
         req = json.loads(line or b"{}")
+        if req.get("run_dir"):
+            # (Held for as long as this process lives, with which its jail dies.)
+            alive = _alive(str(req["run_dir"]), make=True)
+            if alive is None:
+                raise RuntimeError("its folder on the machine is in use")
         kit = str(req["kit"])
         sys.path.insert(0, kit)
         missing = _wait_sockets([str(s) for s in req.get("sockets") or []])
@@ -1205,6 +1214,10 @@ def run() -> int:
         _down(screen, daemon, engine, stack, gate)
         _say({"event": "refused", "reason": str(exc)})
         return 0
+    if req.get("run_dir"):
+        # (One that cannot be written is missing later, and everything stays then.)
+        with contextlib.suppress(OSError):
+            _note_start(str(req["run_dir"]), [str(n) for n in req.get("work") or ()])
     told = len(stack.records) if stack is not None else 0
     guard = watch = None
     spec = req.get("guard")
@@ -1336,6 +1349,139 @@ def run() -> int:
     return 0
 
 
+# In a run's folder: what its agent holds locked while it lives, and the marks of its places of work as its jail was about to
+#   start ({the place's number: _mark}).
+ALIVE, BEGAN = "alive", "began"
+# How long the folder of a run waits for its agent to end (s): of one just over, and of one cut off before.
+ENDS, LONG_OVER = 10, 1
+
+
+# Returns: The descriptor of run folder ``run_dir``'s lock, held now; -1 when it has none and is not to be given one
+#   (``make``: no agent ever began there); None when another process, its agent, still holds it after ``wait`` seconds.
+def _alive(run_dir: str, wait: float = 0, make: bool = False):
+    import fcntl
+
+    try:
+        fd = os.open(os.path.join(run_dir, ALIVE), os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | (os.O_CREAT if make else 0), 0o600)
+    except FileNotFoundError:
+        if make:
+            raise
+        return -1
+    until = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                os.close(fd)
+                return None
+            time.sleep(0.2)
+
+
+# Returns: What ``place`` and all in it are now, in one digest: another one once anything there changed, came or went, whatever
+#   the machine's clock says. Errors: OSError for what cannot be looked at.
+def _mark(place: str) -> str:
+    out = hashlib.sha256()
+
+    def unseen(exc):
+        raise exc
+
+    def look(path: str) -> None:
+        s = os.lstat(path)
+        out.update(repr((path, s.st_ino, s.st_mode, s.st_size, s.st_mtime_ns, s.st_ctime_ns)).encode("utf-8", "surrogateescape"))
+
+    look(place)
+    if os.path.isdir(place) and not os.path.islink(place):
+        for d, dirs, files in os.walk(place, onerror=unseen):
+            dirs.sort()
+            for n in sorted((*dirs, *files)):
+                look(os.path.join(d, n))
+    return out.hexdigest()
+
+
+# Notes, in run folder ``run_dir``, what its places ``numbers`` are as its jail is about to start. Errors: OSError.
+def _note_start(run_dir: str, numbers: list) -> None:
+    marks = {n: _mark(os.path.join(run_dir, "places", n)) for n in numbers}
+    with open(os.path.join(run_dir, BEGAN + ".new"), "w", encoding="utf-8") as fh:
+        json.dump(marks, fh)
+    os.replace(os.path.join(run_dir, BEGAN + ".new"), os.path.join(run_dir, BEGAN))
+
+
+# Returns: The marks that _note_start noted in ``run_dir``; None when there are none to go by.
+def _marks(run_dir: str):
+    try:
+        with open(os.path.join(run_dir, BEGAN), encoding="utf-8") as fh:
+            marks = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return marks if isinstance(marks, dict) else None
+
+
+# Removes run folder ``run_dir`` but for what its run may have changed in its places ``numbers``, work that nobody has
+#   fetched; in doubt it stays.
+def strip(run_dir: str, numbers: list) -> int:
+    places, stay = os.path.join(run_dir, "places"), []
+    alive = _alive(run_dir, LONG_OVER)
+    if alive is None:
+        print(json.dumps({"goes_on": True}))
+        return 0
+    marks = _marks(run_dir)
+    # (With no lock there, no agent began: what is there is what was sent.)
+    for n in numbers if alive >= 0 and not os.path.islink(places) else ():
+        place = os.path.join(places, n)
+        try:
+            if os.path.lexists(place) and (marks is None or _mark(place) != marks.get(n)):
+                stay.append(n)
+        except OSError:
+            stay.append(n)
+    if not stay:
+        _remove(run_dir)
+    else:
+        for name in os.listdir(places):
+            if name not in stay:
+                _remove(os.path.join(places, name))
+        for name in os.listdir(run_dir):
+            if name not in ("places", ALIVE, BEGAN):
+                _remove(os.path.join(run_dir, name))
+    print(json.dumps({"stay": stay}))
+    return 0
+
+
+# How long a run's folder is not touched for before it is taken for one that is over (s), by old_logins.
+OVER = 3 * 24 * 3600
+
+
+# Removes from the folders of runs in ``root`` that are long over each registry login as Haskap's own Trivy adapter wrote it
+#   (docker/config.json, its owner's alone, one registry's login and nothing else), which versions before sent there. Any
+#   other file, a project's own docker/config.json among them, stays.
+def old_logins(root: str) -> int:
+    runs = os.path.join(root, "runs")
+    for run_dir in [os.path.join(runs, n) for n in (os.listdir(runs) if os.path.isdir(runs) else ())]:
+        places = os.path.join(run_dir, "places")
+        try:
+            if time.time() - os.lstat(run_dir).st_ctime < OVER or os.path.islink(places):
+                continue
+            for n in os.listdir(places):
+                folder = os.path.join(places, n, "docker")
+                file = os.path.join(folder, "config.json")
+                if os.path.islink(os.path.dirname(folder)) or os.path.islink(folder) or os.path.islink(file) \
+                        or not os.path.isfile(file):
+                    continue
+                is_ = os.stat(file)
+                if is_.st_mode & 0o777 != 0o600 or is_.st_size > 16384:
+                    continue
+                with open(file, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                logins = doc.get("auths") if isinstance(doc, dict) and set(doc) == {"auths"} else None
+                if isinstance(logins, dict) and len(logins) == 1 and all(
+                        isinstance(v, dict) and set(v) == {"auth"} for v in logins.values()):
+                    os.unlink(file)
+        except (OSError, ValueError):
+            continue
+    return 0
+
+
 def main(argv: list) -> int:
     # No core dump, from this agent or anything it starts (the jail and its X server inherit
     # the limit, soft and hard): one would hold the memory of a run and its tokens. A computer
@@ -1379,9 +1525,15 @@ def main(argv: list) -> int:
     if cmd == "packto" and args:
         return packto(args[0], args[1:])
     if cmd == "clean" and len(args) == 1:
+        if _alive(args[0], ENDS) is None:
+            return 3
         _remove(args[0])
         return 0
-    print("usage: remote_agent.py probe|have|unpack|run|pack|packto|clean ...",
+    if cmd == "strip" and args:
+        return strip(args[0], args[1:])
+    if cmd == "old-logins" and len(args) == 1:
+        return old_logins(args[0])
+    print("usage: remote_agent.py probe|have|unpack|run|pack|packto|clean|strip|old-logins ...",
           file=sys.stderr)
     return 2
 
