@@ -223,9 +223,9 @@ def linked(home: Path, scratch: Path, writes: bool
 def forget_keys(home: Path) -> None:
     _folder(home, Path(home) / CONFIG / "goose")
     with anchored.parent_of(home, f"{CONFIG}/goose/{SECRETS}", create=True) as (at, name):
-        # (One that is right stays: another goose may be at work with it.)
+        # (One that is right stays: another goose may be at work with it. Windows reads no link this way.)
         with contextlib.suppress(OSError):
-            if os.readlink(name, dir_fd=at) == OWN_SECRETS:
+            if sys.platform == "linux" and os.readlink(name, dir_fd=at) == OWN_SECRETS:
                 return
         with contextlib.suppress(FileNotFoundError):
             anchored.remove_at(at, name)

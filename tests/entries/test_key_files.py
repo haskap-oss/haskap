@@ -223,6 +223,15 @@ def test_gooses_keys_are_each_runs_own(tmp_path, monkeypatch):
     assert os.readlink(file) == kept.OWN_SECRETS
     # (Where no link can be: the file goes as each run begins and ends.)
     monkeypatch.setattr(sys, "platform", "win32")
+    real = os.readlink
+
+    # (As on Windows, where no link is read from a folder held open.)
+    def readlink(path, *, dir_fd=None):
+        if dir_fd is not None:
+            raise NotImplementedError("dir_fd unavailable on this platform")
+        return real(path)
+
+    monkeypatch.setattr(os, "readlink", readlink)
     kept.forget_keys(home)
     _write(home, "new")
     os.replace(home / "new", file)
