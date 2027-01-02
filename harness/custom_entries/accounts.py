@@ -13,6 +13,7 @@
 #     hosts: [api.crm.example]      where the key is sent (and query, body, path, url_fields,
 #                                   sign, h2: harness.entries.intercept.Service), so that a run on
 #                                   a machine is given a placeholder there, never the key
+#     body: [/login password]       the address it signs in at, and the field there
 #     sign_in: {resource: https://mcp.crm.example/mcp}  signs in in the browser instead
 # Its id everywhere else is custom-<the entry's folder>.<its short name>, so no account of one
 # entry is ever another's. The values are never here, in its folder or in what is shared.
@@ -90,6 +91,7 @@ class OwnAccount(_Strict):
 
     @model_validator(mode="after")
     def _sound(self) -> OwnAccount:
+        from harness.entries.intercept import places
         from harness.entries.manifest import _TOOL_ENV_REFUSED, MODEL_HOSTS
 
         names = [n for f in self.fields for n in (f.env, *f.also)]
@@ -105,6 +107,7 @@ class OwnAccount(_Strict):
             raise ValueError(f"hosts are plain host names, never a model provider's: {wrong}")
         if any(p.count("{}") != 1 or not p.startswith("/") for p in self.path):
             raise ValueError("path is where the key is in an address, as /bot{}/")
+        places(self.body)
         given = {self.sign_in.token_env, self.sign_in.client_id_env,
                  self.sign_in.client_secret_env} if self.sign_in else set()
         if (given | set(self.url_fields)) - {"", *names}:

@@ -24,7 +24,7 @@ MAX_BODY = 64 * 1024 * 1024
 # Carries HTTP/2 between ``cli`` (the jail's client, TLS ended here) and ``srv`` (the service)
 # until either ends, each request's keys put in (``target`` and ``header``: the gate's own rules,
 # given a header's name and value and the list ``used`` notes into; ``body``: given a request's
-# body, its content type, the swaps and ``used``, for a request whose body takes a key);
+# body, its content type, the swaps, ``used`` and its path, for a request whose body takes a key);
 # ``record(method, path, used)`` is called for each stream a key was put in, as it is sent on; the
 # record it returns (None when no key was) is given its "status" once the stream is answered.
 # ``answer``, given an answer's (or its trailers') headers, gives them with the keys taken out
@@ -61,7 +61,7 @@ def relay(cli, srv, swaps, target, header, record, body=None, answer=None) -> No
         r = held.pop(sid)
         data = bytes(r["data"])
         if body is not None:
-            data = body(data, r["ctype"], swaps, r["used"])
+            data = body(data, r["ctype"], swaps, r["used"], r["seen"]["path"])
         out = [(k, str(len(data)).encode() if k.lower() == b"content-length" else v)
                for k, v in r["headers"]]
         uid = up.get_next_available_stream_id()

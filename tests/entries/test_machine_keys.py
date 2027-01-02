@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import json
 import os
 import socket
@@ -437,6 +438,8 @@ def test_a_body_field_and_basic_credentials_take_the_key(gate):
 @pytest.mark.parametrize("path", ["/echo", "/echo-chunked"])
 def test_an_answer_that_shows_the_key_again_gives_the_jail_the_placeholder(gate, path):
     ph = gate.given["TAVILY_API_KEY"]
+    gate.gate.swaps = [dataclasses.replace(s, service=dataclasses.replace(s.service, body=(f"{path} api_key",))) if s.account == "tavily" else s
+                       for s in gate.gate.swaps]
     body = json.dumps({"api_key": ph, "query": "x"}).encode()
     t = _connect(gate, "api.tavily.com")
     t.sendall(f"POST {path} HTTP/1.1\r\nHost: api.tavily.com\r\nAuthorization: Bearer {ph}\r\n"

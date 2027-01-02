@@ -40,7 +40,12 @@ accounts:
       - {env: AMPLITUDE_API_KEY, label: "Amplitude Api Key"}
       - {env: AMPLITUDE_SECRET_KEY, label: "Amplitude Secret Key", required: false}
     hosts: [amplitude.com, analytics.eu.amplitude.com, api2.amplitude.com, api.eu.amplitude.com]
-    body: [api_key]
+    body:
+      - "/2/httpapi api_key"
+      - "/batch api_key"
+      - "/identify api_key"
+      - "/groupidentify api_key"
+      - "/usermap api_key"
   - id: apollo
     name: Apollo
     what: Marketing Skills' Apollo tool (apollo.js) works with your Apollo account.
@@ -171,7 +176,8 @@ accounts:
       - {env: HOTJAR_CLIENT_ID, label: "Hotjar Client Id", secret: false, required: false}
       - {env: HOTJAR_CLIENT_SECRET, label: "Hotjar Client Secret"}
     hosts: [api.hotjar.io]
-    body: [client_secret]
+    body:
+      - "/v1/oauth/token client_secret"
   - id: hunter
     name: Hunter
     what: Marketing Skills' Hunter tool (hunter.js) works with your Hunter account.
@@ -200,7 +206,9 @@ accounts:
       - {env: KIT_API_SECRET, label: "Kit Api Secret", required: false}
     hosts: [api.convertkit.com, api.kit.com]
     query: [api_secret, api_key]
-    body: [api_secret, api_key]
+    body:
+      - "/v3/**/* api_secret"
+      - "/v3/**/* api_key"
   - id: klaviyo
     name: Klaviyo
     what: Marketing Skills' Klaviyo tool (klaviyo.js) works with your Klaviyo account.
@@ -266,7 +274,11 @@ accounts:
       - "in.mixpanel.com"
       - "api-in.mixpanel.com"
       - "data-in.mixpanel.com"
-    body: [token]
+    body:
+      - "/track *.properties.token"
+      - "/track properties.token"
+      - "/engage *.$token"
+      - "/import *.properties.token"
   - id: onesignal
     name: OneSignal
     what: Marketing Skills' OneSignal tool (onesignal.js) works with your OneSignal account.
@@ -383,7 +395,8 @@ accounts:
       - {env: SNOV_CLIENT_SECRET, label: "Snov Client Secret"}
     billed: true
     hosts: [api.snov.io]
-    body: [client_secret]
+    body:
+      - "/v1/oauth/access_token client_secret"
   - id: supermetrics
     name: Supermetrics
     what: >-
@@ -444,7 +457,8 @@ accounts:
       - {env: ZOOMINFO_USERNAME, label: "Zoominfo Username", secret: false, required: false}
     billed: true
     hosts: [api.zoominfo.com]
-    body: [password]
+    body:
+      - "/authenticate password"
   - id: synthesia
     name: Synthesia
     what: An agent makes AI avatar videos on your Synthesia account.

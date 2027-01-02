@@ -75,4 +75,6 @@ accounts:
       - "Register an app in Microsoft Entra ID, give it the Storage Blob Data Reader role on the storage account, and make a client secret."
       - "Enter its tenant ID, client ID and the secret here."
     hosts: [login.microsoftonline.com]
-    body: [client_secret]
+    body:
+      - "/*/oauth2/v2.0/token client_secret"
+      - "/*/oauth2/token client_secret"
