@@ -1049,9 +1049,12 @@ def _of_the_files(ctx, rec: dict) -> str:
                  f"{', '.join(got[:8])}{' and more' if len(got) > 8 else ''}.")
     failed = rec.get("failed") if isinstance(rec.get("failed"), dict) else {}
     if failed:
-        said += (f" Could not be put in your project, which has there what it had: "
+        said += (f" Could not be put in your project, which keeps what it has there: "
                  f"{', '.join(f'{f} ({why})' for f, why in list(failed.items())[:8])}{' and more' if len(failed) > 8 else ''}. "
                  "New and changed ones are in left-by-agents/merged of the run's outputs.")
+    if got := named("unread"):
+        said += (" The city was not given these of your project, as they cannot be read: "
+                 f"{', '.join(got[:8])}{' and more' if len(got) > 8 else ''}.")
     if (ws / ".beads").is_dir():
         said += " The city keeps beads of its own: it was not given those in your project's .beads folder, which is as it was."
     if (ws / ".gc").is_dir():

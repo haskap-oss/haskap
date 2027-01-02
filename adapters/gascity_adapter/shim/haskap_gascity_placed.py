@@ -160,11 +160,12 @@ class Wrote(NamedTuple):
     first: tuple[bytes | None, str]
 
 
-# What Gas City puts among the files of the city whose work folder is ``work``.
+# What Gas City puts among the files of the city whose work folder is ``work``. ``covered``: the folders and files of the
+#   project that Haskap covers in the jail, which look empty there.
 class Placed:
 
-    def __init__(self, work: Path) -> None:
-        self.work = os.path.abspath(work)
+    def __init__(self, work: Path, covered=()) -> None:
+        self.work, self.covered = os.path.abspath(work), tuple(covered)
         # (Gas City resolves the links of a path. Its state can be in a folder of the jail's own: the shim's acp_home.)
         self.tops = list(dict.fromkeys((self.work, os.path.realpath(work))))
         home = os.environ.get("GC_HOME", "")
@@ -200,6 +201,25 @@ class Placed:
         ends = self._within(path)
         return bool(self._taken_back.intersection(ends)) or _STUB.fullmatch(data) is not None and any(
             re.search(r"(^|/)skills/gc-[a-z]+/SKILL\.md$", end) for end in ends)
+
+    # Returns: How ``path`` of the project, which held ``had`` when the run started (None: nothing) and holds ``there`` now,
+    #   is another than this run itself left it, as an error's words: the person, or another program, was at it. "" when not.
+    def by_another(self, path: str, had: bytes | None, there: bytes | None) -> str:
+        if any(path == c or path.startswith(c + "/") for c in self.covered):
+            return ""
+        if path in self.wrote:
+            known = [self.wrote[path].left]
+        else:
+            # (git may hold it with other line ends than the project has: the copy has them as they were.)
+            known = [had]
+            try:
+                copy = Path(self.work, "snapshot", path)
+                known.append(os.fsencode(os.readlink(copy)) if copy.is_symlink() else (plain(copy) or (had,))[0])
+            except OSError:
+                pass
+        if there in known:
+            return ""
+        return "it was changed there while the city was at work" if there is not None else "it was deleted there while the city was at work"
 
     # Returns: ``path`` of the project as it is in each folder an agent opens in that holds it.
     def _within(self, path: str) -> list[str]:

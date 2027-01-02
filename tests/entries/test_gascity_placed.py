@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -184,7 +185,7 @@ def test_what_gas_city_put_in_a_worktree_is_not_merged_into_the_project(tmp_path
     # (At the end, when the worktree is gone: the same.)
     (run.ws / "sub/b").unlink()
     (tree / ".git").unlink()
-    got = run.s.write_back(run.bare, run.base, "main", run.ws, run.placed, run.base)
+    got = run.s.write_back(run.bare, run.base, "main", run.ws, run.s._placed().Placed(run.work), run.base)
     assert sorted(got) == [".agents/skills/new/SKILL.md", "b.txt", "sub/b"] and run.project()["sub/b"] == "../b.txt"
 
 
@@ -523,3 +524,84 @@ def test_one_file_that_cannot_come_back_keeps_no_other_out(tmp_path, monkeypatch
     assert [(tmp_path / "out/left-by-agents/merged" / n).read_text(encoding="utf-8") for n in names] == [made[n] for n in names]
     said = runner._of_the_files(SimpleNamespace(workspace=run.ws), {"failed": {k: why for k, (why, _) in run.placed.failed.items()}})
     assert "t (your project has a folder there, with t/my.key)" in said and "left-by-agents/merged" in said
+
+
+# What a person, or another program, does in the project while the city is at work stays; what the agents made of the same file is
+# kept aside and named, and the rest comes back.
+def test_what_was_changed_in_the_project_meanwhile_stays(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        for name in ("both.txt", "deleted.txt", "gone.txt", "same.txt", "moved/in.txt"):
+            put(ws / name, "was\n")
+        put(ws / ".gitattributes", "*.win text eol=crlf\n")
+        (ws / "a.win").write_bytes(b"one\r\n")
+
+    run = Run(tmp_path, monkeypatch, project)
+    merges = run.s.Merges(run.bare, run.base, run.ws, run.placed)
+    run.merges(merges, {"first.txt": "1", "second.txt": "1", "third.txt": "1"})
+    for name in ("both.txt", "gone.txt", "first.txt", "second.txt"):
+        put(run.ws / name, "mine")
+    put(run.ws / "same.txt", "new")
+    put(run.ws / "made.txt", "mine")
+    (run.ws / "deleted.txt").unlink()
+    (run.ws / "third.txt").unlink()
+    (run.ws / "moved").rename(tmp_path / "far")
+    link(run.ws / "moved", tmp_path / "far")
+    mine = run.project()
+    run.merges(merges, {"both.txt": "an agent's", "deleted.txt": "an agent's", "gone.txt": None, "same.txt": "new", "a.win": "two\n",
+                        "first.txt": "2", "made.txt": "2", "moved/in.txt": None, "other.txt": "other"})
+    # (At the end all of it is looked at once more.)
+    got = run.s.write_back(run.bare, run.base, "main", run.ws, run.placed, run.base)
+    assert sorted(got) == ["a.win", "other.txt", "same.txt", "second.txt", "third.txt"]
+    assert run.project() == {**mine, "a.win": "two\n", "other.txt": "other"}
+    assert (tmp_path / "far/in.txt").read_text() == "was\n"
+    changed, deleted = (f"it was {how} there while the city was at work" for how in ("changed", "deleted"))
+    assert {k: why for k, (why, _) in run.placed.failed.items()} == {
+        "both.txt": changed, "deleted.txt": deleted, "first.txt": changed, "gone.txt": f"it is still there: {changed}", "made.txt": changed,
+        "moved/in.txt": "it is still there: a link of your project is in the place of its folder"}
+    hidden = run.s._hidden().Hidden(run.work / "none", run.rig, run.placed, [], tmp_path / "out")
+    assert hidden.ended(run.ws) == []
+    kept = tmp_path / "out/left-by-agents/merged"
+    assert {p.name: p.read_text() for p in kept.iterdir()} == {"both.txt": "an agent's", "deleted.txt": "an agent's", "first.txt": "2", "made.txt": "2"}
+
+
+# So it is for what is changed in the rig's own folder, when the city stops; what cannot be read there keeps no other file out.
+def test_what_was_changed_in_the_project_stays_when_the_city_stops(tmp_path, monkeypatch):
+    run = Run(tmp_path, monkeypatch, lambda ws: [put(ws / n, "was") for n in ("a.txt", "b.txt", "shut.txt")])
+    put(run.ws / "a.txt", "mine")
+    for name in ("a.txt", "b.txt", "shut.txt", "new.txt"):
+        put(run.rig / name, "theirs")
+    for name in ("shut.txt", "new.txt"):
+        (run.rig / name).chmod(0)
+    unread: list[str] = []
+    after = run.s.teardown(run.work / "city", None, rig=run.rig, unread=unread)
+    record = {"changed": [], "final": run.base, "base": run.base}
+    assert run.s.in_the_rig(run.rig, run.before, after, run.bare, record, run.ws, run.placed) == ["b.txt"]
+    assert run.project() == {"a.txt": "mine", "b.txt": "theirs", "shut.txt": "was"}
+    assert unread == ["new.txt", "shut.txt"] and list(run.placed.failed) == ["a.txt"]
+
+
+# A city starts on a project with a pipe, a socket or what cannot be read in it: none of them is given to it, and only the last is named.
+def test_a_project_with_a_pipe_or_what_cannot_be_read_has_a_city(tmp_path, monkeypatch):
+    from adapters.gascity_adapter import runner
+
+    ws, work = tmp_path / "ws", tmp_path / "work"
+    for name in ("a.txt", "sub/b.txt", "shut.txt", "room/c.txt", ".beads/formulas/f.toml"):
+        put(ws / name, "x")
+    for name in ("pipe", "sub/pipe", ".beads/formulas/pipe"):
+        os.mkfifo(ws / name)
+    monkeypatch.chdir(ws)
+    with socket.socket(socket.AF_UNIX) as s:
+        s.bind("sock")
+    for name in ("shut.txt", "room"):
+        (ws / name).chmod(0)
+    work.mkdir()
+    unread: list[str] = []
+    try:
+        _shim().snapshot(ws, work / "snapshot", work / "up.git", work / "rig", unread=unread)
+    finally:
+        (ws / "room").chmod(0o700)
+    assert unread == ["room", "shut.txt"]
+    assert sorted(p.relative_to(work / "rig").as_posix() for p in (work / "rig").rglob("*") if p.is_file() and ".git" not in p.parts) == [
+        ".beads/formulas/f.toml", "a.txt", "sub/b.txt"]
+    assert "cannot be read" not in runner._of_the_files(SimpleNamespace(workspace=ws), {"unread": []})
+    assert "as they cannot be read: room, shut.txt." in runner._of_the_files(SimpleNamespace(workspace=ws), {"unread": unread})
