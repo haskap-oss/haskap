@@ -212,7 +212,7 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
     starter = tmp_path / "starter.py"
     (tmp_path / "ptmp").mkdir()
     starter.write_text(textwrap.dedent(f"""
-        import os, shutil, sys
+        import os, shutil, subprocess, sys
         from pathlib import Path
         sys.path.insert(0, {str(ROOT)!r})
         from harness.runtime import sandbox
@@ -223,7 +223,8 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
         argv = sandbox.bwrap_argv([python, "-I", {str(child)!r}], b,
                                   private_tmp=Path({str(tmp_path / "ptmp")!r}),
                                   cwd=Path({str(tmp_path)!r}))
-        os.execv(shutil.which("bwrap"), argv)
+        # (As Haskap starts one: a child of who made the command line, in the same session and terminal.)
+        sys.exit(subprocess.run(argv, executable=shutil.which("bwrap"), check=False).returncode)
     """), encoding="utf-8")
     pid, fd = pty.fork()
     if pid == 0:
