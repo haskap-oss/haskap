@@ -389,6 +389,7 @@ def test_what_git_hides_in_a_worktree_is_kept_and_named(tmp_path, monkeypatch):
     link(tree / ".claude/commands", "skills/new")
     subprocess.run(["git", "init", "-q", str(tree / ".opencode/own")], check=True)
     put(tree / ".opencode/own/of.ts", "an agent's")
+    os.mkfifo(tree / ".opencode/own/pipe")          # (Nobody waits for one that writes into it.)
     put(tree / "a.txt", "a")
     put(run.rig / ".gc/tmp/skill-catalog-x.b64", "gas city's")
     put(run.rig / ".gc/noted.md", "an agent's")
@@ -464,6 +465,31 @@ def test_what_a_later_merge_takes_back_goes(tmp_path, monkeypatch):
     run.merges(merges, {".gitignore": f"a\n{lines}", ".gemini/settings.json": json.dumps({**HOOKS, "theme": "x"}),
                         "with/.gitignore": lines, "with/gone.txt": "mine", ".opencode/plugins/gascity.js": "// gas city\n"})
     assert run.project() == was and not run.placed.failed
+
+
+# A thing of the project's that cannot be read, or is no file, is not written over or deleted, and is named.
+def test_what_cannot_be_read_in_the_project_stays(tmp_path, monkeypatch):
+    def project(ws: Path) -> None:
+        subprocess.run(["git", "init", "-q", str(ws)], check=True)
+        put(ws / ".gitignore", "*.key\n")
+        for name in ("known.txt", "gone.txt"):
+            put(ws / name, "was")
+
+    run = Run(tmp_path, monkeypatch, project)
+    merges = run.s.Merges(run.bare, run.base, run.ws, run.placed)
+    os.mkfifo(run.ws / "c.key")
+    put(run.ws / "b.key", "secret")
+    for name in ("b.key", "known.txt", "gone.txt"):
+        (run.ws / name).chmod(0)
+    run.merges(merges, {"b.key": "an agent's", "c.key": "an agent's", "known.txt": "new", "gone.txt": None, "a.txt": "a"})
+    assert merges.changed == {"a.txt"}
+    assert {k: why for k, (why, _) in run.placed.failed.items()} == {
+        "b.key": "your project has a file there that git ignores", "c.key": "your project has a file there that git ignores",
+        "known.txt": "what is there now cannot be read", "gone.txt": "it is still there: what is there now cannot be read"}
+    assert (run.ws / "c.key").is_fifo() and not list(run.ws.glob(".haskap-*"))
+    for name, text in (("b.key", "secret"), ("known.txt", "was"), ("gone.txt", "was")):
+        (run.ws / name).chmod(0o600)
+        assert (run.ws / name).read_text(encoding="utf-8") == text
 
 
 # What cannot be put in the project, as it has something of its own there that the city was not given, is kept aside and named;

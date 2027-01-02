@@ -610,10 +610,10 @@ class Blobs:
 PLAIN, RUNS, LINK = "100644", "100755", "120000"
 
 
-# Returns: What is at ``target``, as git holds it: a link's target, a file's bytes; None where neither is.
+# Returns: What is at ``target``, as git holds it: a link's target, a file's bytes; None where neither is, or it cannot be read.
 def _as_held(target: Path) -> bytes | None:
     try:
-        return os.fsencode(os.readlink(target)) if target.is_symlink() else target.read_bytes() if target.is_file() else None
+        return os.fsencode(os.readlink(target)) if target.is_symlink() else (_placed().plain(target) or (None,))[0]
     except OSError:
         return None
 
@@ -678,10 +678,11 @@ def _put(blobs: Blobs, row: tuple, ws: Path, placed, mine: list[str], look: bool
         return False
     there, mine_now = _as_held(target), placed.wrote.get(path)
     had = blobs.read(mine[2]) if mine[0] in (PLAIN, RUNS, LINK) else None
+    unread = there is None and os.path.lexists(target) and not target.is_dir()
     if status == "D":
         # (A file that was the city's alone is not the one of that name that git ignores in the project.)
-        if old not in (PLAIN, RUNS, LINK) or there is None or had is None and there != blobs.read(old_sha) and (
-                mine_now is None or there != mine_now.left) or placed.gone(path, blobs.read(old_sha)):
+        if old not in (PLAIN, RUNS, LINK) or there is None and (not unread or had is None) or (
+                had is None and there != blobs.read(old_sha) and (mine_now is None or there != mine_now.left)) or placed.gone(path, blobs.read(old_sha)):
             return False
         own = None
     else:
@@ -697,8 +698,10 @@ def _put(blobs: Blobs, row: tuple, ws: Path, placed, mine: list[str], look: bool
             (own, mode), status = mine_now.first, ""
     if look:
         return True
-    if own is not None and had is None and there not in (None, own) and (mine_now is None or there != mine_now.left):
+    if own is not None and had is None and (unread or there not in (None, own) and (mine_now is None or there != mine_now.left)):
         raise OSError(errno.EEXIST, "your project has a file there that git ignores")
+    if unread:
+        raise OSError(errno.EACCES, "what is there now cannot be read")
     first = mine_now.first if mine_now else (there, LINK if target.is_symlink() else RUNS if os.access(target, os.X_OK) else PLAIN)
     if own is None:
         target.unlink(missing_ok=True)

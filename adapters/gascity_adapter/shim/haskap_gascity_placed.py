@@ -26,6 +26,7 @@ import difflib
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from typing import NamedTuple
 
@@ -50,6 +51,14 @@ _STUB = re.compile(rb"---\nname: gc-([a-z]+)\ndescription: [^\n]+\n---\n!`gc ski
 # run's city had it, from the project (an earlier run made its links relative) or by its whole path.
 _SKILL = re.compile(r"(?:(?:^\.\./gc-home/|^/.*/)cache/repos/[0-9a-f]{40,64}/|(?:^\.\./|/gascity/)city/packs/own/)"
                     r"(?:.+/)?skills/([^/]+)$")
+
+
+# Returns: What the plain file ``path`` holds, and its mode; None for what is none, such as a pipe, for which nobody waits.
+# Errors: OSError.
+def plain(path) -> tuple[bytes, int] | None:
+    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), "rb") as f:
+        mode = os.fstat(f.fileno()).st_mode
+        return (f.read(), stat.S_IMODE(mode)) if stat.S_ISREG(mode) else None
 
 
 # Returns: ``data`` as a JSON object; None when it is none.
@@ -233,7 +242,7 @@ class Placed:
     @staticmethod
     def _bytes(folder: str, name: str) -> bytes:
         try:
-            return Path(folder, name).read_bytes()
+            return (plain(Path(folder, name)) or (b"",))[0]
         except OSError:
             return b""
 

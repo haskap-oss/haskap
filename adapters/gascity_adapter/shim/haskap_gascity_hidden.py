@@ -9,9 +9,11 @@
 
 import contextlib
 import os
-import shutil
+import stat
 import subprocess
 from pathlib import Path
+
+from haskap_gascity_placed import plain
 
 # The folders of a project's that are its coding agents'.
 FOLDERS = (".claude", ".codex", ".gemini", ".opencode", ".github")
@@ -102,16 +104,22 @@ class Hidden:
         if self._seen.get((tree, path)) == what:
             there.add(path)
             return
-        link = os.readlink(file) if file.is_symlink() else None
+        link, got = os.readlink(file) if stat.S_ISLNK(is_.st_mode) else None, None
+        if link is None:
+            # (In a repository there can be anything.)
+            got = plain(file) if stat.S_ISREG(is_.st_mode) else None
+            if got is None:
+                return
         if not path.startswith(".gc/") and (self.placed.state(path) or (
-                self.placed.link(path, link) if link is not None else self.placed.file(path, file.read_bytes(), None)) is None):
+                self.placed.link(path, link) if link is not None else self.placed.file(path, got[0], None)) is None):
             return
         to.parent.mkdir(parents=True, exist_ok=True)
         to.unlink(missing_ok=True)
         if link is not None:
             os.symlink(link, to)
         else:
-            shutil.copy2(file, to)
+            to.write_bytes(got[0])
+            to.chmod(got[1] | 0o600)
         self._seen[tree, path] = what
         there.add(path)
 
