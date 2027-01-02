@@ -325,8 +325,9 @@ def test_claude_code_is_given_its_skills_agents_and_hooks_read_only(tmp_path, mo
         assert not any(folder == w or w in folder.parents for w in plan.rw)
     # (And, where the native helper is used, the tool shell's program written for it:
     # helper_bin.program.)
+    # (And the shell that has every command checked as it starts: own_runs.sealed.)
     assert [p for p in plan.sealed if p.name != "tool-shell" or native.startswith("/usr/")] \
-        == [plugin.parent.parent / "skill-pack", plugin.parent], plan.sealed
+        == [plugin.parent.parent / "skill-pack", plugin.parent, plugin.parent.parent / "claude-shell"], plan.sealed
     # Its commands too, the model one names left out: it runs on the run's.
     said = (plugin / "commands" / "ars-disclosure.md").read_text(encoding="utf-8")
     assert "name: ars-disclosure" in said and "model:" not in said

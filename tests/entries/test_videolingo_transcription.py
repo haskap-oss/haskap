@@ -182,10 +182,9 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
     assert body["provider"]["options"]["azure"]["enhancedMode"]["modelOptions"] == {
         "transcribeStyle": "clean"}
     assert "hx-" not in json.dumps(seen)
-    # The jail held grant tokens only: its config's key is a grant, the person's keys nowhere.
-    cfg = yaml.safe_load((tmp_path / "scratch" / "videolingo" / "config.yaml").read_text(encoding="utf-8"))
-    assert cfg["whisper"]["mai_provider"] == "openrouter"
-    assert cfg["whisper"]["mai_openrouter_api_key"].startswith("hx-")
+    # The jail held grant tokens only: its settings, which hold one (read above), are gone with the run, and
+    # the person's keys are nowhere.
+    assert (tmp_path / "scratch" / "videolingo").is_dir() and not (tmp_path / "scratch" / "videolingo" / "config.yaml").exists()
     for f in (tmp_path / "scratch").rglob("*"):
         if f.is_file() and not f.is_symlink() and f.stat().st_size < 50_000_000:
             data = f.read_bytes()
