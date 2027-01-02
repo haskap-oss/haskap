@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import functools
 import ipaddress
 import json
 import os
@@ -272,8 +273,8 @@ def keys_env(where: Path, env: dict) -> dict[str, str]:
 
 # Where an account's service takes its key: its hosts (exact names, or "*.example.com" for any
 # name under one), and beyond the headers that carry a credential (AUTH_HEADER), the query
-# parameters, the JSON or form fields of a request body (and of a websocket message) and the
-# path prefixes ("/bot{}/", "{}" for the key) its documented authentication uses. ``url_fields``
+# parameters, the fields of a request body (``body``) and the path prefixes ("/bot{}/", "{}" for the key) its documented
+# authentication uses. ``url_fields``
 # name the account's own setting that holds its server's address (a self-hosted server's), whose
 # https host is one of its hosts too. ``sign``: the client signs each request with the key itself
 # ("sigv4", "tc3", "jwt": an HS256 token made with it), so each is signed again here
@@ -281,6 +282,10 @@ def keys_env(where: Path, env: dict) -> dict[str, str]:
 # (the setting naming its host, the protocol, its default ports, the setting naming its port)
 # (harness.entries.key_wire). ``h2``: its client speaks HTTP/2 (gRPC), which the gate then speaks
 # to it and to the service (harness.entries.key_h2).
+# ``body``: each "<address> <field>": the path of its sign-in ("*" for one part of it, "**/" for any number of them), or "wss"
+# or "wss<path>" for a websocket's sign-in message, which "<name>=<value>|<value>" tells from others (else its first one);
+# and the field there, in full ("d.token", "*.token" for one of each in a list). Nowhere else: in a message, a file or a record
+# the service would keep the key and show it to others.
 @dataclass(frozen=True)
 class Service:
     hosts: tuple[str, ...] = ()
@@ -1246,8 +1251,7 @@ class KeyGate:
                 return
             lines = raw.decode("latin-1").split("\r\n")[:-2]
             method, target, version = (lines[0].split(" ", 2) + ["", "", ""])[:3]
-            headers = [(k.strip(), v.strip()) for k, _, v in
-                       (ln.partition(":") for ln in lines[1:])]
+            headers, chunked, length = _framed(lines)
             low = {k.lower(): v for k, v in headers}
             swaps = [s for s in every if not s.service.methods
                      or method.upper() in s.service.methods]
@@ -1262,10 +1266,18 @@ class KeyGate:
             if low.get("expect", "").lower() == "100-continue":
                 # Its body is read here first: the client is told to send it now.
                 cli.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
-                headers = [(k, v) for k, v in headers if k.lower() != "expect"]
+            # (Nothing that makes a service, or a proxy before it, leave the body or drop its length.)
+            headers = [(k, _connection(v) if k.lower() == "connection" else v) for k, v in headers if k.lower() != "expect"]
+            # A service may leave a body unread, as of a request it refuses, and take it for the next one: then none comes after.
+            last = 1000 if not chunked and length == 0 else 400 if (
+                method in ("POST", "PUT", "PATCH") and low.get("transfer-encoding", "chunked").lower() == "chunked") else 0
+            if not last:
+                headers = [(k, v) for k, v in headers if k.lower() != "connection"] + [("Connection", "close")]
             ws = "websocket" in low.get("upgrade", "").lower()
             # (A Nostr key's events are signed again in its websocket messages too.)
-            in_body = [s for s in swaps if s.service.body or s.kind == "nostr"]
+            taking = _taking(swaps, shown, ws)
+            nostr = [s for s in swaps if s.kind == "nostr"]
+            in_body = bool(taking or nostr)
             # A key its client signs requests with: each request read whole, signed again here.
             from harness.entries import key_sign
 
@@ -1278,13 +1290,6 @@ class KeyGate:
             if ws and in_body:
                 # Its messages are read here to put a key in them: none compressed.
                 headers = [(k, v) for k, v in headers if k.lower() != "sec-websocket-extensions"]
-            chunked = "chunked" in low.get("transfer-encoding", "").lower()
-            length = int(low.get("content-length") or 0) if not chunked else -1
-            if not chunked and length < 0:
-                # A negative length is no framing at all: reading it as no body (or as
-                # read-to-the-end) would leave the body's bytes to be taken for the next
-                # request, so the connection is dropped instead.
-                raise ValueError("negative content-length")
             if signer and not ws and (length > MAX_BODY or (chunked and (
                     _by_hash(low) or low.get("x-amz-content-sha256", "").startswith(
                         key_sign._STREAMING)))):
@@ -1303,7 +1308,7 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
             elif (in_body or signer) and (chunked or length > 0 or signer):
                 sent = _read_body(cf, chunked, length) if (chunked or length > 0) else b""
-                body = _body(sent, low.get("content-type", ""), swaps, used)
+                body = _body(sent, low.get("content-type", ""), [] if ws else taking, used)
                 if signer:
                     headers, body = key_sign.resign(swaps, method, shown, target, original,
                                                     headers, sent, body, used, host=host)
@@ -1320,13 +1325,14 @@ class KeyGate:
                 rec = self._record(host, method, shown, used)
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method, every, lambda said: self._realm(every, said))
+            status, keep = _relay_answer(sf, cli, method, every, lambda said: self._realm(every, said),
+                                         last=last)
             if rec is not None:
                 rec["status"] = status
             if status == 101:
                 before = len(used)
                 try:
-                    _websocket(cf, sf, cli, srv, in_body, used, host)
+                    _websocket(cf, sf, cli, srv, taking, nostr, used, host)
                 finally:
                     # What its messages were given (a key in a field, an event signed again).
                     self._record(host, "WEBSOCKET", shown, used[before:], status)
@@ -1613,6 +1619,60 @@ def _read_head(f) -> bytes | None:
     return head
 
 
+# A field of a head or a trailer as every service reads it (a line that is none ends the head for some).
+_FIELD = re.compile(r"([!#$%&'*+.^_`|~0-9A-Za-z-]+)[ \t]*:([^\0\r\n]*)")
+
+
+# Returns: (the fields of a request's head ``lines``, whether its body comes in HTTP chunks, else its length).
+# Errors: ValueError for a head that its service could read as another than the one read here. Where the two end a request at
+#   different places, the next one, with its key put in, would be a part of this one's body to the service, which may keep it.
+def _framed(lines: list[str]) -> tuple[list[tuple[str, str]], bool, int]:
+    fields = [_FIELD.fullmatch(ln) for ln in lines[1:]]
+    if not re.fullmatch(r"[^ \t\0\r\n]+ [^ \t\0\r\n]+ HTTP/1\.[01]", lines[0]) or None in fields:
+        raise ValueError("no HTTP head")
+    headers = [(m[1], m[2].strip()) for m in fields]
+    sizes = {v for k, v in headers if k.lower() == "content-length"}
+    coded = [v.lower() for k, v in headers if k.lower() == "transfer-encoding"]
+    if coded:
+        if len(coded) > 1 or not re.fullmatch(r"(?:(?:gzip|deflate|compress)\s*,\s*)?chunked", coded[0]) or lines[0][-1] == "0":
+            raise ValueError("unknown transfer-encoding")
+        # (Its length says nothing then, and a service might go by it.)
+        return [(k, v) for k, v in headers if k.lower() != "content-length"], True, -1
+    if len(sizes) > 1 or not all(re.fullmatch(r"[0-9]+", v) for v in sizes):
+        raise ValueError("no content-length")
+    return headers, False, int(sizes.pop()) if sizes else 0
+
+
+# Returns: The ``value`` of a Connection field without the names of fields that a proxy before the service would take out.
+def _connection(value: str) -> str:
+    return ", ".join(w for v in value.split(",") if (w := v.strip()).lower() in ("close", "keep-alive", "upgrade"))
+
+
+# Returns: The size that ``line``, the first of an HTTP chunk, gives it.
+# Errors: OSError when the connection ended before it; ValueError for a line that another could read as another size.
+def _chunk_size(line: bytes) -> int:
+    if not line:
+        raise OSError("closed")
+    m = re.fullmatch(rb"([0-9A-Fa-f]{1,16})[ \t]*(?:;[^\r\n]*)?\r?\n", line)
+    if m is None:
+        raise ValueError("no HTTP chunk")
+    return int(m[1], 16)
+
+
+# Returns: The trailer fields after a body's last chunk on ``f``, written anew, with the empty line that ends them.
+# Errors: OSError when the connection ends before that line; ValueError for a line that is no field, or too many.
+def _trailer(f) -> bytes:
+    out = b""
+    while (line := f.readline(MAX_HEAD)) not in (b"\r\n", b"\n"):
+        if not line:
+            raise OSError("closed")
+        line = line.removesuffix(b"\n").removesuffix(b"\r")
+        out += line + b"\r\n"
+        if len(out) > MAX_HEAD or not _FIELD.fullmatch(line.decode("latin-1")):
+            raise ValueError("no HTTP trailer")
+    return out + b"\r\n"
+
+
 def _head(method: str, target: str, version: str, headers) -> bytes:
     return ("\r\n".join([f"{method} {target} {version}", *(f"{k}: {v}" for k, v in headers)])
             + "\r\n\r\n").encode("latin-1")
@@ -1669,39 +1729,115 @@ def _header(name: str, value: str, swaps, used) -> str:
     return value
 
 
-# Returns: ``body`` with the keys of ``swaps`` put in the JSON or form fields their service
-#   names (Service.body), only where a field's whole value is the placeholder; noted in ``used``.
-def _body(body: bytes, ctype: str, swaps, used) -> bytes:
+# Where a service takes a key in a body, one of an account's ``body`` (Service.body).
+@dataclass(frozen=True)
+class _Place:
+    field: tuple[str, ...]
+    path: re.Pattern | None = None       # None: at any address of its hosts
+    ws: bool = False
+    when: tuple[str, frozenset[str]] | None = None
+
+
+# Returns: The places ``rows`` (Service.body) name.
+# Errors: ValueError naming the one that cannot be read.
+@functools.lru_cache(maxsize=512)
+def places(rows: tuple[str, ...]) -> tuple[_Place, ...]:
+    out = []
+    for row in rows:
+        m = re.fullmatch(r"(?:(wss)?(/\S*)? )?(?:([\w-]+)=(\S+) )?([^\s/=]+)", row)
+        if m is None or row == "wss" or (m[3] and not m[1]) or not all(field := tuple(m[5].split("."))):
+            raise ValueError(f"body: {row!r} is no address with a field")
+        # (One spelling of the address and no other: another could be of something that the service keeps.)
+        path = None if m[2] is None else re.compile("".join(
+            {"**/": r"(?:(?!\.\.?/)[\w.~-]+/)*", "*": r"(?!\.\.?(?:/|$))[\w.~-]+"}.get(part, re.escape(part))
+            for part in re.split(r"(\*\*/|\*)", m[2])), re.ASCII)
+        out.append(_Place(field, path, bool(m[1]), (m[3], frozenset(m[4].split("|"))) if m[3] else None))
+    return tuple(out)
+
+
+# Returns: [(swap, place)] of ``swaps`` whose service takes its key in the body of a request for ``target``, or with ``ws``
+#   in a message of the websocket opened there. (A field with no address, of a custom entry's own account, is in any.)
+def _taking(swaps, target: str, ws: bool = False) -> list[tuple[Swap, _Place]]:
+    path = target.partition("?")[0]
+    return [(s, p) for s in swaps for p in places(s.service.body)
+            if (p.ws == ws or (p.path is None and not p.ws)) and (p.path is None or p.path.fullmatch(path))]
+
+
+# Returns: ``body`` with the keys of ``taking`` (_taking) put in, each only where the whole value of the very field its place
+#   names is the placeholder: of a JSON body, or of a form. Any other (an upload in parts) stays as it is, as does a field
+#   of that name elsewhere in it: a service may keep those and show them to others. Noted in ``used``.
+def _body(body: bytes, ctype: str, taking, used) -> bytes:
     from urllib.parse import quote_plus, unquote_plus
 
-    form = "x-www-form-urlencoded" in ctype.lower()
-    for s in swaps:
-        if not s.service.body or s.placeholder.encode() not in body:
-            continue
-        if form:
-            pairs = body.split(b"&")
+    taking = [(s, p) for s, p in taking if s.placeholder.encode() in body]
+    low = ctype.lower()
+    if not taking or "multipart/" in low:
+        return body
+    if "x-www-form-urlencoded" in low:
+        pairs = body.split(b"&")
+        for s, place in taking:
             for i, pair in enumerate(pairs):
                 k, eq, v = pair.partition(b"=")
-                if eq and unquote_plus(k.decode("latin-1")) in s.service.body \
-                        and unquote_plus(v.decode("latin-1")) == s.placeholder:
+                if eq and (unquote_plus(k.decode("latin-1")),) == place.field and unquote_plus(v.decode("latin-1")) == s.placeholder:
                     pairs[i] = k + b"=" + quote_plus(s.value).encode("ascii")
                     used.append((s.account, "body"))
-            body = b"&".join(pairs)
-            continue
-        for fname in s.service.body:
-            pattern = re.compile(rb'("' + re.escape(fname.encode()) + rb'"\s*:\s*")'
-                                 + re.escape(s.placeholder.encode()) + rb'"')
-            real = json.dumps(s.value)[1:-1].encode("utf-8")
-            body, n = pattern.subn(lambda mt, r=real: mt.group(1) + r + b'"', body)
-            if n:
+        return b"&".join(pairs)
+    try:
+        text = body.decode("utf-8")
+        doc = json.loads(text)
+        for s, place in taking:
+            if place.when and not (isinstance(doc, dict) and str(doc.get(place.when[0])) in place.when[1]):
+                continue
+            # (As it was written but for the key: what else is in it is none of Haskap's.)
+            for begin, end in reversed(_strings(text, place.field, s.placeholder)):
+                text = text[:begin] + json.dumps(s.value) + text[end:]
                 used.append((s.account, "body"))
-    return body
+    except (ValueError, RecursionError):
+        return body
+    return text.encode("utf-8")
 
 
-# Returns: An HTTP/2 request's body with its keys put in (harness.entries.key_h2): its JSON or
+_SPACE = re.compile(r"[ \t\n\r]*")
+
+
+# Returns: [(begin, end)] of the strings in JSON ``text`` that are ``value`` and stand at ``field`` (the names that lead to
+#   it, "*" for each of a list).
+# Errors: ValueError, RecursionError for text that is no JSON.
+def _strings(text: str, field: tuple[str, ...], value: str) -> list[tuple[int, int]]:
+    read, found = json.JSONDecoder(), []
+
+    def at(i: int) -> int:
+        return _SPACE.match(text, i).end()
+
+    def look(i: int, names: tuple[str, ...]) -> None:
+        i = at(i)
+        if not names:
+            if text[i:i + 1] == '"':
+                said, end = read.raw_decode(text, i)
+                if said == value:
+                    found.append((i, end))
+            return
+        if text[i:i + 1] != ("[" if names[0] == "*" else "{"):
+            return
+        i = at(i + 1)
+        while text[i:i + 1] not in ("]", "}", ""):
+            name = "*"
+            if names[0] != "*":
+                name, i = read.raw_decode(text, i)
+                i = at(at(i) + 1)
+            if name == names[0]:
+                look(i, names[1:])
+            i = at(read.raw_decode(text, i)[1])
+            i = at(i + 1) if text[i:i + 1] == "," else i
+
+    look(0, field)
+    return found
+
+
+# Returns: An HTTP/2 request's body for ``target`` with its keys put in (harness.entries.key_h2): its JSON or
 #   form fields (_body), and a Nostr event in it signed again.
-def _h2_body(body: bytes, ctype: str, swaps, used) -> bytes:
-    body = _body(body, ctype, swaps, used)
+def _h2_body(body: bytes, ctype: str, swaps, used, target: str) -> bytes:
+    body = _body(body, ctype, _taking(swaps, target), used)
     if any(s.kind == "nostr" for s in swaps):
         from harness.entries import key_nostr
 
@@ -1734,19 +1870,12 @@ def _read_body(f, chunked: bool, length: int) -> bytes:
         return _exact(f, length)
     body = b""
     while True:
-        line = f.readline(1024)
-        if not line:
-            raise OSError("closed")
-        size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-        if size < 0 or size > MAX_BODY - len(body):
-            raise ValueError("body too large" if size > 0 else "negative chunk size")
+        size = _chunk_size(f.readline(1024))
+        if size > MAX_BODY - len(body):
+            raise ValueError("body too large")
         if size == 0:
-            while True:
-                trailer = f.readline(1024)
-                if trailer in (b"\r\n", b"\n"):
-                    return body
-                if not trailer:
-                    raise OSError("closed")
+            _trailer(f)
+            return body
         body += _exact(f, size)
         if not f.readline(1024):
             raise OSError("closed")
@@ -1781,21 +1910,11 @@ def _spool_chunked(f, spool) -> tuple[str, object, int]:
     out = tempfile.TemporaryFile(dir=spool)  # noqa: SIM115 - returned, closed once sent
     try:
         while True:
-            line = f.readline(1024)
-            if not line:
-                raise OSError("closed")
-            size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-            if size < 0 or size > SPOOL_MAX - n:
-                # Checked before a byte of the chunk is read: a negative size would
-                # otherwise count the spool down and let it grow past SPOOL_MAX.
-                raise ValueError("body too large" if size > 0 else "negative chunk size")
+            size = _chunk_size(f.readline(1024))
+            if size > SPOOL_MAX - n:
+                raise ValueError("body too large")
             if size == 0:
-                while True:
-                    trailer = f.readline(MAX_HEAD)
-                    if trailer in (b"\r\n", b"\n"):
-                        break
-                    if not trailer:
-                        raise OSError("closed")
+                _trailer(f)
                 out.seek(0)
                 return h.hexdigest(), out, n
             n += size
@@ -1905,22 +2024,10 @@ class _Unchunked:
         if self.left == 0:
             if self.started and self.f.readline(1024) not in (b"\r\n", b"\n"):
                 raise OSError("not HTTP chunks")
-            line = self.f.readline(1024)
-            if not line:
-                raise OSError("closed")
+            self.left = _chunk_size(self.f.readline(1024))
             self.started = True
-            self.left = int(line.split(b";", 1)[0].strip() or b"0", 16)
-            if self.left < 0:
-                # A negative chunk would make read1 ask the file for -1 bytes: all of it.
-                raise OSError("not HTTP chunks")
             if self.left == 0:
-                lines = []
-                while True:
-                    t = self.f.readline(MAX_HEAD)
-                    lines.append(t)
-                    if t in (b"\r\n", b"\n", b""):
-                        break
-                self.trailer = b"".join(lines)
+                self.trailer = _trailer(self.f)
                 self.done = True
                 return False
         return True
@@ -1972,8 +2079,8 @@ class _Chunker:
         self.to.sendall(b"0\r\n" + (trailer or b"\r\n"))
 
 
-# Sends a body on from ``f`` to socket ``to`` as it comes: ``length`` bytes, or its chunks as
-# they are (with their sizes and trailer).
+# Sends a body on from ``f`` to socket ``to`` as it comes: ``length`` bytes, or its chunks, their
+# sizes and the trailer written anew.
 def _relay_body(f, to, chunked: bool, length: int) -> None:
     if not chunked:
         if length < 0:
@@ -1988,20 +2095,14 @@ def _relay_body(f, to, chunked: bool, length: int) -> None:
             left -= len(data)
         return
     while True:
-        line = f.readline(1024)
-        if not line:
-            raise OSError("closed")
-        size = int(line.split(b";", 1)[0].strip() or b"0", 16)
-        if size < 0:
-            raise ValueError("negative chunk size")
-        to.sendall(line)
+        size = _chunk_size(f.readline(1024))
+        to.sendall(b"%x\r\n" % size)
         if size == 0:
-            while True:
-                t = f.readline(MAX_HEAD)
-                to.sendall(t)
-                if t in (b"\r\n", b"\n", b""):
-                    return
-        _relay_body(f, to, False, size + 2)
+            return to.sendall(_trailer(f))
+        _relay_body(f, to, False, size)
+        if (end := _exact(f, 2)) != b"\r\n":
+            raise ValueError("no HTTP chunk")
+        to.sendall(end)
 
 
 # Returns: (a form of a key of ``swaps``, the same form of its placeholder) for each form the key
@@ -2080,10 +2181,10 @@ class _Scrub:
 # body whose length that would change (a placeholder of another length) is read whole (at most
 # MAX_BODY) and its Content-Length made again; one in chunks is sent in chunks of its own. A
 # body the service sends compressed anyway (asked for uncompressed: _exchange) is sent on as
-# it is.
+# it is. With a status of ``last`` or more, the client is told that the connection closes.
 # Returns: (its status, whether the connection stays open for another request).
 # Errors: ValueError for a body to be read whole that is larger than MAX_BODY.
-def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None) -> tuple[int, bool]:
+def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None, last: int = 1000) -> tuple[int, bool]:
     pairs = _scrub_pairs(swaps)
     while True:
         raw = _read_head(sf)
@@ -2104,6 +2205,10 @@ def _relay_answer(sf, cli, method: str, swaps=(), refused=lambda _said: None) ->
     if status == 401:
         refused(fields.get("www-authenticate", ""))
     keep = first.startswith("HTTP/1.1") and "close" not in fields.get("connection", "").lower()
+    if status >= last:
+        keep = False
+        raw = b"\r\n".join([ln for ln in raw.split(b"\r\n")[:-2] if not ln.lower().startswith(b"connection:")]
+                           + [b"Connection: close", b"", b""])
     if "content-length" in fields and int(fields["content-length"] or 0) < 0:
         raise ValueError("negative content-length")
     if method.upper() == "HEAD" or status in (204, 304):
@@ -2195,18 +2300,17 @@ def _relay_chunks_scrubbed(f, to, sc: _Scrub) -> None:
 
 
 # Carries a websocket both ways after its upgrade: the server's frames as they come; the jail's
-# client's frames read one at a time, each message's keys put in its JSON fields (Service.body:
-# Discord's IDENTIFY) when ``in_body`` has swaps, masked again for the server. A Nostr key's
+# client's frames read one at a time, the keys of ``taking`` (_taking) put in its sign-in message (Discord's
+# IDENTIFY), masked again for the server. A Nostr key's
 # (harness.entries.key_nostr): each event the jail signed signed again, and the server's frames
 # read one at a time too, its ["OK", id] answers told the id the jail made.
-def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
+def _websocket(cf, sf, cli, srv, taking, nostr, used, host: str = "") -> None:
     import secrets
     import struct
     import threading
 
     from harness.entries import key_nostr
 
-    nostr = [s for s in in_body if s.kind == "nostr"]
     ids: dict[str, str] = {}
 
     def down():
@@ -2253,7 +2357,7 @@ def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
     t.start()
     try:
         while True:
-            if not in_body:
+            if not (taking or nostr):
                 data = cf.read1(65536)
                 if not data:
                     break
@@ -2275,7 +2379,10 @@ def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
             if mask:
                 payload = bytes(c ^ mask[i % 4] for i, c in enumerate(payload))
             if b0 & 0x0F in (0, 1, 2):
-                payload = _body(payload, "application/json", in_body, used)
+                if b0 & 0x80 and b0 & 0x0F:
+                    payload = _body(payload, "application/json", taking, used)
+                # (Those whose message does not say that it is the sign-in: the first one alone.)
+                taking = [(s, p) for s, p in taking if p.when]
                 if nostr:
                     payload = key_nostr.client_message(payload, nostr, used, ids, host)
             key = secrets.token_bytes(4)

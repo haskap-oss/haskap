@@ -56,7 +56,8 @@ accounts:
     steps:
       - "Create an API key in your LaminDB account and paste it here."
     hosts: [hub.lamin.ai]
-    body: [api_key]
+    body:
+      - "/functions/v1/get-jwt-v1 api_key"
   - id: paperclip
     name: Paperclip
     what: A science pack searches and reads papers through your Paperclip account.

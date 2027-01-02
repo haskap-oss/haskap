@@ -27,7 +27,7 @@ def _with(tmp_path, rows, name="crm_adapter"):
 CRM = {"id": "my-crm", "name": "My CRM", "what": "Reads and files your contacts.",
        "fields": [{"env": "CRM_TOKEN", "label": "API token"},
                   {"env": "CRM_WHO", "label": "Who", "secret": False, "required": False}],
-       "steps": ["Copy the key."], "hosts": ["api.crm.example"], "body": ["token"]}
+       "steps": ["Copy the key."], "hosts": ["api.crm.example"], "body": ["/login token"]}
 
 
 # Every account is beside the one adapter that uses it, or shared when more than one does, and
@@ -57,7 +57,7 @@ def test_an_adapter_brings_an_account_of_its_own(tmp_path):
     assert (a.name, a.fields[0].env, a.fields[0].secret, a.fields[1].required) == (
         "My CRM", "CRM_TOKEN", True, False)
     assert a.steps == ("Copy the key.",) and not a.billed and a.oauth is None
-    assert services["my-crm"] == intercept.Service(hosts=("api.crm.example",), body=("token",))
+    assert services["my-crm"] == intercept.Service(hosts=("api.crm.example",), body=("/login token",))
 
 
 def test_one_that_signs_in_or_speaks_its_own_protocol(tmp_path):
@@ -74,7 +74,7 @@ def test_one_that_signs_in_or_speaks_its_own_protocol(tmp_path):
 @pytest.mark.parametrize("change, says", [
     ({"id": "My CRM"}, "small letters"), ({"what": ""}, "does not say its what"),
     ({"host": ["x"]}, "says host"), ({"fields": [{"env": "A", "label": "b", "secrt": 1}]}, "secrt"),
-    ({"fields": [{"env": "A"}]}, "label")])
+    ({"fields": [{"env": "A"}]}, "label"), ({"body": ["token"]}, "where its service takes the key"), ({"body": ["x token"]}, "no address")])
 def test_a_mistake_is_said_with_its_file(tmp_path, change, says):
     with pytest.raises(ValueError, match=says) as got:
         adapter_accounts.read(_with(tmp_path, [{**CRM, **change}]))

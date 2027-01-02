@@ -63,4 +63,5 @@ accounts:
     url: https://mcp-for-blender.com/account
     billed: true
     hosts: [dbunjhuejdwwcafedslw.supabase.co]
-    body: [license_key]
+    body:
+      - "/functions/v1/premium/activate license_key"

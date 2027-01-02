@@ -15,16 +15,33 @@
 from __future__ import annotations
 
 import contextlib
+import re
 import select
 
 # The most of a request body read whole to put a key in it (as intercept.MAX_BODY).
 MAX_BODY = 64 * 1024 * 1024
 
 
+_FIELD = re.compile(rb"[!#$%&'*+.^_`|~0-9a-z-]+")
+_PSEUDO = (b":method", b":scheme", b":authority", b":path", b":protocol")
+
+
+# Returns: ``fields`` of a request (or its trailers), which every service reads alike: names in small letters, each pseudo field
+#   once and in no trailers, and no line end in a value. (h2 checks a length only under its own name, and a proxy before the
+#   service may write them as HTTP/1, where such a one ends the request elsewhere.)
+# Errors: EOFError for any other.
+def _sound(fields, trailers: bool = False):
+    first = [k for k, _v in fields if k in _PSEUDO]
+    if (trailers and first) or len(set(first)) < len(first) or any(
+            (k not in _PSEUDO and not _FIELD.fullmatch(k)) or re.search(rb"[\0\r\n]", v) for k, v in fields):
+        raise EOFError
+    return fields
+
+
 # Carries HTTP/2 between ``cli`` (the jail's client, TLS ended here) and ``srv`` (the service)
 # until either ends, each request's keys put in (``target`` and ``header``: the gate's own rules,
 # given a header's name and value and the list ``used`` notes into; ``body``: given a request's
-# body, its content type, the swaps and ``used``, for a request whose body takes a key);
+# body, its content type, the swaps, ``used`` and its path, for a request whose body takes a key);
 # ``record(method, path, used)`` is called for each stream a key was put in, as it is sent on; the
 # record it returns (None when no key was) is given its "status" once the stream is answered.
 # ``answer``, given an answer's (or its trailers') headers, gives them with the keys taken out
@@ -61,7 +78,7 @@ def relay(cli, srv, swaps, target, header, record, body=None, answer=None) -> No
         r = held.pop(sid)
         data = bytes(r["data"])
         if body is not None:
-            data = body(data, r["ctype"], swaps, r["used"])
+            data = body(data, r["ctype"], swaps, r["used"], r["seen"]["path"])
         out = [(k, str(len(data)).encode() if k.lower() == b"content-length" else v)
                for k, v in r["headers"]]
         uid = up.get_next_available_stream_id()
@@ -108,7 +125,7 @@ def relay(cli, srv, swaps, target, header, record, body=None, answer=None) -> No
             if isinstance(e, ev.RequestReceived):
                 used: list = []
                 out = []
-                for k, v in e.headers:
+                for k, v in _sound(e.headers):
                     name, value = k.decode("latin-1"), v.decode("latin-1")
                     if name == ":path":
                         value = target(value, swaps, used)
@@ -138,10 +155,10 @@ def relay(cli, srv, swaps, target, header, record, body=None, answer=None) -> No
                 elif e.stream_id in to_up:
                     put("up", up, to_up[e.stream_id], ("data", e.data))
             elif isinstance(e, ev.TrailersReceived) and e.stream_id in held:
-                held[e.stream_id]["trailers"] = e.headers
+                held[e.stream_id]["trailers"] = _sound(e.headers, True)
                 release(e.stream_id)
             elif isinstance(e, ev.TrailersReceived) and e.stream_id in to_up:
-                put("up", up, to_up[e.stream_id], ("trailers", e.headers))
+                put("up", up, to_up[e.stream_id], ("trailers", _sound(e.headers, True)))
             elif isinstance(e, ev.StreamEnded) and e.stream_id in held:
                 release(e.stream_id)
             elif isinstance(e, ev.StreamEnded) and e.stream_id in to_up:

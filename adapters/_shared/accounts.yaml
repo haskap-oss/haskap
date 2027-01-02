@@ -58,7 +58,9 @@ accounts:
     url: https://elevenlabs.io/app/settings/api-keys
     billed: true
     hosts: [api.elevenlabs.io, api.us.elevenlabs.io]
-    body: [xi_api_key]
+    body:
+      - "wss/v1/text-to-speech/**/* xi_api_key"
+      - "wss/v1/text-to-speech/**/* xi-api-key"
   # The add-on's "International (Pro)" setting: a key from tencentcloud.com.
   - id: meshy
     name: Meshy
@@ -339,7 +341,12 @@ accounts:
     url: https://app.tavily.com
     billed: true
     hosts: [api.tavily.com]
-    body: [api_key]
+    body:
+      - "/search api_key"
+      - "/extract api_key"
+      - "/crawl api_key"
+      - "/map api_key"
+      - "/research api_key"
   - id: brave-search
     name: Brave Search API
     what: "crewAI's BraveSearchTool works with your Brave Search API account, for your own crew."

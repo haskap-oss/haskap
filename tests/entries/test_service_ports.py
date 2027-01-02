@@ -72,6 +72,17 @@ def test_a_service_host_is_looked_up_and_reached_only_on_its_ports(gate, monkeyp
         assert not got.startswith(b"HTTP/1.1 200"), (request, got)
 
 
+# A program that asks for the service by its name, as through a proxy, reaches the same port there.
+def test_a_service_host_asked_for_by_name_is_reached_on_its_port(gate, monkeypatch):
+    here, there = socket.socketpair()
+    seen: list = []
+    monkeypatch.setattr(way_out.socket, "create_connection", lambda addr, timeout=None: seen.append(addr) or there)
+    got, s = _ask(gate, b"CONNECT imap.example.org:993 HTTP/1.1\r\n\r\n")
+    assert got.startswith(b"HTTP/1.1 200 Connection established") and seen == [(ADDRESS, 993)]
+    s.close()
+    here.close()
+
+
 # The hosts come from the person's connected accounts, by the variables the manifest names,
 # with the port the account itself names beside its host; none without an account.
 def test_the_hosts_are_the_connected_accounts(monkeypatch):

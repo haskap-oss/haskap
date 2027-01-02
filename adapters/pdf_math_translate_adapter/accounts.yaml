@@ -15,7 +15,8 @@ accounts:
     billed: true
     hosts: [api.deepl.com, api-free.deepl.com]
     query: [auth_key]
-    body: [auth_key]
+    body:
+      - "/v2/**/* auth_key"
   - id: azure-translator
     name: Azure AI Translator
     what: PDFMathTranslate translates with Azure's Translator on your account.

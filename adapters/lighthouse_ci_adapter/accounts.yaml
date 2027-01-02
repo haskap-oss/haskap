@@ -36,4 +36,5 @@ accounts:
       - "Install and authorize the Lighthouse CI app for the repository's owner (an organization may need to approve it)."
       - "Copy the token its confirmation page shows and paste it here."
     hosts: [us-central1-lighthouse-infrastructure.cloudfunctions.net]
-    body: [token]
+    body:
+      - "/githubAppPostStatusCheck token"
