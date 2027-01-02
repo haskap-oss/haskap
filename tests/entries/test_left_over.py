@@ -9,11 +9,13 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -78,21 +80,20 @@ def test_the_next_run_on_a_machine_clears_what_was_left_there(monkeypatch):
     # (Its run goes on there: nothing is taken away under it, and its note stays.)
     there.said = {"goes_on": True}
     remote._cleared(there, "m7", "/r")
-    assert remote._untold("m7", "/r") == []
+    assert remote._left_there("m7", "/r") == []
     there.said = {"stay": ["3", "9"]}
     remote._cleared(there, "m7", "/r")
     remote._cleared(there, "m7", "/r")
     assert there.asked == [("strip", mine["run"], "3"), ("old-logins", "/r"), ("strip", mine["run"], "3")]
-    # It is said until it was said: a run that ends without an outcome of its own leaves it to the next.
+    # It is there until it was brought here: one search at a time has it.
     for _ in range(2):
-        (one,) = remote._untold("m7", "/r")
+        (one,) = remote._left_there("m7", "/r")
         assert "/r/runs/0123456789ab/places/3 (of /here/ws)" in remote._work_left(one.what) and "Aider" in remote._work_left(one.what)
-        assert remote._untold("m7", "/r") == []        # (Another one is about to say it.)
-        one.kept()
-    (one,) = remote._untold("m7", "/r")
-    remote._changed(one, {**one.what, "told": True})
-    assert remote._untold("m7", "/r") == []
-    assert [w["work"] for w in _what(remote.WORK)] == [{"3": "/here/ws"}]
+        assert remote._left_there("m7", "/r") == [] == remote._left_there("m8", "/r")
+        remote._changed(one, {**one.what, "told": True})
+    assert [(w["work"], w["told"]) for w in _what(remote.WORK)] == [({"3": "/here/ws"}, True)]
+    for n in left_over.gone(remote.WORK):
+        n.done()
     live.done()
 
 
@@ -203,13 +204,12 @@ def _spec_kit(root: Path, run: Path, away: str = ""):
         remote.LocalTransport = real
 
 
-# The work of a run that was cut off is on the machine alone: it stays there, the rest goes, and the person is told once.
+# The work of a run that was cut off is on the machine alone: it stays there, the rest goes, and the next run there brings it
+#   into a folder of its own and says so, once.
 @pytest.mark.skipif(not _ready("spec-kit"), reason="spec-kit is not installed here, or no sandbox")
 @pytest.mark.parametrize("how", ["lost", "kill"])
-def test_work_that_was_not_fetched_stays_on_the_machine(machine, tmp_path, monkeypatch, how):  # noqa: F811
-    monkeypatch.setattr(remote, "_LOOKED", set())
-    for old in (machine / "runs").glob("*"):
-        shutil.rmtree(old)
+def test_work_that_was_not_fetched_comes_with_the_next_run(machine, tmp_path, monkeypatch, how):  # noqa: F811
+    _fresh(machine, monkeypatch)
     if how == "kill":
         code = ("import sys, tempfile\nfrom pathlib import Path\nfrom harness.entries import remote\nfrom harness.machines import placement\n"
                 "from tests.entries import test_left_over as t\nreal = tempfile.mkdtemp\n"
@@ -229,14 +229,50 @@ def test_work_that_was_not_fetched_stays_on_the_machine(machine, tmp_path, monke
     refused = _spec_kit(machine, tmp_path / "no")
     assert refused.status == "failed" and "cut off" not in str(refused.problems)
     monkeypatch.setattr(remote, "_run", real)
+    assert {p.name for p in left.iterdir()} == {"places", remote_agent.BEGAN, remote_agent.ALIVE}
     second = _spec_kit(machine, tmp_path / "two")
     (told,) = [x for x in second.problems if "was cut off" in x]
-    assert second.status == "completed" and str(tmp_path / "one" / "ws") in told and str(left) in told, second
-    kept = {p.relative_to(left).parts[1] for p in left.rglob("*") if p.is_file() and p.parent != left}
-    assert list((machine / "runs").iterdir()) == [left] and {p.name for p in left.iterdir()} == {"places", remote_agent.BEGAN, remote_agent.ALIVE}
-    assert any((left / "places" / n / ".specify").is_dir() for n in kept) and 1 <= len(kept) <= 2
+    here = Path(re.search(rf"brought back now: (?:.*, )?(\S+) \(of {re.escape(str(tmp_path / 'one' / 'ws'))}\)", told)[1])
+    assert second.status == "completed" and (here / ".specify").is_dir() and (here / "README.md").read_text() == "# x\n"
+    assert not (tmp_path / "one" / "ws" / ".specify").exists()
+    _gone_soon(lambda: list((machine / "runs").iterdir()) + _what(remote.WORK))
     third = _spec_kit(machine, tmp_path / "three")
-    assert not [x for x in third.problems if "cut off" in x] and left.is_dir(), third
+    assert not [x for x in third.problems if "cut off" in x] and here.is_dir(), third
+    shutil.rmtree(here.parent)
+
+
+# One that cannot be brought yet is told of once, and tried again; one the person removed there is not told of.
+@pytest.mark.skipif(not _ready("spec-kit"), reason="spec-kit is not installed here, or no sandbox")
+def test_work_that_cannot_be_brought_yet(machine, tmp_path, monkeypatch):  # noqa: F811
+    _fresh(machine, monkeypatch)
+    _spec_kit(machine, tmp_path / "one", "lost")
+    (left,) = (machine / "runs").iterdir()
+    real = remote._brought
+    monkeypatch.setattr(remote, "_brought", lambda *_a: None)
+    told = [[x for x in _spec_kit(machine, tmp_path / n).problems if "cut off" in x] for n in ("two", "three")]
+    assert len(told[0]) == 1 and str(left) in told[0][0] and told[1] == [] and left.is_dir()
+    monkeypatch.setattr(remote, "_brought", real)
+    shutil.rmtree(left)
+    assert not [x for x in _spec_kit(machine, tmp_path / "four").problems if "cut off" in x]
+    _gone_soon(lambda: _what(remote.WORK))
+
+
+# (What is there of a cut-off run goes once its words are sent, so a moment after the outcome is here.)
+def _gone_soon(left) -> None:
+    until = time.monotonic() + 20
+    while left() and time.monotonic() < until:
+        time.sleep(0.1)
+    assert not left()
+
+
+# Forgets what other tests left on the machine at ``root``, there and here.
+def _fresh(root: Path, monkeypatch) -> None:
+    monkeypatch.setattr(remote, "_LOOKED", set())
+    for old in (root / "runs").glob("*"):
+        shutil.rmtree(old)
+    for kind in (remote.LEFT, remote.WORK):
+        for one in left_over.gone(kind):
+            one.done()
 
 
 # Fetching failed, the machine then answers, and the run had changed nothing: its folder goes, and nobody is sent there.

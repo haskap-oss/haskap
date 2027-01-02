@@ -1324,21 +1324,26 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
     if not fetched and here is not None:
         # (What holds no work of the person's goes now, if the machine answers again; else at the next run there.)
         gone = _cleared(m, machine, root)
-    left = _untold(machine, root) if machine else []
-    if not fetched and run_dir not in gone and not any(one.what.get("run") == run_dir for one in left):
+    left = [(one, _brought(m, one.what)) for one in (_left_there(machine, root) if machine else ())]
+    if not fetched and run_dir not in gone and not any(one.what.get("run") == run_dir for one, _said in left):
         told.append(_stays(run_dir))
-    told += [_work_left(one.what) for one in left]
+    told += [_work_left(one.what) if said is None else said for one, said in left
+             if said or said is None and not one.what.get("told")]
     if told:
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *told]}
     # Sent once the run's folder there is gone and what it wrote is back here.
     try:
         send(exited)
     except BaseException:
-        for one in left:
+        for one, _said in left:
             one.kept()
         raise
-    for one in left:
-        _changed(one, {**one.what, "told": True})
+    for one, said in left:
+        if said is None:
+            _changed(one, {**one.what, "told": True})
+        else:
+            # (Once it was told where its work is here.)
+            _clean(m, str(one.what["run"]), one)
 
 
 # Removes run folder ``run_dir`` on ``m``, of which all is here. ``here`` (its note, or None) stays for a later run when it
@@ -1367,8 +1372,8 @@ def _changed(one: left_over.Note, what: dict) -> None:
 
 # Returns: The sentence on a run whose folder on the machine, ``run_dir``, stays there, as what it changed is nowhere else.
 def _stays(run_dir: str) -> str:
-    return (f"What this run may have changed is still on the machine, in {run_dir} there. Haskap leaves it there, and removes the "
-            "rest of that folder at the next run on that machine: delete it when you do not need it.")
+    return (f"What this run may have changed is still on the machine, in {run_dir} there. The next run on that "
+            "machine brings it here, into a folder of its own. Delete it there when you do not need it.")
 
 
 # The notes of the runs' folders on machines (left_over), of the work of theirs that stays there, and the machines whose older
@@ -1427,27 +1432,71 @@ def _cleared(m: Machine, machine: str, root: str) -> set[str]:
     return gone
 
 
-# Returns: The notes of the work that stays on machine ``machine``, in ``root``, and that the person was not told of yet, each
-#   locked until it is ``kept``, or ``_changed`` to one that was told.
-def _untold(machine: str, root: str) -> list[left_over.Note]:
+# Returns: The notes of the work that stays on machine ``machine``, in ``root``, each locked until it is ``kept``, ``done``, or
+#   ``_changed`` to one that the person was told of.
+def _left_there(machine: str, root: str) -> list[left_over.Note]:
     out = []
     for one in left_over.gone(WORK):
-        if one.what.get("machine") == machine and one.what.get("root") == root and one.what.get("told") is False \
+        if one.what.get("machine") == machine and one.what.get("root") == root \
                 and isinstance(one.what.get("work"), dict):
             out.append(one.held())
     return out
 
 
-# Returns: The sentence on the work that stays on a machine, as its note ``what`` has it.
-def _work_left(what: dict) -> str:
+# Brings here the work of a cut-off run that stays on ``m``, as its note ``what`` has it: into a folder of its own, as the
+#   person may have gone on in the project since. The machine's copy is not touched.
+# Returns: What the person is told of it, "" when it is there no more; None when it could not be brought.
+def _brought(m: Machine, what: dict) -> str | None:
+    work, folder = what["work"], None
+    try:
+        there = json.loads(m._agent("strip", str(what["run"]), *work).stdout).get("stay")
+        if not there:
+            return None if there is None else ""
+        folder = Path(tempfile.mkdtemp(prefix=KEPT, dir=spool_dir()))
+        out = m.fetch([f"{what['run']}/places/{n}" for n in there], folder)
+        named = {}
+        for i, n in enumerate(there):
+            to = folder / f"{Path(work[n]).name}{'' if i == 0 else f'-{i}'}"
+            os.rename(folder / str(i), to)
+            named[to] = work[n]
+    except NotFetched:
+        pass
+    except RemoteRefused as exc:
+        # (Refused, it is here as the machine sent it.)
+        if folder is not None:
+            file_lock.rmtree(folder, ignore_errors=True)
+            return f"{_cut_off(what)}, and {exc}"
+        return None
+    except (*BROKEN, AttributeError, KeyError, subprocess.TimeoutExpired):
+        pass
+    else:
+        more = " Links in it that lead out of it were left out." if any(out.values()) else ""
+        return (f"{_cut_off(what)}, and what it changed on this machine was brought back now: "
+                + ", ".join(f"{to} (of {here})" for to, here in named.items())
+                + f".{more} Your project here is as it was. Delete that folder when you do not need it. {NOT_KEPT_THERE}")
+    if folder is not None:
+        file_lock.rmtree(folder, ignore_errors=True)
+    return None
+
+
+# Returns: How what is said of a cut-off run begins, as its note ``what`` has it.
+def _cut_off(what: dict) -> str:
     try:
         at = time.strftime(" of %Y-%m-%d %H:%M", time.localtime(float(what["at"])))
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         at = ""
+    return f"A run of {what.get('of') or 'an entry'}{at} was cut off"
+
+
+NOT_KEPT_THERE = "What the run kept for itself there, such as its chat and its memory, is not kept."
+
+
+# Returns: The sentence on the work that stays on a machine, as its note ``what`` has it.
+def _work_left(what: dict) -> str:
     of = ", ".join(f"{what.get('run')}/places/{n} (of {here})" for n, here in what["work"].items())
-    return (f"A run of {what.get('of') or 'an entry'}{at} was cut off, and what it changed on this machine was not brought back "
-            f"here. Haskap keeps it on the machine: {of}. Delete it there when you do not need it. What the run kept for "
-            "itself there, such as its chat and its memory, is not kept.")
+    return (f"{_cut_off(what)}, and what it changed on this machine was not brought back "
+            f"here. Haskap keeps it on the machine: {of}. It tries again with each run there. Delete it there when you "
+            f"do not need it. {NOT_KEPT_THERE}")
 
 
 # Returns: The own programs part of a run's request: {"programs": launch.own_programs,
