@@ -2457,7 +2457,8 @@ fn meanwhile(
             if is_as(&now) {
                 continue;
             }
-            if is_as(&was) {
+            let is_untouched = is_as(&was);
+            if is_untouched {
                 for it in &its {
                     let path = path_of(it);
                     let Ok((at, last)) = root.way(&path) else {
@@ -2481,10 +2482,13 @@ fn meanwhile(
                     said.push((what, Told(name.to_vec())));
                 }
             }
-            // (What is left here of a database that is gone goes with it, but for what was written in it meanwhile.)
+            // (What is left here of a database that is gone goes with it where the run changed that, but for what was written in
+            // it meanwhile. Where the run did nothing to it, all that is here stays: it may be a file of its own.)
             let is_new = |it: &Vec<u8>| now.contains_key(it) && own.get(it) != now.get(it);
             if now.contains_key(name) || its.iter().any(is_new) {
                 mine.extend(its);
+            } else if is_untouched {
+                mine.extend(its.into_iter().filter(|it| now.contains_key(it)));
             }
         }
         // (Nor does a database come beside what would be its log here and is not.)

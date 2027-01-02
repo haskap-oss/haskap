@@ -74,6 +74,13 @@ CASES = {
                      {}),
     "in one new folder": ({"reports/x": "theirs"}, {"reports/r": "here"}, {"reports/x": "theirs", "reports/r": "here"}, {}),
     "gone here": ({"work": "theirs"}, {"a": None, "b": None}, {"a": None, "b": None, "work": "theirs"}, {}),
+    "gone here, what is called like its log not": ({"work": "theirs"}, {"l.db": None, "t": None},
+                                                   {"l.db": None, "l.db-wal": "l", "t": None, "t-journal": "t", "work": "theirs"}, {}),
+    "what is called like a log gone here": ({"work": "theirs"}, {"l.db-wal": None, "t-journal": None},
+                                            {"l.db-wal": None, "t-journal": None, "work": "theirs"}, {}),
+    "gone there, what is called like its log not": ({"l.db": None, "t": None}, {"a": "here"}, {"l.db": None, "t": None, "a": "here"}, {}),
+    "what is called like a log gone there": ({"l.db-wal": None, "t-journal": None}, {"a": "here"},
+                                             {"l.db-wal": None, "t-journal": None, "a": "here"}, {}),
     "gone here, changed there": ({"a": "theirs"}, {"a": None}, {"a": "theirs"}, {}),
     "changed here, gone there": ({"a": None, "b": None}, {"a": "here"}, {"a": "here", "b": None}, {}),
     "its folder gone there": ({"d": None}, {"d/new": "here"}, {"d/f": None, "d/new": "here"}, {}),
@@ -101,7 +108,7 @@ CASES = {
 @pytest.mark.parametrize("case", CASES)
 def test_what_changed_here_while_a_run_was_away_is_there(place, case):
     theirs, mine, then, beside = CASES[case]
-    _put(place.here, {"a": "a", "b": "b", "k.db": HEAD, "l.db": HEAD, "l.db-wal": "l", "k.db-shm": "k"})
+    _put(place.here, {"a": "a", "b": "b", "k.db": HEAD, "l.db": HEAD, "l.db-wal": "l", "k.db-shm": "k", "t": "t", "t-journal": "t"})
     was = _now(place)[0]
     said = place.run(lambda there: _put(there, theirs), lambda here: _put(here, mine))
     want = {**was, **then}
