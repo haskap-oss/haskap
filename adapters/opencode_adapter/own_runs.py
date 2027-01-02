@@ -70,10 +70,10 @@ QUESTION = "opencode.tool.question"
 IMAGE_ACTION = "experimental_image_generate"
 
 # What of its data and state is kept between runs: its database (sessions, saved prompts), its
-# snapshots and tool results. (What it downloads, its logs, a sign-in and its
-# installed plugins are not.)
+# snapshots and tool results, and Haskap's note of the database (injail/opencode_first.py). (What
+# it downloads, its logs, a sign-in and its installed plugins are not.)
 KEPT = {"data": re.compile(r"opencode[a-z-]*\.db(?:-wal|-shm)?|storage|snapshot"
-                           r"|snapshots|shell|tool-output|artifacts?|plans"),
+                           r"|snapshots|shell|tool-output|artifacts?|plans|haskap-first"),
         "state": re.compile(r"prompt-history\.jsonl|frecency\.jsonl|kv\.json|locks")}
 _ID = re.compile(r"ses_[A-Za-z0-9]{10,60}")
 
