@@ -50,6 +50,13 @@ TIMES = {"created_at", "updated_at", "started_at", "closed_at", "due_at", "defer
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT([01]\d|2[0-3]):\d\d:\d\d([.,]\d+)?(Z|[+-]\d\d:\d\d)", re.ASCII)
 STATUSES = {"", "open", "in_progress", "blocked", "deferred", "closed", "pinned", "hooked"}
 UP_TO = {"priority": 4, "estimated_minutes": 2**31 - 1}
+# The longest texts bd 1.3.2 takes, in characters: of a bead, and of each of its dependencies and comments (internal/types/
+# types.go, the columns of internal/storage/schema/migrations); a title's (1 to) and a memory's in bytes, its key with what bd
+# writes before it.
+LONG = {**dict.fromkeys(("id", "assignee", "owner", "sender", "created_by", "external_ref"), 255), "spec_id": 1024}
+LONG_IN = {"dependencies": {"issue_id": 255, "depends_on_id": 255, "type": 32, "created_by": 255},
+           "comments": {"id": 36, "issue_id": 255, "author": 255}}
+LABEL, TITLE, MEMORY_KEY, MEMORY_VALUE = 255, 500, 255 - len("kv.memory."), 65535
 # The longest file of them that is read, and the longest bead, in bytes.
 MOST, LONGEST = 64 << 20, 4 << 20
 LOCK = "city.lock"
@@ -120,7 +127,8 @@ def _row(row) -> dict | None:
     return out
 
 
-# Returns: Whether bd takes what ``row``, made by _row, says of times, numbers and how it stands.
+# Returns: Whether bd takes what ``row``, made by _row, says: its times, numbers, how it stands and how long its texts are.
+#   (One bead it does not take keeps all others of a file out.)
 def _sound(row: dict) -> bool:
     def time(x: dict, name: str) -> bool:
         if name not in x:
@@ -130,9 +138,21 @@ def _sound(row: dict) -> bool:
         except (ValueError, OverflowError):
             return False
 
+    def fits(x: dict, most: dict) -> bool:
+        return all(len(x.get(k, "")) <= n for k, n in most.items())
+
+    def size(name: str) -> int:
+        return len(row.get(name, "").encode("utf-8", "replace"))
+
+    if row["_type"] == "memory":
+        return len(row["key"]) <= MEMORY_KEY and size("value") <= MEMORY_VALUE
     return all(time(row, k) for k in TIMES) and row.get("status", "") in STATUSES \
         and all(0 <= row.get(k, 0) <= most for k, most in UP_TO.items()) \
-        and all(time(x, "created_at") for name in LISTS for x in row.get(name, ()))
+        and all(time(x, "created_at") for name in LISTS for x in row.get(name, ())) \
+        and 0 < size("title") <= TITLE and fits(row, LONG) and all(len(x) <= LABEL for x in row.get("labels", ())) \
+        and all(fits(x, most) for name, most in LONG_IN.items() for x in row.get(name, ())) \
+        and ("closed_at" not in row or row.get("status") == "closed") \
+        and not (row.get("ephemeral") and row.get("no_history"))
 
 
 # Returns: The beads in ``data`` (a line of JSON each) that are a person's, as they may be given to a city. (A "memory" is what
@@ -213,19 +233,37 @@ def _taken(at: Path) -> dict[str, set[str]]:
         if isinstance(said, dict) else {}
 
 
-# Puts ``lines`` beside the beads of store ``store`` in ``kept``, after those that are there; the oldest of too many go.
-def _aside(kept: Path, store: str, lines: list[str]) -> None:
+# Puts ``lines`` beside the beads of store ``store`` in ``kept``, after those that are there: where they are more than
+#   MOST together, the oldest go.
+# Returns: What the person is to know of those that went, in a whole sentence; "" when none did.
+def _aside(kept: Path, store: str, lines: list[str]) -> str:
     from harness.runtime import anchored
 
     name = ASIDE.format(store=store)
     had = (anchored.read_bytes(kept, name, MOST) or b"").decode("utf-8", "replace").split("\n")
-    left, out = MOST, []
+    left, out, gone = MOST, [], []
     for line in reversed(list(dict.fromkeys(x for x in (*had, *lines) if x))):
-        left -= len(line.encode("utf-8", "replace")) + 1
-        if left < 0:
-            break
+        size = len(line.encode("utf-8", "replace")) + 1
+        if size > left:
+            gone.append(line)
+            continue
+        left -= size
         out.append(line)
     anchored.put_bytes(kept, name, "".join(f"{x}\n" for x in reversed(out)).encode("utf-8", "replace"), mode=0o600)
+    if not gone:
+        return ""
+    return (f"{name} there holds no more than {MOST >> 20} MB, so {len(gone)} of the beads that were left out went from it for "
+            f"good: {', '.join(map(_called, gone[:8]))}{' and more' if len(gone) > 8 else ''}.")
+
+
+# Returns: What to call the bead in ``line`` to the person.
+def _called(line: str) -> str:
+    try:
+        row = json.loads(line) if len(line) <= LONGEST else {}
+    except (ValueError, RecursionError):
+        row = {}
+    row = row if isinstance(row, dict) else {}
+    return " ".join(str(row.get("title") or row.get("id") or row.get("key") or line[:40]).split())[:60]
 
 
 # Puts what the city that was given ``had`` left in ``at`` in ``kept``: each bead as it left it, but for one it did not
@@ -235,7 +273,7 @@ def _aside(kept: Path, store: str, lines: list[str]) -> None:
 def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> str:
     from harness.runtime import anchored, file_lock
 
-    said, taken, beside = [], _taken(at), 0
+    said, went, taken, beside = [], [], _taken(at), 0
     for store in STORES:
         was, refused = had.get(store), taken.get(store)
         if was is None:
@@ -254,14 +292,14 @@ def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> str:
             if was and refused is None:
                 said.append(f"The {len(was)} beads and messages of your last city could not be given to this one: they stay "
                             f"as they were, and what this city did in its own is beside them, in {kept}.")
-                _aside(kept, store, [*new, *left.out])
+                went.append(_aside(kept, store, [*new, *left.out]))
                 continue
             try:
                 now = _beads(kept, store) or Beads()
             except (OSError, ValueError) as exc:
                 said.append(f"What this city did in its beads is beside those of before, which could not be read ({exc}), "
                             f"in {kept}.")
-                _aside(kept, store, [*new, *left.out])
+                went.append(_aside(kept, store, [*new, *left.out]))
                 continue
             out, aside = {}, [*now.out, *left.out]
             for k in {**now.lines, **left.lines}:
@@ -281,10 +319,10 @@ def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> str:
             if len(data) > MOST:
                 said.append(f"What this city did in its beads is beside those of before, in {kept}: together they are more "
                             f"than the {MOST >> 20} MB that are kept.")
-                _aside(kept, store, [*new, *left.out])
+                went.append(_aside(kept, store, [*new, *left.out]))
                 continue
             if aside:
-                _aside(kept, store, aside)
+                went.append(_aside(kept, store, aside))
                 beside += len(aside)
             if out != now.lines or now.out:
                 anchored.put_bytes(kept, file_of(store), data, mode=0o600)
@@ -293,4 +331,4 @@ def brought(at: Path, kept: Path, had: dict[str, dict[str, bytes]]) -> str:
     if beside:
         said.append(f"{beside} of its beads and messages are of no use to another city (bd would not take them, or they are "
                     f"too long): they are beside the others, in {kept}.")
-    return " ".join(said)
+    return " ".join((*said, *filter(None, went)))

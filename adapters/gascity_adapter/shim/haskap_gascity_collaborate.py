@@ -38,6 +38,8 @@
 
 import argparse
 import contextlib
+import errno
+import importlib
 import json
 import os
 import re
@@ -133,17 +135,38 @@ def run(argv, *, cwd=None, check=True, timeout=600, quiet=False, stdin=None,
     return p
 
 
+# Returns: haskap_gascity_placed.py, or haskap_gascity_hidden.py, beside this program, as a module.
+def _placed():
+    return _beside("haskap_gascity_placed")
+
+
+def _hidden():
+    return _beside("haskap_gascity_hidden")
+
+
+def _beside(name: str):
+    at = str(Path(__file__).resolve().parent)
+    if at not in sys.path:
+        sys.path.insert(0, at)
+    return importlib.import_module(name)
+
+
 # Makes ``bare`` (a bare repository) hold the working copy ``ws`` as it is, as one commit, and
 # ``rig`` a clone of it; with ``files`` (Haskap's copy of the working copy's files that its jail
 # covers in ``ws`` too, Codex's .codex: what the commit holds of them, read on Haskap's side),
-# those files as the copy holds them. ``covered``: the paths Haskap covers in the rig's own folder
-# too, which is there already with them: its files are put in it but those (without_covered).
+# those files as the copy holds them. The links to Gas City's skills that an earlier city left in the
+# project are in neither, and are named in ``left`` (haskap_gascity_placed.py). ``covered``: the
+# paths Haskap covers in the rig's own folder too, which is there already with them: its files are
+# put in it but those (without_covered).
 # Returns: That commit's id.
 def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
-             covered: list[str] | None = None) -> str:
-    shutil.copytree(ws, base, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+             covered: list[str] | None = None, left: list[str] | None = None) -> str:
+    shutil.copytree(ws, base, symlinks=True, ignore=lambda folder, names: _placed().own_state(ws, folder, names))
     if files and Path(files).is_dir():
         shutil.copytree(files, base, dirs_exist_ok=True)
+    gone = _placed().left_over(base)
+    if left is not None:
+        left += gone
     run([*GIT, "init", "-q", "-b", "main", str(base)])
     run([*GIT, "-C", str(base), "add", "-A"])
     run([*GIT, "-C", str(base), "commit", "-q", "--allow-empty", "-m",
@@ -157,6 +180,9 @@ def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "",
         shutil.copytree(side / ".git", rig / ".git", symlinks=True)
         shutil.rmtree(side)
         without_covered(rig, "HEAD", covered)
+    # (bd reads the person's own formulas there, and makes its store beside them.)
+    if (own := ws / ".beads" / "formulas").is_dir():
+        shutil.copytree(own, rig / ".beads" / "formulas", symlinks=True, dirs_exist_ok=True)
     return run([*GIT, "--git-dir", str(bare), "rev-parse", "main"]).stdout.strip()
 
 
@@ -466,14 +492,16 @@ def meter_codex(home: Path, meter: Path) -> None:
 
 # Returns: The task beads of rig ``rig`` the Mayor has filed, by id with their status: issues
 #   of the rig that are work (task, bug, feature, chore), not Gas City's own (convoys,
-#   molecules, wisps, sessions, mail).
-def task_beads(city: Path, rig: str) -> dict[str, dict]:
-    p = run(["gc", "bd", "list", "--rig", rig, "--all", "--json", "--limit", "200"], cwd=city,
+#   molecules, wisps, sessions, mail). None when it could not be had.
+def task_beads(city: Path, rig: str) -> dict[str, dict] | None:
+    p = run(["gc", "bd", "list", "--rig", rig, "--all", "--json", "--limit", "0"], cwd=city,
             check=False, quiet=True, timeout=120)
     try:
         got = json.loads(p.stdout or "[]")
     except ValueError:
-        return {}
+        return None
+    if p.returncode != 0:
+        return None
     out = {}
     for it in got if isinstance(got, list) else []:
         if not isinstance(it, dict):
@@ -549,39 +577,172 @@ def record_panes(log: Path) -> None:
                     f.write(f"===== {time.strftime('%H:%M:%S')} {name}\n{shown[-4000:]}\n")
 
 
+# What git repository ``git_dir`` holds, read by one process of git's.
+class Blobs:
+
+    def __init__(self, git_dir: Path) -> None:
+        self._git = subprocess.Popen([*GIT, "--git-dir", str(git_dir), "cat-file", "--batch"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._git.stdin.close()
+        self._git.stdout.close()
+        self._git.wait()
+
+    # Returns: What blob ``sha`` holds. Errors: RuntimeError when git does not give it.
+    def read(self, sha: str) -> bytes:
+        self._git.stdin.write(sha.encode() + b"\n")
+        self._git.stdin.flush()
+        said = self._git.stdout.readline().split()
+        if len(said) != 3 or said[1] != b"blob":
+            raise RuntimeError(f"git could not read {sha}")
+        data = self._git.stdout.read(int(said[2]))
+        self._git.stdout.read(1)
+        if len(data) != int(said[2]):
+            raise RuntimeError(f"git could not read {sha}")
+        return data
+
+
+# What git calls a file, one that can be run, and a link.
+PLAIN, RUNS, LINK = "100644", "100755", "120000"
+
+
+# Returns: What is at ``target``, as git holds it: a link's target, a file's bytes; None where neither is, or it cannot be read.
+def _as_held(target: Path) -> bytes | None:
+    try:
+        return os.fsencode(os.readlink(target)) if target.is_symlink() else (_placed().plain(target) or (None,))[0]
+    except OSError:
+        return None
+
+
 # Writes the change from ``base`` to ``final`` of repository ``git_dir`` into the working
 # copy ``ws``, file by file (added and changed files written with their mode, deleted ones
-# removed); nothing of the repository's configuration is involved.
-# ``only``: the paths written, when not all of them. Returns: The paths changed.
-def write_back(git_dir: Path, base: str, final: str, ws: Path,
-               only: set[str] | None = None) -> list[str]:
+# removed); nothing of the repository's configuration is involved. What Gas City itself put there
+# (``placed``, a haskap_gascity_placed.Placed) is not written: where the project has something of
+# its own at such a path (commit ``had``), that stays. (Named in ``placed``: a repository within it,
+# as git holds none of its files; what could not be written, or what has something of the project's
+# in its place, which costs no other file its way back.)
+# ``only``: the paths written, when not all of them; ``look``: none is, they are only told.
+# Returns: The paths changed.
+def write_back(git_dir: Path, base: str, final: str, ws: Path, placed, had: str,
+               only: set[str] | None = None, look: bool = False) -> list[str]:
     g = [*GIT, "--git-dir", str(git_dir)]
-    rows = run([*g, "diff", "--no-renames", "--name-status", "-z", base, final],
-               quiet=True).stdout.split("\0")
+    rows = run([*g, "diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, final], quiet=True).stdout.split("\0")
+    rows = [(*row[1:].split(" "), path) for row, path in zip(rows[::2], rows[1::2])
+            if path and ".." not in Path(path).parts and not path.startswith("/") and (only is None or path in only)]
+    # (A file can come where a folder was, and the other way round.)
+    rows.sort(key=lambda row: row[4] != "D")
+    if not rows:
+        return []
+    listed = run([*g, "ls-tree", "-r", "-z", had], quiet=True).stdout.split("\0")
+    was = {path: what.split(" ") for what, _, path in (x.partition("\t") for x in listed) if path}
+    placed.look(run([*g, "diff", "--name-only", "-z", had, final, "--", ":(glob)**/" + _placed().OWNERSHIP],
+                    quiet=True).stdout.split("\0"))
     changed = []
-    for status, path in zip(rows[::2], rows[1::2]):
-        if not path or ".." in Path(path).parts or path.startswith("/"):
-            continue
-        if only is not None and path not in only:
-            continue
-        target = ws / path
-        if status == "D":
-            if target.is_file() or target.is_symlink():
-                target.unlink()
-        else:
-            mode = run([*g, "ls-tree", final, "--", path], quiet=True).stdout.split(" ", 1)[0]
-            data = subprocess.run([*g, "cat-file", "blob", f"{final}:{path}"],
-                                  capture_output=True, check=True).stdout
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if target.is_symlink():
-                target.unlink()
-            if mode == "120000":
-                os.symlink(data.decode(), target)
-            else:
-                target.write_bytes(data)
-                target.chmod(0o755 if mode == "100755" else 0o644)
-        changed.append(path)
+    with Blobs(git_dir) as blobs:
+        for row in rows:
+            path = row[-1]
+            try:
+                if _put(blobs, row, ws, placed, was.get(path, [""]), look, base != had):
+                    changed.append(path)
+                if not look:
+                    placed.failed.pop(path, None)
+            except (OSError, RuntimeError) as exc:
+                why, what = getattr(exc, "strerror", None) or str(exc), None
+                if row[1] in (PLAIN, RUNS, LINK):
+                    with contextlib.suppress(OSError, RuntimeError):
+                        what = blobs.read(row[3])
+                        what = os.fsdecode(what) if row[1] == LINK else what
+                placed.failed[path] = (f"{'it is still there: ' if row[4] == 'D' else ''}{why}", what)
     return changed
+
+
+# Writes one ``row`` of write_back; ``mine``: what the project had there when the run started ([mode, "blob", sha] or [""]).
+# ``more``: some of the change was written before. Returns: Whether the project is another for it.
+# Errors: OSError, RuntimeError; the project has then what it had there.
+def _put(blobs: Blobs, row: tuple, ws: Path, placed, mine: list[str], look: bool, more: bool) -> bool:
+    old, mode, old_sha, sha, status, path = row
+    target = ws / path
+    if placed.state(path):
+        if mode in (PLAIN, RUNS) and _hidden().in_its_folder(path):
+            placed.apart[path] = blobs.read(sha)
+        elif status == "D":
+            placed.apart.pop(path, None)
+        return False
+    if mode not in (PLAIN, RUNS, LINK) and status != "D":
+        if path not in placed.repositories:
+            placed.repositories.append(path)
+        return False
+    there, mine_now = _as_held(target), placed.wrote.get(path)
+    had = blobs.read(mine[2]) if mine[0] in (PLAIN, RUNS, LINK) else None
+    unread = there is None and os.path.lexists(target) and not target.is_dir()
+    if status == "D":
+        # (A file that was the city's alone is not the one of that name that git ignores in the project.)
+        if old not in (PLAIN, RUNS, LINK) or there is None and (not unread or had is None) or (
+                had is None and there != blobs.read(old_sha) and (mine_now is None or there != mine_now.left)) or placed.gone(path, blobs.read(old_sha)):
+            return False
+        own = None
+    else:
+        if mode == LINK:
+            to = placed.link(path, os.fsdecode(blobs.read(sha)))
+            own = None if to is None else os.fsencode(to)
+        else:
+            own = placed.file(path, blobs.read(sha), had if mine[0] != LINK else None)
+        if own is None:
+            # Nothing but what the project had: so it is again, where an earlier part of the change was written.
+            if look or mine_now is None or there != mine_now.left:
+                return False
+            (own, mode), status = mine_now.first, ""
+    if look:
+        return True
+    if own is not None and had is None and (unread or there not in (None, own) and (mine_now is None or there != mine_now.left)):
+        raise OSError(errno.EEXIST, "your project has a file there that git ignores")
+    if unread:
+        raise OSError(errno.EACCES, "what is there now cannot be read")
+    first = mine_now.first if mine_now else (there, LINK if target.is_symlink() else RUNS if os.access(target, os.X_OK) else PLAIN)
+    if own is None:
+        target.unlink(missing_ok=True)
+    else:
+        _in_place(ws, target)
+        _write(target, own, mode)
+    placed.wrote[path] = _placed().Wrote(own, first)
+    return more or status != ""
+
+
+# Puts ``data``, a file's or a link's of git's ``mode``, at ``target`` in one step: what is there stays when that fails.
+def _write(target: Path, data: bytes, mode: str) -> None:
+    fd, new = tempfile.mkstemp(prefix=".haskap-", dir=target.parent)
+    try:
+        with open(fd, "wb") as f:
+            if mode != LINK:
+                f.write(data)
+        if mode == LINK:
+            os.unlink(new)
+            os.symlink(os.fsdecode(data), new)
+        else:
+            os.chmod(new, 0o755 if mode == RUNS else 0o644)
+        os.replace(new, target)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(new)
+        raise
+
+
+# Makes room for ``target`` of the project ``ws``: its folder is made, and there is no folder with nothing left in it.
+# Errors: OSError, where another thing of the project's is in its place, or in that of its folder.
+def _in_place(ws: Path, target: Path) -> None:
+    if any((ws / folder).is_symlink() for folder in target.relative_to(ws).parents[:-1]):
+        raise OSError(errno.ELOOP, "a link of your project is in the place of its folder")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_dir() and not target.is_symlink():
+        kept = next((Path(folder, names[0]) for folder, _, names in os.walk(target) if names), None)
+        if kept is not None:
+            raise OSError(errno.ENOTEMPTY, f"your project has a folder there, with {kept.relative_to(ws)}")
+        for folder, _, _ in os.walk(target, topdown=False):
+            os.rmdir(folder)
 
 
 # A time limit that counts only the time this program ran: a gap far longer than its poll
@@ -881,7 +1042,7 @@ def relative_links(root: Path, places=()) -> None:
 # Returns: The tree of ``rig``'s files as the city left them, before those links were changed: a link
 #   of the person's own that is taken out of the work folder is none they deleted. ("" without a
 #   rig, or when it could not be had.)
-def teardown(city: Path, sup, places=(), rig: Path | None = None) -> str:
+def teardown(city: Path, sup, places=(), rig: Path | None = None, look=lambda: None) -> str:
     if (city / "city.toml").is_file():
         run(["gc", "stop", str(city)], cwd=city, check=False, timeout=180)
     if sup is not None and sup.poll() is None:
@@ -898,6 +1059,7 @@ def teardown(city: Path, sup, places=(), rig: Path | None = None) -> str:
         after = tree_of(rig) if rig is not None else ""
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         say(f"what was changed in the rig's folder could not be read: {exc}")
+    look()
     keep_home()
     # (The city folder is a place of its own, bound over it with its .claude folder, which holds
     # Haskap's sealed settings.)
@@ -917,7 +1079,7 @@ def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> Non
         if a.codex_home:
             meter_codex(Path(a.codex_home), meter)
         # The beads are the Mayor's: every task bead of the rig it has filed so far.
-        beads = task_beads(city, a.rig)
+        beads = task_beads(city, a.rig) or {}
         say_hands(seen, beads, record["agents"])
         seen.update(beads)
         bound = max(a.min_bound, a.per_bead * max(1, len(seen)))
@@ -961,8 +1123,8 @@ def until_done(city: Path, work: Path, sup, a, meter: Path, record: dict) -> Non
 # written into the working copy ``ws`` each time it moves (from ``base`` on).
 class Merges:
 
-    def __init__(self, bare: Path, base: str, ws: Path) -> None:
-        self.bare, self.at, self.ws = bare, base, ws
+    def __init__(self, bare: Path, base: str, ws: Path, placed) -> None:
+        self.bare, self.base, self.at, self.ws, self.placed = bare, base, base, ws, placed
         self.changed: set[str] = set()
 
     # Writes what was merged since the last look. Returns: whether anything was.
@@ -971,7 +1133,7 @@ class Merges:
                   quiet=True).stdout.strip()
         if now == self.at:
             return False
-        got = write_back(self.bare, self.at, now, self.ws)
+        got = write_back(self.bare, self.at, now, self.ws, self.placed, self.base)
         self.at = now
         self.changed |= set(got)
         say(f"Merged into your working copy: {', '.join(got[:8])}" if got else
@@ -979,18 +1141,52 @@ class Merges:
         return True
 
 
+# Looks at what git hides in the agents' folders (``of``, a haskap_gascity_hidden.Hidden) while the city is at work: such a
+# folder goes once its work is merged.
+class Unseen:
+
+    def __init__(self, of) -> None:
+        self.of, self._ended = of, threading.Event()
+        self._at_work = threading.Thread(target=self._follow, daemon=True)
+        self._at_work.start()
+
+    def _follow(self) -> None:
+        while not self._ended.wait(POLL):
+            self._look()
+
+    def _look(self) -> None:
+        try:
+            self.of.look()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            say(f"looking at the agents' folders: {exc}")
+
+    # Looks once more, when all agents are ended, and no more after that.
+    def last(self) -> None:
+        self._ended.set()
+        self._at_work.join()
+        self._look()
+
+
 # Returns: The tree of the files of repository ``rig`` as they are now (its own index left as it
-#   is), but what Gas City keeps there (CITY_FILES).
+#   is), but the state of Gas City there. (It has git hide what may be an agent's all the same, which
+#   is in it too where the project does not hide it: the files it puts MCP servers in, by its lines in
+#   the rig's .gitignore, and the coding agents' folders, by the exclude file of the rig's git: its
+#   worktree-setup.sh.)
 def tree_of(rig: Path) -> str:
     index = {**os.environ, "GIT_INDEX_FILE": str(rig / ".git" / "haskap-index")}
     run([*GIT, "-C", str(rig), "read-tree", "HEAD"], env=index, quiet=True)
-    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in CITY_FILES)],
+    run([*GIT, "-C", str(rig), "add", "-A", "--", ".", *(f":(exclude){f}" for f in _placed().STATE)],
         env=index, quiet=True)
+    project = rig.with_name("snapshot")
+    hidden = [f for f in _placed().MCP_FILES if (rig / f).is_file() and run(
+        [*GIT, "-C", str(project), "check-ignore", "-q", "--no-index", "--", f], check=False, quiet=True).returncode == 1]
+    hidden += [f for f in run([*GIT, "-C", str(rig), "ls-files", "-o", "-z", "--exclude-per-directory=.gitignore", "--",
+                               *(f":(glob)**/{d}/**" for d in _hidden().FOLDERS)], quiet=True).stdout.split("\0")
+               if f and f.split("/", 1)[0] not in _placed().STATE]
+    if hidden:
+        run([*GIT, "-C", str(rig), "--literal-pathspecs", "add", "-f", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            env=index, quiet=True, stdin="\0".join(hidden))
     return run([*GIT, "-C", str(rig), "write-tree"], env=index, quiet=True).stdout.strip()
-
-
-# What Gas City keeps in a rig's folder.
-CITY_FILES = (".beads", ".gc", ".gitignore")
 
 
 # The files of a city's stores the next city of the project starts with (its rig's beads, the
@@ -1115,6 +1311,34 @@ def not_here(words: list[str]) -> str:
     return ""
 
 
+# The beads of rig ``rig`` while a person works in the city at ``city``, for its ``record``: what earlier cities of the
+# project closed is not this one's work, and what the person deletes is none of its beads. Where it is not known what was
+# closed before, the record says none ("beads" is None).
+class Hands:
+
+    def __init__(self, city: Path, rig: str, record: dict) -> None:
+        self.city, self.rig, self.record = city, rig, record
+        self.now: dict[str, dict] = {}
+        self.before: set[str] | None = None
+        for _ in range(3):
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                got = task_beads(city, rig)
+                if got is not None:
+                    self.before = {k for k, b in got.items() if b["status"] == "closed"}
+                    break
+        record["beads"] = [] if self.before is not None else None
+
+    # Looks at them, and says who has which.
+    def look(self) -> None:
+        beads = task_beads(self.city, self.rig)
+        if beads is None:
+            return
+        say_hands(self.now, beads, self.record["agents"])
+        self.now = beads
+        if self.before is not None:
+            self.record["beads"] = [b for k, b in beads.items() if k not in self.before or b["status"] != "closed"]
+
+
 # Opens the city at ``city`` in this terminal: the Mayor's own session first, with the person's
 # ``task`` if they gave one, then Gas City's commands one after another until they leave; what
 # is merged meanwhile is put in the working copy (``merges``).
@@ -1124,10 +1348,7 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     import command_prompt  # Haskap's prompt for a program of many commands, bound read-only
 
     say("Waiting for the Mayor")
-    # (What earlier cities of the project closed is not this one's work.)
-    before: set[str] = set()
-    with contextlib.suppress(OSError, subprocess.SubprocessError):
-        before.update(k for k, b in task_beads(city, a.rig).items() if b["status"] == "closed")
+    hands = Hands(city, a.rig, record)
     text = task.strip() and "The person's task for the city:\n\n" + quoted(task)
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
@@ -1139,21 +1360,13 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
     say("The city is open")
     ended = threading.Event()
 
-    seen: dict[str, dict] = {}
-
-    def beads_now() -> None:
-        beads = task_beads(city, a.rig)
-        say_hands(seen, beads, record["agents"])
-        seen.update(beads)
-        record["beads"] = [b for k, b in seen.items() if k not in before or b["status"] != "closed"]
-
     def follow() -> None:
         while not ended.wait(POLL):
             try:
                 record_panes(work / "panes.log")
                 if a.codex_home:
                     meter_codex(Path(a.codex_home), meter)
-                beads_now()
+                hands.look()
                 merges.bring()
             except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
                 say(f"looking at the city: {exc}")
@@ -1171,17 +1384,17 @@ def open_city(city: Path, work: Path, task: str, a, meter: Path, merges: Merges,
         look.join(60)
         # (What was done since the last look too.)
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            beads_now()
+            hands.look()
         _quiet_log.clear()
 
 
 # Writes into the working copy ``ws`` what was changed in the rig's own folder ``rig`` from when the
 # city started (its files' tree then: ``before``) to when it stopped (``after``, of teardown): the
 # work of an agent, or of the person, that works there rather than in a worktree whose branch the
-# Refinery merges. A file the merged change (``record``'s, of the upstream ``repo``) has too keeps
-# the merged one, and is named.
+# Refinery merges, without what Gas City itself put there (``placed``). A file the merged change
+# (``record``'s, of the upstream ``repo``) has too keeps the merged one, and is named.
 # Returns: The paths changed.
-def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws: Path) -> list[str]:
+def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws: Path, placed) -> list[str]:
     merged = set(record["changed"])
     g = [*GIT, "--git-dir", str(rig / ".git")]
     names = [n for n in run([*g, "diff", "--no-renames", "--name-only", "-z", before, after],
@@ -1189,21 +1402,13 @@ def in_the_rig(rig: Path, before: str, after: str, repo: Path, record: dict, ws:
     # (What the rig holds of the merged change itself is no change of its own.)
     run([*g, "fetch", "-q", str(repo), "main"], quiet=True, check=False)
     own = [n for n in names if n not in merged]
-    both = [n for n in names if n in merged and run(
-        [*g, "diff", "--quiet", after, record["final"], "--", n], check=False,
-        quiet=True).returncode != 0]
+    unlike = set(run([*g, "diff", "--no-renames", "--name-only", "-z", after, record["final"]], quiet=True).stdout.split("\0"))
+    both = {n for n in names if n in merged and n in unlike}
+    both = both and write_back(rig / ".git", before, after, ws, placed, record["base"], only=both, look=True)
     if both:
         record["kept_merged"] = both
         say(f"changed in the rig's folder too, where the merged one was kept: {', '.join(both[:8])}")
-    got = write_back(rig / ".git", before, after, ws, only=set(own)) if own else []
-    # (A new link into the rig by its whole path leads to the same file of the project.)
-    for path in got:
-        at = ws / path
-        target = os.readlink(at) if at.is_symlink() else ""
-        if target.startswith(f"{os.path.abspath(rig)}/"):
-            at.unlink()
-            at.symlink_to(os.path.relpath(target, rig / os.path.dirname(path)))
-    return got
+    return write_back(rig / ".git", before, after, ws, placed, record["base"], only=set(own)) if own else []
 
 
 def main() -> int:
@@ -1264,10 +1469,10 @@ def main() -> int:
     _log = (work / "gascity.log").open("a", encoding="utf-8")
     city, rig = work / "city", work / "rig"
     record: dict = {"roles": [], "beads": [], "merged": [], "changed": [], "requests": 0,
-                    "usage": {}, "why": "", "ok": False,
+                    "usage": {}, "why": "", "ok": False, "left_over": [],
                     "agents": dict(x.split("=", 1) for x in a.pack_agent)}
     signal.signal(signal.SIGTERM, _stopped)
-    sup, rig_tree, rig_after = None, "", ""
+    sup, rig_tree, rig_after, placed, unseen = None, "", "", None, None
     try:
         task = Path(a.task).read_text(encoding="utf-8") if a.task else ""
         for k, v in (*IDENTITY, ("init.defaultBranch", "main")):
@@ -1276,17 +1481,18 @@ def main() -> int:
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
         record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files,
-                                  a.covered if a.rig_covered else None)
+                                  a.covered if a.rig_covered else None, record["left_over"])
         say("Starting the city")
         sup = city_start(city, rig, a, work)
-        rig_tree = tree_of(rig)
+        rig_tree, placed = tree_of(rig), _placed().Placed(work)
+        unseen = Unseen(_hidden().Hidden(city / ".gc" / "worktrees" / a.rig, rig, placed, a.covered, out))
         if a.open and a.kept:
             n, left = bring_beads(city, a.rig, Path(a.kept))
             say(f"{n} beads and messages of your last city are here" if n else "A new city")
             if left:
                 say(f"{left} of your last city could not be read here: they stay kept beside this one")
         if a.open:
-            merges = Merges(bare, record["base"], ws)
+            merges = Merges(bare, record["base"], ws, placed)
             open_city(city, work, task, a, meter, merges, record)
         else:
             record["task_bead"] = give_task(city, task, a)
@@ -1302,7 +1508,7 @@ def main() -> int:
     finally:
         if a.kept and sup is not None and sup.poll() is None:
             keep_beads(city, a.rig, Path(a.kept))
-        rig_after = teardown(city, sup, a.place, rig if a.open and rig_tree else None)
+        rig_after = teardown(city, sup, a.place, rig if a.open and rig_tree else None, unseen.last if unseen else lambda: None)
     if a.codex_home:
         meter_codex(Path(a.codex_home), meter)
     used, usage, sessions = metered(meter)
@@ -1317,11 +1523,19 @@ def main() -> int:
             record["merged"] = [ln for ln in run(
                 [*GIT, "--git-dir", str(repo), "log", "--format=%h %s",
                  f"{record['base']}..{final}"], quiet=True).stdout.splitlines() if ln]
-            record["changed"] = write_back(repo, record["base"], final, ws)
+            placed = placed or _placed().Placed(work)
+            record["changed"] = write_back(repo, record["base"], final, ws, placed, record["base"])
             if rig_after:
-                record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws)
+                record["changed"] += in_the_rig(rig, rig_tree, rig_after, repo, record, ws, placed)
             elif a.open and rig_tree:
                 record["why"] = record["why"] or "what was changed in the rig's folder could not be read"
+            record.update(repositories=placed.repositories)
+            if placed.failed:
+                record["failed"] = {path: why for path, (why, _) in sorted(placed.failed.items())}
+                n = len(placed.failed)
+                record["why"] = record["why"] or f"{n} of its {'file' if n == 1 else 'files'} could not be put in your project"
+            if unseen:
+                record["hidden"] = unseen.of.ended(ws)
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = record["why"] or f"its merged change could not be read: {exc}"[:1000]
     if a.open:

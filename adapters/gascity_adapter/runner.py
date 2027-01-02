@@ -1002,7 +1002,7 @@ class _Runner:
                 f"{len(rec.get('changed') or [])} files changed, "
                 f"{rec.get('requests', 0)} model requests")
         left = not_given(ctx.scratch) + host_agents.not_given_said(
-            ctx.scratch, hosts=host_agents.SESSION_HOSTS)
+            ctx.scratch, hosts=host_agents.SESSION_HOSTS) + _of_the_files(ctx, rec)
         if returncode == 0 and not problems and rec.get("ok"):
             return Outcome(status="completed", outputs=outputs,
                            detail=f"Gas City's polecats collaborated: {said}.{left}")
@@ -1027,18 +1027,56 @@ def _brought(ctx) -> str:
     return f" {said}" if said else ""
 
 
+# Returns: What the person is to know of the project's files after the run whose record is ``rec``, after a space: the links
+#   to Gas City's skills that an earlier run left there, which lead nowhere now (Haskap deletes none of theirs), what
+#   could not come back (a repository within the project, what an agent made where Gas City has git hide it), and that a city
+#   does not work with beads of their own, nor the state of a Gas City of their own.
+def _of_the_files(ctx, rec: dict) -> str:
+    def named(key: str) -> list[str]:
+        got = rec.get(key)
+        return [x for x in got if isinstance(x, str) and x] if isinstance(got, list) else []
+
+    ws, said = Path(ctx.workspace), ""
+    dead = [x for x in named("left_over") if ".." not in Path(x).parts and not os.path.isabs(x)
+            and (ws / x).is_symlink() and not (ws / x).exists()]
+    if dead:
+        one = len(dead) == 1
+        said += (f" An earlier city left {len(dead)} {'link' if one else 'links'} to Gas City's own skills in your project "
+                 f"that {'leads' if one else 'lead'} nowhere now; you can delete {'it' if one else 'them'}: "
+                 f"{', '.join(dead[:12])}{' and more' if len(dead) > 12 else ''}.")
+    if got := named("repositories"):
+        said += (" Not put in your working copy, as each is a git repository of its own: "
+                 f"{', '.join(got[:8])}{' and more' if len(got) > 8 else ''}.")
+    failed = rec.get("failed") if isinstance(rec.get("failed"), dict) else {}
+    if failed:
+        said += (f" Could not be put in your project, which has there what it had: "
+                 f"{', '.join(f'{f} ({why})' for f, why in list(failed.items())[:8])}{' and more' if len(failed) > 8 else ''}. "
+                 "New and changed ones are in left-by-agents/merged of the run's outputs.")
+    if (ws / ".beads").is_dir():
+        said += " The city keeps beads of its own: it was not given those in your project's .beads folder, which is as it was."
+    if (ws / ".gc").is_dir():
+        said += " Nor was it given your project's .gc folder, which is as it was." if (ws / ".beads").is_dir() else (
+            " The city was not given your project's .gc folder, which is as it was.")
+    if got := named("hidden"):
+        said += (" Not in your project, as Gas City has git leave out new files in a coding agent's folder (.claude and the like) "
+                 f"and its own (.gc): {', '.join(got[:12])}{' and more' if len(got) > 12 else ''}. They are in the folder "
+                 "left-by-agents of the run's outputs.")
+    return said
+
+
 # Returns: The outcome of a city the person had open (the entry point "city"): completed once
 #   they left it, with what was done there.
 def _city_outcome(ctx, rec: dict, returncode, outputs, problems) -> Outcome:
-    beads = rec.get("beads") or []
-    done = sum(1 for b in beads if b.get("status") == "closed")
-    said = (f"{len(rec.get('changed') or [])} files changed, {done} of {len(beads)} beads done, "
-            f"{rec.get('requests', 0)} model requests")
+    beads = rec.get("beads", [])
+    # (None: what earlier cities had done could not be read, so this one's own is not known.)
+    done = ("how many beads were done is not known" if beads is None else
+            f"{sum(1 for b in beads if b.get('status') == 'closed')} of {len(beads)} beads done")
+    said = f"{len(rec.get('changed') or [])} files changed, {done}, {rec.get('requests', 0)} model requests"
     if rec.get("kept_merged"):
         said += ("; changed in the rig's folder too, where the merged version was kept: "
                  + ", ".join(str(x) for x in rec["kept_merged"][:8]))
     left = not_given(ctx.scratch) + host_agents.not_given_said(
-        ctx.scratch, hosts=host_agents.SESSION_HOSTS) + _brought(ctx)
+        ctx.scratch, hosts=host_agents.SESSION_HOSTS) + _of_the_files(ctx, rec) + _brought(ctx)
     if rec.get("ok") and not problems:
         return Outcome(status="completed", outputs=outputs, detail=f"Your city is closed: {said}.{left}")
     why = rec.get("why") or f"it ended with status {returncode}"

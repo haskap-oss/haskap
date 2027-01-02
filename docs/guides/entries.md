@@ -1785,6 +1785,10 @@ interactive session then gets the same controls as a headless one:
   `formula`, `order`, `events`), with its dashboard in the live preview. What the Refinery
   merges is put in your working copy as it is merged, what was changed in the rig's own folder
   when you leave, and the project's beads, mail and memories are there the next time.
+  What you keep for a Gas City or a `bd` of your own (`.gc`, `.beads`) the city is not given, and it stays as it is; what an agent
+  writes below `.gc` does not come back. Nor do new files that an agent leaves in `.claude`, `.codex`, `.gemini`, `.opencode`
+  or `.github/hooks` of a worktree of its own, where Gas City has git leave them out of its commits: the run names
+  them, and they are in `left-by-agents/` of its outputs.
 * **GitHub Copilot CLI's and Kimi CLI's terminals:** Copilot CLI runs only in the city's work
   folders, each trusted in advance (so it asks nothing). What a trusted folder would load that
   starts programs outside the check (workspace MCP and language servers, repository settings
