@@ -822,7 +822,9 @@ class _Runner:
 
     # Returns: What the outcome says of the task one of its own runs left, noted as its project's
     #   last; "" for none.
-    def _kept(self, ctx) -> str:
+    def keep(self, ctx) -> str:
+        if not own_runs.applies(ctx):
+            return ""
         record = ctx.scratch / own_runs.RECORD
         try:
             sid = str(json.loads(record.read_text(encoding="utf-8")).get("id") or "")
@@ -830,8 +832,7 @@ class _Runner:
             return ""
         if ctx.entry_point.id == own_runs.TERMINAL:
             sid = own_runs.newest_task(own_sessions.place(ctx), record.stat().st_mtime) or sid
-        return f" Its session is kept: a `roo: --session-id {sid}` line goes on with it." \
-            if own_runs.ended(own_sessions.place(ctx), sid) else ""
+        return own_sessions.goes_on(sid if own_runs.ended(own_sessions.place(ctx), sid) else "", "roo: --session-id")
 
     # Prepared but never launched, or launched and ended (harness.entries.run): on Windows the
     # empty folders prepare made in the working copy to cover them are taken away again.
@@ -842,10 +843,9 @@ class _Runner:
     # Returns: completed when its result says it succeeded; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        kept = self._kept(ctx) if own_runs.applies(ctx) else ""
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Roo Code's terminal was closed." + kept
+                           detail="Roo Code's terminal was closed."
                                   + checked_tools_said(ctx.scratch / TOOLS_RECORD)
                                   + loads_said(ctx.scratch / LOADED_RECORD))
         seen = run_events.Tally(ctx.scratch / EVENTS, "result", "tool_use", "error", kind=lambda e: (
@@ -854,7 +854,7 @@ class _Runner:
         detail = f" ({calls} tool calls)" if calls else ""
         if returncode == 0 and not problems and result.get("success") is True:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Roo Code CLI finished its task{detail}." + kept
+                           detail=f"Roo Code CLI finished its task{detail}."
                                   + checked_tools_said(ctx.scratch / TOOLS_RECORD)
                                   + loads_said(ctx.scratch / LOADED_RECORD))
         why = str(seen.last("error").get("content") or "")[:500]
@@ -865,7 +865,7 @@ class _Runner:
                 pass
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Roo Code CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + kept
+                              + (f": {why}" if why else ".")
                               + loads_said(ctx.scratch / LOADED_RECORD))
 
 

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import contextvars
 import dataclasses
 import importlib.util
 import json
@@ -1486,6 +1487,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             if ctx is not None:
                 _runner_ended(runner, ctx)
                 _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
+    # Puts away what the run leaves for the next one, once its links lead nowhere.
+    def put_away() -> None:
+        nonlocal kept_words, kept_late
+        run_links.take(scratch, outputs_dir, [outputs_dir])
+        if _vm is None:
+            kept_words, kept_late = _kept_for_next(runner, ctx)
+
+    kept_words, kept_late = "", False
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -1497,6 +1506,13 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # What its browser downloaded, handed on into its outputs folder (checked by kind
             # when it is collected), however it ended; an approval it waited for is withdrawn.
             browser.hand_on(outputs_dir)
+        began = exited.get("event") != "refused" and not exited.get("never_began")
+        if began and (memory.get("oom") or exited.get("stopped")):
+            # (One that ended by itself is looked at first, below.)
+            try:
+                put_away()
+            except OSError as exc:
+                kept_words = f"{NOT_KEPT}: {exc}"
         if exited.get("event") == "refused":
             outcome = Outcome(status="failed", detail=str(exited.get("reason") or ""), cause="not_started")
         elif memory.get("oom") and not exited.get("stopped"):
@@ -1510,7 +1526,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             found, problems = collect_outputs.collect(ctx)
             # (A link among its outputs is told as a problem first; its adapter then reads there by name.)
             try:
-                run_links.take(scratch, outputs_dir, [outputs_dir])
+                put_away()
             except OSError as exc:
                 outcome = Outcome(status="failed", detail=f"what it left cannot be looked at: {exc}", cause="not_started")
             else:
@@ -1532,7 +1548,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                   detail=(outcome.detail + "\n" + redaction.hiding(ends=True)(tail)[-1500:]).strip())
         if _vm is not None and kept_there is None:
             # (Stopped, or never started.)
-            kept_there = _vm.over(None)
+            kept_there = _vm.over(None, began)
             outcome = _as_there(outcome, kept_there)
         if outcome.status == "failed" and _meter_over(meter, where_limit):
             # Its own program stopped its agents at the limit, with what they made kept.
@@ -1583,9 +1599,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         _told_all_the_same(runner, ctx, (pack or entry).id, point.id, grant_id, emit)
         raise
     account_slots.release(places)
-    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx)})
+    outcome = _as_there(outcome, {"problem": _runner_ended(runner, ctx, wait=not kept_late)})
     # (``signed``: what became of sign-ins to tool servers that runs of several projects had at once: tool_signins.during.)
-    outcome = _also_said(outcome, *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
+    outcome = _also_said(outcome, kept_words or str((kept_there or {}).get("keeps") or ""), *signed, _passed_on(runner, ctx) if _vm is None else str((kept_there or {}).get("passed_on") or ""))
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     # (Its words go to the steps after it, to whoever leads it, to Haskap and to reviewers: none is told a key.)
     from dataclasses import replace as _replace_words
@@ -2021,16 +2037,60 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 # Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
 #   the run is over however it ended. A clean-up that fails never changes how the run ended.
 # Returns: What is said of one that failed, as what the run left may then not be kept; "" otherwise.
-def _runner_ended(runner, ctx) -> str:
+# ``wait``: for as long as it takes; else a few seconds (its ``keep`` is still at work, and may hold what it needs).
+def _runner_ended(runner, ctx, wait: bool = True) -> str:
     ended, said = getattr(runner, "ended", None), ""
     if callable(ended):
         try:
-            ended(ctx)
+            if wait:
+                ended(ctx)
+            else:
+                _within(5, lambda: ended(ctx))
         except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
-            said = f"what this run left for the next one may not be kept: {exc}"
+            said = f"{NOT_KEPT}: {exc}"
     with contextlib.suppress(Exception):
         key_files.over(runner, ctx.scratch)
     return said
+
+
+NOT_KEPT = "what this run left for the next one may not be kept"
+# How long an adapter may take to put away what its run leaves for the next one (s).
+KEEP_MAX_S = 60
+
+
+# Returns: [what ``do`` returned], or [] when it is not done in ``seconds``: it goes on by itself. Errors: what it raised.
+def _within(seconds: float, do) -> list:
+    got, wrong = [], []
+
+    def work() -> None:
+        try:
+            got.append(do())
+        except BaseException as exc:  # noqa: BLE001 - raised again below
+            wrong.append(exc)
+
+    at_work = threading.Thread(target=contextvars.copy_context().run, args=(work,), daemon=True)
+    at_work.start()
+    at_work.join(seconds)
+    if wrong:
+        raise wrong[0]
+    return got
+
+
+# Returns: (what ``runner``'s optional keep says it kept of the run that is over for the next one, or why that may not be;
+#   whether it is still at it).
+def _kept_for_next(runner, ctx) -> tuple[str, bool]:
+    keep = getattr(runner, "keep", None)
+    if not callable(keep):
+        return "", False
+    try:
+        got = _within(KEEP_MAX_S, lambda: keep(ctx))
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the run is over and its outcome stands
+        return f"{NOT_KEPT[0].upper()}{NOT_KEPT[1:]}: {exc}", False
+    if got:
+        return str(got[0] or ""), False
+    late = (f"Putting away what this run left for the next one took more than {KEEP_MAX_S} seconds, so Haskap does not wait "
+            "for it: some of it may be missing in the next run.")
+    return late, True
 
 
 # Returns: What ``runner``'s optional passed_on says of the run that is over, however it ended: what it left in the places
@@ -3102,7 +3162,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
             first = _while_it_waits(first, s, f, proxy_state, grant_id, controls, emit)
         if first.get("stopped"):
             emit({"event": "adapter_control", "control": "stop", "reason": first["reason"], "grant_id": grant_id})
-            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"]}
+            return {"event": "exited", "returncode": -1, "stopped": True, "why": first["reason"], "never_began": True}
         if first.get("event") != "started":
             return first if first.get("event") == "refused" else {
                 "event": "refused", "reason": "the entry broker did not start it"}

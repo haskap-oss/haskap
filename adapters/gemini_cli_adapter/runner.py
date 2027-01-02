@@ -506,13 +506,11 @@ class _Runner:
         return names, tuple(sealed)
 
     # Returns: What the outcome says of the session one of its own runs left; "" for nothing.
-    def _kept(self, ctx) -> str:
+    def keep(self, ctx) -> str:
         if not own_runs.applies(ctx):
             return ""
-        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD,
-                             ctx.scratch / HOME_DIR / ".gemini")
-        return f" Its session is kept: a `gemini: --resume {sid}` line goes on with it." \
-            if sid else ""
+        return own_sessions.goes_on(own_runs.ended(
+            own_sessions.place(ctx), ctx.scratch / own_runs.RECORD, ctx.scratch / HOME_DIR / ".gemini"), "gemini: --resume")
 
     # Prepared but never launched, or launched and ended (harness.entries.run).
     def ended(self, ctx):
@@ -525,7 +523,7 @@ class _Runner:
     # Returns: completed when its result says success; failed otherwise, saying what it
     #   reported.
     def interpret(self, ctx, returncode, outputs, problems):
-        kept = withheld_said(ctx.scratch) + self._kept(ctx)
+        kept = withheld_said(ctx.scratch)
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="Gemini CLI's terminal was closed." + kept)

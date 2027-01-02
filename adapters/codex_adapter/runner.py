@@ -872,21 +872,23 @@ class _Runner:
                           mac_grants=("codex-preferences",) if mac else (),
                           model_names={n: bare for n in others}, role_models=reviewers)
 
+    # However its program ended: its session, for a later run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        return "A `codex: --resume last` line goes on with its last session." if ctx.entry_point.id == own_runs.TERMINAL \
+            else own_runs.session_said(ctx.scratch).strip()
+
     def interpret(self, ctx, returncode, outputs, problems):
         from adapters._shared import closing
 
-        session = own_runs.session_said(ctx.scratch)
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Codex's terminal was closed. A `codex: --resume last` line goes "
-                                  "on with its last session." + withheld_said(ctx.scratch))
+                           detail="Codex's terminal was closed." + withheld_said(ctx.scratch))
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Codex finished its turn." + session
-                                  + withheld_said(ctx.scratch),
+                           detail="Codex finished its turn." + withheld_said(ctx.scratch),
                            said=closing.of_file(ctx.outputs_dir / "last_message.md"))
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Codex exited with status {returncode}." + session
+                       detail=f"Codex exited with status {returncode}."
                               + withheld_said(ctx.scratch))
 
     # Returns: (the `-c` settings giving the project's own .codex/config.toml, its PreToolUse

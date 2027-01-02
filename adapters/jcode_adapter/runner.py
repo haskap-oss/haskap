@@ -814,14 +814,22 @@ class _Runner:
     def passed_on(self, ctx) -> str:
         return passed_on.said(own_sessions.place(ctx))
 
-    # Returns: completed when its last event says it is done; failed otherwise, saying what it
-    #   reported. Its session's id is named for a later "resume:" line.
-    def interpret(self, ctx, returncode, outputs, problems):
+    # However its program ended: its session, for a later "resume:" line (harness.entries.contract).
+    def keep(self, ctx) -> str:
         if ctx.entry_point.id == SCREEN:
             sid = last_here(ctx)
-            settle(ctx, sid)
-            said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
-                    if sid else "") + withheld_said(ctx.scratch) + build_said(ctx.scratch)
+        else:
+            seen = run_events.Tally(ctx.scratch / EVENTS, "start", "done")
+            sid = str((seen.last("done") or seen.first("start")).get("session_id") or "")
+        went = settle(ctx, sid if _SESSION.match(sid) else "")
+        return f'Its session is kept: a task\'s "resume: {sid}" line continues it.' if went is None and _SESSION.match(sid) else ""
+
+    # Returns: completed when its last event says it is done; failed otherwise, saying what it
+    #   reported.
+    def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id == SCREEN:
+            settle(ctx, last_here(ctx))
+            said = withheld_said(ctx.scratch) + build_said(ctx.scratch)
             well = returncode == 0 and not problems
             return Outcome(status="completed" if well else "failed", outputs=outputs,
                            problems=problems, detail=(
@@ -839,9 +847,7 @@ class _Runner:
         done = seen.last("done")
         sid = str((done or seen.first("start")).get("session_id") or "")
         settle(ctx, sid)
-        said = (f' Its session is kept: a task\'s "resume: {sid}" line continues it.'
-                if _SESSION.match(sid) else "") + withheld_said(ctx.scratch) \
-            + build_said(ctx.scratch)
+        said = withheld_said(ctx.scratch) + build_said(ctx.scratch)
         if returncode == 0 and done and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="jcode finished its task." + said)

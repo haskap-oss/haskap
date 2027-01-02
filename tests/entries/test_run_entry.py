@@ -228,7 +228,7 @@ def test_a_run_in_a_guest_has_its_adapter_there_keep_what_it_did(world, monkeypa
             told.append("back")
             return ""
 
-        def over(self, returncode):
+        def over(self, returncode, _began=True):
             told.append(returncode)
             return {"passed_on": "It left a note."} if returncode is None else {
                 "status": "completed", "detail": "Its session is kept.", "passed_on": "It left a note."}

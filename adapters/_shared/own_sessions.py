@@ -127,6 +127,11 @@ class NoSession(ValueError):
     pass
 
 
+# A run ended in the middle of writing its session, and nothing can go on with what is there.
+class CutOff(ValueError):
+    pass
+
+
 # Where a run's agent keeps what is its project's: the project by the name Haskap made of the
 # person's own folder of it (harness.entries.project_names), never one read from the working copy,
 # which a run can write; the names it had in earlier versions; and this run's working copy.
@@ -324,6 +329,48 @@ def others(at: Place) -> dict[str, tuple[int, str]]:
                     out[folder] = os.fstat(f.fileno()).st_mtime_ns, sid
     out.pop(here, None)
     return out
+
+
+# Returns: What the outcome says of session ``sid``, kept for a later run: the task's ``line`` that goes on with it; "" for none.
+def goes_on(sid: str, line: str) -> str:
+    return f"Its session is kept: {'an' if line[:1] in 'ao' else 'a'} `{line} {sid}` line goes on with it." if sid else ""
+
+
+# Makes sure that a later run can go on with the session in the file ``rel`` of ``folder``, whose run may have been stopped as
+#   it wrote there. Of a .jsonl file, a last line that was cut off is taken away, unless another run of the agent goes on
+#   (the line may be its own). Anything but .json and .jsonl, and what is not there, is as it is.
+# Errors: CutOff when nothing whole is there.
+def unbroken(at: Place, folder: Path, rel: str) -> None:
+    def no() -> CutOff:
+        return CutOff("its session was cut off as it was being written, so no run can go on with it")
+
+    with contextlib.suppress(OSError, RecursionError):
+        with anchored.opened(folder, rel) as f:
+            if rel.endswith(".json"):
+                try:
+                    json.load(f)
+                except ValueError:
+                    raise no() from None
+                return
+            if not rel.endswith(".jsonl"):
+                return
+            cut, start, whole = b"", f.seek(0, os.SEEK_END), False
+            while start and not whole:
+                size = min(start, 1 << 16)
+                start -= size
+                f.seek(start)
+                before, newline, after = f.read(size).rpartition(b"\n")
+                cut, whole = (after if newline else before + after) + cut, bool(newline)
+        if not cut.strip():
+            return
+        try:
+            json.loads(cut)
+            return
+        except ValueError:
+            if not whole:
+                raise no() from None
+        if not others(at):
+            anchored.rewrite(folder, rel, lambda had: had.removesuffix(cut), mode=0o600)
 
 
 # Returns: Whether ``words`` name one of ``folders`` (working copies), or something in one.

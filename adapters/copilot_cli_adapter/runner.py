@@ -928,6 +928,12 @@ class _Runner:
     def ended(self, ctx):
         own_sessions.over(own_sessions.place(ctx))
 
+    # Returns: What the outcome says of the session one of its own runs left; "" for nothing.
+    def keep(self, ctx) -> str:
+        if not own_runs.applies(ctx):
+            return ""
+        return own_sessions.goes_on(own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD), "copilot: --resume")
+
     # Returns: completed when its result says it ended with status 0; failed otherwise, saying
     #   what it reported.
     #   Each says what of the project's own configuration was not given, and what of its
@@ -942,10 +948,6 @@ class _Runner:
         result, turns = seen.last("result"), seen.count["assistant.turn_start"]
         detail = f" ({turns} turns)" if turns else ""
         more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen.last("session.extensions_loaded"))
-        sid = own_runs.ended(own_sessions.place(ctx), ctx.scratch / own_runs.RECORD) \
-            if own_runs.applies(ctx) else ""
-        if sid:
-            more += f" Its session is kept: a `copilot: --resume {sid}` line goes on with it."
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
                            detail="GitHub Copilot CLI's terminal was closed." + more)

@@ -693,11 +693,11 @@ class Session:
     #   places back; ``returncode``: how its program ended, None when it was stopped.
     # Returns: {"status", "detail", "passed_on", "kept", "here"} as they are said there (vm_guest._over), {} for an entry
     #   that keeps nothing there; "problem": why what it left may not be kept.
-    def over(self, returncode: int | None) -> dict:
+    def over(self, returncode: int | None, began: bool = True) -> dict:
         if self._keeps is None:
             return {}
         try:
-            got = self._told({"returncode": returncode}, KEEP_TIMEOUT)
+            got = self._told({"returncode": returncode, "began": began}, KEEP_TIMEOUT)
         except VmRefused as exc:
             return {"problem": f"what this run left for the next one may not be kept: {exc}"}
         self._let_go()

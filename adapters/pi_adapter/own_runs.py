@@ -174,6 +174,9 @@ def session_of(at: own_sessions.Place, seen: Iterable[dict], since: float | None
 
 # Notes session ``sid`` as the last one of the project in ``workspace``.
 def ended(at: own_sessions.Place, sid: str) -> bool:
+    if _ID.fullmatch(sid or ""):
+        for file in sessions(at).glob(f"*_{sid}.jsonl"):
+            own_sessions.unbroken(at, file.parent, file.name)
     own_sessions.note_last(at, sid, _ID)
     return bool(_ID.fullmatch(sid or ""))
 

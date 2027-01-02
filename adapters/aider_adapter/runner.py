@@ -394,30 +394,31 @@ class _Runner:
 
         return dataclasses.replace(plan, argv=tuple(terminal_mod.command(ctx, plan.argv, "Aider")))
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        if not own_runs.applies(ctx):
+            return ""
+        sid, beside = own_runs.ended(own_sessions.place(ctx), ctx.outputs_dir / HISTORY, ctx.scratch / own_runs.RECORD)
+        return (f"Its chat is kept: an `aider: --session {sid}` line goes on with it." if sid else "") + (
+            " (Another run went on with the same chat meanwhile and is kept too, under the chat's earlier id.)" if beside else "")
+
     # Returns: completed when it exited 0; failed otherwise, with the end of what it said.
     def interpret(self, ctx, returncode, outputs, problems):
-        sid, beside = own_runs.ended(own_sessions.place(ctx), ctx.outputs_dir / HISTORY,
-                                     ctx.scratch / own_runs.RECORD) if own_runs.applies(ctx) else ("", False)
-        kept = f" Its chat is kept: an `aider: --session {sid}` line goes on with it." \
-            if sid else ""
-        if beside:
-            kept += (" (Another run went on with the same chat meanwhile and is kept too, "
-                     "under the chat's earlier id.)")
         if ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Aider's terminal was closed." + kept)
+                           detail="Aider's terminal was closed.")
         if ctx.entry_point.id == "gui" and not problems and returncode in (0, -15, 143):
             return Outcome(status="completed", outputs=outputs,
-                           detail="Aider's browser GUI was closed." + kept)
+                           detail="Aider's browser GUI was closed.")
         history = ctx.outputs_dir / HISTORY
         said = history.read_text(encoding="utf-8", errors="replace") if history.is_file() else ""
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Aider finished its task." + kept)
+                           detail="Aider finished its task.")
         tail = said.strip().splitlines()[-3:] if said else []
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Aider exited with status {returncode}"
-                              + (": " + " ".join(tail)[:400] if tail else ".") + kept)
+                              + (": " + " ".join(tail)[:400] if tail else "."))
 
 
 RUNNER = _Runner()

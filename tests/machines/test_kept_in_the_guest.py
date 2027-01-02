@@ -71,11 +71,16 @@ class Runner:
         (ctx.scratch / "notes").write_text(notes.read_text() if notes.is_file() else "")
         return LaunchPlan(argv=("x",), env={"TURN": str(at), "AGAIN": str(again)}, chdir=ctx.scratch, rw=(at,))
 
+    def keep(self, ctx):
+        with open(Path(%(home)r, "keeps"), "a") as f:
+            f.write(ctx.scratch.parent.name + "\n")
+        return "Its notes are kept."
+
     def interpret(self, ctx, returncode, found, problems):
         if returncode:
             return Outcome(status="failed", detail=f"It exited with {returncode}.")
         project_home.completed(ctx)
-        return Outcome(status="completed", detail="It is done. Its notes are kept.")
+        return Outcome(status="completed", detail="It is done.")
 
     def ended(self, ctx):
         notes, beat = ctx.scratch / "notes", ctx.scratch / "beat"
@@ -204,6 +209,17 @@ def test_what_a_run_did_is_there_for_the_next(made, how):
     two, other = made.session("two")
     two.prepare(other)
     assert (other.scratch / "notes").read_text() == "what it did"
+
+
+# What its adapter keeps is kept once and said, however the run ended, but for one that never started.
+def test_it_keeps_there_however_it_ended(made):
+    for name, returncode, began in (("done", 0, True), ("stopped", None, True), ("never", None, False)):
+        one, ctx = made.session(name)
+        one.prepare(ctx)
+        assert one.over(returncode, began).get("keeps") == ("Its notes are kept." if began else None)
+        one.places = []
+        one.close()
+    assert (made.tmp / "home" / "keeps").read_text().split() == ["done", "stopped"]
 
 
 # However Haskap goes away in the middle of a run, nothing of what the run left is looked at while its program is at work.
@@ -387,7 +403,7 @@ def test_what_haskap_reads_of_what_a_pack_keeps_goes_there_and_back(tmp_path, mo
             table.write_text('{"old": 1, "gone": 1, "meanwhile": 1}')
             return ""
 
-        def over(self, _returncode):
+        def over(self, _returncode, _began=True):
             if how == "lost":
                 return {"problem": "the connection was lost"}
             said = {"kept": ["Said as it ended there."], "here": {"/counts": {"key_pack_adapter": 7}, ".cache/kp/table.json": {
@@ -452,7 +468,7 @@ def test_a_daily_limit_counts_what_runs_on_other_computers_cost(tmp_path, monkey
             at("here")
             return "", None
 
-        def over(self, _returncode):
+        def over(self, _returncode, _began=True):
             at("there")
             spent(*self.of, "2")
             said = {"kept": pack_kept.after(*self.of, None), "here": pack_kept.back_there(*self.of)}

@@ -159,5 +159,7 @@ def newest_task(at: own_sessions.Place, since: float) -> str:
 def ended(at: own_sessions.Place, sid: str) -> bool:
     if not _ID.fullmatch(sid or "") or not (tasks(at) / sid / ITEM).is_file():
         return False
+    for file in (tasks(at) / sid).iterdir():
+        own_sessions.unbroken(at, file.parent, file.name)
     own_sessions.note_last(at, sid, _ID)
     return True

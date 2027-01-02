@@ -412,6 +412,12 @@ class Runner(Protocol):
     #   (_made_ready) then runs first; "" for nothing. No agent works in that one, so its programs may
     #   be written there and by nothing else.
 
+    # Optional: keep(ctx) puts away what the run, whose program is over, leaves for the entry's next one (its chat, what it
+    #   remembers), and returns what the outcome says of it, a plain sentence or two; "" for nothing. harness.entries.run
+    #   calls it once, before interpret, however the program ended: by itself, stopped, at a limit or out of memory; not when
+    #   it never started. It starts nothing, and takes KEEP_MAX_S at the most (harness.entries.run): then the run goes on
+    #   without it. What it raises is said as why something may not be kept.
+
     # Optional: key_files, the files of the run's own folder (ctx.scratch) in which its adapter or its program keeps one
     #   of the person's keys or sign-ins: paths there, "*" for any one name. Haskap removes them once the run is over,
     #   however it ended, and those of a run that could not end when the next one begins (harness.entries.key_files).

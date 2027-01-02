@@ -490,6 +490,15 @@ class _Runner:
                               *((interpreter,) if interpreter else ())),
                           rw=(ctx.outputs_dir, ctx.scratch), container_daemon=False)
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        point = getattr(getattr(ctx, "entry_point", None), "id", "solve")
+        if point != "inspect":
+            keep_trajectories(ctx)
+        if point == "terminal":
+            self._history(ctx, back=True)
+        return ""
+
     def interpret(self, ctx, returncode, outputs, problems):
         point = getattr(getattr(ctx, "entry_point", None), "id", "solve")
         if point == "inspect":
@@ -498,13 +507,10 @@ class _Runner:
                                detail="mini-swe-agent's inspector was closed.")
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"mini-swe-agent's inspector exited with status {returncode}.")
-        keep_trajectories(ctx)
         if point == "programbench":
             return self._program_outcome(ctx, returncode, outputs, problems)
         if point == "swebench":
             return self._bench_outcome(ctx, returncode, outputs, problems)
-        if point == "terminal":
-            self._history(ctx, back=True)
         # It exits 0 however it ended (a model that never called its tool, a limit): how, its
         # own trajectory says (info.exit_status).
         ended = _ended(ctx.outputs_dir / "trajectory.traj.json")

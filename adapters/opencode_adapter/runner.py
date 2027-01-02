@@ -750,6 +750,20 @@ class _Runner:
 
         return {"python": codex_runtime.system_python()}
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        from adapters._shared import run_events
+
+        if not own_runs.applies(ctx):
+            return ""
+        try:
+            sid = _session(ctx, run_events.each(ctx.scratch / EVENTS), ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB))
+        except ValueError as exc:
+            return f"{exc}: `opencode: --continue` goes on with the session before this run's."
+        if sid:
+            own_runs.ended(own_sessions.place(ctx), sid)
+        return own_sessions.goes_on(sid, "opencode: --session")
+
     # Returns: completed when it exited 0 with no error event and every output present;
     #   failed otherwise, saying what it reported.
     def interpret(self, ctx, returncode, outputs, problems):
@@ -757,27 +771,15 @@ class _Runner:
 
         seen = run_events.Tally(ctx.scratch / EVENTS, "step_finish", "error", "text", "tool_use", breaks="tool_use", piece=lambda e: (
             e["part"].get("text") if e.get("type") == "text" and isinstance(e.get("part"), dict) else ""))
-        kept = ""
-        if own_runs.applies(ctx):
-            terminal = ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB)
-            try:
-                sid = _session(ctx, run_events.each(ctx.scratch / EVENTS), terminal)
-            except ValueError as exc:
-                sid, kept = "", f" {exc}: `opencode: --continue` goes on with the session before this run's."
-            if sid:
-                own_runs.ended(own_sessions.place(ctx), sid)
-                kept = f" Its session is kept: an `opencode: --session {sid}` line goes on with it."
-            if terminal and returncode == 0 and not problems:
-                return Outcome(status="completed", outputs=outputs,
-                               detail=("OpenCode's web page was closed."
-                                       if ctx.entry_point.id == own_runs.WEB
-                                       else "OpenCode's terminal was closed.") + kept
-                                      + withheld_said(ctx.scratch))
+        if own_runs.applies(ctx) and ctx.entry_point.id in (own_runs.TERMINAL, own_runs.WEB) and returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs,
+                           detail=("OpenCode's web page was closed." if ctx.entry_point.id == own_runs.WEB
+                                   else "OpenCode's terminal was closed.") + withheld_said(ctx.scratch))
         steps, errors = seen.count["step_finish"], seen.count["error"]
         said = f" in {steps} model requests" if steps else ""
         if returncode == 0 and not problems and not errors and steps:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"OpenCode finished its task{said}." + kept
+                           detail=f"OpenCode finished its task{said}."
                                   + withheld_said(ctx.scratch),
                            said=seen.said)
         why = ""
@@ -786,7 +788,7 @@ class _Runner:
             why = str(err.get("message") if isinstance(err, dict) else err or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"OpenCode exited with status {returncode}{said}"
-                              + (f": {why}" if why else ".") + kept
+                              + (f": {why}" if why else ".")
                               + withheld_said(ctx.scratch))
 
 

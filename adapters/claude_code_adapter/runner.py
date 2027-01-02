@@ -599,16 +599,18 @@ class _Runner:
     def passed_on(self, ctx) -> str:
         return passed_on.said(own_sessions.place(ctx))
 
+    # However its program ended: what it kept for the next run (harness.entries.contract).
+    def keep(self, ctx) -> str:
+        if ctx.pack or not own_runs.applies(ctx):
+            return ""
+        own_runs.ended(ctx, _config(ctx))
+        return own_runs.session_said(ctx, _config(ctx), str(_result(ctx.scratch / STREAM).get("session_id") or ""))
+
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
-        own = own_runs.applies(ctx)
-        if own and not ctx.pack:
-            own_runs.ended(ctx, _config(ctx))
-        kept = own_runs.session_said(ctx, _config(ctx), str(result.get("session_id") or "")) \
-            if own and not ctx.pack else ""
-        if own and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
+        if own_runs.applies(ctx) and ctx.entry_point.id == own_runs.TERMINAL and returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Claude Code's terminal was closed." + kept + _not_given(ctx))
+                           detail="Claude Code's terminal was closed." + _not_given(ctx))
         if ctx.capabilities is not None:
             # A saved agent's last message is its answer: kept, and handed to the next step.
             outputs = (*outputs, *_answer(ctx, result))
@@ -622,12 +624,12 @@ class _Runner:
             " (stop_reason: refusal)" if result.get("stop_reason") == "refusal" else "")
         if returncode == 0 and not problems and result and not result.get("is_error"):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Claude Code finished its task{said}.{kept}{_not_given(ctx)}"
+                           detail=f"Claude Code finished its task{said}.{_not_given(ctx)}"
                                   + tail, said=last)
         why = str(result.get("subtype") or result.get("result") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Claude Code exited with status {returncode}{said}"
-                              + (f": {why}" if why else ".") + kept + _not_given(ctx))
+                              + (f": {why}" if why else ".") + _not_given(ctx))
 
 
 # Returns: The configuration folder one of its own runs kept its session in (prepare's).

@@ -373,6 +373,9 @@ def ended(at: own_sessions.Place, record: Path, gemini_dir: Path) -> str:
         sid = _id(found) if found is not None and found.stat().st_mtime >= since else ""
     if not ID.fullmatch(sid) or not any(_id(f) == sid for f in files):
         return ""
+    for f in files:
+        if _id(f) == sid:
+            own_sessions.unbroken(at, f.parent, f.name)
     own_sessions.note_last(at, sid, ID)
     return sid
 
