@@ -8,15 +8,16 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import time
 from pathlib import Path
 
 from harness.entries import left_over, run_links
 from harness.entries.contract import RunContext
-from harness.runtime import file_lock
 
 KIND = "runs-to-keep"
+DELETED = ".deleted"
 # {a run's own folder: its note}, of the runs of this process.
 _HELD: dict[str, left_over.Note] = {}
 
@@ -40,20 +41,39 @@ def over(scratch: Path) -> None:
         one.done()
 
 
-# The person is about to delete all that entry ``entry_id`` keeps: no run before this leaves anything for a later one.
-# Errors: OSError when that cannot be noted.
+# The mark beside the note ``path`` that says: entry ``entry_id`` was emptied since. (Not in the note: one whose run goes on in
+#   another process is locked.)
+def _mark(path: Path, entry_id: str) -> Path:
+    return path.with_name(f"{path.stem}.{entry_id}{DELETED}")
+
+
+# The person is about to delete all that entry ``entry_id`` keeps: no run noted until now leaves anything for a later one.
+#   (No clock is asked: it may be set. The deletion goes on whatever happens here.)
 def all_deleted(entry_id: str) -> None:
-    top = left_over.folder(KIND)
-    file_lock.mkdir_private(top, parents=True, exist_ok=True)
-    (top / f"{entry_id}.deleted").write_text(repr(time.time()), encoding="utf-8")
+    for path in _listed("*.json"):
+        try:
+            _mark(path, entry_id).touch(mode=0o600)
+        except OSError:
+            # (A full disk: then the note goes, which takes no room, and nobody clears up after that run.)
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                if json.loads(path.read_bytes()).get("entry") == entry_id:
+                    path.unlink()
 
 
-# Returns: Whether the run that the note ``what`` is of began before that.
-def _is_deleted(entry_id: str, what: dict) -> bool:
+# Returns: The files among the notes that ``pattern`` names.
+def _listed(pattern: str) -> list[Path]:
     try:
-        return float(what["at"]) <= float((left_over.folder(KIND) / f"{entry_id}.deleted").read_text(encoding="utf-8"))
-    except (OSError, KeyError, TypeError, ValueError):
-        return False
+        return list(left_over.folder(KIND).glob(pattern))
+    except OSError:
+        return []
+
+
+# Takes away the marks whose note is gone.
+def _tidied() -> None:
+    for mark in _listed(f"*{DELETED}"):
+        if not mark.with_name(mark.name.partition(".")[0] + ".json").exists():
+            with contextlib.suppress(OSError):
+                mark.unlink()
 
 
 # Before a run of ``entry`` is prepared: has ``keep`` (runner, ctx -> (words, whether it is still at it)) put away what those
@@ -68,7 +88,7 @@ def before(entry, runner, keep, ended) -> list[str]:
         if ctx is None or not ctx.scratch.is_dir():
             one.done()
             continue
-        is_deleted = _is_deleted(entry.id, one.what)
+        is_deleted = _mark(one.path, entry.id).exists()
         try:
             # (Nobody did when its program ended. No keep goes through a link that Haskap made there.)
             run_links.take(ctx.scratch, ctx.outputs_dir, [ctx.scratch, ctx.outputs_dir])
@@ -79,6 +99,7 @@ def before(entry, runner, keep, ended) -> list[str]:
         one.done()
         if words:
             told.append(f"A run of {entry.manifest.name}{_when(one.what)} was cut off when Haskap ended. {words}")
+    _tidied()
     return told
 
 

@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 import dataclasses
+import errno
 import json
 import os
 import signal
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,25 +144,56 @@ def test_what_its_program_left_leads_nowhere(tmp_path):
     assert told.endswith("none, none, its chat")
 
 
-# The person deleted all that an agent keeps after Haskap was killed in a run of it: the chat of that run does not come back.
-#   One of a run that began later is kept as ever.
-def test_what_was_deleted_since_stays_deleted(tmp_path, monkeypatch):
+# Notes a run of aider in ``at``, which leaves the chat "<name>'s chat", as its program starts. Returns: Its own folder.
+def _aider_run(entry, at: Path) -> Path:
     from adapters.aider_adapter import own_runs, runner
+
+    ctx = dataclasses.replace(_ctx(entry, at), capabilities=None)
+    (ctx.outputs_dir / runner.HISTORY).write_text(f"{at.name}'s chat", encoding="utf-8")
+    (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
+    kept_later.begins(ctx, runner.RUNNER)
+    return ctx.scratch
+
+
+# The person deleted all that an agent keeps, after Haskap was killed in a run of it or while that run still goes on in
+#   another Haskap that is killed later: its chat does not come back, whatever the clock says and with no room on the disk.
+#   One of a run that began later is kept as ever, and so is another entry's.
+@pytest.mark.parametrize("how", ["as usual", "clock back", "clock ahead", "goes on elsewhere", "no room"])
+def test_what_was_deleted_since_stays_deleted(tmp_path, monkeypatch, how):
+    from adapters.aider_adapter import runner
     from harness.entries import homes, setup
+
+    def killed(scratch: Path) -> None:
+        kept_later._HELD.pop(os.path.realpath(scratch)).kept()
+
+    def prepared() -> list[str]:
+        return kept_later.before(entry, runner.RUNNER, entry_run._kept_for_next, entry_run._runner_ended)
 
     entry, home = registry.get("aider"), homes.home("aider")
     monkeypatch.setattr(setup, "home_path", lambda _e: home)
-    for name, kept in (("before", []), ("after", ["after's chat"])):
-        ctx = dataclasses.replace(_ctx(entry, tmp_path / name), capabilities=None)
-        (ctx.outputs_dir / runner.HISTORY).write_text(f"{name}'s chat", encoding="utf-8")
-        (ctx.scratch / own_runs.RECORD).write_text(json.dumps({"session": str(uuid.uuid4()), "was": ""}), encoding="utf-8")
-        kept_later.begins(ctx, runner.RUNNER)
-        kept_later._HELD.pop(os.path.realpath(ctx.scratch)).kept()                  # (Killed.)
-        if name == "before":
-            home.mkdir(parents=True, exist_ok=True)
-            assert setup.delete_home(entry)
-        told = kept_later.before(entry, runner.RUNNER, entry_run._kept_for_next, entry_run._runner_ended)
-        assert [p.read_text(encoding="utf-8") for p in home.rglob("*.md")] == kept and len(told) == len(kept) and _notes() == []
+    home.mkdir(parents=True, exist_ok=True)
+    anothers = left_over.note(kept_later.KIND, {"entry": "another"})
+    anothers.kept()
+    before = _aider_run(entry, tmp_path / "before")
+    if how != "goes on elsewhere":
+        killed(before)
+    with monkeypatch.context() as m:
+        real, real_touch = time.time, Path.touch
+        m.setattr(time, "time", lambda: real() + {"clock back": -7200, "clock ahead": 8 * 3600}.get(how, 0))
+        if how == "no room":
+            m.setattr(Path, "touch", lambda p, *a, **k: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full"))
+                      if p.suffix == kept_later.DELETED else real_touch(p, *a, **k))
+        assert setup.delete_home(entry) and not home.exists()
+    if how == "goes on elsewhere":
+        killed(before)
+    after = _aider_run(entry, tmp_path / "after")
+    killed(after)
+    (told,) = prepared()
+    assert "was cut off" in told
+    assert [p.read_text(encoding="utf-8") for p in home.rglob("*.md")] == ["after's chat"]
+    assert [n["entry"] for n in _notes()] == ["another"] and anothers.path.exists()
+    anothers.path.unlink()
+    assert prepared() == [] == list(left_over.folder(kept_later.KIND).iterdir())
 
 
 # A step that goes on has the folders it had: what clears up after the run that was cut off leaves the new one's key files
