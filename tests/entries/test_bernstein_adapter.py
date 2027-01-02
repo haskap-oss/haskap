@@ -411,14 +411,16 @@ def test_a_qwen_code_agent_gets_exactly_qwen_codes_own_controls(tmp_path):
     args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
     # Haskap's copies of the session folder's files (its session-start step), then its program.
     assert args[0].startswith("--import=file://") and "file_swap.mjs?inline=" in args[0]
-    # The orchestrator's Node options are cleared; on Windows its Node has the ones the jail
-    # gives every Node program there (without them its first program started with pipes, its
-    # MCP server, never returns).
+    # The orchestrator's Node options are cleared: only its adapter's own (its chats whole also on a
+    # slow disk), after which its Node has on Windows the ones the jail gives every Node program
+    # there (without them its first program started with pipes, its MCP server, never returns).
+    from adapters.qwen_code_adapter import surfaces
     from harness.platform.windows import windows_jail
 
     assert "evil.js" not in done.stdout
-    assert (f"NODE_OPTIONS={windows_jail.NODE_NEEDS}" in done.stdout.splitlines()
-            if sys.platform == "win32" else "NODE_OPTIONS" not in done.stdout)
+    assert [ln for ln in done.stdout.splitlines() if ln.startswith("NODE_OPTIONS=")] == [
+        f"NODE_OPTIONS=--import={surfaces.CHATS.as_uri()}"
+        + (f" {windows_jail.NODE_NEEDS}" if sys.platform == "win32" else "")]
     # On Windows its shell is its adapter's (ComSpec: Windows PowerShell), never the one
     # Bernstein's environment names in capitals, which BusyBox's sh would keep beside it.
     # (The stand-in's BusyBox names it in capitals, its path with "\\" or "/".)
