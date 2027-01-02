@@ -393,6 +393,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         got = _in_linux_vm(asked)
         if got is not None:
             return got
+    if tools is not None:
+        # (It sees what they do to its working copy only once it is over: harness.host.given_tools.)
+        tools.away = bool(machine) or _vm is not None
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)

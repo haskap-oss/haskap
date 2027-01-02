@@ -600,6 +600,11 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
                 "the names of others that came back, \"A\" for \"a\": {names}.",
         "taken": f"Another program here made something of their names in {at} at the moment they were put there. That stays, and "
                  f"what came back from the machine is in {apart}: {{names}}. You can delete that folder when you do not need it.",
+        "both": f"Something here changed these of {at} while the run was on the machine, and the run changed them there too. What "
+                f"is here stays; what came back from the machine is in {apart}: {{names}}. You can delete that folder when you "
+                "do not need it.",
+        "ours": f"Left out of what came back from the machine to {at}, since they are links and something here changed what has "
+                "their names meanwhile: {names}.",
         "late": f"Left out of what came back from the machine, since they are links and another program here made something of "
                 f"their names in {at} at that moment: {{names}}.",
         "written": f"These files of {at} stay, though the run took them away on the machine, since what is beside them under their "

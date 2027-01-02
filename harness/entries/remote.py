@@ -811,12 +811,14 @@ def build_kit(into: Path) -> Path:
 #   disk), whatever came back in its place or instead of a folder on the way to it: what is no link is kept beside.
 #   ``left``: what was left out of ``src`` (Machine.fetch): what is there in ``dst`` stays. A link in ``src`` that leads out
 #   of it, or to a place that stays, is left out too, and one by which a link that is here already would lead out.
-#   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in.
+#   ``sent``: the places that the run had on the machine too, when ``dst`` is the project it worked in. ``mine``: the names in
+#   ``dst`` of what changed here meanwhile, and what ``dst`` was when they were looked for (meanwhile): that stays, and so does
+#   what changes while this runs; what came back in its place is kept beside.
 # Returns: What the person should know of it, a sentence each.
 # Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link, or no folder where ``dst`` is
 #   one, or a folder on the way to a kept place did not come back as one; OSError.
 def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tuple[str, str]] = (),
-           sent: Iterable[Path] | None = None) -> list[str]:
+           sent: Iterable[Path] | None = None, mine: tuple = ((), None)) -> list[str]:
     windows = _on_windows()
     problem = (_PLACES.led_out if os.path.islink(src) else _PLACES.way_problem)(src, list(kept), windows)
     problem = problem if isinstance(problem, str) else problem[0]
@@ -826,7 +828,7 @@ def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tupl
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     apart = Path(spool_dir() or tempfile.gettempdir()) / f"{KEPT}{os.urandom(6).hex()}"
     links = [(rel, to) for rel, is_ in left if (to := brought_home.leads_to(is_))]
-    said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows)
+    said, own = _PLACES.put_back(src, dst, list(kept), links, apart, windows, list(mine[0]), mine[1])
     taken = {rel for rel, to in left if brought_home.kind_of(to) == "twin"}
     said = [("twin" if kind == "link" and rel in taken else kind, rel, to) for kind, rel, to in said]
     if any(brought_home.kind_of(to) == "same" for _, to in left):
@@ -836,6 +838,43 @@ def mirror(src: Path, dst: Path, kept: tuple[str, ...] = (), left: Iterable[tupl
     more = ((kind, rel, "") for rel, to in left if (kind := brought_home.kind_of(to)) not in ("link", "twin"))
     return [*brought_home.told(at, [*said, *more], apart),
             *([] if sent is None else _led_nowhere(dst, own, sent))]
+
+
+# A folder of a run as it was when it was sent, which is not held in memory meanwhile: a large project is long.
+@dataclass
+class Noted:
+
+    # The digest of what was sent, and the files that hold what the folder had then, and what was sent (the same but for the
+    # account keys taken out), each with its digest (places.rs, Digests.note).
+    digest: str
+    own: tuple[Path, str]
+    was: Path
+    # What the folder was then, as _PLACES.mark tells it.
+    mark: str
+
+
+# Notes folder ``here``, which is sent as ``sent`` (_without_keys), in folder ``to``. ``had``: what is noted of it there already.
+# Returns: That. Errors: OSError.
+def note(here: Path, sent: Path, to: Path, had: Noted | None = None) -> Noted:
+    to.mkdir(mode=0o700, exist_ok=True)
+    own, was = to / "own", to / "was"
+    digest, mark = _DIGESTS.note(here, own, had.own[1] if had is not None else "")
+    if sent == here:
+        return Noted(digest, (own, digest), own, mark)
+    return Noted(_DIGESTS.note(sent, was, "")[0], (own, digest), was, mark)
+
+
+# Looks for what changed in folder ``here`` since it was ``noted``, by whatever did it: a tool of the run's agent, another step, the
+#   person. What the run did not change of it is taken out of ``got``, what came back, before the keys are back in it.
+#   ``kept``: as mirror.
+# Returns: (the names of that, what the folder was then), for mirror's ``mine``. Errors: OSError.
+def meanwhile(noted: Noted | None, here: Path, got: Path, kept: tuple[str, ...] = ()) -> tuple:
+    if noted is None or any(p.is_symlink() or not p.is_dir() for p in (here, got)):
+        return (), None
+    then = _PLACES.look(here)
+    if then.mark == noted.mark:
+        return (), then
+    return _PLACES.meanwhile(noted.own[0], noted.was, here, got, list(kept), _on_windows()), then
 
 
 # Makes in ``got``, a copy of what came back to ``here``, those of the links that were left out of it (``left``: Machine.fetch) that
@@ -930,6 +969,8 @@ class _Plan:
     # afterwards is kept meanwhile.
     sent: dict[int, brought_home.Sent] = field(default_factory=dict)
     old: tempfile.TemporaryDirectory | None = None
+    # Per ``back`` index: a folder that was sent whole, as it was then.
+    noted: dict[int, Noted] = field(default_factory=dict)
     # What the person should know of what came back.
     told: list[str] = field(default_factory=list)
 
@@ -992,15 +1033,19 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
         elif (home := brought_home.home_of(src, launch.shared)) or brought_home.home_of(src, launch.writable):
             there = f"{run_dir}/places/{i}"
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
+            if plan.old is None:
+                plan.old = file_lock.temporary_folder(prefix="hx-sent-", dir=spool_dir())
+            old = Path(plan.old.name) / str(i)
             if home:
-                if plan.old is None:
-                    plan.old = file_lock.temporary_folder(prefix="hx-sent-", dir=spool_dir())
-                old = Path(plan.old.name) / str(i)
                 old.mkdir()
                 plan.sent[len(plan.back)] = _send_kept(m, launch, home, src, there, old)
             else:
                 with _without_keys(src, launch.keys) as sent:
-                    m._ship(sent, tree_digest(sent), there)
+                    if op == "--bind" and src.is_dir():
+                        noted = plan.noted[len(plan.back)] = note(src, sent, old)
+                        m._ship(sent, noted.digest, there)
+                    else:
+                        m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
                 under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
                                if g[0] == "--ro-bind" and len(g) == 3
@@ -1413,7 +1458,7 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
         return ""
     with file_lock.temporary_folder(prefix="hx-back-", dir=spool_dir()) as d:
         try:
-            covered = getattr(plan, "covered", None) or {}
+            covered, noted = getattr(plan, "covered", None) or {}, getattr(plan, "noted", None) or {}
             left = (m.fetch(paths, Path(d), covered) if covered else m.fetch(paths, Path(d))) or {}
         except RemoteRefused as exc:
             return str(exc)
@@ -1424,7 +1469,8 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
                 sent = plan.sent.get(i)
                 what = "what the entry wrote" if sent is None else f"what {launch.entry_name} keeps"
                 try:
-                    plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch)
+                    plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch,
+                                           noted.get(i))
                 except BROKEN as exc:
                     # (A full disk, for one: what came back is not taken away with this folder.)
                     lost.append(f"{what} could not all be put back here: {why_not(exc)}{kept_copy(got)}")
@@ -1440,13 +1486,15 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
 
 
 # Puts ``got``, the copy of a place that came back, on the place, ``here``: for one the entry keeps (``sent``, else None) only what
-#   the run changed. ``kept``: what the jail could not change in it; ``left``: what was left out of it (Machine.fetch).
+#   the run changed, and for any other, ``noted``, all but what changed here meanwhile. ``kept``: what the jail could not change
+#   in it; ``left``: what was left out of it (Machine.fetch).
 # Returns: What the person should know of it, a sentence each. Errors: RemoteRefused, OSError.
 def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple[str, ...], left: list[tuple[str, str]],
-              launch: Launch) -> list[str]:
+              launch: Launch, noted: Noted | None = None) -> list[str]:
     left = inward(got, here, left, _seen_as(launch, here), kept, sent)
     # (Before the keys are back in it: compared with what was sent.)
     made, gone = brought_home.changed(got, sent, kept, left) if sent is not None else ([], [])
+    mine = meanwhile(noted, here, got, kept)
     if getattr(launch.keys, "swaps", None):
         # Presigned URLs its jail made with an account's placeholder, signed again with the key
         # here (harness.entries.intercept.resign_outputs).
@@ -1455,7 +1503,7 @@ def _put_back(got: Path, here: Path, sent: brought_home.Sent | None, kept: tuple
         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
     _unscrub(got, here, launch.keys)
     if sent is None:
-        return mirror(got, here, kept, left, _had_there(launch, here))
+        return mirror(got, here, kept, left, _had_there(launch, here), mine)
     return brought_home.put_back(got, sent, made, gone, launch.entry_name, left)
 
 

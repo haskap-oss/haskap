@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,8 @@ from adapters._shared import ask_tool
 from harness.catalog import custom
 from harness.custom_entries import tools
 from harness.entries import ask_person
+from harness.entries.run import EntryRefused, run_entry
+from tests.entries.test_links_turned import Place
 from tests.support import custom_entries_world as world
 
 LEFT = "Leave the working copy as it is."
@@ -117,6 +120,62 @@ def test_a_saved_agent_calls_its_tool_while_it_works(home, monkeypatch):
     # It is in the run's record as what it is: a run of the entry, in a sandbox of its own.
     events = "".join(p.read_text(encoding="utf-8") for p in run.rglob("*.jsonl"))
     assert '"custom-word-count"' in events and "count-tool-1" in events
+
+
+# An agent on a machine, or in this computer's Linux VM, works on a copy of the project, which is put back once its step is over.
+# What a tool of its put in the project meanwhile is there then, and so is what the agent did; and the tool says where it is.
+@world.needs_sandbox
+@pytest.mark.parametrize("how", ["project", "vm"])
+def test_what_its_tool_makes_while_it_is_away_is_kept(home, tmp_path, monkeypatch, how):
+    where = world.put()
+    world.change(where, "adapter/manifest.yaml", "workspace: ro", "workspace: rw")
+    world.change(where, "tool/word_count.py", "    return 0\n",
+                 "    (given.folder / 'counted.txt').write_text(str(found['words']))\n    return 0\n")
+    world.usable()
+    world.installed("custom-word-count", monkeypatch)
+    repo, seen = home / "project", {}
+    repo.mkdir()
+    (repo / "notes.md").write_text("one two three four\n", encoding="utf-8")
+
+    def turn(kw):
+        ws = Path(kw["workspace"])
+        (tmp_path / "away").mkdir()
+        place = Place(tmp_path / "away", how)
+        place.here = place.vm._project = ws
+        place.vm.places = [ws]
+        kw["tools"].away = True
+
+        def agent(there):
+            (there / "notes.md").write_text("only two\n", encoding="utf-8")
+            (there / "mine.txt").write_text("the agent's\n", encoding="utf-8")
+        place.run(agent, lambda _ws: seen.update(said=called(kw, kw["tools"].names[0], {"task": "Count it.", "save_to": "reports"})))
+        seen["files"] = {p.relative_to(ws).as_posix(): p.read_text(encoding="utf-8")
+                         for p in ws.rglob("*") if p.is_file() and ".git" not in p.parts}
+        Path(kw["outputs_dir"]).mkdir(parents=True, exist_ok=True)
+
+    world.scripted_agent(monkeypatch, turn, whole=True)
+    code, _run = world.host_run(home / "host", agent_step(["custom-word-count"], "read_files", "edit_files"), repo)
+    assert code == 0
+    _, text, failed = seen["said"]
+    assert not failed and "Its files are in reports/ of the project, where they come into view once this step is over" in text
+    assert "what it changed in them comes into view once this step is over" in text
+    files = seen["files"]
+    assert "4 words" in files.pop("reports/report.md") and '"words": 4' in files.pop("reports/words.json")
+    assert files == {"notes.md": "only two\n", "mine.txt": "the agent's\n", "counted.txt": "4"}
+
+
+# Whether an agent is away is known to its tools; one that leads a team never is: its members' work is merged into its working
+# copy while it works.
+@pytest.mark.parametrize("away", [{"machine": "lab"}, {"_vm": object()}])
+def test_a_team_leader_is_never_away(tmp_path, away):
+    kw = {"proxy_state": None, "proxy_port": 0, "provider": "", "workspace": tmp_path, "outputs_dir": tmp_path,
+          "scratch": tmp_path, "inputs": {}, "connection": "", "model": "", "checker": None, "broker_path": ""}
+    with pytest.raises(EntryRefused, match="leads a team, so it has to run on this computer itself"):
+        run_entry("claude-code", "solve", team=lambda *_a: {}, **kw, **away)
+    given = SimpleNamespace(away=False)
+    with pytest.raises(EntryRefused, match="no catalog entry"):
+        run_entry("no-such-entry", "solve", tools=given, **kw, **away)
+    assert given.away
 
 
 @world.needs_sandbox
