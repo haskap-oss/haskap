@@ -220,9 +220,9 @@ def _called_as_here(got: Path, sent: Sent, gone: list[str], home: Names) -> bool
     came, start, any_ = Names(got), f"{sent.at}/" if sent.at else "", False
     for r in sorted(r for r in gone if r != sent.at):
         rel = r.removeprefix(start)
-        if (db := base_of(rel)) != rel and is_file(sent.was[r]) and (
-                is_file(sent.was.get(start + db)) or came.of(db) == db and is_file(_thing(got, db))):
-            # (A database's log is called so with it, never by itself.)
+        if (db := base_of(rel)) != rel and (is_file(sent.was[r]) and is_file(sent.was.get(start + db))
+                                            or came.of(db) == db and is_file(_thing(got, db))):
+            # (A database's log is called so with it, never by itself, and nothing else becomes one by its name.)
             continue
         other = came.of(rel) or next((n for n in came.alike(rel) if home.of(start + n) == r), None)
         if other is not None and other != rel and start + other not in sent.was:
