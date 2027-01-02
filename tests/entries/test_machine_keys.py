@@ -3270,3 +3270,103 @@ def test_omeros_glacier2_login_takes_the_password_here(tmp_path, make_gate, fiel
     assert b"omero.agent" in msg and struct.unpack("<i", msg[10:14])[0] == len(msg)
     rec = _last_record(g.gate, host)
     assert rec["method"] == "ICE" and rec["accounts"] == ["omero"]
+
+
+# An account whose service is spoken to without TLS, at an http:// address or a container registry of the person's own network:
+#   a program of the run that names an address of its own choosing as the service's gets no key sent there. The service's own
+#   address does, whether the account gives it, or its name leads there (asked for here before or not).
+@pytest.mark.parametrize("its", ["chat.local", "10.0.0.5"])
+@pytest.mark.parametrize("kind", ["plain", "registry"])
+def test_a_key_without_tls_goes_to_no_address_the_run_names_itself(tmp_path, kind, its):
+    looked_up, seen, srv = [], [], socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        with contextlib.suppress(OSError):
+            while True:
+                c, _ = srv.accept()
+                got = b""
+                while b"\r\n\r\n" not in got and (more := c.recv(65536)):
+                    got += more
+                seen.append(got)
+                c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                c.close()
+
+    def way_out():
+        with contextlib.suppress(OSError):
+            while True:
+                c, _ = out.accept()
+                threading.Thread(target=one, args=(c,), daemon=True).start()
+
+    def one(c):
+        head = b""
+        while b"\r\n\r\n" not in head and (more := c.recv(1)):
+            head += more
+        if head.startswith(b"RESOLVE "):
+            looked_up.append(head.split(b" ")[1])
+            c.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n["10.0.0.9"]')
+            return c.close()
+        up = socket.create_connection(srv.getsockname())
+        c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        return intercept._splice(c, up)
+
+    out = winsock_unix.unix_listen(str(tmp_path / "w.sock"), 8)
+    for of in (serve, way_out):
+        threading.Thread(target=of, daemon=True).start()
+    port = 8065 if kind == "plain" else 443
+    swap = intercept.Swap("STAND-IN-0000000000", "REAL-KEY-0000000000", "a", ("A",), intercept.Service(
+        hosts=(its,), plain=((its, 8065),) if kind == "plain" else (),
+        ports=((its, 8065),) if kind == "plain" else (), registry=kind == "registry"))
+    gate = intercept.KeyGate(tmp_path / "w.sock", [swap], parent=tmp_path, holder="the run's sandbox")
+
+    def ask(*head: str) -> bytes:
+        before, s = len(seen), unix_client.connect(str(gate.path))
+        s.settimeout(5)
+        s.sendall(("\r\n".join(head) + "\r\n\r\n").encode())
+        got = b""
+        with contextlib.suppress(OSError):
+            while b"\r\n\r\n" not in got and (more := s.recv(65536)):
+                got += more
+            if not head[0].startswith("RESOLVE"):
+                s.sendall(b"GET /x HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer STAND-IN-0000000000\r\n\r\n")
+                s.recv(65536)
+        s.close()
+        return b"".join(seen[before:])
+
+    redirected = f"X-Haskap-Name: {its}"       # (As a jail whose connections are redirected names what its client asked for.)
+    try:
+        assert b"REAL-KEY" in ask(f"CONNECT {its}:{port} HTTP/1.1")
+        for other in ("6.6.6.6", "10.0.0.66", "[2001:db8::1]"):
+            assert b"REAL-KEY" not in ask(f"CONNECT {other}:{port} HTTP/1.1", redirected), other
+        if its == "chat.local":
+            assert b"REAL-KEY" in ask(f"CONNECT 10.0.0.9:{port} HTTP/1.1", redirected) and set(looked_up) == {b"chat.local"}
+            looked_up.clear()
+            ask("RESOLVE chat.local HTTP/1.1")
+            assert b"REAL-KEY" in ask(f"CONNECT 10.0.0.9:{port} HTTP/1.1", redirected) and looked_up == [b"chat.local"]
+            assert b"REAL-KEY" not in ask(f"CONNECT 6.6.6.6:{port} HTTP/1.1", redirected)
+    finally:
+        for x in (gate, out, srv):
+            x.close()
+
+
+# A registry that names, for its tokens, a host of the person's network is given the login there over TLS alone.
+def test_a_registrys_token_host_has_no_login_without_tls(tmp_path):
+    swap = intercept.Swap("STAND-IN", "REAL", "a", ("A",), intercept.Service(hosts=("registry.local",), registry=True))
+    gate = intercept.KeyGate(tmp_path / "w.sock", [swap], parent=tmp_path, holder="the run's sandbox")
+    try:
+        for realm, its in (("http://auth.local/token", []), ("https://auth.local/token", [swap])):
+            gate._realm([swap], f'Bearer realm="{realm}",service="x"')
+            assert gate._on("auth.local") == its
+    finally:
+        gate.close()
+    a, b = socket.socketpair()
+    way_out, far = socket.socketpair()
+    far.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+    sent = []
+    gate._exchange = lambda *_a: sent.append("login")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(intercept.unix_client, "connect", lambda _at: way_out)
+        b.sendall(b"GET /token HTTP/1.1\r\n\r\n")
+        gate._stand_in(a, b"CONNECT auth.local:443 HTTP/1.1\r\n\r\n", "auth.local")
+    assert sent == []
+    for x in (a, b, way_out, far):
+        x.close()

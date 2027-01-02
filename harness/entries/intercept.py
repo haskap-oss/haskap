@@ -1003,13 +1003,8 @@ class KeyGate:
                 if not chunk:
                     break
                 got += chunk
-            head, _, body = got.partition(b"\r\n\r\n")
-            if head.startswith(b"HTTP/1.1 200"):
-                with contextlib.suppress(ValueError):
-                    for a in json.loads(body or b"[]"):
-                        if isinstance(a, str) and _is_address(a):
-                            with self._lock:
-                                self._named[a] = name
+            with self._lock:
+                self._named.update(dict.fromkeys(_looked_up(got), name))
             conn.sendall(got)
         finally:
             for s in (conn, up):
@@ -1092,15 +1087,16 @@ class KeyGate:
                 name = named if named and _is_address(host) else host
                 if _is_address(name):
                     name = self._named.get(name, name)
+                # Where its server's certificate does not say who it is, or is never checked against that
+                # name, an address is taken as its only when it was looked up here (RESOLVE): the jail's own
+                # naming of one is not.
+                wired = self._named.get(host, host) if _is_address(host) else host
                 if self._on(name) and (port == "443" or any(
                         (name, int(port)) in s.service.ports for s in self._on(name)
                         if port.isdigit())):
-                    return self._stand_in(conn, head, name, plain=port.isdigit() and any(
-                        (name, int(port)) in s.service.plain for s in self._on(name)))
-                # A protocol of its own is given its password only at a name the jail asked for
-                # its address here (RESOLVE): its server's certificate may never be checked
-                # against that name, so the jail's own naming of an address is not taken.
-                wired = self._named.get(host, host) if _is_address(host) else host
+                    is_its = name == wired or self._leads_to(name, host)
+                    return self._stand_in(conn, head, name, plain=is_its and port.isdigit() and any(
+                        (name, int(port)) in s.service.plain for s in self._on(name)), is_its=is_its)
                 protocol, swaps = self._wire(wired, int(port)) if port.isdigit() else ("", [])
                 if protocol:
                     from harness.entries import key_wire
@@ -1111,10 +1107,8 @@ class KeyGate:
                 return self._stand_in(*_origin_form(conn, lines, *at), at[0], plain=True)
             up = unix_client.connect(self.upstream)
             up.sendall(head)
-            if len(parts) == 3 and parts[0] == "RESOLVE" and any(
-                    w[0] == parts[1].lower().rstrip(".") for s in self.swaps for w in s.wires):
-                # A look-up of a service reached by a protocol of its own: the addresses the
-                # way out gives are remembered as that name.
+            if len(parts) == 3 and parts[0] == "RESOLVE" and self._needs_look_up(parts[1].lower().rstrip(".")):
+                # The addresses the way out gives are remembered as that name.
                 return self._resolved(conn, up, parts[1].lower().rstrip("."))
             _splice(conn, up)
         except OSError:
@@ -1122,6 +1116,28 @@ class KeyGate:
                 if s is not None:
                     with contextlib.suppress(OSError):
                         s.close()
+
+    # Returns: Whether ``name`` is that of a service reached by a protocol of its own, or that may be spoken to without TLS:
+    #   which addresses are its is known from its look-up alone.
+    def _needs_look_up(self, name: str) -> bool:
+        return any(w[0] == name for s in self.swaps for w in s.wires) or any(
+            s.service.registry or any(h == name for h, _ in s.service.plain) for s in self._on(name))
+
+    # Returns: Whether the way out looks ``name`` up as ``address`` now, for a program that did not ask for it here. (Asked only
+    #   where it counts: _needs_look_up.)
+    def _leads_to(self, name: str, address: str) -> bool:
+        if not self._needs_look_up(name):
+            return False
+        try:
+            with contextlib.closing(unix_client.connect(self.upstream)) as up:
+                up.settimeout(30)
+                up.sendall(f"RESOLVE {name} HTTP/1.1\r\n\r\n".encode("ascii"))
+                got = b""
+                while len(got) < 1 << 16 and (more := up.recv(65536)):
+                    got += more
+        except (OSError, ValueError):
+            return False
+        return address in _looked_up(got)
 
     # Returns: The (host, port) of the request line ``parts`` when it asks for an http:// address of
     #   an account spoken to without TLS (Service.plain) by its whole URL, else None.
@@ -1134,8 +1150,9 @@ class KeyGate:
     # Asks the run's way out for the CONNECT in ``head``; on its 200, answers the jail's client
     # as ``host`` and sends its requests on to the real host, over TLS checked against this
     # computer's authorities, with the keys put in; ``plain``: over no TLS on either side (its
-    # account's address is an http:// one).
-    def _stand_in(self, conn, head: bytes, host: str, plain: bool = False) -> None:
+    # account's address is an http:// one). ``is_its``: the address asked for is ``host``'s for certain, also
+    # without a certificate.
+    def _stand_in(self, conn, head: bytes, host: str, plain: bool = False, is_its: bool = True) -> None:
         import ssl
 
         up = unix_client.connect(self.upstream)
@@ -1158,7 +1175,9 @@ class KeyGate:
                     with contextlib.suppress(OSError):
                         s.close()
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
-        if any(s.service.registry for s in self._on(host)) and _private(host) and not _says_tls(conn):
+        # (A registry's own host alone: the one it names for its tokens, it names with https.)
+        if is_its and any(s.service.registry and host_matches(host, s.service.hosts) for s in self._on(host)) \
+                and _private(host) and not _says_tls(conn):
             try:
                 return self._exchange(conn, up, host)
             except (OSError, ValueError):
@@ -1510,6 +1529,16 @@ def _is_address(host: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+# Returns: The addresses in ``answer``, the way out's to a look-up (RESOLVE).
+def _looked_up(answer: bytes) -> list[str]:
+    head, _, body = answer.partition(b"\r\n\r\n")
+    try:
+        found = json.loads(body or b"[]") if head.startswith(b"HTTP/1.1 200") else []
+    except ValueError:
+        return []
+    return [a for a in found if isinstance(a, str) and _is_address(a)] if isinstance(found, list) else []
 
 
 # Returns: A request head's bytes read from socket ``s`` up to and with its blank line (no byte
