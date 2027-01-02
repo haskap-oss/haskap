@@ -74,6 +74,13 @@ CASES = {
                      {}),
     "in one new folder": ({"reports/x": "theirs"}, {"reports/r": "here"}, {"reports/x": "theirs", "reports/r": "here"}, {}),
     "gone here": ({"work": "theirs"}, {"a": None, "b": None}, {"a": None, "b": None, "work": "theirs"}, {}),
+    "gone here, what is called like its log not": ({"work": "theirs"}, {"l.db": None, "t": None},
+                                                   {"l.db": None, "l.db-wal": "l", "t": None, "t-journal": "t", "work": "theirs"}, {}),
+    "what is called like a log gone here": ({"work": "theirs"}, {"l.db-wal": None, "t-journal": None},
+                                            {"l.db-wal": None, "t-journal": None, "work": "theirs"}, {}),
+    "gone there, what is called like its log not": ({"l.db": None, "t": None}, {"a": "here"}, {"l.db": None, "t": None, "a": "here"}, {}),
+    "what is called like a log gone there": ({"l.db-wal": None, "t-journal": None}, {"a": "here"},
+                                             {"l.db-wal": None, "t-journal": None, "a": "here"}, {}),
     "gone here, changed there": ({"a": "theirs"}, {"a": None}, {"a": "theirs"}, {}),
     "changed here, gone there": ({"a": None, "b": None}, {"a": "here"}, {"a": "here", "b": None}, {}),
     "its folder gone there": ({"d": None}, {"d/new": "here"}, {"d/f": None, "d/new": "here"}, {}),
@@ -101,7 +108,7 @@ CASES = {
 @pytest.mark.parametrize("case", CASES)
 def test_what_changed_here_while_a_run_was_away_is_there(place, case):
     theirs, mine, then, beside = CASES[case]
-    _put(place.here, {"a": "a", "b": "b", "k.db": HEAD, "l.db": HEAD, "l.db-wal": "l", "k.db-shm": "k"})
+    _put(place.here, {"a": "a", "b": "b", "k.db": HEAD, "l.db": HEAD, "l.db-wal": "l", "k.db-shm": "k", "t": "t", "t-journal": "t"})
     was = _now(place)[0]
     said = place.run(lambda there: _put(there, theirs), lambda here: _put(here, mine))
     want = {**was, **then}
@@ -155,6 +162,27 @@ def test_a_file_with_a_key_is_no_change(tmp_path):
     remote._unscrub(got, here, keys)
     assert remote.mirror(got, here, mine=mine) == []
     assert (here / "other").read_bytes() == b"changed, key=" + key and (here / "conf").read_bytes() == b"new, key=" + key
+
+
+# One that is gone here has its key nowhere any more: what the run made of it comes back, and that is said.
+@pytest.mark.parametrize("project", [True, False])
+def test_a_file_with_a_key_that_is_gone_here(tmp_path, monkeypatch, project):
+    here, got, spool = tmp_path / "here", tmp_path / "got", tmp_path / "spool"
+    spool.mkdir()
+    monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
+    keys = intercept.KeyPlan(withheld={"a-very-secret-key": "PLACEHOLDER-OF-KEY"})
+    _put(here, {"conf": "key=a-very-secret-key", "other": "other"})
+    noted = remote.note(here, tmp_path / "noted")
+    with remote._without_keys(here, keys, project) as sent:
+        noted = remote.sent_as(noted, here, sent)
+        shutil.copytree(sent, got)
+    _put(got, {"conf": "new, key=PLACEHOLDER-OF-KEY", "other": "new"})
+    _put(here, {"conf": None, "other": None})
+    mine = remote.meanwhile(noted, here, got)
+    remote._unscrub(got, here, keys, project)
+    again, keyless = remote.mirror(got, here, mine=mine)
+    assert (here / "conf").read_text() == "new, key=PLACEHOLDER-OF-KEY" and (here / "other").read_text() == "new"
+    assert again.endswith("as the run left them: other.") and "Put the key in again" in keyless and keyless.endswith(": conf.")
 
 
 # What is written here while the copy without the keys is made, or is on its way, before the run has begun: it stays too.

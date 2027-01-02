@@ -678,6 +678,13 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
                 "other names there. They stay as they are here: {names}.",
         "again": f"Something here took these of {at} away or gave them other names while the run was on the machine, and the run "
                  "changed them there. They are here again, as the run left them: {names}.",
+        "keyless": f"Something here took these of {at} away or gave them other names while the run was on the machine, and the run "
+                   "changed them there. They are here again, as the run left them, but for an account's key that was in them: it was "
+                   "not sent to the machine, and a placeholder can stand in its place. Put the key in again before you use them: "
+                   "{names}.",
+        "split": f"By their names these of {at} can be a database and its log, which go together only as one side left them. "
+                 "Something here changed them while the run was on the machine, and so did the run there. What is here stays; what "
+                 f"came back from the machine is in {apart}: {{names}}. You can delete that folder when you do not need it.",
         "commits": f"Something here made commits with Git in {at} while the run was on the machine, and the run made some there. What "
                    "is here stays; the run's are in your repository too, and can be merged by these names: {names}.",
         "index": f"Something here used Git in {at} while the run was on the machine, and the run made commits there. What is staged "
@@ -691,6 +698,8 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
                 f"their names in {at} at that moment: {{names}}.",
         "written": f"These files of {at} stay, though the run took them away on the machine, since what is beside them under their "
                    "names and may be a log of theirs changed here meanwhile: {names}.",
+        "log": f"These files of {at} stay, though the run took them away on the machine, since the files they may be the logs of "
+               "by their names changed here meanwhile: {names}.",
         "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
     return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
@@ -795,6 +804,8 @@ class _Back:
     left: list[tuple[str, str, str]] = field(default_factory=list)
     # What was kept in it for its name, as told takes it.
     twins: list[tuple[str, str, str]] = field(default_factory=list)
+    # The files that were kept in it with all that may be one database with them by its name.
+    whole: set[str] = field(default_factory=set)
     _names: Names | None = None
 
     @property
@@ -857,7 +868,7 @@ class _Back:
 
     # Returns: Whether ``rel``, as it came back or as it is here, is a database by its first bytes. (Its name says nothing:
     #   "trade" and "trade-journal" may be two files of their own. An empty one or one that is encrypted does not say so: it is
-    #   taken for any other file, which stays here as it is where what has the name of its log changed here, _is_written_beside.)
+    #   taken for any other file, which goes nowhere without what may be its log, nor that without it: _is_parted.)
     def _is_database(self, rel: str) -> bool:
         for root, at in (self._there(rel), (self.home, rel)):
             with contextlib.suppress(OSError), anchored.opened(root, at) as fh:
@@ -865,11 +876,20 @@ class _Back:
                     return True
         return False
 
-    # Returns: Whether what has the name of a log of file ``rel`` here is not what was sent: if it is one, what is in it is lost
-    #   without the file as it is.
-    def _is_written_beside(self, rel: str) -> bool:
-        logs = ((rel + end, _thing(self.home, rel + end)) for end in LOGS)
-        return any(is_file(it) and it != self.sent.own.get(name) for name, it in logs)
+    # Returns: Whether what may be one database with file ``rel`` by its name is neither here as it was sent nor as it came back: if
+    #   it is one, what is in the log is lost without the file as it is, and the file is broken by a log that is not its own.
+    def _is_parted(self, rel: str) -> bool:
+        db = base_of(rel)
+        for name in (db + end for end in LOGS if db + end != rel):
+            if is_file(it := _thing(self.home, name)) and it not in (self.sent.own.get(name), _thing(*self._there(name))):
+                return True
+        if rel == db:
+            return False
+        # (A log goes beside the file it came with, which was put there before it, and beside no other.)
+        here, came = _thing(self.home, db), _thing(*self._there(db))
+        if is_file(came):
+            return here != came and (here is None or is_file(here))
+        return is_file(here) and here != self.sent.own.get(db)
 
     # Has ``do`` put ``rel`` in place, or keeps it beside. Returns: What ``do`` gave; True when it could not.
     def _tried(self, rel: str, do: Callable[[str], bool]) -> bool:
@@ -884,9 +904,12 @@ class _Back:
     # Keeps file or link ``rel`` as it came back (a database with its log) in the folder for that.
     def _apart(self, rel: str) -> None:
         to = free_in(self.home, self.apart, rel)
-        for end in ("", *LOGS):
+        for end in WHOLE:
             name = rel + end
             root, at = self._there(name)
+            if end == SHARED and ((thing := _thing(root, at)) is None or not thing[1] or self._is_database(rel)):
+                # (What SQLite shares of a database it makes anew.)
+                continue
             if (thing := _thing(root, at)) is not None and thing[0] in ("file", "program"):
                 anchored.put_file(root, at, self.home, to + end)
                 if name == rel:
@@ -898,6 +921,22 @@ class _Back:
                 with anchored.own_way(self.home, to + end) as (d, last):
                     anchored.symlink_at(d, last, thing[2])
                 self.beside.append(name)
+
+    # Keeps file ``rel`` as it came back in the folder for that, with all that came of what may be one database with it by its
+    #   name, each once.
+    def _with_its_own(self, rel: str) -> None:
+        db = base_of(rel)
+        if rel != db and db not in self.whole and (
+                not is_file(_thing(*self._there(db))) or rel.endswith(SHARED) and not self._is_parted(rel)):
+            self._apart(rel)
+            return
+        if db not in self.whole:
+            beside, self.beside = self.beside, []
+            self._apart(db)
+            self.beside = [*beside, db] if rel == db else beside
+            self.whole.add(db)
+        if rel != db:
+            self.left += [("split", db, ""), ("split", rel, "")]
 
     # Puts ``rel``, no database, in its place.
     # Returns: False when something is in the way that may be gone in a moment (not when this is the ``last`` time).
@@ -914,7 +953,7 @@ class _Back:
                 return False
             self.twin(rel)
             return True
-        free = here is None or here == had and not (is_file(here) and self._is_written_beside(rel))
+        free = here in (None, had) and not (is_file(new) and self._is_parted(rel))
         if had is not None and here is not None and had[0] == here[0] == new[0] and new[0] in ("file", "program") \
                 and self._lines(rel, had, here, new):
             # (Also where nothing else changed it: a run here may have it open to go on with.)
@@ -922,7 +961,10 @@ class _Back:
         if here == ("folder", 0, "") and not last:
             return False
         if not free and new[0] != "folder":
-            return self._both(rel, had, here, new) or self._apart(rel) is None
+            return here is not None and self._both(rel, had, here, new) or self._with_its_own(rel) is None
+        if here is None and is_file(had) and had != self.sent.was.get(rel) and is_file(new):
+            # (A key was taken out of it, and is put in again only from the file that is here.)
+            self.left.append(("keyless", rel, ""))
         # (A link on the way that another run made here is no way for it.)
         with contextlib.suppress(FileNotFoundError), anchored.parent_of(self.home, rel):
             pass
@@ -1004,8 +1046,8 @@ class _Back:
         here = _thing(self.home, rel)
         if here is None or here != self.sent.own.get(rel) or self._called(rel) != rel:
             return
-        if is_file(here) and self._is_written_beside(rel):
-            self.left.append(("written", rel, ""))
+        if is_file(here) and self._is_parted(rel):
+            self.left.append(("written" if rel == base_of(rel) else "log", rel, ""))
             return
         if here[0] != "folder":
             anchored.unlink(self.home, rel)
