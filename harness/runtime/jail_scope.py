@@ -8,14 +8,16 @@
 #   limit: one with a limit has a group already), tests/runtime/test_jail_scope.py.
 #
 # The person's own systemd makes the group (a scope) and moves the process there that becomes the sandbox: what starts the
-# sandbox does it first, in place, so its number, its signals and its open files stay what they were. That takes about 5 ms.
+# sandbox does it first, in place, so its number, its signals and its open files stay what they were. That takes about 25 ms
+# (5 where one sandbox starts right after another): as long as a memory limit takes, which is set the same way.
 # The group is gone with the last process in it, however Haskap or the sandbox ends. Everywhere else nothing is put before a
 # sandbox's command.
 #
 # One is left over only where the sandbox was killed while systemd made its group: systemd then takes a process that is dead,
 # but not yet taken note of by what started it, and is never told that the group is empty. ``tidy`` has such groups ended, as
 # Haskap starts and as it asks for the next group: those that are this Haskap's (its name has a word of this Haskap's folder),
-# hold no process, and whose sandbox's process, by its number and when it began (both in the name), is gone.
+# hold no process, and whose sandbox's process, by its number and when it began (both in the name), is gone. One with a process in it
+# is never ended, also where that is only bubblewrap's inner half that waits for ever (harness.runtime.jail_tie).
 #
 # Where systemd does not do it, after LATEST seconds at most, the sandbox starts as without this: it is as closed as ever, only its
 # group is shared. Then no other waits for it for the next AGAIN seconds, in any process of Haskap's, but only where systemd
