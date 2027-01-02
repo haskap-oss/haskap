@@ -185,6 +185,11 @@ class RemoteRefused(ValueError):
     pass
 
 
+# What a run changed is, or may be, on the machine alone: it could not be fetched, nor kept here.
+class NotFetched(RemoteRefused):
+    pass
+
+
 # Returns: The shell command running the agent with ``args`` on the machine. From Windows,
 #   whose command lines hold at most 32767 characters (the agent's source is longer: WinError
 #   206 for the ssh or sh started with it), the same source compressed (zlib, then base64) and
@@ -557,18 +562,17 @@ class Machine:
             try:
                 p = self.t.run(agent_command("pack", *paths), stdout=fh, timeout=SHIP_TIMEOUT)
             except (OSError, subprocess.TimeoutExpired) as exc:
-                raise RemoteRefused("what the entry wrote on the machine could not be "
-                                    f"brought back: {exc}") from None
+                raise NotFetched(f"what the entry wrote on the machine could not be brought back: {exc}") from None
             if p.returncode != 0:
-                raise RemoteRefused("what the entry wrote on the machine could not be "
-                                    f"brought back (exit {p.returncode})")
+                raise NotFetched(f"what the entry wrote on the machine could not be brought back (exit {p.returncode})")
             fh.seek(0)
             try:
                 left = unpack(fh, into, covered)
                 judge(into, covered, left)
             except BROKEN as exc:
-                raise RemoteRefused("what the entry wrote on the machine was refused "
-                                    f"when brought back: {why_not(exc)}{kept_by(fh)}") from None
+                where = kept_by(fh)
+                raise (NotFetched if where.startswith(NOWHERE) else RemoteRefused)(
+                    f"what the entry wrote on the machine was refused when brought back: {why_not(exc)}{where}") from None
         return left
 
 
@@ -626,7 +630,11 @@ def _kept(keep, more: str = "") -> str:
     except OSError as exc:
         if d is not None:
             file_lock.rmtree(d, ignore_errors=True)
-        return f". What came back could not be kept here either, so it is lost: {why_not(exc)}"
+        return f"{NOWHERE}: {why_not(exc)}"
+
+
+# How what is said begins when nothing was kept here: then the machine's copy stays.
+NOWHERE = ". What came back could not be kept here either"
 
 
 # Unpacks archive ``fh`` of what came back (each path's copy "<index>/...") into folder ``into``: first its folders and files,
@@ -1273,15 +1281,39 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
     # An image assembled from a lock there (harness.runtime.deb_image): its base image's pin.
     pins.update(_assembled_bases(launch))
     pull = PullGate(pins) if pins else None
+    began, fetched = [], False
+
+    def starts(session) -> None:
+        began.append(session)
+        if on_start is not None:
+            on_start(session)
+
     try:
-        exited = _run(m, launch, run_dir, send, ops, on_start, jail, FORWARDER, pull)
+        exited = _run(m, launch, run_dir, send, ops, starts, jail, FORWARDER, pull)
+        fetched = not exited.pop("not_back", False)
+        if not fetched:
+            exited = {**exited, "problems": [*(exited.get("problems") or ()), _stays(run_dir)]}
+    except RemoteRefused as exc:
+        fetched = not isinstance(exc, NotFetched)
+        raise
+    except BaseException:
+        fetched = not began
+        raise
     finally:
         if pull is not None:
             pull.close()
-        with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
-            m._agent("clean", run_dir)
+        # (What is there alone is never taken away. Of the accounts it holds placeholders, no key.)
+        if fetched:
+            with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
+                m._agent("clean", run_dir)
     # Sent once the run's folder there is gone and what it wrote is back here.
     send(exited)
+
+
+# Returns: The sentence on a run whose folder on the machine, ``run_dir``, stays there, as what it changed is nowhere else.
+def _stays(run_dir: str) -> str:
+    return (f"What this run changed is still on the machine, in {run_dir} there. Haskap leaves that folder there: delete it when "
+            "you do not need it.")
 
 
 # Returns: The own programs part of a run's request: {"programs": launch.own_programs,
@@ -1444,8 +1476,11 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     first = _event(session)
     if first.get("event") != "started":
         _finish(session)
-        reason = first.get("reason") or _lost(session)
-        raise RemoteRefused(f"{launch.entry_name} did not start on the machine: {reason}")
+        if first.get("event") != "refused":
+            # (It may have started all the same.)
+            raise NotFetched(f"{launch.entry_name} did not start on the machine, as far as Haskap can tell: {_lost(session)}. "
+                             f"{_stays(run_dir)}")
+        raise RemoteRefused(f"{launch.entry_name} did not start on the machine: {first.get('reason')}")
     # Its stack's events (each step up; its egress's connections, here) so far.
     records = (launch.stack or {}).get("records")
     told = len(records) if records is not None else 0
@@ -1485,8 +1520,9 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         # connections here since it started.
         exited = {**exited, "stack_events": [*(exited.get("stack_events") or []),
                                              *records[told:]]}
+    lost: list[str] = []
     try:
-        problem = _bring_back(m, plan, launch, run_dir, guard)
+        problem = _bring_back(m, plan, launch, run_dir, guard, lost)
     finally:
         if plan.old is not None:
             plan.old.cleanup()
@@ -1504,15 +1540,17 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
     if plan.told:
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *plan.told]}
+    if lost:
+        exited["not_back"] = True
     if problem:
         exited = {**exited, "returncode": -1,
                   "output": (str(exited.get("output") or "") + "\n" + problem).strip()}
     return {**exited, "stopped": bool(exited.get("stopped")) or stopped.is_set()}
 
 
-# Brings back the run's writable places and the exec record.
+# Brings back the run's writable places and the exec record. ``nothing`` is given why, for what is on the machine alone then.
 # Returns: "" or what could not be brought back.
-def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) -> str:
+def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard, nothing: list[str] | None = None) -> str:
     paths = [there for there, _ in plan.back]
     record = guard.get("record") if guard else ""
     if record:
@@ -1524,6 +1562,8 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
             covered = getattr(plan, "covered", None) or {}
             left = (m.fetch(paths, Path(d), covered) if covered else m.fetch(paths, Path(d))) or {}
         except RemoteRefused as exc:
+            if isinstance(exc, NotFetched) and nothing is not None:
+                nothing.append(str(exc))
             return str(exc)
         lost = []
         for i, (_there, here) in enumerate(plan.back):
@@ -1535,7 +1575,9 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
                     plan.told += _put_back(got, here, sent, tuple(covered.get(i, ())), left.get(i, []), launch)
                 except BROKEN as exc:
                     # (A full disk, for one: what came back is not taken away with this folder.)
-                    lost.append(f"{what} could not all be put back here: {why_not(exc)}{kept_copy(got)}")
+                    lost.append(f"{what} could not all be put back here: {why_not(exc)}{(where := kept_copy(got))}")
+                    if where.startswith(NOWHERE) and nothing is not None:
+                        nothing.append(lost[-1])
         if record and launch.guard and launch.guard.get("record"):
             got = Path(d) / str(len(plan.back))
             try:
