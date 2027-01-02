@@ -609,6 +609,9 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
                  "changed them there. They are here again, as the run left them: {names}.",
         "commits": f"Something here made commits with Git in {at} while the run was on the machine, and the run made some there. What "
                    "is here stays; the run's are in your repository too, and can be merged by these names: {names}.",
+        "index": f"Something here used Git in {at} while the run was on the machine, and the run made commits there. What is staged "
+                 "could not be read, so Git still has staged what was there before the run's commits, and the next commit would "
+                 "undo them. Run \"git reset\" first, which changes no file of yours, where these are: {names}.",
         "unstaged": f"What something here staged with Git in {at} while the run was on the machine is not staged any more for these "
                     "files, which the run changed there too: {names}.",
         "ours": f"Left out of what came back from the machine to {at}, since they are links and something here changed what has "

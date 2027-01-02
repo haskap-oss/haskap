@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.entries import remote
+from harness.runtime import file_lock
 from tests.entries.test_links_turned import Place
 
 HEAD = "SQLite format 3\0"
@@ -230,3 +231,19 @@ def test_what_is_written_while_the_copy_is_put_back_is_there(place, monkeypatch)
     assert wrote and here == {"d/f": "f", "a": "here", "b": "here", "c": "theirs", "new/r": "here", "old/in/r": "here", "k.db": HEAD,
                               "k.db-wal": "here"}
     assert kept == {"a": "theirs", "k.db": HEAD + "theirs"} and "Something here changed these of" in said
+
+
+# Written here in the very moment between the two: what was here has gone, and what came back is not there yet.
+def test_what_is_written_in_the_place_of_what_just_went(place, monkeypatch):
+    _put(place.here, {"x/f": "f", "z": "z"})
+    gone, wrote = file_lock.rmtree_at, []
+
+    def rmtree_at(name, fd):
+        gone(name, fd)
+        if os.fspath(name) == "x" and not wrote and (place.here.samefile(f"/proc/self/fd/{fd}")):
+            wrote.append(_put(place.here, {"x": "here"}))
+    monkeypatch.setattr(file_lock, "rmtree_at", rmtree_at)
+    said = place.run(lambda there: _put(there, {"x": None, "a": "theirs", "z": "theirs"}) or _put(there, {"x": "theirs"}))
+    here, kept = _now(place)
+    assert wrote and {k: here.get(k) for k in "axz"} == {"a": "theirs", "x": "here", "z": "theirs"}
+    assert kept == {"x": "theirs"} and "Something here changed these of" in said

@@ -218,6 +218,72 @@ def test_an_index_that_is_none(project, what):
     (project.here / ".git" / "index").write_bytes(index)
 
 
+# The names of branches are the run's to write: one that Git gives to none makes no file, in the project or beside it.
+@pytest.mark.parametrize("name", ["../../escaped", "../../../../escaped", "refs/heads/../../../../escaped", "hooks/escaped", "config",
+                                  "refs/heads/escaped.lock", "refs//escaped", "refs/heads/.escaped", "refs/heads/a\\escaped",
+                                  "/escaped", "refs/heads/escaped\x01"])
+def test_a_branch_with_a_name_that_is_a_way_out(project, name):
+    def there(at: Path) -> None:
+        commits(at, {"m": "two\n"})
+        git(at, "branch", "its")
+        git(at, "pack-refs", "--all")
+        with open(at / ".git" / "packed-refs", "a", encoding="utf-8") as f:
+            f.write(f"{git(at, 'rev-parse', 'HEAD')} {name}\n")
+
+    def here(at: Path) -> None:
+        git(at, "branch", "mine")
+        git(at, "pack-refs", "--all")
+
+    at, top = project.here, project.here.parent
+    config, hooks = (at / ".git" / "config").read_bytes(), sorted((at / ".git" / "hooks").iterdir())
+    project.run(there, here)
+    assert not [p for p in top.rglob("*escaped*") if "there" not in p.parts] and not [p for p in top.parent.glob("*escaped*")]
+    assert (at / ".git" / "config").read_bytes() == config and sorted((at / ".git" / "hooks").iterdir()) == hooks
+    assert says(at) == (["the run's", "start"], []) and git(at, "log", "--format=%s", "its").splitlines() == ["the run's", "start"]
+
+
+# Empty folders of branches that are gone are in the way of no branch; a file there stops what came back, which is kept.
+def test_what_is_in_the_way_of_a_branch(project):
+    def there(at: Path) -> None:
+        git(at, "branch", "a")
+        commits(at, {"m": "two\n"})
+        git(at, "branch", "b")
+        git(at, "pack-refs", "--all")
+        (at / ".git/refs/heads/b/c/d").mkdir(parents=True)
+
+    project.run(there, lambda at: (git(at, "branch", "mine"), git(at, "pack-refs", "--all")))
+    assert git(project.here, "log", "--format=%s", "b").splitlines() == ["the run's", "start"]
+
+
+# Git can keep a part of what is staged in another file, which is not read here: the person is told, with what to do.
+@pytest.mark.parametrize("side", ["here", "there"])
+def test_an_index_in_two_files_is_said(project, side):
+    def splits(at: Path) -> None:
+        git(at, "update-index", "--split-index")
+
+    def there(at: Path) -> None:
+        commits(at, {"m": "two\n"})
+        if side == "there":
+            splits(at)
+
+    said, at = project.run(there, splits if side == "here" else looks), project.here
+    assert 'Run "git reset" first' in said and ": .git." in said
+    git(at, "reset", "-q")
+    assert says(at) == (["the run's", "start"], [])
+
+
+# What is staged here is for no other's eyes where it was not before.
+def test_an_index_keeps_who_may_read_it(project):
+    def here(at: Path) -> None:
+        _put(at, {"tool": "tool\n"})
+        git(at, "add", "tool")
+        (at / ".git" / "index").chmod(0o600)
+
+    project.run(lambda at: commits(at, {"m": "two\n"}), here)
+    assert (project.here / ".git" / "index").stat().st_mode & 0o777 == 0o600        # (Git's own status makes it anew.)
+    assert says(project.here)[1] == ["A  tool"]
+
+
 # Changed on one side and taken away on the other: it is there, and said.
 def test_gone_on_one_side_is_said(place):  # noqa: F811
     _put(place.here, {"a": "a", "b": "b", "c": "c"})

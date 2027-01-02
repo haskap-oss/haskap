@@ -167,6 +167,19 @@ fn is_commit(text: &[u8]) -> bool {
     matches!(text.len(), 40 | 64) && text.iter().all(u8::is_ascii_hexdigit)
 }
 
+// Returns: Whether ``name`` is one that Git gives to a branch, a tag and the like (git check-ref-format), which is then the
+//   way to its file: a run writes them as it likes.
+fn is_ref(name: &[u8]) -> bool {
+    let is_part =
+        |part: &[u8]| !part.is_empty() && !part.starts_with(b".") && !part.ends_with(b".lock");
+    let is_sign = |b: &u8| *b > b' ' && *b != 0x7f && !b"~^:?*[\\".contains(b);
+    name.starts_with(b"refs/")
+        && name.split(|b| *b == b'/').all(is_part)
+        && name.iter().all(is_sign)
+        && !name.ends_with(b".")
+        && !name.windows(2).any(|two| two == b".." || two == b"@{")
+}
+
 // Returns: The folder that Git's folder ``of`` of one working copy shares with the others of its project.
 fn common(of: &[u8]) -> &[u8] {
     let mut parts = of.rsplitn(3, |b| *b == b'/');
@@ -187,8 +200,9 @@ pub fn state(root: &Folder, of: &[u8]) -> State {
         let mut words = line.splitn(2, |b| *b == b' ');
         if let (Some(is), Some(name)) = (words.next(), words.next())
             && is_commit(is)
+            && is_ref(name.trim_ascii_end())
         {
-            out.refs.insert(trimmed(name), is.into());
+            out.refs.insert(name.trim_ascii_end().into(), is.into());
         }
     }
     let mut waiting = vec![(b"refs".to_vec(), 0)];
@@ -203,6 +217,7 @@ pub fn state(root: &Folder, of: &[u8]) -> State {
             } else if kind == Kind::File
                 && let Some(is) = read(root, &at(shared, &name)).map(|is| trimmed(&is))
                 && is_commit(&is)
+                && is_ref(&name)
             {
                 out.loose.insert(name.clone());
                 out.refs.insert(name, is);
@@ -310,7 +325,7 @@ pub struct Sides {
     pub mine: Vec<Vec<u8>>,
     // The files that are made in the copy that came back.
     pub made: Vec<(Vec<u8>, Vec<u8>)>,
-    // For the person: ("commits" or "unstaged", a name).
+    // For the person: ("commits" or "unstaged", a name; or "index", one of Git's folders).
     pub said: Vec<(&'static str, Vec<u8>)>,
 }
 
@@ -354,6 +369,10 @@ pub fn sides(
                     .into_iter()
                     .filter(|it| is_there(it)),
             );
+        }
+        let is_read = sent.staged.is_some() && ours.index.is_some() && theirs.index.is_some();
+        if is_both && !we && they && !is_read {
+            out.said.push(("index", of.clone()));
         }
         if let (true, false, Some(staged), Some(now)) = (is_both, we, &sent.staged, &ours.index) {
             let mut changed: BTreeSet<&(Vec<u8>, u8)> = staged.keys().collect();

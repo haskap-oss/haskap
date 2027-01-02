@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
@@ -1991,7 +1991,12 @@ impl Back<'_> {
                     self.aside(&path, &after(rel, theirs), BOTH)?;
                     continue;
                 }
-                Err(e) if is_new && is_taken(&e) => {
+                // (Made here in the moment after what was here had gone for it.)
+                Err(e) if !is_new && is_taken(&e) => {
+                    self.aside(&path, &after(rel, theirs), BOTH)?;
+                    continue;
+                }
+                Err(e) if is_taken(&e) => {
                     let is = at.about(here_as.as_os_str()).map(|is| is.ino);
                     let is_twin = is.is_ok_and(|is| made.contains(&is));
                     self.aside(&path, &place, if is_twin { TWIN } else { LATE })?;
@@ -2281,31 +2286,49 @@ fn note_git(py: Python<'_>, top: PathBuf, own: PathBuf, to: PathBuf) -> PyResult
     })
 }
 
-// Makes the file ``rel`` of ``root``, with what is in ``from``, and the folders on the way to it, through no link.
+// Takes folder ``name`` away from ``at``, with the folders in it, when there is nothing else in any of them.
+fn remove_empty(at: &Folder, name: &OsStr) -> io::Result<()> {
+    let folder = at.folder(name)?;
+    for (inner, kind) in folder.list()? {
+        if kind != Kind::Folder {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        remove_empty(&folder, &inner)?;
+    }
+    fs::remove_dir(&folder.path)
+}
+
+// Makes the file ``rel`` of ``root``, with what is in ``from``, and the folders on the way to it, through no link and never out
+// of ``root``. Another file goes for it, and a folder only when no file is in it.
 fn put_in(root: &Folder, rel: &[u8], from: &Path) -> PyResult<()> {
-    let failed = |e: io::Error| python(&e, &root.path.join(path_of(rel)));
-    let parts: Vec<&[u8]> = rel.split(|b| *b == b'/').collect();
-    let (name, above) = parts
-        .split_last()
+    let rel = path_of(rel);
+    let failed = |e: io::Error| python(&e, &root.path.join(&rel));
+    let mut names = Vec::new();
+    for part in rel.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            _ => return Err(failed(io::ErrorKind::InvalidInput.into())),
+        }
+    }
+    let name = names
+        .pop()
         .ok_or(io::ErrorKind::InvalidInput.into())
         .map_err(failed)?;
     let mut at = root.at(Path::new("")).map_err(failed)?;
-    for folder in above {
-        let folder = path_of(folder);
-        match at.about(folder.as_os_str()) {
-            Err(e) if is_gone(&e) => {
-                within::make_folder(&at, folder.as_os_str()).map_err(failed)?
-            }
+    for folder in names {
+        match at.about(folder) {
+            Err(e) if is_gone(&e) => within::make_folder(&at, folder).map_err(failed)?,
             Err(e) => return Err(failed(e)),
             Ok(_) => {}
         }
-        at = at.folder(folder.as_os_str()).map_err(failed)?;
+        at = at.folder(folder).map_err(failed)?;
     }
-    let name = path_of(name);
-    if let Ok(is) = at.about(name.as_os_str()) {
-        within::remove(&at, name.as_os_str(), is.kind)?;
+    match at.about(name).map(|is| is.kind) {
+        Ok(Kind::Folder) => remove_empty(&at, name).map_err(failed)?,
+        Ok(kind) => within::remove(&at, name, kind)?,
+        Err(_) => {}
     }
-    within::make_file(&at, name.as_os_str(), from)
+    within::make_file(&at, name, from)
 }
 
 // Returns: (the names in place ``here`` of what changed there since it was sent, which stays when copy ``got`` is put back
@@ -2422,7 +2445,11 @@ fn meanwhile(
         for (rel, data) in sides.made {
             let from = git.with_extension("new");
             fs::write(&from, data).map_err(|e| refused_at(&e, &from))?;
-            set_mode(&from, 0o644)?;
+            // (As what it is put in the place of here.)
+            let path = path_of(&rel);
+            let here = place.way(&path).and_then(|(at, name)| at.file(name));
+            let mode = here.and_then(|file| file.metadata()).map(|is| mode_of(&is));
+            set_mode(&from, mode.unwrap_or(0o644))?;
             put_in(&root, &rel, &from)?;
         }
         mine.retain(|rel| !sides.theirs.iter().any(|(it, _)| it == rel));
