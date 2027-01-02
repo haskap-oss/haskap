@@ -1107,7 +1107,7 @@ class Broker:
             # A requested exec record needs the same process tracking as a launch over
             # the socket. It also handles taskkill for tools stopping their own children.
             if req.get("exec_record"):
-                self._exec_guard(got, req)
+                self._exec_guard(got, req, cmd)
             else:
                 self._windows_needs(got, req)
             got.win.plan["inherit_env"] = True
@@ -2549,7 +2549,8 @@ class Broker:
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
-    # records every exec of any entry whose run names a record (in its writable places).
+    # records every exec of any entry whose run names a record (in its writable places). ``cmd``: the jail's command as it
+    # was built, whose own words are trusted (jail.starters).
     # Returns: The ExecGuard (its trusted launches set), or None when there is none to run.
     # Errors: Refused when it is needed and cannot run, or the record is outside the run's
     #   writable places. On macOS an entry whose commands are each checked at exec is refused
@@ -2562,7 +2563,7 @@ class Broker:
     #   check are checked at exec: a Roo Code project's MCP servers) has a guard that enforces
     #   for them alone, where the kernel can (execve_guard's marked), its risk service their
     #   check; where it cannot, they run confined only, as the plan's adapter says.
-    def _exec_guard(self, got: _Launch, req: dict):
+    def _exec_guard(self, got: _Launch, req: dict, cmd: tuple[str, ...] | list[str] = ()):
         enforce, record = self._guard_wanted(got, req)
         marked = bool((req.get("plan") or {}).get("exec_check_marked")) and got.risk is not None
         if not enforce and record is None and not marked and sys.platform != "win32":
@@ -2606,7 +2607,7 @@ class Broker:
         for started in _starts(got, req):
             guard.trust(started)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
-        for starter in jail.starters(got.layout, got.argv):
+        for starter in jail.starters(got.layout, got.argv, cmd):
             guard.trust(starter)
         return guard
 
@@ -3205,7 +3206,7 @@ class Broker:
                     beside()
                     got.hold(self._shared_roots())
                 cmd, asked, tokens = got.cmd(apart=False), got.env, got.tokens
-                guard = self._exec_guard(got, req)
+                guard = self._exec_guard(got, req, cmd)
                 if guard is not None:
                     try:
                         cmd = guard.wrap(cmd)

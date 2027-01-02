@@ -424,9 +424,15 @@ def _stages(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
     return stages
 
 
-# Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn.
-def starters(layout: JailSpec, inner: Sequence[str]) -> list[list[str]]:
+# Returns: Each command that starts the next before ``inner`` itself in ``layout``, in turn, with the words it has in
+#   ``built``, the command made of them (argv): the processes above Haskap, which the first names, may be others by now.
+def starters(layout: JailSpec, inner: Sequence[str], built: Sequence[str] = ()) -> list[list[str]]:
+    from harness.runtime import jail_tie
+
     all_of = _stages(layout, inner)
+    first = list(built[-len(all_of[0]):])
+    if jail_tie.SCRIPT in first:
+        all_of[0] = first
     return [c for i, c in enumerate(all_of) if c != list(inner) and c not in all_of[:i]]
 
 

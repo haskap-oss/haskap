@@ -115,7 +115,7 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
     b._shared_roots = list
     b.display_for = lambda _r: None
     b.browser_for = lambda _r, _e: None
-    b._exec_guard = lambda _g, _r: None
+    b._exec_guard = lambda _g, _r, _c: None
     b._launch = lambda _r, **_k: got
     ours, theirs = socket.socketpair()
     with ours:
