@@ -53,10 +53,15 @@ impl Seen {
 #[cfg(unix)]
 mod system {
     use super::*;
+    #[cfg(not(target_vendor = "apple"))]
+    use rustix::fs::fdatasync;
     use rustix::fs::{
-        AtFlags, Mode, OFlags, Timespec, Timestamps, chmodat, fdatasync, flistxattr, fremovexattr,
-        fstat, fstatvfs, ftruncate, mkdirat, openat, renameat, statat, unlinkat, utimensat,
+        AtFlags, Mode, OFlags, Timespec, Timestamps, chmodat, flistxattr, fremovexattr, fstat,
+        fstatvfs, ftruncate, mkdirat, openat, renameat, statat, unlinkat, utimensat,
     };
+    // (A Mac has no call that leaves the times out.)
+    #[cfg(target_vendor = "apple")]
+    use rustix::fs::fsync as fdatasync;
     use rustix::io::{Errno, pread, pwrite};
     use std::os::fd::AsFd;
 
