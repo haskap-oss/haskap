@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import remote
+from harness.entries import intercept, remote
 from harness.runtime import file_lock
 from tests.entries.test_links_turned import Place
 
@@ -137,14 +137,14 @@ def test_a_database_written_here_meanwhile_keeps_its_rows(place):
 
 
 # An account's key is not in what was sent: the file it is in did not change for that, and has it after the run.
-def test_a_file_with_a_key_is_no_change(tmp_path, monkeypatch):
+def test_a_file_with_a_key_is_no_change(tmp_path):
     here, got, key = tmp_path / "here", tmp_path / "got", b"a-very-secret-key"
-    monkeypatch.setattr(remote, "_swaps", lambda _keys: [(key, b"PLACEHOLDER-OF-KEY")])
+    keys = intercept.KeyPlan(withheld={key.decode(): "PLACEHOLDER-OF-KEY"})
     here.mkdir()
     for name in ("conf", "other"):
         (here / name).write_bytes(b"key=" + key)
     noted = remote.note(here, tmp_path / "noted")
-    with remote._without_keys(here, None) as sent:
+    with remote._without_keys(here, keys) as sent:
         noted = remote.sent_as(noted, here, sent)
         shutil.copytree(sent, got)
     assert noted.digest == remote.tree_digest(got) and key not in noted.was.read_bytes()
@@ -152,7 +152,7 @@ def test_a_file_with_a_key_is_no_change(tmp_path, monkeypatch):
     (got / "conf").write_bytes(b"new, key=PLACEHOLDER-OF-KEY")
     mine = remote.meanwhile(noted, here, got)
     assert mine[0] == ["other"] and not (got / "other").exists()
-    remote._unscrub(got, here, None)
+    remote._unscrub(got, here, keys)
     assert remote.mirror(got, here, mine=mine) == []
     assert (here / "other").read_bytes() == b"changed, key=" + key and (here / "conf").read_bytes() == b"new, key=" + key
 
@@ -164,7 +164,7 @@ def test_what_is_written_while_it_is_sent_is_there(tmp_path, monkeypatch, how):
     (spool := tmp_path / "spool").mkdir()
     top.mkdir()
     monkeypatch.setattr(remote, "spool_dir", lambda: str(spool))
-    monkeypatch.setattr(remote, "_swaps", lambda _keys: [(key, b"PLACEHOLDER-OF-KEY")])
+    keys = intercept.KeyPlan(withheld={key.decode(): "PLACEHOLDER-OF-KEY"})
     place = Place(tmp_path, how)
     (place.here / "conf").write_bytes(b"key=" + key)
     _put(place.here, {"before": "old", "after": "old", "gone": "old", "both": "old", "work": "old"})
@@ -177,11 +177,12 @@ def test_what_is_written_while_it_is_sent_is_there(tmp_path, monkeypatch, how):
             yield sent
     monkeypatch.setattr(remote, "_without_keys", slow)
     if how == "vm":
+        place.vm.keys = keys
         place.vm.push([place.here])
         there = Path(place.vm.there(place.here))
     else:
         m = remote.Machine(remote.LocalTransport(), root=str(tmp_path / "root"))
-        launch = SimpleNamespace(keys=None, entry_name="Echo", daemon=None, engine=None, stack=None, risk=None, tunnels=(),
+        launch = SimpleNamespace(keys=keys, entry_name="Echo", daemon=None, engine=None, stack=None, risk=None, tunnels=(),
                                  shared=(), writable=(place.here,),
                                  spec=SimpleNamespace(chdir="/", mounts=(("--bind", str(place.here), "/w"),)))
         plan = remote._map_mounts(m, launch, str(top))
