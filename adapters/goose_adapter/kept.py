@@ -31,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from datetime import UTC, datetime
@@ -45,7 +46,9 @@ CONFIG, AGENTS = "config", "agents"
 # goose's own files: its schedules, and its keys where it has no keyring.
 SCHEDULE, SECRETS = "schedule.json", "secrets.yaml"
 # Where the second leads in the configuration its runs share: each run's own /tmp, which only its jail sees and which goes
-# with it. So a key typed in one is in no other's sight, nor kept. (goose writes its keys to where a link leads.)
+# with it. So a key typed in one is in no other's sight, nor kept. (goose writes its keys to where a link leads.) On Linux
+# alone: Windows lets no ordinary user make a link, and a jail on a Mac has no /tmp of its own. There the file itself goes
+# as each run begins and ends.
 OWN_SECRETS = "/tmp/haskap-goose-secrets.yaml"
 # Haskap's notes on its schedules: {job: {"from" (the Haskap run it was made in), "workspace"
 # (that run's working copy), "was" (the one its folder was in before), "since" (when Haskap first saw it), "tried"
@@ -216,7 +219,7 @@ def linked(home: Path, scratch: Path, writes: bool
     return copy, (agents,), ()
 
 
-# Takes the keys goose wrote in its kept configuration away, and has those of each run from now on kept by itself.
+# Takes the keys goose wrote in its kept configuration away, and on Linux has those of each run from now on kept by itself.
 def forget_keys(home: Path) -> None:
     _folder(home, Path(home) / CONFIG / "goose")
     with anchored.parent_of(home, f"{CONFIG}/goose/{SECRETS}", create=True) as (at, name):
@@ -226,8 +229,9 @@ def forget_keys(home: Path) -> None:
                 return
         with contextlib.suppress(FileNotFoundError):
             anchored.remove_at(at, name)
-        with contextlib.suppress(FileExistsError):
-            anchored.symlink_at(at, name, OWN_SECRETS)
+        if sys.platform == "linux":
+            with contextlib.suppress(FileExistsError):
+                anchored.symlink_at(at, name, OWN_SECRETS)
 
 
 # Remembers ``urls``, the remote MCP servers a task of the person's named.

@@ -876,6 +876,8 @@ def _mcp_values(ctx) -> dict[str, str]:
 
 
 class _Runner:
+    # Its connected accounts.
+    key_files = ("hermes-home/.env",)
 
     # Returns: The LaunchPlan of its entry point: solve (its CLI on the task, its JSON events
     #   written to its scratch), gateway (its messaging gateway, until stopped) or cron (its due

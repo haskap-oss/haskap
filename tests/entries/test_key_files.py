@@ -186,7 +186,7 @@ def test_gone_however_the_run_ended(tmp_path, monkeypatch, runs, how):
 def test_what_the_adapters_name():
     named = {e.id: key_files.named(r) for e in registry.entries().values() if (r := _runner(e)) is not None}
     assert {k for k, v in named.items() if v} >= {
-        "trivy", "browser-use", "codex-security", "spec-kit", "videolingo", "strix", "paper-qa", "gpt-researcher", "duckdb"}
+        "trivy", "browser-use", "codex-security", "spec-kit", "videolingo", "strix", "paper-qa", "gpt-researcher", "duckdb", "hermes-agent"}
     for names in named.values():
         for n in names:
             assert n and not n.startswith("/") and ".." not in n.split("/") and n.split("/")[0] != "*", n
@@ -221,3 +221,10 @@ def test_gooses_keys_are_each_runs_own(tmp_path, monkeypatch):
     os.replace(home / "new", file)
     kept.forget_keys(home)
     assert os.readlink(file) == kept.OWN_SECRETS
+    # (Where no link can be: the file goes as each run begins and ends.)
+    monkeypatch.setattr(sys, "platform", "win32")
+    kept.forget_keys(home)
+    _write(home, "new")
+    os.replace(home / "new", file)
+    kept.forget_keys(home)
+    assert not os.path.lexists(file)
