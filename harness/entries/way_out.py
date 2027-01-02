@@ -838,7 +838,7 @@ class HostsGate(zai_gate.Gate):
                 addresses, why = service_addresses(host, local=self.local)
                 if why or not addresses:
                     raise OSError(why or "no address")
-                up = socket.create_connection(addresses[0][1][:2], timeout=CONNECT_TIMEOUT)
+                up = socket.create_connection((addresses[0][1][0], port), timeout=CONNECT_TIMEOUT)
             elif host.lower() in self.services:
                 # An address the person's account gives itself (their own server on this
                 # computer or their network): reached as given.
