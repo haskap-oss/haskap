@@ -266,6 +266,9 @@ class Session:
         # The project the run works in, and all that was sent.
         self._project: Path | None = None
         self._sent: set[Path] = set()
+        # The run's places as they were sent the last time, and the folder here that this is noted in.
+        self._noted: dict[Path, remote.Noted] = {}
+        self._notes: tempfile.TemporaryDirectory | None = None
         self.id = uuid.uuid4().hex[:10]
         self._ssh: subprocess.Popen | None = None
         # Where the entry keeps anything there: what prepared it, which waits for the run to be over.
@@ -394,7 +397,7 @@ class Session:
         if entry.custom:
             # One of the person's custom entries: the version that runs, sent there as it is.
             where = entry.adapter_dir.parent
-            self.push([where])
+            self.push([where], ())
             self._custom = ("--custom", entry.slug, entry.digest, self.there(where))
         got = self._guest("installed", entry.id).get("installed")
         self._accept(entry)
@@ -472,20 +475,30 @@ class Session:
 
     # Ships ``paths`` (folders or files here) to the same paths in the guest, each replaced
     # there by a copy whose digest is checked; one already the same there is not sent again.
-    def push(self, paths) -> None:
+    # ``back``: those of them that are brought back (pull); None for all.
+    def push(self, paths, back=None) -> None:
         for p in dict.fromkeys(Path(x) for x in paths if x):
             if not os.path.lexists(p):
                 continue
             self._sent.add(p)
+            noted = None
+            if (back is None or p in back) and p.is_dir():
+                if self._notes is None:
+                    self._notes = file_lock.temporary_folder(prefix="hx-sent-", dir=remote.spool_dir())
+                had = self._noted.get(p)
+                to = Path(self._notes.name) / str(len(self._noted)) if had is None else had.own[0].parent
+                noted = remote.note(p, to, had)
             # (Each account key in it taken out first: remote._without_keys.)
             with remote._without_keys(p, self.keys, p == self._project) as sent:
-                digest = tree_digest(sent)
+                if noted is not None:
+                    noted = self._noted[p] = remote.sent_as(noted, p, sent)
+                digest = noted.digest if noted else tree_digest(sent)
                 if self.m._agent("have", digest, self.there(p), ok=(0, 3, 4)).returncode != 0:
                     self.m._ship(sent, digest, self.there(p))
 
     # Brings ``paths`` back from the guest and makes each place here what it is there, but for links that lead out of it
-    #   (remote.mirror): what the person should know of that is added to ``told``. ``project``: the one of them the run worked
-    #   in, once it is over.
+    #   (remote.mirror) and for what changed here since it was sent (remote.meanwhile). What the person should know of that is
+    #   added to ``told``. ``project``: the one of them the run worked in, once it is over.
     # Errors: remote.RemoteRefused for an archive that is unsafe or could not be fetched.
     def pull(self, paths, project: Path | None = None) -> None:
         paths = [Path(p) for p in dict.fromkeys(paths) if p]
@@ -496,6 +509,12 @@ class Session:
             for i, here in enumerate(paths):
                 got = Path(d) / str(i)
                 if os.path.lexists(got):
+                    try:
+                        out = remote.inward(got, here, left.get(i, []), [self.there(here)])
+                        mine = remote.meanwhile(self._noted.get(here), here, got)
+                    except remote.BROKEN as exc:
+                        lost.append(f"{remote.why_not(exc)}{remote.kept_copy(got)}")
+                        continue
                     if getattr(self.keys, "swaps", None):
                         # As from a machine: presigned URLs its jail made with a placeholder
                         # signed again with the key here, and the person's own files given
@@ -506,8 +525,7 @@ class Session:
                     remote._unscrub(got, here, self.keys, here == self._project)
                     try:
                         here.parent.mkdir(parents=True, exist_ok=True)
-                        out = remote.inward(got, here, left.get(i, []), [self.there(here)])
-                        said = remote.mirror(got, here, left=out, sent=self._sent if here == project else None)
+                        said = remote.mirror(got, here, left=out, sent=self._sent if here == project else None, mine=mine)
                     except remote.BROKEN as exc:
                         lost.append(f"{remote.why_not(exc)}{remote.kept_copy(got)}")
                         continue
@@ -527,7 +545,7 @@ class Session:
         inside = lambda p: any(Path(p) == w or w in Path(p).parents
                                for w in self.places)
         self.push([*self.places,
-                   *(p for p in (*ctx.inputs.values(), *extra) if p and not inside(p))])
+                   *(p for p in (*ctx.inputs.values(), *extra) if p and not inside(p))], self.places)
         data = self._scrubbed(guest_data(vm_guest.context_data(ctx), self.backend))
         if self._keys_dir is not None:
             data["accounts_store"] = self.there(self._keys_dir / "entry-accounts.json")
@@ -596,7 +614,7 @@ class Session:
         self._record = str(request.get("exec_record") or "")
         tmp = Path(tmp)
         self.push([*self.places, *(f for f in folders
-                                   if not any(f == w or w in f.parents for w in self.places))])
+                                   if not any(f == w or w in f.parents for w in self.places))], self.places)
         dirs = sorted({self.there(Path(s).parent) for s in socks}
                       | ({self.there(Path(self._record).parent)} if self._record else set())
                       | {own, self.there(tmp)})
@@ -739,6 +757,8 @@ class Session:
                 self._local_sock.unlink()
         if self._gate is not None:
             self._gate.close()
+        if self._notes is not None:
+            self._notes.cleanup()
         sent = [p for p in (self._keys_dir, self._ca_dir) if p is not None]
         for p in sent:
             file_lock.rmtree(p, ignore_errors=True)

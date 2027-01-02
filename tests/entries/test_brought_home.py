@@ -446,6 +446,53 @@ def test_a_log_that_is_left_of_a_database_is_there(home, trip):
     assert t.back() == "" and _files(home) == {"d.db-wal": "its log"}
 
 
+# A name alone makes no log: what is beside an ordinary file is a file of its own.
+def test_a_file_that_is_called_like_a_log_stays_when_its_neighbour_goes(home, trip):
+    for name in ("trade", "trade-journal", "b", "b-wal"):
+        (home / name).write_text(f"my {name}")
+    t = trip()
+    (t.there / "trade").unlink()
+    (t.there / "b").write_text("new b")
+    assert t.back() == "" and _files(home) == {"trade-journal": "my trade-journal", "b": "new b", "b-wal": "my b-wal"}
+
+
+# Rows that another run wrote here meanwhile are only in the log yet.
+def test_a_database_that_the_run_took_away_stays_when_rows_came_here(home, trip):
+    with closing(sqlite3.connect(home / "k.db")) as db:
+        db.execute("pragma journal_mode=wal")
+        db.execute("create table t (x)")
+        db.commit()
+    t = trip()
+    assert not (home / "k.db-wal").exists()
+    (t.there / "k.db").unlink()
+    code = ("import os, sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute('insert into t values (7)'); db.commit(); "
+            "os._exit(0)")
+    subprocess.run([sys.executable, "-c", code, str(home / "k.db")], check=True)
+    assert (home / "k.db-wal").stat().st_size
+    t.back()
+    with closing(sqlite3.connect(home / "k.db")) as db:
+        assert db.execute("select x from t").fetchall() == [(7,)]
+
+
+# One that is empty or encrypted does not say that it is a database: it stays as it is, and that is said, where what may be its
+# log changed here.
+@pytest.mark.parametrize("main", ["", "no first bytes"])
+def test_what_may_be_a_database_stays_with_what_was_written_beside_it(home, trip, main):
+    for name in ("gone", "changed"):
+        (home / name).write_text(main)
+        (home / f"{name}-wal").write_text("rows")
+    t = trip()
+    for name in ("gone", "gone-wal", "changed-wal"):
+        (t.there / name).unlink()
+    (t.there / "changed").write_text("the run's\0")
+    for name in ("gone", "changed"):
+        (home / f"{name}-wal").write_text("newer rows")
+    said, files = t.back(), _files(home)
+    for name in ("gone", "changed"):
+        assert files.pop(name) == main and files.pop(f"{name}-wal") == "newer rows" and name in said
+    assert list(files.values()) == ["the run's\0"] and "may be a log of theirs" in said
+
+
 def test_what_cannot_be_put_in_place_is_kept_beside_it(home, trip):
     (home / "d").mkdir()
     (home / "d/x").write_text("x")

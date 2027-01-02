@@ -16,12 +16,11 @@ from __future__ import annotations
 import contextvars
 import os
 import threading
-import time
 from pathlib import Path
 
 from harness.custom_entries import tools
 from harness.custom_entries.refusals import CustomRefused
-from harness.runtime import anchored, plain_copy
+from harness.runtime import anchored
 
 # The most of them one agent may run at the same time.
 AT_ONCE = 4
@@ -29,13 +28,14 @@ AT_ONCE = 4
 
 # The tools of the saved agent that does node ``node`` of ``run``: ``entries`` are the ids it was
 # given. ``folder`` holds their runs' files, ``workspace`` is the agent's working copy, ``route`` and
-# ``model`` are the step's, and ``away`` says that the agent works on another machine.
+# ``model`` are the step's. ``away``: whether the agent works on a copy on another machine or in this computer's Linux VM, which
+# harness.entries.run knows: then it sees what its tools do here only after its step, when its copy is put back on what is here
+# by then (harness.entries.remote, meanwhile).
 class Given:
     # Errors: CustomRefused when one of them cannot be used now.
-    def __init__(self, run, node, folder: Path, workspace: Path, entries, *, route: str, model: str,
-                 away: bool = False) -> None:
+    def __init__(self, run, node, folder: Path, workspace: Path, entries, *, route: str, model: str) -> None:
         self.run, self.node, self.folder = run, node, Path(folder) / "tools"
-        self.workspace, self.route, self.model, self.away = Path(workspace), route, model, away
+        self.workspace, self.route, self.model, self.away = Path(workspace), route, model, False
         self.tools: dict[str, tools.Tool] = {}
         for i in entries:
             e, why = tools.usable(i)
@@ -103,14 +103,9 @@ class Given:
         at = self.folder / f"{n}-{t.name}"
         inputs = {k: taken(self.workspace, v, at / "given" / k) for k, v in named.items()}
         workspace = self.workspace
-        if t.workspace == "none" or (t.workspace == "rw" and self.away):
+        if t.workspace == "none":
             workspace = at / "workspace"
-            if t.workspace == "none":
-                workspace.mkdir(parents=True, exist_ok=True)
-            else:
-                began = time.time()
-                plain_copy.copy_tree(self.workspace, workspace)
-                plain_copy.settle_indexes([(self.workspace, workspace, began)])
+            workspace.mkdir(parents=True, exist_ok=True)
         state = f"{self.node.id}-tool-{n}"
         controls, watching = graph._held_while_paused(
             Path(run.run_dir), self.node.id, lambda: run.stopped() or gone())
@@ -139,12 +134,15 @@ class Given:
                     # (A link the agent left there is taken away, never written through.)
                     anchored.unlink(self.workspace, f"{keep}/{f.name}")
                     anchored.write_bytes(self.workspace, f"{keep}/{f.name}", f.read_bytes())
-                text += f"\n\nIts files are in {keep}/."
+                text += f"\n\nIts files are in {keep}/" + (
+                    " of the project, where they come into view once this step is over: you work on another machine."
+                    if self.away else ".")
             except OSError as exc:
                 text += f"\n\nIts files could not be put in {keep}/ ({exc.strerror or exc})."
-        if self.away:
-            text += ("\n\n(You work on another machine: it saw your files as they were when you "
-                     "started, and nothing it made or changed is in your working copy.)")
+        if self.away and (named or t.workspace != "none"):
+            text += "\n\n(You work on another machine: it saw your files as they were when you started" + (
+                ", and what it changed in them comes into view once this step is over"
+                if t.workspace == "rw" else "") + ".)"
         return True, text
 
 

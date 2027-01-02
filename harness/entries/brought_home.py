@@ -287,9 +287,9 @@ def _called_as_here(got: Path, sent: Sent, gone: list[str], home: Names) -> bool
     came, start, any_ = Names(got), f"{sent.at}/" if sent.at else "", False
     for r in sorted(r for r in gone if r != sent.at):
         rel = r.removeprefix(start)
-        if (db := base_of(rel)) != rel and is_file(sent.was[r]) and (
-                is_file(sent.was.get(start + db)) or came.of(db) == db and is_file(_thing(got, db))):
-            # (A database's log is called so with it, never by itself.)
+        if (db := base_of(rel)) != rel and (is_file(sent.was[r]) and is_file(sent.was.get(start + db))
+                                            or came.of(db) == db and is_file(_thing(got, db))):
+            # (A database's log is called so with it, never by itself, and nothing else becomes one by its name.)
             continue
         other = came.of(rel) or next((n for n in came.alike(rel) if home.of(start + n) == r), None)
         if other is not None and other != rel and start + other not in sent.was:
@@ -671,8 +671,26 @@ def told(at: str, said: Iterable[tuple[str, str, str]], apart: Path) -> list[str
                 "the names of others that came back, \"A\" for \"a\": {names}.",
         "taken": f"Another program here made something of their names in {at} at the moment they were put there. That stays, and "
                  f"what came back from the machine is in {apart}: {{names}}. You can delete that folder when you do not need it.",
+        "both": f"Something here changed these of {at} while the run was on the machine, and the run changed them there too. What "
+                f"is here stays; what came back from the machine is in {apart}: {{names}}. You can delete that folder when you "
+                "do not need it.",
+        "kept": f"Something here changed these of {at} while the run was on the machine, and the run took them away or gave them "
+                "other names there. They stay as they are here: {names}.",
+        "again": f"Something here took these of {at} away or gave them other names while the run was on the machine, and the run "
+                 "changed them there. They are here again, as the run left them: {names}.",
+        "commits": f"Something here made commits with Git in {at} while the run was on the machine, and the run made some there. What "
+                   "is here stays; the run's are in your repository too, and can be merged by these names: {names}.",
+        "index": f"Something here used Git in {at} while the run was on the machine, and the run made commits there. What is staged "
+                 "could not be read, so Git still has staged what was there before the run's commits, and the next commit would "
+                 "undo them. Run \"git reset\" first, which changes no file of yours, where these are: {names}.",
+        "unstaged": f"What something here staged with Git in {at} while the run was on the machine is not staged any more for these "
+                    "files, which the run changed there too: {names}.",
+        "ours": f"Left out of what came back from the machine to {at}, since they are links and something here changed what has "
+                "their names meanwhile: {names}.",
         "late": f"Left out of what came back from the machine, since they are links and another program here made something of "
                 f"their names in {at} at that moment: {{names}}.",
+        "written": f"These files of {at} stay, though the run took them away on the machine, since what is beside them under their "
+                   "names and may be a log of theirs changed here meanwhile: {names}.",
         "other": f"Left out of what came back from the machine to {at}, since they are no files, folders or links: {{names}}."}
     return [words.format(names=some(by[kind])) for kind, words in what.items() if kind in by]
 
@@ -765,14 +783,6 @@ def _held(home: Path, db: str, was: Thing) -> Iterator[bool]:
         os.close(fd)
 
 
-def _is_database(root: Path, at: str) -> bool:
-    with contextlib.suppress(OSError):
-        if _thing(root, at) not in (None, OTHER):
-            with anchored.opened(root, at) as fh:
-                return fh.read(16) == b"SQLite format 3\0"
-    return False
-
-
 @dataclass
 class _Back:
 
@@ -839,19 +849,27 @@ class _Back:
         out, there = set(), {*made, *self.sent.was}
         for rel in (*made, *gone):
             db = base_of(rel)
-            if db in self.sent.databases or db != rel and db in there and (
-                    is_file(self.sent.was.get(db)) or is_file(_thing(*self._there(db)))) and (
-                    not rel.endswith(SHARED) or self._has_shared(db, there)):
+            if db in self.sent.databases or db != rel and db in there and self._is_database(db):
                 out.add(db)
-            elif rel in made and _is_database(*self._there(rel)) or is_file(self.sent.was.get(rel)) and (
-                    any(rel + end in self.sent.was for end in LOGS) or rel + SHARED in self.sent.was and self._has_shared(rel, there)):
+            elif self._is_database(rel):
                 out.add(rel)
         return out
 
-    # Returns: Whether the file named like what SQLite shares of ``db`` is that, and no file of its own: ``db`` is a database,
-    #   here or there, or has a log in ``there`` (one that is encrypted does not say what it is).
-    def _has_shared(self, db: str, there: set[str]) -> bool:
-        return any(db + end in there for end in LOGS) or _is_database(*self._there(db)) or _is_database(self.home, db)
+    # Returns: Whether ``rel``, as it came back or as it is here, is a database by its first bytes. (Its name says nothing:
+    #   "trade" and "trade-journal" may be two files of their own. An empty one or one that is encrypted does not say so: it is
+    #   taken for any other file, which stays here as it is where what has the name of its log changed here, _is_written_beside.)
+    def _is_database(self, rel: str) -> bool:
+        for root, at in (self._there(rel), (self.home, rel)):
+            with contextlib.suppress(OSError), anchored.opened(root, at) as fh:
+                if fh.read(16) == b"SQLite format 3\0":
+                    return True
+        return False
+
+    # Returns: Whether what has the name of a log of file ``rel`` here is not what was sent: if it is one, what is in it is lost
+    #   without the file as it is.
+    def _is_written_beside(self, rel: str) -> bool:
+        logs = ((rel + end, _thing(self.home, rel + end)) for end in LOGS)
+        return any(is_file(it) and it != self.sent.own.get(name) for name, it in logs)
 
     # Has ``do`` put ``rel`` in place, or keeps it beside. Returns: What ``do`` gave; True when it could not.
     def _tried(self, rel: str, do: Callable[[str], bool]) -> bool:
@@ -882,7 +900,7 @@ class _Back:
                 self.beside.append(name)
 
     # Puts ``rel``, no database, in its place.
-    # Returns: False when a folder is there, which may be gone in a moment (not when this is the ``last`` time).
+    # Returns: False when something is in the way that may be gone in a moment (not when this is the ``last`` time).
     def _file(self, rel: str, last: bool = False) -> bool:
         root, at = self._there(rel)
         new, here, had = _thing(root, at), _thing(self.home, rel), self.sent.own.get(rel)
@@ -891,9 +909,12 @@ class _Back:
         # (Also what is of no database that came, but would be beside one here.)
         if here is not None and self._is_another(rel) or end_of(rel) and self._is_new(rel) and not is_file(
                 _thing(*self._there(base_of(rel)))) and is_file(_thing(self.home, base_of(rel))):
+            if not last:
+                # (That one may be gone in a moment.)
+                return False
             self.twin(rel)
             return True
-        free = here is None or here == had
+        free = here is None or here == had and not (is_file(here) and self._is_written_beside(rel))
         if had is not None and here is not None and had[0] == here[0] == new[0] and new[0] in ("file", "program") \
                 and self._lines(rel, had, here, new):
             # (Also where nothing else changed it: a run here may have it open to go on with.)
@@ -982,6 +1003,9 @@ class _Back:
     def _gone(self, rel: str) -> None:
         here = _thing(self.home, rel)
         if here is None or here != self.sent.own.get(rel) or self._called(rel) != rel:
+            return
+        if is_file(here) and self._is_written_beside(rel):
+            self.left.append(("written", rel, ""))
             return
         if here[0] != "folder":
             anchored.unlink(self.home, rel)

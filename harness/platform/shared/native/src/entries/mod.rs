@@ -12,6 +12,7 @@ pub mod entry_cache;
 pub mod entry_graph;
 pub mod file_watch;
 mod flow_order;
+pub mod git_sides;
 pub mod injection;
 pub mod install;
 pub mod key_nostr;

@@ -611,7 +611,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
 
         try:
             given_tools = gt.Given(run, node, folder, workspace, mine.tools, route=route,
-                                   model=model, away=bool(where))
+                                   model=model)
         except ValueError as exc:
             return _failed(f"{mine.name} cannot use its tool: {exc}")
         giving = gt.places()

@@ -164,6 +164,11 @@ no agent or X forwarding, and ends when Haskap does.
   works without it, and says so before it starts and in its outcome. Your own links stay as they are,
   whatever the run did with them there. A new link out of the project is left out and named; one that
   gives a project file's whole path comes back as a relative link to that file.
+* **What changes in your project here meanwhile** (by you, or by a custom entry that the step's agent uses
+  as its tool) stays, and what the step did there comes to it. Where both changed the same file, yours
+  stays and the one from the machine is kept in a folder of its own, which the run's outcome
+  names. Where both made commits with Git, your branch stays as it is, and the step's commits are in your
+  repository under names that the outcome gives, to merge. The Linux VM on a Mac or Windows does the same.
 * **Its results:** packed in the instance with a fingerprint for the archive and each file,
   pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
   then checked here as always.

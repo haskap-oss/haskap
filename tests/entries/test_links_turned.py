@@ -54,10 +54,11 @@ class Place:
             told = len(self.vm.told)
             assert self.vm.finish() == ""
             return " ".join(self.vm.told[told:])
-        there, sent = tmp / "there", None
+        there, sent, noted = tmp / "there", None, None
         if self.how == "home":
             sent = Trip(self.here, tmp).sent
         else:
+            noted = remote.note(self.here, tmp / "noted")
             shutil.copytree(self.here, there, symlinks=True)
         change(there)
         meanwhile(self.here)
@@ -67,7 +68,7 @@ class Place:
         left = m.fetch([str(there)], into)
         launch = SimpleNamespace(keys=None, entry_name="Echo", spec=SimpleNamespace(
             chdir="/", mounts=(("--bind", str(self.here), str(there)),)))
-        return "\n".join(remote._put_back(into / "0", self.here, sent, (), left.get(0, []), launch))
+        return "\n".join(remote._put_back(into / "0", self.here, sent, (), left.get(0, []), launch, noted))
 
     def _incus(self, there: Path, tmp: Path) -> placement.IncusMachine:
         pack = [sys.executable, "-I", remote_agent.__file__, "packto", str(tmp / "back.tar"), str(there)]
