@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import shlex
 import shutil
 import tempfile
 import threading
@@ -239,6 +241,40 @@ def test_it_is_kept_where_haskap_fails(tmp_path, monkeypatch, when):
         agent_runs.run("pi", "change", tmp_path / "a", "Go\n", _Stand(), on_event=told.append)
     assert seen == ["keep", "ended"]
     assert [e["detail"] for e in told if e["event"] == "adapter_finished"] == ["KEPTFalse"]
+
+
+# And where it fails while the program is at work: that one is ended first, and writes nothing more once it is kept.
+@pytest.mark.parametrize("when", ["as it starts", "meanwhile"])
+def test_its_program_is_over_before_it_is_kept(tmp_path, monkeypatch, when):
+    pi, seen = entry_run.load_runner(registry.get("pi")), []
+    prepare, file = pi.prepare, agent_runs.scratch_in(tmp_path / "a") / "count"
+
+    def counts(ctx):
+        plan = prepare(ctx)
+        loop = f"trap '' TERM; i=0; while :; do i=$((i+1)); echo $i > {shlex.quote(str(file))}; done"
+        return dataclasses.replace(plan, argv=("/bin/sh", "-c", loop))
+
+    def keep(_ctx):
+        now = file.read_text() if file.exists() else ""
+        time.sleep(0.5)
+        seen.append(now == (file.read_text() if file.exists() else ""))
+
+    def fails(event):
+        if event.get("control") == "grant_isolation" and when == "as it starts":
+            raise RuntimeError("Haskap failed")
+
+    def over(*_a):
+        if when == "meanwhile" and file.exists():
+            raise RuntimeError("Haskap failed")
+        return ""
+
+    monkeypatch.setattr(pi, "prepare", counts)
+    monkeypatch.setattr(pi, "keep", keep, raising=False)
+    monkeypatch.setattr(entry_run, "load_runner", lambda _e: pi)
+    monkeypatch.setattr(entry_run, "_meter_over", over)
+    with pytest.raises(RuntimeError, match="Haskap failed"):
+        agent_runs.run("pi", "change", tmp_path / "a", "Go\n", _Stand(), on_event=fails)
+    assert seen == [True]
 
 
 def test_nothing_is_kept_of_a_run_that_never_began(tmp_path, monkeypatch):

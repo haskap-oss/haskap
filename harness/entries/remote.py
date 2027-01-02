@@ -1451,7 +1451,7 @@ def _noted(launch: Launch, root: str, run_dir: str):
         return None
     try:
         return left_over.note(LEFT, {"machine": launch.machine, "root": root, "run": run_dir, "of": launch.entry_name,
-                                     "at": time.time(), "work": _work(launch)})
+                                     "at": time.time(), "work": _work(launch), "keys": bool(_swaps(getattr(launch, "keys", None)))})
     except OSError:
         return None
 
@@ -1536,7 +1536,7 @@ def _brought(m: Machine, what: dict) -> str | None:
         more = " Links in it that lead out of it were left out." if any(out.values()) else ""
         return (f"{_cut_off(what)}, and what it changed on this machine was brought back now: "
                 + ", ".join(f"{to} (of {here})" for to, here in named.items())
-                + f".{more} Your project here is as it was. Delete that folder when you do not need it. {NOT_KEPT_THERE}")
+                + f".{more}{_without(what)} Your project here is as it was. Delete that folder when you do not need it. {NOT_KEPT_THERE}")
     if folder is not None:
         file_lock.rmtree(folder, ignore_errors=True)
     return None
@@ -1551,6 +1551,12 @@ def _cut_off(what: dict) -> str:
     return f"A run of {what.get('of') or 'an entry'}{at} was cut off"
 
 
+# Returns: What is said of the keys that are not in that work, as they never went there: "" where the run had none.
+def _without(what: dict) -> str:
+    return " Where a file of it held the key of an account of yours, a placeholder or nothing is in its place." \
+        if what.get("keys") else ""
+
+
 NOT_KEPT_THERE = "What the run kept for itself there, such as its chat and its memory, is not kept."
 
 
@@ -1558,7 +1564,7 @@ NOT_KEPT_THERE = "What the run kept for itself there, such as its chat and its m
 def _work_left(what: dict) -> str:
     of = ", ".join(f"{what.get('run')}/places/{n} (of {here})" for n, here in what["work"].items())
     return (f"{_cut_off(what)}, and what it changed on this machine was not brought back "
-            f"here. Haskap keeps it on the machine: {of}. It tries again with each run there. Delete it there when you "
+            f"here. Haskap keeps it on the machine: {of}.{_without(what)} It tries again with each run there. Delete it there when you "
             f"do not need it. {NOT_KEPT_THERE}")
 
 
