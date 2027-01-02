@@ -1276,15 +1276,17 @@ def run() -> int:
             del tail[:-40]
 
     def controls() -> None:
-        for raw in iter(sys.stdin.buffer.readline, b""):
-            op = raw.strip().decode("ascii", "replace")
-            if op == "pause":
-                _signal_tree(proc.pid, signal.SIGSTOP)
-            elif op == "resume":
-                _signal_tree(proc.pid, signal.SIGCONT)
-            elif op == "stop":
-                stopped.set()
-                _end(proc)
+        # (sshd may give a socket here, which ends with an error where home went without a word.)
+        with contextlib.suppress(OSError):
+            for raw in iter(sys.stdin.buffer.readline, b""):
+                op = raw.strip().decode("ascii", "replace")
+                if op == "pause":
+                    _signal_tree(proc.pid, signal.SIGSTOP)
+                elif op == "resume":
+                    _signal_tree(proc.pid, signal.SIGCONT)
+                elif op == "stop":
+                    stopped.set()
+                    _end(proc)
         # Home went away: nothing may keep running for it.
         stopped.set()
         _end(proc)
